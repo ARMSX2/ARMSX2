@@ -13,6 +13,8 @@ endif()
 
 target_sources(pcsx2-sdl PRIVATE
 	Main.cpp
+	Session.cpp
+	Session.h
 )
 
 if(ENABLE_KOTLIN_UI)

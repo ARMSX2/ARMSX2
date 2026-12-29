@@ -17,7 +17,6 @@
 #include "Catalog/BlockingAnswer.h"
 #include "Config.h"
 #include "GS/GS.h"
-#include "GS/Renderers/Common/GSDevice.h"
 #include "GS/Renderers/Common/GSHeadlessPresent.h"
 #include "GS/Renderers/Common/GSTexture.h"
 #include "GameList.h"
@@ -30,7 +29,6 @@
 #include "Patch.h"
 #include "SIO/Memcard/MemcardBackup.h"
 #include "SIO/Memcard/MemoryCardFile.h"
-#include "SaveState.h"
 #include "VMManager.h"
 
 #include "common/Console.h"
@@ -363,9 +361,8 @@ namespace
 
 	// InitializeSaveStateListEntry() in FullscreenUI.cpp builds the tile for a numbered slot from the
 	// game's serial and CRC; an autosave is named differently and the older ones have no slot number at
-	// all, so this fills the same tile from a path. The thumbnail part is the same: the device texture
-	// pool is shared with the GS back thread, so drain it first.
-	bool InitializeAutosaveListEntry(SaveStateListEntry* li, const Autosave::Entry& autosave)
+	// all, so this fills the same tile from a path.
+	void InitializeAutosaveListEntry(SaveStateListEntry* li, const Autosave::Entry& autosave)
 	{
 		li->title = fmt::format("{}##game_slot_{}",
 			autosave.index <= 1 ? FSUI_STR("Autosave") : fmt::format(FSUI_FSTR("Autosave {}"), autosave.index), SlotForAutosave(autosave.index));
@@ -373,25 +370,7 @@ namespace
 		li->slot = SlotForAutosave(autosave.index);
 		li->timestamp = autosave.modified;
 		li->path = autosave.path;
-
-		GSDrainBackQueue();
-		li->preview_texture.reset();
-
-		u32 screenshot_width, screenshot_height;
-		std::vector<u32> screenshot_pixels;
-		if (SaveState_ReadScreenshot(li->path, &screenshot_width, &screenshot_height, &screenshot_pixels))
-		{
-			li->preview_texture =
-				std::unique_ptr<GSTexture>(g_gs_device->CreateTexture(screenshot_width, screenshot_height, 1, GSTexture::Format::Color));
-			if (!li->preview_texture || !li->preview_texture->Update(GSVector4i(0, 0, screenshot_width, screenshot_height),
-											screenshot_pixels.data(), sizeof(u32) * screenshot_width))
-			{
-				Console.Error("Failed to upload autosave image to GPU");
-				if (li->preview_texture)
-					g_gs_device->Recycle(li->preview_texture.release());
-			}
-		}
-		return true;
+		LoadSaveStateListEntryThumbnail(li);
 	}
 } // namespace
 
@@ -600,8 +579,8 @@ void FullscreenUI::AppendAutosaveListEntries(const std::string& serial, u32 crc)
 	for (const Autosave::Entry& autosave : Autosave::List(serial.c_str(), crc))
 	{
 		SaveStateListEntry li;
-		if (InitializeAutosaveListEntry(&li, autosave))
-			s_save_state_selector_slots.push_back(std::move(li));
+		InitializeAutosaveListEntry(&li, autosave);
+		s_save_state_selector_slots.push_back(std::move(li));
 	}
 }
 

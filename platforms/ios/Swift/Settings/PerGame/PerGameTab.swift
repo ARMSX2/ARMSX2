@@ -7,8 +7,27 @@ struct PerGameTab<Content: View>: View {
     let page: PerGameSettingsCategory
     let draft: PerGameSettingsDraft
     @ViewBuilder let content: () -> Content
+#if ARMSX2_PS2_MODE
+    @Environment(\.ps2Collector) private var ps2Collector
+#endif
 
     var body: some View {
+#if ARMSX2_PS2_MODE
+        if ps2Collector != nil {
+            // A Form makes only the rows on screen; PS2 Mode needs every one.
+            VStack(alignment: .leading) {
+                PerGamePageStatus(page: page, draft: draft)
+                content()
+            }
+        } else {
+            form
+        }
+#else
+        form
+#endif
+    }
+
+    private var form: some View {
         Form {
             PerGamePageStatus(page: page, draft: draft)
             content()
@@ -55,10 +74,15 @@ struct PerGameGroup<Content: View>: View {
 
     var body: some View {
         Section {
-            content()
+            content().environment(\.controllerFocusOutset, SettingsCardBackground.focusOutset)
             if let note { PerGameNote(note) }
         } header: {
-            if let title { Text(SettingsStore.shared.localized(title)) }
+            if let title {
+                Text(SettingsStore.shared.localized(title))
+#if ARMSX2_PS2_MODE
+                    .ps2Line(SettingsStore.shared.localized(title), style: .heading)
+#endif
+            }
         }
     }
 }
@@ -76,6 +100,9 @@ struct PerGameNote: View {
         Text(SettingsStore.shared.localized(text))
             .font(.caption)
             .foregroundStyle(warning ? AnyShapeStyle(OverlayTheme.warm) : AnyShapeStyle(.secondary))
+#if ARMSX2_PS2_MODE
+            .ps2Line(SettingsStore.shared.localized(text), style: .dim)
+#endif
     }
 }
 
@@ -85,6 +112,7 @@ struct PerGameButton: View {
     private let icon: String?
     private let role: ButtonRole?
     private let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
 
     init(_ title: String, id: String, icon: String? = nil, role: ButtonRole? = nil, action: @escaping () -> Void) {
         self.title = title
@@ -97,12 +125,20 @@ struct PerGameButton: View {
     var body: some View {
         let label = SettingsStore.shared.localized(title)
         Button(role: role, action: action) {
-            if let icon {
+            if let icon, role == .destructive {
+                Label {
+                    Text(label).criticalRowText()
+                } icon: {
+                    Image(systemName: icon).criticalRowIcon()
+                }
+                .opacity(isEnabled ? 1 : 0.5)
+            } else if let icon {
                 Label(label, systemImage: icon)
             } else {
                 Text(label)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .controllerAccessibilityActionTarget(id: id, label: label, action: action)
     }
 }
@@ -127,6 +163,9 @@ struct PerGameToggle: View {
             SettingsInfoButton(title: title, text: info)
         }
         .controllerAccessibilityToggleTarget(id: id, label: label, isOn: $isOn)
+#if ARMSX2_PS2_MODE
+        .ps2Details(nil, info)
+#endif
     }
 }
 

@@ -107,7 +107,7 @@ struct SaveStatesPanel: View {
                             title: settings.localized("Save States"),
                             showsStopButton: false,
                             resumeTitle: settings.localized("Back"),
-                            resumeImage: "chevron.left",
+                            resumeImage: "chevron.backward",
                             hint: squareHint
                         )
                         content
@@ -133,7 +133,7 @@ struct SaveStatesPanel: View {
                             onResume: onClose,
                             showsStopButton: false,
                             resumeTitle: settings.localized("Back"),
-                            resumeImage: "chevron.left",
+                            resumeImage: "chevron.backward",
                             hint: squareHint
                         )
                     }
@@ -286,7 +286,7 @@ struct SaveStatesPanel: View {
                 card(
                     title: settings.localized("Auto and quick"),
                     detail: nil,
-                    rows: current.filter { $0.kind == .auto || $0.kind == .quick },
+                    rows: current.filter { [.auto, .olderAuto, .quick].contains($0.kind) },
                     latest: latest
                 )
             }
@@ -396,14 +396,14 @@ struct SaveStatesPanel: View {
         let fileName = row.file.fileName
         undo.finishIfTouching(slot: slot)
         busySlot = slot
-        ARMSX2Bridge.saveState(toSlot: slot) { success, backupToken in
+        ARMSX2Bridge.saveState(toSlot: slot) { success, backupToken, problem in
             Task { @MainActor in
                 let played = ARMSX2Bridge.currentGamePlayedSeconds()
                 await refresh()
                 guard success, let saved = files.first(where: { $0.slot == slot }) else {
                     busySlot = nil
                     statusHandler(
-                        "\(String(format: settings.localized("Could not save to %@."), title)) \(settings.localized("Try again after gameplay has fully loaded."))",
+                        "\(String(format: settings.localized("Could not save to %@."), title)) \(settings.localized(problem ?? "Try again after gameplay has fully loaded."))",
                         true
                     )
                     return
@@ -446,8 +446,8 @@ struct SaveStatesPanel: View {
     }
 
     private func undoLast() {
-        undo.undo { ok in
-            if !ok { statusHandler(settings.localized("Could not undo."), true) }
+        undo.undo { ok, problem in
+            if !ok { statusHandler(settings.localized(problem ?? "Could not undo."), true) }
         }
     }
 
@@ -459,7 +459,7 @@ struct SaveStatesPanel: View {
             fromSlot: row.slot,
             expectedModified: row.modifiedDate,
             keepingUndo: true
-        ) { success, undoPath in
+        ) { success, undoPath, problem in
             Task { @MainActor in
                 busySlot = nil
                 if success {
@@ -471,7 +471,7 @@ struct SaveStatesPanel: View {
                 } else {
                     await refresh()
                     statusHandler(
-                        "\(String(format: settings.localized("Could not load %@."), title)) \(settings.localized("Make sure it has a saved state first."))",
+                        "\(String(format: settings.localized("Could not load %@."), title)) \(settings.localized(problem ?? "Make sure it has a saved state first."))",
                         true
                     )
                 }
@@ -523,7 +523,7 @@ struct SaveStatesPanel: View {
             [
                 .init(
                     id: "save-state.menu.macros",
-                    title: settings.localized("Controller Macros"),
+                    title: settings.localized("Controller Shortcuts"),
                     systemImage: "gamecontroller"
                 ) {
                     menuSlot = nil
@@ -543,6 +543,8 @@ struct SaveStatesPanel: View {
                     autoSaveOpen = true
                 },
             ] + (row.occupied ? [deleteItem(for: row)] : [])
+        case .olderAuto:
+            []
         }
     }
 
@@ -642,7 +644,7 @@ struct SaveStatesPanel: View {
                     .frame(width: width)
                     .offset(
                         x: min(max(12, button.maxX - width), proxy.size.width - width - 12),
-                        y: below ? button.maxY + 10 : max(8, button.minY - 10 - height)
+                        y: below ? button.maxY + 10 : max(8, min(button.minY - 10, proxy.size.height - 8) - height)
                     )
                 }
             }

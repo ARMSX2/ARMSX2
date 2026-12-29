@@ -99,9 +99,9 @@ object QuickLoadSetup {
         val picked = displayName(context, elfUri)
         val elfName = if (picked.endsWith(".elf", ignoreCase = true)) picked else "$picked.elf"
 
-        val written = runCatching { NativeApp.extractIsoToHostfs(corePath(iso.uri), subdir) }
-            .getOrDefault(-1)
-        if (written <= 0) return I18n.get("games.quickLoad.extractFailed")
+        val counts = runCatching { NativeApp.extractIsoToHostfs(corePath(iso.uri), subdir) }.getOrNull()
+        val written = counts?.get(0) ?: 0
+        if (counts == null || written == 0) return I18n.get("games.quickLoad.extractFailed")
 
         val dest = MainActivityRuntime.hostfsDir()?.let { File(it, subdir) }
             ?: return I18n.get("games.quickLoad.extractFailed")
@@ -143,8 +143,13 @@ object QuickLoadSetup {
         }.getOrDefault(false)
         if (!paired) return I18n.get("games.quickLoad.pairFailed")
 
-        return String.format(I18n.get("games.quickLoad.done"), written, elfFile.name)
+        return doneMessage(written, missing = counts[1], elfFile.name)
     }
+
+    /** What the player is told once the game is set up. [missing] is how many of the disc's files
+     *  could not be copied. */
+    internal fun doneMessage(written: Int, missing: Int, elfName: String): String =
+        String.format(I18n.get(if (missing == 0) "games.quickLoad.done" else "games.quickLoad.incomplete"), written, elfName)
 
     /** The picked file's display name, so the ELF keeps the name the guide had the user give it. */
     private fun displayName(context: Context, uri: Uri): String {

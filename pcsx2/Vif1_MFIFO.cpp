@@ -284,6 +284,9 @@ void vifMFIFOInterrupt()
 			gifUnit.Execute(false, true);
 	}
 
+	if (vifFifoGoesFirst(1))
+		return;
+
 	if (vif1ch.chcr.DIR)
 	{
 		const bool isDirect = (vif1.cmd & 0x7f) == 0x50;
@@ -337,6 +340,12 @@ void vifMFIFOInterrupt()
 				return;
 			}
 		}
+	}
+
+	if (vifFifoWords(1) != 0) // it follows the command that interrupted, and comes before the DMA's data
+	{
+		CPU_INT(DMAC_MFIFO_VIF, 4);
+		return;
 	}
 
 	//Mirroring change to VIF0

@@ -4,6 +4,7 @@
 #include "AutoTune/AutoTuneStore.h"
 
 #include "Host.h"
+#include "INISettingsInterface.h"
 
 #include "common/SettingsInterface.h"
 #include "common/StringUtil.h"
@@ -257,6 +258,19 @@ bool AutoTune::DisableForManualChange(SettingsInterface& game_si, const char* se
 
 	game_si.SetBoolValue("EmuCore", "AutoTune", false);
 	return true;
+}
+
+void AutoTune::NoteManualEdit(INISettingsInterface& game_ini, const char* section, const char* key, bool enabled_globally)
+{
+	std::string edited;
+	const bool removed = !game_ini.GetStringValue(section, key, &edited);
+	game_ini.Reload();
+	if (removed)
+		game_ini.DeleteValue(section, key);
+	else
+		game_ini.SetStringValue(section, key, edited.c_str());
+
+	DisableForManualChange(game_ini, section, key, enabled_globally);
 }
 
 void AutoTune::WriteLeverValue(SettingsInterface& si, AutoTuneLever lever, double value)

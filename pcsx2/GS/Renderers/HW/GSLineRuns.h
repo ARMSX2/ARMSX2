@@ -36,6 +36,7 @@ namespace GSLineRuns
 		bool fog; ///< FGE
 		bool abe; ///< ABE, which decides where AA1 coverage replaces the alpha
 		bool aa1;
+		u32 depth_base = 0; ///< taken off every depth ConvertQuads() writes (GSDepthWindow.h)
 	};
 
 	enum class Outcome

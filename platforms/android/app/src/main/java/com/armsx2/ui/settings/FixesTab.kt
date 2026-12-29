@@ -10,6 +10,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -579,23 +580,11 @@ fun FixesTab(state: MutableState<Settings>) {
             // fixes above, so it belongs beside them. Widescreen / cheats / no-interlacing stay
             // in the Patches screen; those really are patch choices.
             ToggleRow(str("perf.fix.compatPatches"), s.emuCore.enablePatches, description = str("perf.fix.compatPatches.desc"), field = "enablePatches") { apply(s.copy(emuCore = s.emuCore.copy(enablePatches = it))) }
-            ToggleRow(str("perf.fix.skipMpeg"), s.emuCore.gamefixSkipMpeg, description = str("perf.fix.skipMpeg.desc"), field = "gamefixSkipMpeg") { apply(s.copy(emuCore = s.emuCore.copy(enableGameFixes = true, gamefixSkipMpeg = it))) }
-            if (s.emuCore.gamefixSkipMpeg) HelpText(str("perf.fix.skipMpeg.warning"))
-            ToggleRow(str("perf.fix.fmvSoftware"), s.emuCore.gamefixSoftwareRendererFmv, description = str("perf.fix.fmvSoftware.desc"), field = "gamefixSoftwareRendererFmv") { apply(s.copy(emuCore = s.emuCore.copy(enableGameFixes = true, gamefixSoftwareRendererFmv = it))) }
-            ToggleRow(str("perf.fix.eeTiming"), s.emuCore.gamefixEETiming, description = str("perf.fix.eeTiming.desc"), field = "gamefixEETiming") { apply(s.copy(emuCore = s.emuCore.copy(enableGameFixes = true, gamefixEETiming = it))) }
-            ToggleRow(str("perf.fix.instantDma"), s.emuCore.gamefixInstantDma, description = str("perf.fix.instantDma.desc"), field = "gamefixInstantDma") { apply(s.copy(emuCore = s.emuCore.copy(enableGameFixes = true, gamefixInstantDma = it))) }
-            ToggleRow(str("perf.fix.blitFps"), s.emuCore.gamefixBlitInternalFps, description = str("perf.fix.blitFps.desc"), field = "gamefixBlitInternalFps") { apply(s.copy(emuCore = s.emuCore.copy(enableGameFixes = true, gamefixBlitInternalFps = it))) }
-            ToggleRow(str("perf.fix.ophFlag"), s.emuCore.gamefixOphFlag, description = str("perf.fix.ophFlag.desc"), field = "gamefixOphFlag") { apply(s.copy(emuCore = s.emuCore.copy(enableGameFixes = true, gamefixOphFlag = it))) }
-            ToggleRow(str("perf.fix.gifFifo"), s.emuCore.gamefixGifFifo, description = str("perf.fix.gifFifo.desc"), field = "gamefixGifFifo") { apply(s.copy(emuCore = s.emuCore.copy(enableGameFixes = true, gamefixGifFifo = it))) }
-            ToggleRow(str("perf.fix.dmaBusy"), s.emuCore.gamefixDmaBusy, description = str("perf.fix.dmaBusy.desc"), field = "gamefixDmaBusy") { apply(s.copy(emuCore = s.emuCore.copy(enableGameFixes = true, gamefixDmaBusy = it))) }
-            ToggleRow(str("perf.fix.vif1Stall"), s.emuCore.gamefixVif1Stall, description = str("perf.fix.vif1Stall.desc"), field = "gamefixVif1Stall") { apply(s.copy(emuCore = s.emuCore.copy(enableGameFixes = true, gamefixVif1Stall = it))) }
-            ToggleRow(str("perf.fix.iBit"), s.emuCore.gamefixIbit, description = str("perf.fix.iBit.desc"), field = "gamefixIbit") { apply(s.copy(emuCore = s.emuCore.copy(enableGameFixes = true, gamefixIbit = it))) }
-            ToggleRow(str("perf.fix.fullVu0Sync"), s.emuCore.gamefixFullVu0Sync, description = str("perf.fix.fullVu0Sync.desc"), field = "gamefixFullVu0Sync") { apply(s.copy(emuCore = s.emuCore.copy(enableGameFixes = true, gamefixFullVu0Sync = it))) }
-            ToggleRow(str("perf.fix.vuAddSub"), s.emuCore.gamefixVuAddSub, description = str("perf.fix.vuAddSub.desc"), field = "gamefixVuAddSub") { apply(s.copy(emuCore = s.emuCore.copy(enableGameFixes = true, gamefixVuAddSub = it))) }
-            ToggleRow(str("perf.fix.vuOverflow"), s.emuCore.gamefixVuOverflow, description = str("perf.fix.vuOverflow.desc"), field = "gamefixVuOverflow") { apply(s.copy(emuCore = s.emuCore.copy(enableGameFixes = true, gamefixVuOverflow = it))) }
-            ToggleRow(str("perf.fix.extraXgkick"), s.emuCore.gamefixXgkick, description = str("perf.fix.extraXgkick.desc"), field = "gamefixXgkick") { apply(s.copy(emuCore = s.emuCore.copy(enableGameFixes = true, gamefixXgkick = it))) }
-            ToggleRow(str("perf.fix.goemonTlb"), s.emuCore.gamefixGoemonTlb, description = str("perf.fix.goemonTlb.desc"), field = "gamefixGoemonTlb") { apply(s.copy(emuCore = s.emuCore.copy(enableGameFixes = true, gamefixGoemonTlb = it))) }
-            ToggleRow(str("perf.fix.vuSync"), s.emuCore.gamefixVuSync, description = str("perf.fix.vuSync.desc"), field = "gamefixVuSync") { apply(s.copy(emuCore = s.emuCore.copy(enableGameFixes = true, gamefixVuSync = it))) }
+            for (fix in MANUAL_FIXES) key(fix.field) {
+                val on = fix.isOn(s.emuCore)
+                ToggleRow(str(fix.label), on, description = str("${fix.label}.desc"), field = fix.field) { apply(fix.set(s, it)) }
+                if (on && fix.field == "gamefixSkipMpeg") HelpText(str("perf.fix.skipMpeg.warning"))
+            }
         }
         SettingsDivider()
         RecompilerSection(state)

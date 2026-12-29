@@ -34,7 +34,6 @@ struct VirtualPadDynamicPage: View {
                 ) {
                     dynamicSettings.restoreDefaults()
                 }
-                .uiCriticalForegroundStyle()
             }
         }
         .navigationTitle(settings.localized("Dynamic Controls"))

@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <array>
+#include <vector>
 
 namespace
 {
@@ -144,6 +145,24 @@ TEST_F(GSClutTest, CSAOrsIntoTheGroupForT32I8)
 				<< "entry " << e << " at CSA " << csa;
 		}
 	}
+}
+
+TEST_F(GSClutTest, BlackPaletteFollowsTheExpandedEntryRange)
+{
+	// Only the last of 256 entries has colour. The first 16 have alpha only.
+	for (int y = 0; y < 16; y++)
+		for (int x = 0; x < 16; x++)
+			m_mem->WritePixel32(x, y, 0x80000000, 0, 1);
+	m_mem->WritePixel32(15, 15, 0x80000001, 0, 1);
+	const GIFRegTEX0 wide = ClutTEX0(0, PSMCT32, 0, 1, PSMT8);
+	Load(wide);
+	EXPECT_FALSE(m_clut->IsBlack32());
+
+	// Reinterpret the same loaded palette without writing it again.
+	m_clut->Read32(ClutTEX0(0, PSMCT32, 0, 0, PSMT4), m_texa);
+	EXPECT_TRUE(m_clut->IsBlack32());
+	m_clut->Read32(wide, m_texa);
+	EXPECT_FALSE(m_clut->IsBlack32());
 }
 
 // The 32-bit CSM1 loads checked against the actual palette layout, entry by entry.
@@ -321,20 +340,6 @@ TEST_F(GSClutTest, CSM2With16BitPaletteStartsAtTheOriginAndDoesNotRepeat)
 }
 } // namespace
 
-// ---------------------------------------------------------------------------
-// The load's addressing mode, as an input to the expanded palette.
-// ---------------------------------------------------------------------------
-
-// The load's CSM, which Read32's four-bit 32-bit path consults (a CSM1 read after a CSM0 load
-// un-swizzles) and no read-side register carries.
-TEST_F(GSClutTest, GetCLUTCSMReportsTheLoadsAddressingMode)
-{
-	SeedPalette(PSMCT32, 0);
-	GIFRegTEX0 t = ClutTEX0(0, PSMCT32, 0, 1, PSMT8);
-	Load(t);
-	EXPECT_EQ(m_clut->GetCLUTCSM(), 0u);
-}
-
 // The read serial names the contents of the expanded palette: it moves whenever Read32 rebuilds the buffer, so a
 // reader that saw the same serial before sees the same entries. The burst memo fingerprints the palette once per
 // serial instead of once per draw.
@@ -429,6 +434,63 @@ TEST_F(GSClutTest, TheAlphaRangeIsThatOfTheExpandedEntries)
 		m_clut->GetAlphaMinMax32(amin, amax);
 		ASSERT_EQ(amin, lo) << "trial " << trial << " cpsm " << cpsm << " psm " << psm;
 		ASSERT_EQ(amax, hi) << "trial " << trial << " cpsm " << cpsm << " psm " << psm;
+	}
+}
+
+// The pixels a load says it reads are the pixels it reads: with any other changed the palette is the same, and with those
+// changed it is not. In every entry and index width, from blocks and from a row of a buffer.
+TEST_F(GSClutTest, ALoadReadsTheRectangleItNames)
+{
+	const auto load = [this](const GIFRegTEX0& t, const GIFRegTEXCLUT& tc) {
+		m_clut->Reset();
+		m_clut->WriteDecision(t, tc);
+		m_clut->WriteLoad(t, tc);
+		m_clut->Read32(t, m_texa);
+		return Snapshot();
+	};
+	u32* const vm = m_mem->vm32();
+	constexpr u32 WORDS = GSLocalMemory::m_vmsize / 4;
+	std::vector<u32> random(WORDS);
+	u32 state = 1;
+	std::generate(random.begin(), random.end(), [&state]() { return state = state * 1664525u + 1013904223u; });
+
+	for (const u32 cpsm : {u32(PSMCT32), u32(PSMCT24), u32(PSMCT16), u32(PSMCT16S), 0x03u, 0x08u, 0x0Bu})
+	{
+		for (const u32 psm : {PSMT8, PSMT4, PSMT8H, PSMT4HL})
+		{
+			for (const u32 csm : {0u, 1u})
+			{
+				GIFRegTEX0 t = ClutTEX0(0x47, cpsm, 0, 1, psm);
+				t.CSM = csm;
+				GIFRegTEXCLUT tc = {};
+				tc.CBW = 10;
+				tc.COU = csm ? 5 : 0;
+				tc.COV = csm ? 77 : 0;
+				GIFRegBITBLTBUF from = {};
+				const GSVector4i r = GSClut::GetLoadRect(t, tc, from);
+				SCOPED_TRACE(::testing::Message() << "cpsm " << cpsm << " psm " << psm << " csm " << csm);
+				ASSERT_FALSE(r.rempty());
+
+				// Which words the rectangle is in: a word is a pixel or two.
+				std::vector<bool> named(WORDS);
+				const GSOffset off = m_mem->GetOffset(from.SBP, from.SBW, from.SPSM);
+				const int per_word = 32 / GSLocalMemory::m_psm[from.SPSM].bpp;
+				for (int y = r.top; y < r.bottom; y++)
+				{
+					for (int x = r.left; x < r.right; x++)
+						named[off.pa(x, y) / per_word] = true;
+				}
+
+				std::copy(random.begin(), random.end(), vm);
+				const std::array<u32, 256> palette = load(t, tc);
+				for (u32 i = 0; i < WORDS; i++)
+					vm[i] = named[i] ? random[i] : ~random[i];
+				EXPECT_EQ(load(t, tc), palette) << "read pixels outside the rectangle";
+				for (u32 i = 0; i < WORDS; i++)
+					vm[i] = named[i] ? ~random[i] : random[i];
+				EXPECT_NE(load(t, tc), palette) << "read none of the rectangle";
+			}
+		}
 	}
 }
 

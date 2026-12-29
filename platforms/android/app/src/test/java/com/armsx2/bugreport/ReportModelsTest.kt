@@ -28,13 +28,10 @@ class ReportModelsTest {
 
     @Test
     fun everyFileNameIsOneTheServerAccepts() {
-        for (name in ReportFiles.ALL) assertTrue(name, ReportFiles.isValidName(name))
-        assertFalse(ReportFiles.isValidName("Report.json"))
-        assertFalse(ReportFiles.isValidName("../x"))
-        assertFalse(ReportFiles.isValidName(".hidden"))
-        assertFalse(ReportFiles.isValidName("a".repeat(65)))
+        val accepted = Regex("^[a-z0-9][a-z0-9._-]{0,63}$")
+        for (name in ReportFiles.ALL) assertTrue(name, accepted.matches(name))
         // The server writes manifest.json itself when a report is finished.
-        assertFalse(ReportFiles.isValidName("manifest.json"))
+        assertFalse("manifest.json" in ReportFiles.ALL)
         assertTrue(ReportFiles.ALL.size <= ReportLimits.MAX_FILES)
     }
 

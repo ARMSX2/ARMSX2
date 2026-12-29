@@ -45,6 +45,8 @@ bool InputRecording::create(const std::string& fileName, const bool fromSaveStat
 	if (fromSaveState)
 	{
 		std::string savestatePath = fmt::format("{}_SaveState.p2s", fileName);
+		// The state of an earlier recording with this name may still be being written.
+		VMManager::WaitForSaveStateFlush();
 		if (FileSystem::FileExists(savestatePath.c_str()))
 		{
 			FileSystem::CopyFilePath(savestatePath.c_str(), fmt::format("{}.bak", savestatePath).c_str(), true);
@@ -89,6 +91,8 @@ bool InputRecording::play(const std::string& filename)
 	if (m_file.fromSaveState())
 	{
 		std::string savestatePath = fmt::format("{}_SaveState.p2s", m_file.getFilename());
+		// The state may still be being written.
+		VMManager::WaitForSaveStateFlush();
 		if (!FileSystem::FileExists(savestatePath.c_str()))
 		{
 			InputRec::consoleLog(fmt::format("Could not locate savestate file at location - {}", savestatePath));

@@ -672,17 +672,25 @@ private fun BootFailureModal(failure: BootFailure) {
     val layer = "bugreport.boot"
     val context = LocalContext.current
     val close = { BugReport.bootFailure = null }
-    FlowCard(layer = layer, onDismiss = close, initialFocusId = "$layer.close") {
+    val first = if (failure.actions.isEmpty()) "$layer.close" else "$layer.recover0"
+    FlowCard(layer = layer, onDismiss = close, initialFocusId = first) {
         Title(str("bugreport.boot.title"))
         Spacer(Modifier.height(8.dp))
         Text(failure.message, style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(14.dp))
-        Buttons(
-            FlowButtonSpec(str("bugreport.action.close"), "$layer.close", onClick = close),
-            FlowButtonSpec(str("bugreport.menu.title"), "$layer.report", primary = true) {
+        val buttons = failure.actions.mapIndexed { index, action ->
+            FlowButtonSpec(str(action.label), "$layer.recover$index", primary = index == 0) {
+                close()
+                action.perform { com.armsx2.runtime.MainActivityRuntime.promptLaunchGame() }
+            }
+        }.toMutableList()
+        buttons += FlowButtonSpec(str("bugreport.action.close"), "$layer.close", onClick = close)
+        if (failure.canReport) {
+            buttons += FlowButtonSpec(str("bugreport.menu.title"), "$layer.report", primary = failure.actions.isEmpty()) {
                 if (BugReportFlow.openForBootFailure(context, failure)) close()
-            },
-        )
+            }
+        }
+        Buttons(*buttons.toTypedArray())
     }
 }
 

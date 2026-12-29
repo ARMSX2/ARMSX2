@@ -117,6 +117,8 @@ private:
 	/// True if the thread is currently doing something other than waiting
 	/// View while holding `m_mtx`.  If false, you may touch decompression functions from other threads
 	bool m_running = false;
+	/// Whether nothing in the game waits for the reads
+	bool m_background = false;
 
 	/// Get the internal block size
 	u32 InternalBlockSize() const { return m_internalBlockSize ? m_internalBlockSize : m_blocksize; }
@@ -149,6 +151,8 @@ public:
 	virtual u32 GetBlockCount() const = 0;
 
 
+	/// For a reader other than the emulated drive's, before its first read: its thread runs with the helpers.
+	void RunInBackground();
 	bool Open(std::string filename, Error* error);
 	bool Precache(ProgressCallback* progress, Error* error);
 	/// Returns the bytes read, which are fewer than asked for only at the end of the image, or -1 if the read failed.

@@ -206,6 +206,8 @@ namespace IopThread
 		const LagRulesConfig& Config() const { return m_cfg; }
 		/// Forget the state (a window, an outstanding request, the stats) and set the boot clock to `frame`.
 		void Reset(u32 frame = 0);
+		/// The same with the boot clock as it was: the EE's cycle has moved, and what was noted by it means nothing now.
+		void ResetClocks() { Reset(m_boot_from); }
 
 		/// Anything on at all for this loose bound? False lets the caller skip the rest.
 		bool Live(s64 loose) const { return m_cfg.mask != 0 && loose > m_cfg.tight; }

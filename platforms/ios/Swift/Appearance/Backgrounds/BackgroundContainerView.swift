@@ -49,11 +49,14 @@ struct BackgroundContainerView: View {
     var body: some View {
         ZStack {
             if isRenderingEnabled && isPresentationActive {
-                if settings.appearance.dynamicBackgroundsEnabled {
+                if settings.appearance.dynamicBackgroundsEnabled || activeAsset == nil {
                     DynamicBackgroundRendererView(
                         preferences: effectiveDynamicAppearancePreferences,
+                        // A cover preview picks its text to suit its own colours.
+                        carriesDarkText: gameCoverThemePreview.preview == nil && settings.appearance.usesDarkText,
                         allowsMainMenuThermalFallback: true
                     )
+                    .environment(\.dynamicBackgroundPaused, !settings.appearance.dynamicBackgroundsEnabled)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
                     .animation(
@@ -62,23 +65,27 @@ struct BackgroundContainerView: View {
                     )
                 } else if let asset = activeAsset {
                     let url = BackgroundStorage.fileURL(for: asset)
-                    switch asset.kind {
-                    case .image:
-                        StaticLibraryBackgroundImageView(
-                            url: url,
-                            fitMode: effectiveFitMode,
-                            size: size
-                        )
-                    case .animatedImage:
-                        animated(url)
-                    case .video:
-                        if reduceMotion {
-                            backgroundImage(videoPoster)
-                                .task(id: url.path) { await generateVideoPoster(from: url) }
-                        } else {
-                            video(url)
+                    Group {
+                        switch asset.kind {
+                        case .image:
+                            StaticLibraryBackgroundImageView(
+                                url: url,
+                                fitMode: effectiveFitMode,
+                                size: size
+                            )
+                        case .animatedImage:
+                            animated(url)
+                        case .video:
+                            if reduceMotion {
+                                backgroundImage(videoPoster)
+                                    .task(id: url.path) { await generateVideoPoster(from: url) }
+                            } else {
+                                video(url)
+                            }
                         }
                     }
+                    // A replaced picture keeps its file name, so the address alone does not show the change.
+                    .id(asset.id)
                 }
             }
             Color.black.opacity(effectiveDim)

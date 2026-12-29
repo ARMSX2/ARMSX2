@@ -971,8 +971,8 @@ void EeRecTestHarness::FireVif1Pass(bool jit)
 	if (jit)
 		CpuMicroVU1.Reset();
 
-	// The channel reads as running, as in a DMA: only then does a command that
-	// has to wait end the transfer.
+	// The channel reads as running, as in a DMA: a command that has to wait then
+	// marks VIF1 as stalled.
 	const u32 saved_chcr = vif1ch.chcr._u32;
 	vif1ch.chcr.STR = true;
 

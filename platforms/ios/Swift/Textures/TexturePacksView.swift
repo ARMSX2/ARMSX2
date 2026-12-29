@@ -210,7 +210,10 @@ struct TexturePacksView<Options: View>: View {
         // Read in place: a pack can be gigabytes, and a picker copy would need that space twice.
         let result = await Task.detached(priority: .userInitiated) { () -> Result<String, Error> in
             let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+                ImportFileCopier.discardCopy(url)
+            }
             return Result { try ARMSX2Bridge.installTexturePack(at: url, serial: serial ?? "", fallbackSerial: running) }
         }.value
         importing = false
@@ -271,7 +274,7 @@ struct TextureReplacementSettings: View {
             SettingsPicker("Texture Preloading", id: "settings.textures.preloading",
                            selection: $settings.texturePreloading,
                            options: [(0, "Off"), (1, "Partial"), (2, "Full")],
-                           info: "Core texture preloading mode. Full can improve replacement behavior but may increase memory use.",
+                           info: "Core texture preloading mode. Full can improve replacement behaviour but may increase memory use.",
                            default: 2)
             if settings.loadTextureReplacements && (settings.precacheTextureReplacements || settings.texturePreloading > 0) {
                 SettingsNote("Large texture packs can use a lot of RAM when preload/precache is active and may cause stalls or crashes.", warning: true)
@@ -304,7 +307,13 @@ struct TextureReplacementSettings: View {
         SettingsToggle(title, id: id, isOn: Binding(
             get: { settings[keyPath: keyPath] },
             set: { newValue in
-                guard settings.dumpReplaceableTextures else { return }
+                guard settings.dumpReplaceableTextures else {
+                    ControllerPrompt.shared.ask(
+                        settings.localized(title),
+                        message: settings.localized("Turn on Dump Replaceable Textures first."), actions: [.ok]
+                    )
+                    return
+                }
                 settings[keyPath: keyPath] = newValue
             }
         ), default: defaultValue)

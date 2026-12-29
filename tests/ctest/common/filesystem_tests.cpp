@@ -87,4 +87,49 @@ TEST(FileSystem, ResolvePathIgnoringCaseFindsHostFiles)
 	fs::remove_all(dir);
 }
 
+// Linux opens a folder for reading, and then names a size that depends on the file system: on ext4 the largest there is.
+TEST(FileSystem, AFolderIsNotReadAsAFile)
+{
+	const std::string folder = Path::Combine(testing::TempDir(), "armsx2_folder_read_as_file");
+	ASSERT_TRUE(FileSystem::EnsureDirectoryExists(folder.c_str(), false));
+
+	if (const auto fp = FileSystem::OpenManagedCFile(folder.c_str(), "rb"))
+		ASSERT_LT(FileSystem::FSize64(fp.get()), 0);
+	EXPECT_FALSE(FileSystem::ReadFileToString(folder.c_str()).has_value());
+	EXPECT_FALSE(FileSystem::ReadBinaryFile(folder.c_str()).has_value());
+
+	EXPECT_TRUE(FileSystem::DeleteDirectory(folder.c_str()));
+}
+
+// A card that is taken out leaves no folder, or an empty one. Its files are not there then, but were not deleted.
+TEST(FileSystem, AFileIsOnlyAbsentFromAFolderThatCanBeRead)
+{
+	namespace fs = std::filesystem;
+	const fs::path dir = fs::path(testing::TempDir()) / "armsx2_file_is_absent";
+	fs::remove_all(dir);
+	fs::create_directories(dir / "folder");
+	const std::string folder = (dir / "folder").string();
+	const std::string file = folder + "/file.ini";
+
+	EXPECT_TRUE(FileSystem::DirectoryIsReadable(folder.c_str())) << "an empty folder";
+	EXPECT_TRUE(FileSystem::FileIsAbsent(file.c_str()));
+	EXPECT_TRUE(FileSystem::FileIsAbsent("no_such_file_beside_the_test.ini"));
+	EXPECT_FALSE(FileSystem::FileIsAbsent(""));
+	EXPECT_FALSE(FileSystem::FileIsAbsent((folder + "/gone/file.ini").c_str()));
+	EXPECT_FALSE(FileSystem::FileIsAbsent("content://some.provider/tree/file.ini"));
+
+	ASSERT_TRUE(FileSystem::WriteStringToFile(file.c_str(), "a"));
+	EXPECT_FALSE(FileSystem::FileIsAbsent(file.c_str()));
+	EXPECT_FALSE(FileSystem::DirectoryIsReadable(file.c_str()));
+	EXPECT_FALSE(FileSystem::FileIsAbsent((file + "/file.ini").c_str())) << "below a file";
+	fs::create_symlink(dir / "taken_out", folder + "/link.ini");
+	EXPECT_FALSE(FileSystem::FileIsAbsent((folder + "/link.ini").c_str())) << "a link that leads nowhere";
+
+	fs::permissions(folder, fs::perms::owner_exec); // files can be opened, but not listed
+	if (!FileSystem::DirectoryIsReadable(folder.c_str())) // root can still list them
+		EXPECT_FALSE(FileSystem::FileIsAbsent((folder + "/other.ini").c_str()));
+	fs::permissions(folder, fs::perms::owner_all);
+	fs::remove_all(dir);
+}
+
 #endif

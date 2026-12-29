@@ -75,6 +75,11 @@ public:
 	void CreatePostRequest(std::string url, std::string post_data, Request::Callback callback, ProgressCallback* progress = nullptr);
 	void PollRequests();
 	void WaitForAllRequests();
+
+	/// Ends the requests that `filter` picks, all of them without one. Does not wait for the server. Their callbacks run
+	/// now and are told HTTP_STATUS_CANCELLED. A request that a callback makes ends as well if the filter picks it.
+	void CancelRequests(const std::function<bool(const Request&)>& filter = {});
+
 	bool HasAnyRequests();
 
 	static const char DEFAULT_USER_AGENT[];

@@ -108,4 +108,14 @@ class PanelSyncSettingTest {
         }
         assertEquals(listOf(120f, 100f), requests)
     }
+
+    /** The switch of frame generation stays on without a Lossless.dll, on a GPU it does not support, and with OpenGL. */
+    @Test
+    fun onlyFrameGenerationThatCanRunStopsTheRefreshRequest() {
+        val on = Settings().let { it.copy(graphics = it.graphics.copy(lsfgEnabled = true, lsfgDllPath = "a.dll")) }
+        assertFalse(RefreshRateVote.settingsAllow(on, 59.94f) { path -> path == "a.dll" })
+        assertTrue(RefreshRateVote.settingsAllow(on, 59.94f) { false })
+        val openGl = on.copy(output = on.output.copy(renderer = "opengl"))
+        assertTrue(RefreshRateVote.settingsAllow(openGl, 59.94f) { true })
+    }
 }

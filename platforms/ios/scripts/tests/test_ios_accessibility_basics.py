@@ -19,7 +19,7 @@ class CardTextFollowsLargerText(unittest.TestCase):
         self.assertIn("@ScaledMetric(relativeTo: .body) private var dynamicTypeTextScale", library)
         for scale in ("private var resolvedGameNameTextScale", "private var resolvedGameInfoTextScale"):
             with self.subTest(scale=scale):
-                self.assertIn("* dynamicTypeTextScale", block(library, scale))
+                self.assertIn("* min(dynamicTypeTextScale", block(library, scale))
 
     def test_the_library_stops_growing_at_ax3(self):
         root = without_comments(read(swift("MenuTabView.swift")))

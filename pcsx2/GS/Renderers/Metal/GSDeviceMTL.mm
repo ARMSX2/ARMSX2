@@ -1392,7 +1392,6 @@ bool GSDeviceMTL::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 	m_features.provoking_vertex_last = false;
 	m_features.point_expand = true;
 	m_features.line_expand = false;
-	m_features.prefer_new_textures = true;
 	// Only Apple9 and some iPads sample BC on iOS; without it the replacement loader decodes on the CPU.
 	m_features.dxt_textures = [m_dev.dev supportsBCTextureCompression];
 	m_features.bptc_textures = m_features.dxt_textures;
@@ -1708,8 +1707,11 @@ void GSDeviceMTL::Destroy()
 { @autoreleasepool {
 	FlushEncoders();
 	DestroyShaderChain();
-	std::lock_guard<std::mutex> guard(m_backref->first);
-	m_backref->second = nullptr;
+	{
+		// DestroySurface() waits for the main thread, which can itself be waiting for a completion handler.
+		std::lock_guard<std::mutex> guard(m_backref->first);
+		m_backref->second = nullptr;
+	}
 
 	GSDevice::Destroy();
 	GSDeviceMTL::DestroySurface();
@@ -1815,7 +1817,10 @@ GSDevice::PresentResult GSDeviceMTL::DoBeginPresent(bool frame_skip)
 	if (frame_skip || m_window_info.type == WindowInfo::Type::Surfaceless || !g_gs_device)
 	{
 		ImGui::EndFrame();
-		if (frame_skip && GSGetPresentCapRenderSkip() && !GSGetPresentCapSuspended())
+		// Without a window no present ever submits, so the work would pile up until Metal aborts.
+		if (m_window_info.type == WindowInfo::Type::Surfaceless)
+			FlushEncoders();
+		else if (frame_skip && GSGetPresentCapRenderSkip() && !GSGetPresentCapSuspended())
 		{
 			// Keep compatible work in one command buffer across capped frames. This
 			// reduces submission and tile load/store overhead at 20/15/12 FPS while
@@ -2005,13 +2010,6 @@ std::unique_ptr<GSDownloadTexture> GSDeviceMTL::CreateDownloadTexture(u32 width,
 	return GSDownloadTextureMTL::Create(this, width, height, format);
 }
 
-void GSDeviceMTL::ClearSamplerCache()
-{ @autoreleasepool {
-	std::fill(std::begin(m_sampler_hw), std::end(m_sampler_hw), nullptr);
-	m_sampler_hw[SamplerSelector::Linear().key] = CreateSampler(m_dev.dev, SamplerSelector::Linear());
-	m_sampler_hw[SamplerSelector::Point().key] = CreateSampler(m_dev.dev, SamplerSelector::Point());
-}}
-
 void GSDeviceMTL::DoCopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r, u32 destX, u32 destY)
 { @autoreleasepool {
 	// Empty rect, abort copy.
@@ -2165,33 +2163,23 @@ static_assert(offsetof(DisplayConstantBuffer, TargetResolution)    == offsetof(G
 static_assert(offsetof(DisplayConstantBuffer, RcpTargetResolution) == offsetof(GSMTLPresentPSUniform, rcp_target_resolution));
 static_assert(offsetof(DisplayConstantBuffer, SourceResolution)    == offsetof(GSMTLPresentPSUniform, source_resolution));
 static_assert(offsetof(DisplayConstantBuffer, RcpSourceResolution) == offsetof(GSMTLPresentPSUniform, rcp_source_resolution));
-static_assert(offsetof(DisplayConstantBuffer, TimeAndPad.x)        == offsetof(GSMTLPresentPSUniform, time));
 
-void GSDeviceMTL::PresentRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect, PresentShader shader, float shaderTime, Filter filter)
+void GSDeviceMTL::PresentRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect, PresentShader shader, Filter filter)
 { @autoreleasepool {
-	GSVector2i ds = dTex ? dTex->GetSize() : GetWindowSize();
+	const GSVector2i ds = GetWindowSize();
 	DisplayConstantBuffer cb;
 	cb.SetSource(sRect, sTex->GetSize());
 	cb.SetTarget(dRect, ds);
-	cb.SetTime(shaderTime);
 	id<MTLRenderPipelineState> pipe = m_present_pipeline[static_cast<int>(shader)];
 
-	if (dTex)
-	{
-		DoStretchRect(sTex, sRect, dTex, dRect, pipe, filter, LoadAction::DontCareIfFull, &cb, sizeof(cb));
-	}
-	else
-	{
-		// !dTex → Use current draw encoder
-		// This pass is already open, so a clear still pending on the source can no longer be
-		// committed here. Whoever produced sTex owes us the flush.
-		pxAssertMsg(sTex->GetState() != GSTexture::State::Cleared, "Presented texture still has a pending clear");
-		[m_current_render.encoder setRenderPipelineState:pipe];
-		[m_current_render.encoder setFragmentSamplerState:m_sampler_hw[filter == Biln ? SamplerSelector::Linear().key : SamplerSelector::Point().key] atIndex:0];
-		[m_current_render.encoder setFragmentTexture:static_cast<GSTextureMTL*>(sTex)->GetTexture() atIndex:0];
-		[m_current_render.encoder setFragmentBytes:&cb length:sizeof(cb) atIndex:GSMTLBufferIndexUniforms];
-		DrawStretchRect(sRect, dRect, GSVector2(static_cast<float>(ds.x), static_cast<float>(ds.y)));
-	}
+	// The present pass is already open, so a clear still pending on the source can no longer be
+	// committed here. Whoever produced sTex owes us the flush.
+	pxAssertMsg(sTex->GetState() != GSTexture::State::Cleared, "Presented texture still has a pending clear");
+	[m_current_render.encoder setRenderPipelineState:pipe];
+	[m_current_render.encoder setFragmentSamplerState:m_sampler_hw[filter == Biln ? SamplerSelector::Linear().key : SamplerSelector::Point().key] atIndex:0];
+	[m_current_render.encoder setFragmentTexture:static_cast<GSTextureMTL*>(sTex)->GetTexture() atIndex:0];
+	[m_current_render.encoder setFragmentBytes:&cb length:sizeof(cb) atIndex:GSMTLBufferIndexUniforms];
+	DrawStretchRect(sRect, dRect, GSVector2(static_cast<float>(ds.x), static_cast<float>(ds.y)));
 }}
 
 void GSDeviceMTL::DoDrawMultiStretchRects(const MultiStretchRect* rects, u32 num_rects, GSTexture* dTex, ShaderConvertSelector shader)
@@ -2983,6 +2971,12 @@ void GSDeviceMTL::DoRenderHW(GSHWDrawConfig& config)
 	GSTexture* rt_size = rt_bind ? rt_bind : ds_bind;
 	if (config.ps.HasColorROV() && rt_bind) PrepareROVTexture(&rt_bind);
 	if (config.ps.HasDepthROV() && ds_bind) PrepareROVTexture(&ds_bind);
+	// With neither framebuffer fetch nor a barrier, only a new pass lets a draw read what the earlier ones drew
+	if (!m_features.texture_barrier && !m_features.framebuffer_fetch && config.require_one_barrier)
+	{
+		FlushClears(rt_bind);
+		EndRenderPass();
+	}
 	if (!rt_bind && !ds_bind && !stencil)
 		BeginFullROV(@"RenderHWROV", rt_size->GetWidth(), rt_size->GetHeight());
 	else

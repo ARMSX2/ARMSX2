@@ -21,6 +21,8 @@ namespace FullscreenUI
 	void ReloadSvgResources();
 	bool HasActiveWindow();
 	void CheckForConfigChanges(const Pcsx2Config& old_config);
+	/// For a host that leaves the automatic cover download to Big Picture: it has scanned the game list. Any thread.
+	void OnGameListRefreshed();
 	void OnVMStarted();
 	void OnVMDestroyed();
 	void OnVMResumed();
@@ -37,6 +39,10 @@ namespace FullscreenUI
 	void ReturnToPreviousWindow();
 	void ReturnToMainWindow();
 	void SetStandardSelectionFooterText(bool back_instead_of_cancel);
+	/// Asks about the resume state of a disc the host was told to start, over Big Picture's main menu. Loading it or
+	/// booting without it starts the game; backing out asks the host to leave Big Picture. `fast_boot` is for the boot
+	/// without the state. Returns false, and asks nothing, when Big Picture did not start or the game has no such state.
+	bool OpenResumePrompt(const std::string& path, const std::string& serial, u32 crc, std::optional<bool> fast_boot);
 	void LocaleChanged();
 	void GamepadLayoutChanged();
 	void PreferEnglishGameListChanged();

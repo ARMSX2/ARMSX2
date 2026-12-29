@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include <time.h>
+#include <algorithm>
 #include <cmath>
 
 #include "Common.h"
@@ -500,68 +501,62 @@ extern bool EnableFMV;
 
 static bool s_last_fmv_state = false;
 
-static __fi void DoFMVSwitch()
+void UpdateCurrentAspectRatio()
 {
-	bool new_fmv_state = s_last_fmv_state;
-	if (EnableFMV)
-	{
-		DevCon.WriteLn("FMV started");
-		new_fmv_state = true;
-		EnableFMV = false;
-	}
-	else if (FMVstarted)
-	{
-		const int diff = cpuRegs.cycle - eecount_on_last_vdec;
-		if (diff > 60000000)
-		{
-			DevCon.WriteLn("FMV ended");
-			new_fmv_state = false;
-			FMVstarted = false;
-		}
-	}
+	// After their first member the two enums list the same shapes in the same order.
+	static_assert(static_cast<u8>(FMVAspectRatioSwitchType::RAuto4_3_3_2) == static_cast<u8>(AspectRatioType::RAuto4_3_3_2) &&
+				  static_cast<u8>(FMVAspectRatioSwitchType::Custom) == static_cast<u8>(AspectRatioType::Custom) &&
+				  static_cast<u8>(FMVAspectRatioSwitchType::MaxCount) == static_cast<u8>(AspectRatioType::MaxCount));
 
-	if (new_fmv_state == s_last_fmv_state)
+	const FMVAspectRatioSwitchType fmv_ratio = EmuConfig.GS.FMVAspectRatioSwitch;
+	EmuConfig.CurrentAspectRatio = (s_last_fmv_state && fmv_ratio != FMVAspectRatioSwitchType::Off) ?
+									   static_cast<AspectRatioType>(fmv_ratio) :
+									   EmuConfig.GS.AspectRatio;
+}
+
+static void SetFMVState(bool playing)
+{
+	if (playing == s_last_fmv_state)
 		return;
 
-	s_last_fmv_state = new_fmv_state;
+	s_last_fmv_state = playing;
 
-	switch (EmuConfig.GS.FMVAspectRatioSwitch)
-	{
-		case FMVAspectRatioSwitchType::Off:
-			break;
-		case FMVAspectRatioSwitchType::RAuto4_3_3_2:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::RAuto4_3_3_2 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::R4_3:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::R4_3 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::R16_9:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::R16_9 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::R10_7:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::R10_7 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::R21_9:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::R21_9 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::R20_9:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::R20_9 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::R19_5_9:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::R19_5_9 : EmuConfig.GS.AspectRatio;
-			break;
-		case FMVAspectRatioSwitchType::Custom:
-			EmuConfig.CurrentAspectRatio = new_fmv_state ? AspectRatioType::Custom : EmuConfig.GS.AspectRatio;
-			break;
-		default:
-			break;
-	}
+	// With no shape chosen for videos, the current one stays: the player may have picked it with the hotkey.
+	if (EmuConfig.GS.FMVAspectRatioSwitch != FMVAspectRatioSwitchType::Off)
+		UpdateCurrentAspectRatio();
 
-	if (EmuConfig.Gamefixes.SoftwareRendererFMVHack && EmuConfig.GS.UseHardwareRenderer())
+	if (EmuConfig.Gamefixes.SoftwareRendererFMVHack && EmuConfig.GS.UseHardwareRenderer() && MTGS::IsOpen())
 	{
 		DevCon.Warning("FMV Switch");
 		// we don't use the sw toggle here, because it'll change back to auto if set to sw
-		MTGS::SetSoftwareRendering(new_fmv_state, new_fmv_state ? GSInterlaceMode::AdaptiveTFF : EmuConfig.GS.InterlaceMode, false);
+		MTGS::SetSoftwareRendering(playing, playing ? GSInterlaceMode::AdaptiveTFF : EmuConfig.GS.InterlaceMode, false);
+	}
+}
+
+void StopFMV()
+{
+	EnableFMV = false;
+	FMVstarted = false;
+	SetFMVState(false);
+}
+
+static __fi void DoFMVSwitch()
+{
+	if (EnableFMV)
+	{
+		DevCon.WriteLn("FMV started");
+		EnableFMV = false;
+		SetFMVState(true);
+	}
+	else if (FMVstarted)
+	{
+		// A state from before the last picture takes the cycle back behind it. The picture then counts as one of now.
+		eecount_on_last_vdec = std::min(eecount_on_last_vdec, cpuRegs.cycle);
+		if (cpuRegs.cycle - eecount_on_last_vdec > 60000000)
+		{
+			DevCon.WriteLn("FMV ended");
+			StopFMV();
+		}
 	}
 }
 
@@ -1223,6 +1218,36 @@ template u16 rcntRead32<0x01>(u32 mem);
 template bool rcntWrite32<0x00>(u32 mem, mem32_t& value);
 template bool rcntWrite32<0x01>(u32 mem, mem32_t& value);
 
+void rcntRepairLoadedCounters()
+{
+	// Two kinds of state hold a counter baseline that reads as ahead of the clock. Builds from
+	// before 2026-08-09 saved some a full 2^32 cycles in the future, with a count far outside 16
+	// bits. A legacy state's 32-bit baseline of a counter that does not count can be more than
+	// 2^31 cycles old, which widens into the future. The counter would stand still until the
+	// cycle reaches the baseline. Nothing else in the file tells such a state from a good one, so
+	// every load is checked: the baseline moves back to now and the count is folded into 16
+	// bits. The EE's cycle has to be loaded before this, so that it is the state's own clock.
+	for (int i = 0; i < 4; i++)
+	{
+		bool repaired = false;
+		if ((s64)(cpuRegs.cycle - counters[i].startCycle) < 0)
+		{
+			counters[i].startCycle = cpuRegs.cycle & ~((u64)counters[i].rate - 1);
+			repaired = true;
+		}
+		// A state saved later in a poisoned session has a sane baseline but a count
+		// still draining down from the +0xFFFFFFFF blowup. The counters are 16-bit;
+		// anything past one pending overflow's worth is unambiguous corruption.
+		if (counters[i].count > 0x20000)
+		{
+			counters[i].count &= 0xffff;
+			repaired = true;
+		}
+		if (repaired)
+			Console.Warning("rcntRepairLoadedCounters: counter %d had a baseline ahead of the clock or a count out of range; repaired", i);
+	}
+}
+
 bool SaveStateBase::rcntFreeze()
 {
 	Freeze(counters);
@@ -1236,37 +1261,7 @@ bool SaveStateBase::rcntFreeze()
 
 	if (IsLoading())
 	{
-		// DELETEME after 2026-12-01: transitional repair for old poisoned states.
-		// Repair states poisoned by the old u32 rcntSyncCounter blowup (baseline one
-		// full 2^32 epoch in the future, count far outside the 16-bit domain): snap
-		// the baseline back to now and re-fold the count, or the counter stays dead
-		// until cycle crosses the bogus baseline. cpuRegs is thawed before us, so
-		// cpuRegs.cycle is the loaded state's own clock here.
-		//
-		// The trigger (cross-thread ExitExecution warping the EE clock backwards)
-		// was fixed 2026-08-09, so no new state can carry this scar; this block
-		// only heals .p2s files saved by builds older than that. Once those have
-		// aged out (a few months of releases), delete the loop below — the guard
-		// in rcntSyncCounter stays.
-		for (int i = 0; i < 4; i++)
-		{
-			bool repaired = false;
-			if ((s64)(cpuRegs.cycle - counters[i].startCycle) < 0)
-			{
-				counters[i].startCycle = cpuRegs.cycle & ~((u64)counters[i].rate - 1);
-				repaired = true;
-			}
-			// A state saved later in a poisoned session has a sane baseline but a count
-			// still draining down from the +0xFFFFFFFF blowup. The counters are 16-bit;
-			// anything past one pending overflow's worth is unambiguous corruption.
-			if (counters[i].count > 0x20000)
-			{
-				counters[i].count &= 0xffff;
-				repaired = true;
-			}
-			if (repaired)
-				Console.Warning("rcntFreeze: counter %d carried a poisoned baseline/count; repaired", i);
-		}
+		rcntRepairLoadedCounters();
 		cpuRcntSet();
 	}
 

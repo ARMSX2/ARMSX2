@@ -66,6 +66,7 @@ enum class ARMSX2IOSMultitapMode : int
 };
 
 extern std::atomic<u32> s_pendingGamepadRumble[ARMSX2_MAX_IOS_GAMEPADS];
+extern std::atomic<bool> s_gamepadRumbleAsked[ARMSX2_MAX_IOS_GAMEPADS];
 extern std::atomic<u64> s_gamepadRumbleStopDeadlineMs[ARMSX2_MAX_IOS_GAMEPADS];
 extern std::atomic<bool> s_gamepadIsJoyCon[ARMSX2_MAX_IOS_GAMEPADS];
 extern std::atomic<bool> s_gamepadRumbleTestRequested;

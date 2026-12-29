@@ -5,6 +5,9 @@
 
 #include "Config.h"
 #include "GS/GS.h"
+#include "GS/PanelSync.h"
+#include "PerformanceMetrics.h"
+#include "VMManager.h"
 
 #include "common/Console.h"
 #include "common/FileSystem.h"
@@ -35,7 +38,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <optional>
+#include <utility>
 #include <vector>
 #endif
 
@@ -52,7 +57,6 @@ namespace GSLsfg
 		// the settings screen asks why the row is greyed out. Atomic rather than mutex'd because
 		// the UI only needs a recent value, never a synchronised one.
 		std::atomic<bool> s_caps_known{false};
-		std::atomic<bool> s_is_vulkan{false};
 		std::atomic<bool> s_gpu_supported{false};
 
 		// Sticky for the device: a device that failed to initialise once will fail the same way
@@ -80,6 +84,8 @@ namespace GSLsfg
 		/// Set when the swap chain cannot spare an image for generated frames. Distinct from
 		/// "failed": everything initialised, there is simply nowhere to put a generated frame.
 		std::atomic<bool> s_no_headroom{false};
+		/// Generated pictures are left out for now (NoteGpuBehind).
+		std::atomic<bool> s_resting{false};
 		std::atomic<bool> s_no_shaders{false};
 		std::atomic<bool> s_fp16_active{false};
 		/// Frame generation's own GPU time per frame, ms, averaged over a second; 0 when unmeasured.
@@ -99,9 +105,8 @@ namespace GSLsfg
 		std::string LostDeviceFilePath() { return Path::Combine(EmuFolders::Cache, "lsfg_lost_device.txt"); }
 	} // namespace
 
-	void NoteRendererCapability(bool is_vulkan, bool gpu_supported, std::string device_id)
+	void NoteRendererCapability(bool gpu_supported, std::string device_id)
 	{
-		s_is_vulkan.store(is_vulkan, std::memory_order_relaxed);
 		s_gpu_supported.store(gpu_supported, std::memory_order_relaxed);
 		// A new device gets a fresh attempt: the last failure may have been the old driver's.
 		s_init_failed.store(false, std::memory_order_relaxed);
@@ -205,15 +210,17 @@ namespace GSLsfg
 #ifndef ARMSX2_HAS_LSFG
 		return Unavailable::NotCompiledIn;
 #else
-		// Before any renderer has come up there is nothing to ask, so the two hardware gates are
+		// The passes are Vulkan compute, so a game on another renderer has none. With no game running it
+		// is not known which renderer the next one gets.
+		const RenderAPI running = GSGetCurrentRenderAPI();
+		if (running != RenderAPI::None && running != RenderAPI::Vulkan)
+			return Unavailable::NotVulkan;
+
+		// Before any Vulkan device has come up there is nothing to ask, so the GPU gates are
 		// skipped rather than guessed. Reporting GpuUnsupported from a cold start would tell a
 		// perfectly capable device it is not supported, purely because no game had booted yet.
 		if (s_caps_known.load(std::memory_order_acquire))
 		{
-			// Vulkan only: the library shares images as AHardwareBuffers imported into its own
-			// VkDevice, and there is no equivalent path for the GLES backend.
-			if (!s_is_vulkan.load(std::memory_order_relaxed))
-				return Unavailable::NotVulkan;
 			// Adreno 7xx or newer, a 6xx on Turnip, or a Mali on malisx2; GSDeviceVK decides.
 			if (!s_gpu_supported.load(std::memory_order_relaxed))
 				return Unavailable::GpuUnsupported;
@@ -240,24 +247,6 @@ namespace GSLsfg
 	}
 
 	bool IsAvailable() { return GetUnavailableReason() == Unavailable::Available; }
-
-	const char* GetUnavailableReasonString()
-	{
-		switch (GetUnavailableReason())
-		{
-			case Unavailable::Available: return "available";
-			case Unavailable::NotCompiledIn: return "not included in this build";
-			case Unavailable::NotVulkan: return "requires the Vulkan renderer";
-			case Unavailable::GpuUnsupported: return "requires an Adreno 7xx or newer GPU, an Adreno 6xx on Turnip, or a Mali GPU on malisx2";
-			case Unavailable::NoDll: return "no Lossless.dll selected";
-			case Unavailable::DllUnreadable: return "the selected file is not a readable DLL";
-			case Unavailable::InitFailed: return "frame generation failed to start on this device";
-			case Unavailable::DeviceLost: return "frame generation made this GPU fail, so it is off for this GPU and driver";
-			default: return "unavailable";
-		}
-	}
-
-	float GetDisplayFPS() { return s_display_fps.load(std::memory_order_relaxed); }
 
 	std::string GetStatusText()
 	{
@@ -300,6 +289,8 @@ namespace GSLsfg
 			text += " fp16";
 		if (const float gpu_ms = s_gpu_ms.load(std::memory_order_relaxed); gpu_ms > 0.0f)
 			text += fmt::format(" \u00b7 {:.2f} ms", gpu_ms);
+		if (s_resting.load(std::memory_order_relaxed))
+			text += " (GPU busy)";
 		return text;
 	}
 
@@ -324,15 +315,23 @@ namespace GSLsfg
 
 #ifndef ARMSX2_HAS_LSFG
 
-// Play flavour, or a build whose fetch produced no library. The state queries above still work
-// (and always answer NotCompiledIn), so only the parts that would need the library are stubbed.
+// A build without the passes of FrameGen/. The state queries above still work (and always answer
+// NotCompiledIn), so only the parts that would need the passes are stubbed.
 namespace GSLsfg
 {
 	bool Initialize(VKSwapChain*, u32) { return false; }
 	void Shutdown() {}
 	bool IsActive() { return false; }
-	u32 GetMultiplier() { return 1; }
-	bool PresentWithGeneration(VkQueue, VKSwapChain*, VkSemaphore, bool) { return false; }
+	bool IsGenerating() { return false; }
+	void NoteGpuBehind() {}
+	void NoteWait() {}
+	void NotePlainPresent(bool) {}
+	bool PresentWithGeneration(VkQueue, VKSwapChain*, VkSemaphore) { return false; }
+	bool IsPresentHeld() { return false; }
+	bool IsHeldPresentDone(u64) { return true; }
+	void PresentHeld() {}
+	const VkSemaphore* GetHeldSemaphorePtr() { return nullptr; }
+	VkPresentTimeGOOGLE ReplaceHeldPresent() { return {}; }
 	void CaptureGameFrame(VkCommandBuffer, const GameFrame*) {}
 	bool DllHasLsfg4(const std::string&) { return false; }
 	u32 InspectDll(const std::string&) { return 0; }
@@ -345,18 +344,16 @@ namespace GSLsfg
 	namespace
 	{
 		// --- state ----------------------------------------------------------------------------
-		// Frame generation now runs as ordinary compute on the emulator's OWN device (ported from
-		// Eden, PR #4263). The previous implementation drove a separate library on a second
-		// VkDevice and shared images through AHardwareBuffer, which forced a full device idle
-		// twice per frame because Android offers no cross-device semaphore. None of that is here.
+		// Frame generation runs as ordinary compute on the emulator's OWN device (ported from Eden, PR
+		// #4263), so semaphores order its commands against the GS's, and no frame has to idle the device.
 		std::optional<Vulkan::Device> s_device;
 		std::optional<Vulkan::MemoryAllocator> s_allocator;
 		std::optional<Vulkan::FrameGen> s_frame_gen;
 
 		bool s_active = false;
+		bool s_restart = false; ///< the next Initialize starts afresh, whatever has changed
 		u32 s_multiplier = 1;
 		u8 s_flow_scale_percent = 100;
-		bool s_performance_requested = false;
 		bool s_fp16_requested = false;
 		VkExtent2D s_extent = {};
 		/// The size of the capture and generation images: the swap chain's, or a square of its longer
@@ -375,10 +372,8 @@ namespace GSLsfg
 		/// swap chain images cannot actually serve as storage targets. Recording succeeded and
 		/// the fault only appeared when the driver walked the command stream at submit.
 		///
-		/// Neither Eden nor the previous implementation did that. Eden generates into its own
-		/// frame pool and blits; the old AHardwareBuffer path generated into its own images and
-		/// copied. This does the same, which costs one image copy per generated frame — the same
-		/// copy the old path already paid — and in exchange asks nothing unusual of the WSI.
+		/// Eden doesn't do that either: it generates into its own frame pool and blits. This does the
+		/// same, which costs one image copy per generated frame and asks nothing unusual of the WSI.
 		struct GenImage
 		{
 			Vulkan::vk::Image image;
@@ -418,12 +413,8 @@ namespace GSLsfg
 		/// pending, are both illegal — as is signalling a binary semaphore that the previous
 		/// present has not consumed yet.
 		///
-		/// The old AHardwareBuffer implementation had exactly the same single-slot arrangement
-		/// and got away with it, because it called vkQueueWaitIdle twice per frame. Removing
-		/// those idles is the entire point of this port, and it also removed the accidental
-		/// serialisation that made reuse safe. So the synchronisation has to be explicit now:
-		/// one slot per swap chain image, each with its own fence, and a slot is not touched
-		/// until its fence says the GPU is finished with it.
+		/// So there is one slot per swap chain image, each with its own fence, and a slot is not
+		/// touched until its fence says the GPU is finished with it.
 		struct FrameSlot
 		{
 			VkCommandBuffer cmd = VK_NULL_HANDLE;
@@ -435,11 +426,10 @@ namespace GSLsfg
 			/// where Turnip segfaults — after the storage-view theory was disproved by generating
 			/// into our own images and copying, which changed nothing. Acquiring with a fence and
 			/// blocking on it before the submit removes that wait, at the cost of a short CPU
-			/// stall per generated frame. That is still far cheaper than the two full device
-			/// idles per frame the old implementation paid.
+			/// stall per generated frame. Each is made when it is first needed.
 			std::array<VkFence, VideoCore::FrameGen::MAX_GENERATIONS> acquire_fences = {};
 			std::array<VkSemaphore, VideoCore::FrameGen::MAX_GENERATIONS + 1> done_sems = {};
-			bool submitted = false; ///< false until the fence has ever been signalled
+			bool submitted = false; ///< the last submit took the fence, so it can be waited for
 			bool timed = false; ///< its timestamps were written by the last submit, to be read
 			/// This frame's ImGui overlay, copied for drawing onto its generated frames: the GS
 			/// reclaims its own copy when ITS frame is done, which can be before this slot is.
@@ -447,7 +437,8 @@ namespace GSLsfg
 			Vulkan::vk::Buffer overlay_indices;
 			VkDeviceSize overlay_vertex_bytes = 0;
 			VkDeviceSize overlay_index_bytes = 0;
-			/// Descriptor sets for the overlay's textures, when the device does not push them.
+			/// Descriptor sets for the overlay's textures and for DrawTurned, when the device does not push
+			/// them. Reset once the GPU is done with the slot's last frame.
 			VkDescriptorPool overlay_pool = VK_NULL_HANDLE;
 			/// A generated frame on a turned present: the part shown, copied here to be drawn turned
 			/// (DrawTurned), and the quad it is drawn with.
@@ -502,6 +493,34 @@ namespace GSLsfg
 
 		u64 s_frame_index = 0;
 
+		/// The presents of the last submission, in the order they are made. The last one is the real picture's. Those from
+		/// `next` on are held until `fence` says the GPU has finished them all.
+		struct Presents
+		{
+			VkQueue queue = VK_NULL_HANDLE;
+			VKSwapChain* swap_chain = nullptr;
+			VkFence fence = VK_NULL_HANDLE;
+			std::array<VkSemaphore, VideoCore::FrameGen::MAX_GENERATIONS + 1> semaphores = {};
+			std::array<u32, VideoCore::FrameGen::MAX_GENERATIONS + 1> images = {};
+			std::array<u64, VideoCore::FrameGen::MAX_GENERATIONS + 1> times = {};
+			bool timed = false;
+			u32 count = 0;
+			u32 next = 0;
+		};
+		Presents s_presents;
+
+		// When the GPU is behind (NoteGpuBehind). The interpolator needs three pictures in a row before it makes the
+		// next one, so a single generated picture cannot be left out: generation stops for a number of pictures.
+		constexpr u32 BEHIND_WINDOW = 0xFF; ///< the last eight pictures
+		constexpr int BEHIND_LIMIT = 3; ///< this many make it rest; one hitch makes two, as the picture after it comes early
+		constexpr u32 SHORTEST_REST = 30, LONGEST_REST = 960;
+		constexpr u32 KEPT_UP = 240; ///< after this many pictures, the next rest is a short one again
+		bool s_gpu_behind = false; ///< for the picture that is presented next
+		u32 s_behind = 0; ///< one bit for each picture, the last one lowest
+		u32 s_pictures = 0; ///< since it last rested
+		u32 s_rest = 0; ///< how long it last rested
+		u32 s_rest_left = 0;
+
 		// Pacing. Under FIFO the generated frames and the real one go out on consecutive refreshes,
 		// so where the panel refreshes more than twice per game frame (a 30 fps game on a 120 Hz
 		// panel) they showed for one refresh and three. Each present now carries a desired display
@@ -519,7 +538,8 @@ namespace GSLsfg
 		double s_pace_period_ns = 0.0; // smoothed time between real frames; 0 = not paced
 		u64 s_pace_real_ns = 0;        // desired display time given to the previous real frame
 		u32 s_pace_id = 0;             // presentID of the last timed present
-		u64 s_pace_refresh_ns = 0;     // the panel's refresh period
+		u64 s_pace_refresh_ns = 0;     // the panel's refresh period, 0 to read it at the next frame
+		u32 s_pace_display_changes = 0; // PanelSync::display_changes when it was read
 		u64 s_pace_lead_ns = 0;
 		static constexpr u32 kPaceWindow = 120;
 		u64 s_pace_margin[kPaceWindow];    // presentMargin of the window's frames
@@ -601,6 +621,10 @@ namespace GSLsfg
 		bool PaceFrame(VkSwapchainKHR swap_chain, u32 count, u64* times)
 		{
 			const u64 now = MonotonicNs();
+			// The screen went to another rate: its period is read again, and pacing starts anew with it.
+			const u32 display_changes = PanelSync::display_changes.load(std::memory_order_relaxed);
+			if (std::exchange(s_pace_display_changes, display_changes) != display_changes)
+				ResetPacing();
 			if (s_pace_refresh_ns == 0)
 			{
 				VkRefreshCycleDurationGOOGLE refresh = {};
@@ -753,8 +777,6 @@ namespace GSLsfg
 
 			GSDeviceVK* const dev = GSDeviceVK::GetInstance();
 			const bool push = dev->UsesPushDescriptors();
-			if (!push)
-				vkResetDescriptorPool(s_vk_device, slot.overlay_pool, 0);
 
 			float probe_x, probe_y;
 			const bool rotated = dev->OverlayPixelToSwapChain(0.0f, 0.0f, probe_x, probe_y);
@@ -1006,7 +1028,6 @@ namespace GSLsfg
 			DisplayConstantBuffer cb;
 			cb.SetSource(GSVector4(0.0f, 0.0f, 1.0f, 1.0f), GSVector2i(static_cast<int>(part.width), static_cast<int>(part.height)));
 			cb.SetTarget(GSVector4(s_draw_rect[0], s_draw_rect[1], s_draw_rect[2], s_draw_rect[3]), g_gs_device->GetPresentationSize());
-			cb.SetTime(0.0f);
 			vkCmdPushConstants(slot.cmd, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(cb), &cb);
 			if (push)
 			{
@@ -1095,8 +1116,9 @@ namespace GSLsfg
 				return false;
 
 			// One slot per swap chain image: that is the depth at which the presentation engine
-			// can already be holding work, so it is the depth at which reuse becomes safe.
-			const u32 count = swap_chain->GetImageCount();
+			// can already be holding work, so it is the depth at which reuse becomes safe. The passes have
+			// descriptor sets for LSFG_MAX_TARGETS slots: a window that needs four images, and three more at x4.
+			const u32 count = std::min<u32>(swap_chain->GetImageCount(), Vulkan::LSFG_MAX_TARGETS);
 			s_slots.resize(count);
 
 			VkSemaphoreCreateInfo sem_ci = {};
@@ -1113,11 +1135,6 @@ namespace GSLsfg
 				// fence that has never been submitted, which would block forever.
 				if (vkCreateFence(s_vk_device, &fence_ci, nullptr, &slot.fence) != VK_SUCCESS)
 					return false;
-				for (VkFence& f : slot.acquire_fences)
-				{
-					if (vkCreateFence(s_vk_device, &fence_ci, nullptr, &f) != VK_SUCCESS)
-						return false;
-				}
 				for (VkSemaphore& sem : slot.done_sems)
 				{
 					if (vkCreateSemaphore(s_vk_device, &sem_ci, nullptr, &sem) != VK_SUCCESS)
@@ -1231,13 +1248,33 @@ namespace GSLsfg
 	} // namespace
 
 	bool IsActive() { return s_active; }
+	bool IsGenerating() { return s_active && s_rest_left == 0; }
+	void NoteGpuBehind() { s_gpu_behind = true; }
 
-	u32 GetMultiplier() { return s_active ? s_multiplier : 1u; }
+	void NoteWait()
+	{
+		// Zero without a speed limit.
+		const float full_speed = VMManager::GetTargetSpeed() * VMManager::GetFollowedRate() * 100.0f;
+		if (PerformanceMetrics::GetSpeed() < full_speed * 0.97f)
+			NoteGpuBehind();
+	}
+
+	void NotePlainPresent(bool new_picture)
+	{
+		if (!s_active)
+			return;
+		if (new_picture && s_rest_left != 0 && --s_rest_left == 0)
+			s_resting.store(false, std::memory_order_relaxed);
+		NoteFramesDisplayed(1, 0);
+	}
 
 	void Shutdown()
 	{
 		if (!s_active && s_cmd_pool == VK_NULL_HANDLE && !s_frame_gen)
 			return;
+
+		// The window has their images until they are presented, and their semaphores go below.
+		PresentHeld();
 
 		// Everything below is destroyed immediately rather than through PCSX2's deferred path, so
 		// the device has to be idle first. FrameGen's destructor idles as well; this covers our
@@ -1251,8 +1288,8 @@ namespace GSLsfg
 		DestroyResources();
 
 		s_active = false;
+		s_restart = false;
 		s_multiplier = 1;
-		s_performance_requested = false;
 		s_fp16_requested = false;
 		s_fp16_active.store(false, std::memory_order_relaxed);
 		s_flow_scale_percent = 100;
@@ -1262,6 +1299,10 @@ namespace GSLsfg
 		s_vk_device = VK_NULL_HANDLE;
 		s_peak_game = {};
 		s_captured = false;
+		s_presents = {};
+		s_gpu_behind = false;
+		s_behind = s_pictures = s_rest = s_rest_left = 0;
+		s_resting.store(false, std::memory_order_relaxed);
 
 		s_display_fps.store(0.0f, std::memory_order_relaxed);
 		s_fps_window_start = 0;
@@ -1286,10 +1327,9 @@ namespace GSLsfg
 		const VkExtent2D extent = {swap_chain->GetImageWidth(), swap_chain->GetImageHeight()};
 		const VkFormat format = swap_chain->GetTextureFormat();
 
-		if (s_active && extent.width == s_extent.width && extent.height == s_extent.height &&
+		if (s_active && !s_restart && extent.width == s_extent.width && extent.height == s_extent.height &&
 			format == s_format && multiplier == s_multiplier &&
-			GSConfig.LsfgPerformance == s_performance_requested && GSConfig.LsfgFp16 == s_fp16_requested &&
-			flow_scale_percent == s_flow_scale_percent)
+			GSConfig.LsfgFp16 == s_fp16_requested && flow_scale_percent == s_flow_scale_percent)
 		{
 			return true; // idempotent; nothing changed
 		}
@@ -1328,7 +1368,6 @@ namespace GSLsfg
 		s_format = format;
 		s_multiplier = multiplier;
 		s_flow_scale_percent = flow_scale_percent;
-		s_performance_requested = GSConfig.LsfgPerformance;
 		s_fp16_requested = GSConfig.LsfgFp16;
 
 		// ★ ORDER MATTERS, and getting it wrong here is not a compile error.
@@ -1501,8 +1540,89 @@ namespace GSLsfg
 		s_captured = true;
 	}
 
-	bool PresentWithGeneration(
-		VkQueue present_queue, VKSwapChain* swap_chain, VkSemaphore render_finished, bool frame_has_new_content)
+	bool IsPresentHeld() { return s_presents.next != s_presents.count; }
+
+	bool IsHeldPresentDone(u64 wait_ns)
+	{
+		// On a lost device nothing is worth waiting for.
+		if (wait_ns == 0)
+			return vkGetFenceStatus(s_vk_device, s_presents.fence) != VK_NOT_READY;
+		return vkWaitForFences(s_vk_device, 1, &s_presents.fence, VK_TRUE, wait_ns) != VK_TIMEOUT;
+	}
+
+	const VkSemaphore* GetHeldSemaphorePtr() { return &s_presents.semaphores[s_presents.count - 1]; }
+
+	static VkPresentTimeGOOGLE NextPresentTime()
+	{
+		if (!s_presents.timed)
+			return {};
+		return {++s_pace_id, s_presents.times[s_presents.next]};
+	}
+
+	/// The next generated picture, or the real one if it is the last.
+	static void PresentNext()
+	{
+		Presents& p = s_presents;
+		const VkPresentTimeGOOGLE present_time = NextPresentTime();
+		const VkPresentTimesInfoGOOGLE present_times = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, nullptr, 1, &present_time};
+		const VkPresentInfoKHR present = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, p.timed ? &present_times : nullptr, 1,
+			&p.semaphores[p.next], 1, p.swap_chain->GetSwapChainPtr(), &p.images[p.next], nullptr};
+		p.next++;
+		if (IsPresentHeld())
+		{
+			// ★ VK_SUBOPTIMAL_KHR IS A SUCCESS CODE — the frame WAS presented. Treating it as
+			// failure broke nothing visible and made the overlay lie: the generated frame reached
+			// the screen, we stopped counting, and the display rate read exactly the real rate
+			// forever. Suboptimal is routine on Android (rotation, insets, a driver preferring a
+			// different transform), so it fired every frame.
+			//
+			// After a failure the others are presented all the same: that is what takes their images back
+			// and waits for their semaphores.
+			const VkResult res = vkQueuePresentKHR(p.queue, &present);
+			if (res == VK_SUCCESS || res == VK_SUBOPTIMAL_KHR)
+				NoteFramesDisplayed(0, 1);
+			return;
+		}
+
+		// The real frame goes out last, after whatever generated frames made it. If one failed,
+		// the real frame keeps its time: the grid stays even and the slot simply shows longer.
+		const bool presented = GSDeviceVK::GetInstance()->QueuePresent(p.swap_chain, present);
+		NoteFramesDisplayed(1, 0);
+		if (presented)
+			p.swap_chain->AcquireNextImage();
+	}
+
+	void PresentHeld()
+	{
+		while (IsPresentHeld())
+			PresentNext();
+	}
+
+	VkPresentTimeGOOGLE ReplaceHeldPresent()
+	{
+		while (s_presents.next + 1 < s_presents.count)
+			PresentNext();
+		const VkPresentTimeGOOGLE present_time = NextPresentTime();
+		s_presents.next++;
+		return present_time;
+	}
+
+	/// Whether the generated pictures are left out from here on, because the GPU is behind.
+	static bool StartsToRest()
+	{
+		s_behind = (s_behind << 1) | (std::exchange(s_gpu_behind, false) ? 1u : 0u);
+		s_pictures++;
+		if (std::popcount(s_behind & BEHIND_WINDOW) < BEHIND_LIMIT)
+			return false;
+		s_rest = s_rest_left = s_pictures < KEPT_UP ? std::clamp(s_rest * 2, SHORTEST_REST, LONGEST_REST) : SHORTEST_REST;
+		s_behind = s_pictures = 0;
+		s_resting.store(true, std::memory_order_relaxed);
+		// It has not seen the pictures in between when it goes on, so it must not make one from the last it saw.
+		(void)s_frame_gen->WantedGenerations(0);
+		return true;
+	}
+
+	bool PresentWithGeneration(VkQueue present_queue, VKSwapChain* swap_chain, VkSemaphore render_finished)
 	{
 		// Consumed on every call, generating or not, so a copy from a declined frame is never read
 		// as a later frame's.
@@ -1511,12 +1631,8 @@ namespace GSLsfg
 		if (!s_active || !swap_chain || !s_frame_gen)
 			return false;
 
-		// Nothing new to interpolate between. Pause menus, boot screens before the GS has any
-		// output, and the blank frames a fade produces all land here — inventing motion across
-		// them is wrong AND costs a full generation pass per frame to do it.
-		if (!frame_has_new_content)
+		if (StartsToRest())
 		{
-			s_frame_index = 0;
 			NoteFramesDisplayed(1, 0);
 			return false;
 		}
@@ -1558,7 +1674,8 @@ namespace GSLsfg
 				return false;
 			}
 		}
-		vkResetFences(s_vk_device, 1, &slot.fence);
+		if (slot.overlay_pool != VK_NULL_HANDLE)
+			vkResetDescriptorPool(s_vk_device, slot.overlay_pool, 0);
 		if (slot.timed)
 		{
 			u64 ticks[2] = {};
@@ -1657,6 +1774,14 @@ namespace GSLsfg
 		size_t acquired = 0;
 		for (size_t i = 0; i < generations && i < acquire_budget && i < VideoCore::FrameGen::MAX_GENERATIONS; i++)
 		{
+			VkFence& image_ready = slot.acquire_fences[i];
+			const VkFenceCreateInfo fence_ci = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, nullptr, 0};
+			if (image_ready == VK_NULL_HANDLE && vkCreateFence(s_vk_device, &fence_ci, nullptr, &image_ready) != VK_SUCCESS)
+			{
+				image_ready = VK_NULL_HANDLE;
+				break;
+			}
+
 			// ★ Bounded, but NOT zero. A zero timeout looks right — an interpolated frame is a
 			// bonus, so why stall for one — and it silently disables the entire feature: under
 			// FIFO the presentation engine hands an image back at a vblank, so at steady state
@@ -1666,7 +1791,7 @@ namespace GSLsfg
 			// waiting for the second slot.
 			u32 image_index = 0;
 			const VkResult acq = vkAcquireNextImageKHR(s_vk_device, swap_chain->GetSwapChain(),
-				kGeneratedAcquireTimeoutNs, VK_NULL_HANDLE, slot.acquire_fences[i], &image_index);
+				kGeneratedAcquireTimeoutNs, VK_NULL_HANDLE, image_ready, &image_index);
 			if (acq != VK_SUCCESS && acq != VK_SUBOPTIMAL_KHR)
 				break; // nothing free, out of date, or lost — still present the real frame
 			if (image_index >= swap_chain->GetImageCount())
@@ -1674,14 +1799,19 @@ namespace GSLsfg
 
 			// Block until the image is genuinely ours before recording anything that touches it.
 			// This is what the semaphore wait in the submit used to do.
-			if (vkWaitForFences(s_vk_device, 1, &slot.acquire_fences[i], VK_TRUE,
-					kGeneratedAcquireTimeoutNs) != VK_SUCCESS)
+			if (vkWaitForFences(s_vk_device, 1, &image_ready, VK_TRUE, kGeneratedAcquireTimeoutNs) != VK_SUCCESS)
+			{
+				// The image is given up. It may still signal this fence, so the next one gets a new fence.
+				vkDestroyFence(s_vk_device, image_ready, nullptr);
+				image_ready = VK_NULL_HANDLE;
+				GSDeviceVK::GetInstance()->RequestSwapChainRebuild();
 				break;
-			vkResetFences(s_vk_device, 1, &slot.acquire_fences[i]);
+			}
+			vkResetFences(s_vk_device, 1, &image_ready);
 
-			GenImage& gen = s_gen_images[(s_frame_index % s_slots.size()) * per_frame_images + i];
+			GenImage& gen = s_gen_images[slot_index * per_frame_images + i];
 			// Generate into OUR image, not the swap chain's — see the note on s_gen_images.
-			s_frame_gen->GenerateInto(*s_device, cmdbuf, *gen.image, gen.view, i);
+			s_frame_gen->GenerateInto(*s_device, cmdbuf, *gen.image, gen.view, i, slot_index);
 			// The pass leaves our image in GENERAL. Copy it into the acquired swap chain image,
 			// then hand that back to the presentation engine.
 			VkImage dst = swap_chain->GetImage(image_index);
@@ -1829,8 +1959,17 @@ namespace GSLsfg
 
 		if (s_query_pool != VK_NULL_HANDLE)
 			vkCmdWriteTimestamp(slot.cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, s_query_pool, slot_index * 2 + 1);
-		if (vkEndCommandBuffer(slot.cmd) != VK_SUCCESS)
+
+		// For when the commands above do not run. The passes count on theirs having run, so they are made again,
+		// and the images go back to the window with their swap chain. Both happen at the next present.
+		const auto commands_lost = [acquired] {
+			s_restart = true;
+			if (acquired != 0)
+				GSDeviceVK::GetInstance()->RequestSwapChainRebuild();
 			return false;
+		};
+		if (vkEndCommandBuffer(slot.cmd) != VK_SUCCESS)
+			return commands_lost();
 
 		// 3. ONE submit. It waits on the caller's render-finished semaphore plus every acquire,
 		//    and signals one semaphore per present that follows — see the note by s_cmd_pool for
@@ -1852,10 +1991,17 @@ namespace GSLsfg
 		submit.signalSemaphoreCount = signal_count;
 		submit.pSignalSemaphores = slot.done_sems.data();
 
-		// The fence is what lets this slot be reused safely N frames from now.
-		if (vkQueueSubmit(GSDeviceVK::GetInstance()->GetGraphicsQueue(), 1, &submit, slot.fence) != VK_SUCCESS)
+		// The fence is what lets this slot be reused safely N frames from now. It is reset only here: a frame
+		// that gave up before this leaves the slot as it was.
+		vkResetFences(s_vk_device, 1, &slot.fence);
+		const VkResult submitted = vkQueueSubmit(GSDeviceVK::GetInstance()->GetGraphicsQueue(), 1, &submit, slot.fence);
+		slot.submitted = submitted == VK_SUCCESS;
+		// Nothing to mend on a lost device. GSRenderer opens another one, and it blames frame generation for the
+		// loss (NoteDeviceLost) only if that is still active.
+		if (submitted == VK_ERROR_DEVICE_LOST)
 			return false;
-		slot.submitted = true;
+		if (!slot.submitted)
+			return commands_lost();
 		slot.timed = s_query_pool != VK_NULL_HANDLE;
 
 		s_frame_index++;
@@ -1863,41 +2009,19 @@ namespace GSLsfg
 		// 4. Generated frames first — they sit between the previous real frame and this one, so
 		//    they display first. Presents issued on one queue are processed in call order, which
 		//    is what puts them on screen in that order without a semaphore between them.
-		u64 times[VideoCore::FrameGen::MAX_GENERATIONS + 1] = {};
-		const bool paced = GSDeviceVK::GetInstance()->GetOptionalExtensions().vk_google_display_timing &&
+		Presents& p = s_presents;
+		p.queue = present_queue;
+		p.swap_chain = swap_chain;
+		p.fence = slot.fence;
+		p.semaphores = slot.done_sems;
+		std::copy_n(acquired_index, acquired, p.images.begin());
+		p.images[acquired] = real_index;
+		p.count = signal_count;
+		p.next = 0;
+		p.timed = GSDeviceVK::GetInstance()->GetOptionalExtensions().vk_google_display_timing &&
 			vkGetRefreshCycleDurationGOOGLE && vkGetPastPresentationTimingGOOGLE &&
-			PaceFrame(swap_chain->GetSwapChain(), static_cast<u32>(acquired) + 1u, times);
-		VkPresentTimeGOOGLE present_time = {};
-		const VkPresentTimesInfoGOOGLE present_times = {VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, nullptr, 1, &present_time};
-		const void* present_next = paced ? &present_times : nullptr;
-
-		u32 presented_generated = 0;
-		for (size_t i = 0; i < acquired; i++)
-		{
-			present_time.presentID = ++s_pace_id;
-			present_time.desiredPresentTime = times[i];
-			const VkPresentInfoKHR present = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, present_next, 1, &slot.done_sems[i], 1,
-				swap_chain->GetSwapChainPtr(), &acquired_index[i], nullptr};
-			// ★ VK_SUBOPTIMAL_KHR IS A SUCCESS CODE — the frame WAS presented. Treating it as
-			// failure broke nothing visible and made the overlay lie: the generated frame reached
-			// the screen, we stopped counting, and the display rate read exactly the real rate
-			// forever. Suboptimal is routine on Android (rotation, insets, a driver preferring a
-			// different transform), so it fired every frame.
-			const VkResult pres = vkQueuePresentKHR(present_queue, &present);
-			if (pres != VK_SUCCESS && pres != VK_SUBOPTIMAL_KHR)
-				break;
-			presented_generated++;
-		}
-
-		// 5. The real frame goes out last, after whatever generated frames made it. If one failed,
-		//    the real frame keeps its time: the grid stays even and the slot simply shows longer.
-		present_time.presentID = ++s_pace_id;
-		present_time.desiredPresentTime = times[acquired];
-		const VkPresentInfoKHR present = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, present_next, 1,
-			&slot.done_sems[acquired], 1, swap_chain->GetSwapChainPtr(), &real_index, nullptr};
-		swap_chain->ResetImageAcquireResult();
-		vkQueuePresentKHR(present_queue, &present);
-		NoteFramesDisplayed(1, presented_generated);
+			PaceFrame(swap_chain->GetSwapChain(), signal_count, p.times.data());
+		PresentNext();
 		return true;
 	}
 } // namespace GSLsfg

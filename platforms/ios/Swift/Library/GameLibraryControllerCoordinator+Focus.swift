@@ -20,7 +20,7 @@ extension GameLibraryControllerCoordinator {
                   usesLandscapeGameCardScale,
                   controllerInput?.hasConnectedController == true,
                   controllerLibraryNavigationAllowed,
-                  !library.games.isEmpty else { return }
+                  !library.arrangement.items.isEmpty else { return }
 
             landscapeControllerAutofocusPending = false
             controllerInput?.setNavigationZone(.library)
@@ -33,7 +33,7 @@ extension GameLibraryControllerCoordinator {
     func handleControllerLibraryEntry(preferLast: Bool) {
         guard controllerLibraryNavigationAllowed else { return }
         controllerFocusReleased = false
-        if library.games.isEmpty && displayedRunningGameName == nil {
+        if library.arrangement.items.isEmpty && !showsNowRunning {
             // Treat the empty-state import action as the library's one card.
             // This keeps it focusable after entering from either toolbar.
             controllerNavigationActive = true
@@ -42,8 +42,8 @@ extension GameLibraryControllerCoordinator {
         }
         if focusRunningControllerGameIfAvailable() { return }
         if restoreRememberedControllerContentFocus() { return }
-        if library.games.contains(where: library.isRunning)
-            || (displayedRunningGameName != nil && !preferLast) {
+        if runningItem != nil
+            || (showsNowRunning && !preferLast) {
             _ = selectInitialControllerGame(preferLast: false)
             return
         }
@@ -64,7 +64,7 @@ extension GameLibraryControllerCoordinator {
             && session.runningGameName != nil && !nowRunningRemovalAnimationActive
                 ? [rememberedContent, rememberedCard] : [rememberedCard, rememberedContent]
         guard let key = candidates.compactMap({ $0 }).first(where: { candidate in
-            !candidate.hasPrefix("game:") || library.games.contains(where: { game in
+            !candidate.hasPrefix("game:") || library.arrangement.items.contains(where: { game in
                 game.id == String(candidate.dropFirst("game:".count))
             })
         }) else { return false }
@@ -81,7 +81,7 @@ extension GameLibraryControllerCoordinator {
         }
         if key.hasPrefix("game:") {
             let gameID = String(key.dropFirst("game:".count))
-            guard library.games.contains(where: { $0.id == gameID }) else {
+            guard library.arrangement.items.contains(where: { $0.id == gameID }) else {
                 return false
             }
             controllerNavigationActive = true
@@ -91,7 +91,7 @@ extension GameLibraryControllerCoordinator {
             return true
         }
         if key.hasPrefix("now-running:"),
-           displayedRunningGameName != nil,
+           showsNowRunning,
            let rawValue = Int(key.dropFirst("now-running:".count)),
            let action = GameLibraryNowRunningControllerAction(
                rawValue: rawValue
@@ -118,7 +118,7 @@ extension GameLibraryControllerCoordinator {
         guard runningGameControllerFocusPending,
               controllerInput?.hasConnectedController == true,
               controllerLibraryNavigationAllowed,
-              let runningGame = library.games.first(where: library.isRunning) else {
+              let runningGame = runningItem else {
             return false
         }
 
@@ -133,7 +133,7 @@ extension GameLibraryControllerCoordinator {
         controllerSelectedGameID = runningGame.id
         if usesLandscapeCoverFlow,
            let selectedIndex = controllerFocusState.index(for: runningGame.id)
-                ?? library.games.firstIndex(where: { $0.id == runningGame.id }) {
+                ?? library.arrangement.items.firstIndex(where: { $0.id == runningGame.id }) {
             preheatLandscapeCovers(around: selectedIndex, direction: 0)
         }
         controllerFocusState.requestSelectionScroll()
@@ -141,38 +141,44 @@ extension GameLibraryControllerCoordinator {
         return true
     }
 
-    var controllerSelectedGame: ISOEntry? {
+    private var runningItem: LibraryItem? {
+        library.arrangement.items.first { $0.game.map(library.isRunning) == true }
+    }
+
+    var controllerSelectedGame: ISOEntry? { controllerSelectedItem?.game }
+
+    var controllerSelectedItem: LibraryItem? {
         guard let controllerSelectedGameID else { return nil }
         if let index = controllerFocusState.index(for: controllerSelectedGameID),
-           library.games.indices.contains(index),
-           library.games[index].id == controllerSelectedGameID {
-            return library.games[index]
+           library.arrangement.items.indices.contains(index),
+           library.arrangement.items[index].id == controllerSelectedGameID {
+            return library.arrangement.items[index]
         }
-        return library.games.first(where: { $0.id == controllerSelectedGameID })
+        return library.arrangement.items.first(where: { $0.id == controllerSelectedGameID })
     }
 
     @discardableResult
     func selectInitialControllerGame(preferLast: Bool) -> Bool {
-        let runningGame = library.games.first(where: library.isRunning)
+        let runningGame = runningItem
         if runningGame == nil,
            !preferLast,
-           displayedRunningGameName != nil {
+           showsNowRunning {
             focusNowRunning(.resume)
             return true
         }
-        let game: ISOEntry?
+        let game: LibraryItem?
         if let runningGame {
             game = runningGame
         } else if preferLast {
             // Keep a live selection when re-entering from another focus region.
             // With none, even on a fresh launch, begin at the first visible game
             // instead of inventing a last-card selection from the entry direction.
-            game = controllerSelectedGame ?? library.games.first
+            game = controllerSelectedItem ?? library.arrangement.items.first
         } else {
-            game = library.games.first
+            game = library.arrangement.items.first
         }
         guard let game else {
-            if displayedRunningGameName != nil {
+            if showsNowRunning {
                 focusNowRunning(.resume)
                 return true
             }
@@ -184,7 +190,7 @@ extension GameLibraryControllerCoordinator {
         controllerSelectedGameID = game.id
         if usesLandscapeCoverFlow,
            let selectedIndex = controllerFocusState.index(for: game.id)
-                ?? library.games.firstIndex(where: { $0.id == game.id }) {
+                ?? library.arrangement.items.firstIndex(where: { $0.id == game.id }) {
             preheatLandscapeCovers(around: selectedIndex, direction: 0)
         }
         if alreadySelected {
@@ -204,7 +210,7 @@ extension GameLibraryControllerCoordinator {
         direction: Int
     ) {
         guard usesLandscapeCoverFlow,
-              library.games.indices.contains(selectedIndex) else { return }
+              library.arrangement.items.indices.contains(selectedIndex) else { return }
 
         let step = direction == 0 ? 1 : (direction < 0 ? -1 : 1)
         let candidateIndices: [Int]
@@ -218,10 +224,10 @@ extension GameLibraryControllerCoordinator {
             ]
         }
         let items = candidateIndices
-            .filter { library.games.indices.contains($0) }
+            .filter { library.arrangement.items.indices.contains($0) }
             .compactMap { index -> CoverThumbnailPreheatItem? in
-                let game = library.games[index]
-                guard let coverURL = game.coverURL else { return nil }
+                guard let game = library.arrangement.items[index].game,
+                      let coverURL = game.coverURL else { return nil }
                 return CoverThumbnailPreheatItem(
                     url: coverURL,
                     signature: game.coverSignature
@@ -257,7 +263,7 @@ extension GameLibraryControllerCoordinator {
            canFocusNowRunning {
             return moveFromNowRunning(action, direction: direction)
         }
-        guard !library.games.isEmpty else {
+        guard !library.arrangement.items.isEmpty else {
             controllerSelectedGameID = nil
             controllerNavigationActive = false
             return false
@@ -270,10 +276,10 @@ extension GameLibraryControllerCoordinator {
         }
         let cachedIndex = controllerFocusState.index(for: currentID)
         guard let currentIndex = cachedIndex.flatMap({ index in
-            library.games.indices.contains(index) && library.games[index].id == currentID
+            library.arrangement.items.indices.contains(index) && library.arrangement.items[index].id == currentID
                 ? index
                 : nil
-        }) ?? library.games.firstIndex(where: { $0.id == currentID }) else {
+        }) ?? library.arrangement.items.firstIndex(where: { $0.id == currentID }) else {
             return selectInitialControllerGame(
                 preferLast: direction == .up || direction == .left
             )
@@ -282,7 +288,7 @@ extension GameLibraryControllerCoordinator {
         let usesCoverFlow = usesLandscapeCoverFlow
         let nextIndex: Int
 
-        if appearance.libraryLayout != "grid" {
+        if appearance.libraryLayout != "grid" && !usesTwoColumnList {
             switch direction.verticalComponent {
             case .up:
                 if currentIndex == 0, canFocusNowRunning {
@@ -291,7 +297,7 @@ extension GameLibraryControllerCoordinator {
                 }
                 nextIndex = max(0, currentIndex - 1)
             case .down:
-                nextIndex = min(library.games.count - 1, currentIndex + 1)
+                nextIndex = min(library.arrangement.items.count - 1, currentIndex + 1)
             default:
                 return false
             }
@@ -304,19 +310,14 @@ extension GameLibraryControllerCoordinator {
                 }
                 nextIndex = max(0, currentIndex - 1)
             case .right:
-                nextIndex = min(library.games.count - 1, currentIndex + 1)
+                nextIndex = min(library.arrangement.items.count - 1, currentIndex + 1)
             default:
                 return false
             }
         } else {
-            let columnCount = GameLibraryGridLayout.gameGridColumnCount(
-                for: libraryContainerSize.width,
-                cardScale: resolvedGameCardScale,
-                widthScale: resolvedGameCardWidthScale,
-                gapScale: resolvedGameCardGapScale
-            )
+            let columnCount = gridColumnCount
             let rowStart = (currentIndex / columnCount) * columnCount
-            let rowEnd = min(library.games.count - 1, rowStart + columnCount - 1)
+            let rowEnd = min(library.arrangement.items.count - 1, rowStart + columnCount - 1)
             switch direction {
             case .left:
                 nextIndex = max(rowStart, currentIndex - 1)
@@ -334,7 +335,7 @@ extension GameLibraryControllerCoordinator {
                 nextIndex = targetIndex
             case .down:
                 let targetIndex = currentIndex + columnCount
-                guard library.games.indices.contains(targetIndex) else { return false }
+                guard library.arrangement.items.indices.contains(targetIndex) else { return false }
                 nextIndex = targetIndex
             case .upLeft, .upRight, .downLeft, .downRight:
                 let currentRow = currentIndex / columnCount
@@ -354,9 +355,9 @@ extension GameLibraryControllerCoordinator {
                     return false
                 }
                 let targetRowStart = targetRow * columnCount
-                guard targetRowStart < library.games.count else { return false }
+                guard targetRowStart < library.arrangement.items.count else { return false }
                 let targetRowEnd = min(
-                    library.games.count - 1,
+                    library.arrangement.items.count - 1,
                     targetRowStart + columnCount - 1
                 )
                 let targetColumn = currentColumn + columnDelta
@@ -380,20 +381,15 @@ extension GameLibraryControllerCoordinator {
             )
         }
         let staysInGridRow: Bool
-        if !usesCoverFlow, appearance.libraryLayout == "grid" {
-            let columnCount = GameLibraryGridLayout.gameGridColumnCount(
-                for: libraryContainerSize.width,
-                cardScale: resolvedGameCardScale,
-                widthScale: resolvedGameCardWidthScale,
-                gapScale: resolvedGameCardGapScale
-            )
+        if !usesCoverFlow, appearance.libraryLayout == "grid" || usesTwoColumnList {
+            let columnCount = gridColumnCount
             staysInGridRow = currentIndex / columnCount
                 == nextIndex / columnCount
         } else {
             staysInGridRow = false
         }
         if reduceMotion && staysInGridRow {
-            let gameID = library.games[nextIndex].id
+            let gameID = library.arrangement.items[nextIndex].id
             controllerFocusState.selectWithoutScrolling(gameID)
             controllerInput?.rememberNavigationFocusKey(
                 "game:\(gameID)",
@@ -405,7 +401,7 @@ extension GameLibraryControllerCoordinator {
             )
             updateGameCoverThemePreview(for: gameID)
         } else {
-            controllerSelectedGameID = library.games[nextIndex].id
+            controllerSelectedGameID = library.arrangement.items[nextIndex].id
         }
         return true
     }
@@ -415,7 +411,7 @@ extension GameLibraryControllerCoordinator {
         direction: MenuControllerCommand
     ) -> Bool {
         // List mode renders Resume and Stop as separate vertical rows.
-        if appearance.libraryLayout != "grid" {
+        if appearance.libraryLayout != "grid" && !usesTwoColumnList {
             if action == .resume, direction.verticalComponent == .down {
                 focusNowRunning(.stop)
                 return true
@@ -456,7 +452,7 @@ extension GameLibraryControllerCoordinator {
 
     @discardableResult
     private func focusFirstGame() -> Bool {
-        guard let first = library.games.first else { return false }
+        guard let first = library.arrangement.items.first else { return false }
         controllerNowRunningFocusState.selectedAction = nil
         controllerNavigationActive = true
         controllerSelectedGameID = first.id
@@ -477,7 +473,7 @@ extension GameLibraryControllerCoordinator {
             "now-running:\(action.rawValue)",
             forScope: gameLibraryControllerMemoryScope
         )
-        if let runningGame = library.games.first(where: library.isRunning) {
+        if let runningGame = runningItem {
             updateGameCoverThemePreview(
                 for: runningGame.id,
                 includesNonFavoriteGame: true,
@@ -525,7 +521,7 @@ extension GameLibraryControllerCoordinator {
             action: action,
             controllerInput: controllerInput,
             menuTabIsActive: menuTabIsActive,
-            isCovered: nonContextControllerNavigationPresentationActive || gameLibraryViewOptionsPresented,
+            isCovered: nonContextControllerNavigationPresentationActive || library.arrangement.showsViewOptions,
             baseHorizontalPadding: baseHorizontalPadding,
             minimumWidth: minimumWidth
         )
@@ -547,7 +543,7 @@ extension GameLibraryControllerCoordinator {
     func controllerRightStickReachedTop() {
         guard controllerLibraryNavigationAllowed,
               controllerInput?.navigationZone == .library,
-              let firstGame = library.games.first else { return }
+              let firstGame = library.arrangement.items.first else { return }
         controllerFocusReleased = false
         controllerNavigationActive = true
         controllerNowRunningFocusState.selectedAction = nil
@@ -562,7 +558,7 @@ extension GameLibraryControllerCoordinator {
     func controllerRightStickReachedFirstCoverFlowGame() {
         guard controllerLibraryNavigationAllowed,
               controllerInput?.navigationZone == .library,
-              let firstGame = library.games.first else { return }
+              let firstGame = library.arrangement.items.first else { return }
         controllerFocusReleased = false
         controllerNavigationActive = true
         controllerNowRunningFocusState.selectedAction = nil

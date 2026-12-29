@@ -31,6 +31,9 @@ final class BIOSLibraryState {
     private(set) var entries: [BIOSLibraryEntry] = []
     private(set) var defaultBIOS = ""
     private(set) var hasLoaded = false
+    /// Set by the start card in an empty library: opens the BIOS tab and its file picker.
+    var wantsImport = false
+    var hasBootableBIOS: Bool { entries.contains(where: \.valid) }
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var needsRefresh = true
     @ObservationIgnored private var refreshCompletions:
@@ -67,7 +70,7 @@ final class BIOSLibraryState {
             defaultBIOS = loadedDefault
             hasLoaded = true
             refreshTask = nil
-            if defaultBIOS.isEmpty,
+            if !loadedEntries.contains(where: { $0.valid && $0.fileName == loadedDefault }),
                let firstValid = loadedEntries.first(where: \.valid) {
                 select(firstValid)
             }
@@ -85,5 +88,16 @@ final class BIOSLibraryState {
         guard entry.valid else { return }
         ARMSX2Bridge.setDefaultBIOS(entry.fileName)
         defaultBIOS = entry.fileName
+    }
+
+    func delete(_ entry: BIOSLibraryEntry) throws {
+        try FileManager.default.removeItem(atPath: entry.filePath)
+        entries.removeAll { $0.id == entry.id }
+        // Without a default, the refresh picks the first BIOS that boots.
+        if defaultBIOS == entry.fileName {
+            ARMSX2Bridge.setDefaultBIOS("")
+            defaultBIOS = ""
+        }
+        refresh()
     }
 }

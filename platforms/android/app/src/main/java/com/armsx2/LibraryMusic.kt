@@ -144,15 +144,7 @@ object LibraryMusic {
      *  into app-private storage and restarts playback so the change is heard immediately.
      *  Returns true on success. */
     fun setCustomTrack(context: Context, uri: android.net.Uri, displayName: String): Boolean {
-        val ok = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { ins ->
-                customFile(context).outputStream().use { ins.copyTo(it) }
-            } != null
-        }.getOrDefault(false)
-        if (!ok || customFile(context).length() == 0L) {
-            customFile(context).delete()
-            return false
-        }
+        if (!importSound(customFile(context)) { context.contentResolver.openInputStream(uri) }) return false
         customName.value = displayName
         MainActivityRuntime.prefs.edit { putString(CustomNameKey, displayName) }
         restart(context)

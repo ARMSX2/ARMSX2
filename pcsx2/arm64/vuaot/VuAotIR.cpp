@@ -452,7 +452,7 @@ namespace vuaot::ir
 					// microVU's doSafeSub: SUB/SUBA with Ft == Fs writes +0.
 					const bool safeSub = u.form == FtForm::Reg && u.kind == FmacKind::Sub && u.ft == u.fs &&
 										 (u.op == UOp::SUB || u.op == UOp::SUBA);
-					result = Emit(Op::Fmac, Type::Vec, std::move(a), sub, u.mask, safeSub ? 1 : 0);
+					result = Emit(Op::Fmac, Type::Vec, std::move(a), sub, u.mask, (safeSub ? 1 : 0) | (o.uOp.packedAdd ? 2 : 0));
 					f_.insts[result].lane = u.bc;
 					if (u.isAcc)
 					{
@@ -474,11 +474,13 @@ namespace vuaot::ir
 					{
 						if (!MaskLane(u.mask, l))
 							continue;
-						// lane w multiplies Fs.w by a hard +0: no Ft read
+						// lane w multiplies Fs.w by I
 						const int sl = (l == 3) ? 3 : (l + 1) % 3;
 						fs[sl] = ReadVF(u.fs, sl);
 						if (l != 3)
 							ft[(l + 2) % 3] = ReadVF(u.ft, (l + 2) % 3);
+						else
+							ft[3] = Rd(var::I);
 					}
 					ArgVec a = fs;
 					a.insert(a.end(), ft.begin(), ft.end());

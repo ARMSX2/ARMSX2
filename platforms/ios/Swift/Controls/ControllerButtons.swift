@@ -45,18 +45,21 @@ struct PSBtn: View {
     var visibleScaleY: CGFloat = 1.0
     var hitScaleX: CGFloat = 1.0
     var hitScaleY: CGFloat = 1.0
-    @State private var on = false
+    var holds = false
+    @State private var touched = false
     @Environment(\.padOpacity) private var padOpacity
     @Environment(\.padSkin) private var padSkin
     @Environment(\.padSkinDescriptor) private var padSkinDescriptor
     @Environment(\.padUsesFullSkin) private var padUsesFullSkin
 
+    private var on: Bool { holds ? EmulatorBridge.shared.heldButtons.contains(btn) : touched }
+
     private var accessibilityName: String {
         switch btn {
-        case .triangle: return "Triangle"
-        case .cross: return "Cross"
-        case .square: return "Square"
-        case .circle: return "Circle"
+        case .triangle: return SettingsStore.shared.localized("Triangle")
+        case .cross: return SettingsStore.shared.localized("Cross")
+        case .square: return SettingsStore.shared.localized("Square")
+        case .circle: return SettingsStore.shared.localized("Circle")
         default: return sym
         }
     }
@@ -95,9 +98,9 @@ struct PSBtn: View {
                 .contentShape(Rectangle())
                 .opacity(padUsesFullSkin ? 1.0 : padOpacity)
                 .animation(.easeOut(duration: 0.06), value: on)
-                .simultaneousGesture(DragGesture(minimumDistance: 0)
+                .modifier(PadDrag(drag: DragGesture(minimumDistance: 0)
                     .onChanged { _ in updatePressed(true) }
-                    .onEnded { _ in updatePressed(false) })
+                    .onEnded { _ in updatePressed(false) }) { updatePressed(false) })
             }
         }
         .onDisappear {
@@ -105,7 +108,7 @@ struct PSBtn: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityName)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(holds && on ? [.isButton, .isSelected] : .isButton)
     }
 
     private var centeredButtonFace: some View {
@@ -149,12 +152,12 @@ struct PSBtn: View {
     }
 
     private func updatePressed(_ pressed: Bool) {
-        guard on != pressed else {
+        guard touched != pressed else {
             return
         }
 
-        on = pressed
-        EmulatorBridge.shared.setPadButton(btn, pressed: pressed)
+        touched = pressed
+        EmulatorBridge.shared.touchPadButton(btn, down: pressed, holds: holds)
         if pressed && SettingsStore.shared.controller.hapticFeedback {
             GameEventHaptics.shared.medium.impactOccurred()
         }
@@ -244,20 +247,23 @@ struct PadBtn: View {
     var visibleScaleY: CGFloat = 1.0
     var hitScaleX: CGFloat = 1.0
     var hitScaleY: CGFloat = 1.0
-    @State private var on = false
+    var holds = false
+    @State private var touched = false
     @Environment(\.padOpacity) private var padOpacity
     @Environment(\.padUsesFullSkin) private var padUsesFullSkin
 
+    private var on: Bool { holds ? EmulatorBridge.shared.heldButtons.contains(btn) : touched }
+
     private var accessibilityName: String {
         switch btn {
-        case .up: return "D-pad up"
-        case .down: return "D-pad down"
-        case .left: return "D-pad left"
-        case .right: return "D-pad right"
-        case .triangle: return "Triangle"
-        case .cross: return "Cross"
-        case .square: return "Square"
-        case .circle: return "Circle"
+        case .up: return SettingsStore.shared.localized("D-Pad Up")
+        case .down: return SettingsStore.shared.localized("D-Pad Down")
+        case .left: return SettingsStore.shared.localized("D-Pad Left")
+        case .right: return SettingsStore.shared.localized("D-Pad Right")
+        case .triangle: return SettingsStore.shared.localized("Triangle")
+        case .cross: return SettingsStore.shared.localized("Cross")
+        case .square: return SettingsStore.shared.localized("Square")
+        case .circle: return SettingsStore.shared.localized("Circle")
         case .L1: return "L1"
         case .R1: return "R1"
         case .L2: return "L2"
@@ -266,7 +272,7 @@ struct PadBtn: View {
         case .select: return "Select"
         case .L3: return "L3"
         case .R3: return "R3"
-        case .pressure: return "Pressure Modifier"
+        case .pressure: return SettingsStore.shared.localized("Pressure Modifier")
         @unknown default: return label
         }
     }
@@ -301,9 +307,9 @@ struct PadBtn: View {
                 .contentShape(Rectangle())
                 .opacity(padUsesFullSkin ? 1.0 : padOpacity)
                 .animation(.easeOut(duration: 0.06), value: on)
-                .simultaneousGesture(DragGesture(minimumDistance: 0)
+                .modifier(PadDrag(drag: DragGesture(minimumDistance: 0)
                     .onChanged { _ in updatePressed(true) }
-                    .onEnded { _ in updatePressed(false) })
+                    .onEnded { _ in updatePressed(false) }) { updatePressed(false) })
             }
         }
         .onDisappear {
@@ -311,16 +317,16 @@ struct PadBtn: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityName)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(holds && on ? [.isButton, .isSelected] : .isButton)
     }
 
     private func updatePressed(_ pressed: Bool) {
-        guard on != pressed else {
+        guard touched != pressed else {
             return
         }
 
-        on = pressed
-        EmulatorBridge.shared.setPadButton(btn, pressed: pressed)
+        touched = pressed
+        EmulatorBridge.shared.touchPadButton(btn, down: pressed, holds: holds)
         if pressed && SettingsStore.shared.controller.hapticFeedback {
             GameEventHaptics.shared.medium.impactOccurred()
         }
@@ -357,6 +363,7 @@ struct StickView: View {
     }
 
     @State private var off: CGSize = .zero
+    @State private var start: CGPoint?
     @State private var isDragging = false
     @Environment(\.padOpacity) private var padOpacity
     @Environment(\.padSkin) private var padSkin
@@ -433,41 +440,50 @@ struct StickView: View {
         }
         .frame(width: effectiveCapture, height: effectiveCapture)
         .contentShape(Circle())
+        // Not a DragGesture, which a second finger or a system gesture cancels without an end.
+        .overlay {
+            CompositeDPadTouchSurface(
+                onBegan: { start = nil },
+                onLocation: { point in
+                    let from = start ?? point
+                    start = from
+                    let maxR = (sz - knob) / 2
+                    let dist = hypot(point.x - from.x, point.y - from.y)
+                    // Once it moves, it follows the thumb back to the centre too.
+                    if isDragging || dist > 4 {
+                        isDragging = true
+                        let d = min(dist, maxR)
+                        let a = atan2(point.y - from.y, point.x - from.x)
+                        off = CGSize(width: cos(a) * d, height: sin(a) * d)
+                        let nx = Float(cos(a) * d / maxR); let ny = Float(sin(a) * d / maxR)
+                        isLeft ? EmulatorBridge.shared.setLeftStick(x: nx, y: ny)
+                               : EmulatorBridge.shared.setRightStick(x: nx, y: ny)
+                    }
+                },
+                onEnded: { cancelled in
+                    if !isDragging {
+                        guard !cancelled else { return }
+                        // Tap (no significant drag) → L3/R3 press
+                        let btn: ARMSX2PadButton = isLeft ? .L3 : .R3
+                        EmulatorBridge.shared.setPadButton(btn, pressed: true)
+                        if SettingsStore.shared.controller.hapticFeedback {
+                            GameEventHaptics.shared.light.impactOccurred()
+                        }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                            EmulatorBridge.shared.setPadButton(btn, pressed: false)
+                        }
+                    } else {
+                        // Drag ended → reset stick
+                        withAnimation(.spring(duration: 0.12)) { off = .zero }
+                        isLeft ? EmulatorBridge.shared.setLeftStick(x: 0, y: 0)
+                               : EmulatorBridge.shared.setRightStick(x: 0, y: 0)
+                    }
+                    isDragging = false
+                }
+            )
+        }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isLeft ? Text("Left stick") : Text("Right stick"))
+        .accessibilityLabel(isLeft ? Text(SettingsStore.shared.localized("Left Stick")) : Text(SettingsStore.shared.localized("Right Stick")))
         .accessibilityAddTraits(.isButton)
-        .simultaneousGesture(DragGesture(minimumDistance: 0)
-            .onChanged { v in
-                let maxR = (sz - knob) / 2
-                let dist = hypot(v.translation.width, v.translation.height)
-                if dist > 4 {
-                    isDragging = true
-                    let d = min(dist, maxR)
-                    let a = atan2(v.translation.height, v.translation.width)
-                    off = CGSize(width: cos(a) * d, height: sin(a) * d)
-                    let nx = Float(cos(a) * d / maxR); let ny = Float(sin(a) * d / maxR)
-                    isLeft ? EmulatorBridge.shared.setLeftStick(x: nx, y: ny)
-                           : EmulatorBridge.shared.setRightStick(x: nx, y: ny)
-                }
-            }
-            .onEnded { _ in
-                if !isDragging {
-                    // Tap (no significant drag) → L3/R3 press
-                    let btn: ARMSX2PadButton = isLeft ? .L3 : .R3
-                    EmulatorBridge.shared.setPadButton(btn, pressed: true)
-                    if SettingsStore.shared.controller.hapticFeedback {
-                        GameEventHaptics.shared.light.impactOccurred()
-                    }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        EmulatorBridge.shared.setPadButton(btn, pressed: false)
-                    }
-                } else {
-                    // Drag ended → reset stick
-                    withAnimation(.spring(duration: 0.12)) { off = .zero }
-                    isLeft ? EmulatorBridge.shared.setLeftStick(x: 0, y: 0)
-                           : EmulatorBridge.shared.setRightStick(x: 0, y: 0)
-                }
-                isDragging = false
-            })
     }
 }

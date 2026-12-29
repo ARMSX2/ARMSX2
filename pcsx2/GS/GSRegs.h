@@ -69,7 +69,7 @@ enum GIF_REG_COMPLEX
 {
 	GIF_REG_STQRGBAXYZF2 = 0x00,
 	GIF_REG_STQRGBAXYZ2 = 0x01,
-	// The layouts stage 3c added. The order matches GIFPath's TYPE_ enumeration
+	// The other fused layouts. The order matches GIFPath's TYPE_ enumeration
 	// from TYPE_STQRGBAXYZF2 onward, so Transfer indexes the handler table with
 	// (type - TYPE_STQRGBAXYZF2); GIFPath static_asserts that.
 	GIF_REG_NOPSTQRGBAXYZF2 = 0x02,
@@ -1160,7 +1160,7 @@ struct alignas(32) GIFPath
 		TYPE_ADONLY,
 		TYPE_STQRGBAXYZF2,
 		TYPE_STQRGBAXYZ2,
-		// Stage 3c. Everything from TYPE_STQRGBAXYZF2 on is a fused layout with
+		// Everything from TYPE_STQRGBAXYZF2 on is a fused layout with
 		// a handler in GSState::m_fpGIFPackedRegHandlersC, indexed by
 		// (type - TYPE_STQRGBAXYZF2); a null entry there means the layout is
 		// recognised but not fused for this prim, and Transfer replays the

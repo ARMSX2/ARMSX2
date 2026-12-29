@@ -11,6 +11,8 @@
 
 #include "Catalog/Json.h"
 #include "Config.h"
+#include "SIO/Memcard/MemoryCardFile.h"
+#include "VMManager.h"
 
 #include "common/Error.h"
 #include "common/MemorySettingsInterface.h"
@@ -20,14 +22,17 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <map>
 #include <set>
 #include <sstream>
+#include <thread>
 
 using namespace MemcardBackup;
 using CatalogTest::ScopedTempDir;
@@ -36,7 +41,7 @@ namespace
 {
 	namespace fs = std::filesystem;
 
-	constexpr size_t CARD_SIZE = 256 * 1024; // above the 128 KiB floor, small enough to be quick
+	constexpr size_t CARD_SIZE = 512 * 528; // 512 pages with their spare bytes: above the 128 KiB floor, small enough to be quick
 
 	void WriteFile(const fs::path& path, const std::string& content)
 	{
@@ -662,6 +667,11 @@ TEST(MemcardList, ACardNameWithForbiddenCharactersGetsASafeFolderAndStillListsRi
 	EXPECT_EQ(list[0].card, "a:b.ps2");
 	// A different card whose name sanitises to the same folder does not see it.
 	EXPECT_TRUE(f.store().List("a_b.ps2").empty());
+	EXPECT_EQ(f.store().CardsWithBackups(), (std::vector<std::string>{"a:b.ps2"}));
+	// Both are named once the other card has a backup in that folder too.
+	f.PutCard("a_b.ps2", CardImage('b'));
+	ASSERT_EQ(f.store().SnapshotIfChanged("a_b.ps2", Reason::Session, ""), CardStatus::Snapshotted);
+	EXPECT_EQ(f.store().CardsWithBackups(), (std::vector<std::string>{"a:b.ps2", "a_b.ps2"}));
 }
 
 namespace
@@ -789,6 +799,60 @@ TEST(MemcardPrune, AutomaticSnapshotsPruneAsTheyGo)
 		ASSERT_EQ(f.store().SnapshotIfChanged("a.ps2", Reason::Session, ""), CardStatus::Snapshotted);
 	}
 	EXPECT_EQ(Count(f, "a.ps2"), 3u);
+}
+
+TEST(MemcardPrune, TryingSeveralBackupsInOneAfternoonKeepsTheCardThePlayerHad)
+{
+	// Backed up when a game last started, or changed since and only copied by the first restore.
+	for (const bool backed_up : {true, false})
+	{
+		Fixture f;
+		for (int day = 5; day <= 9; day++)
+			f.PutSnapshot("a.ps2", LocalMs(2026, 3, day, 12), true, CardImage(static_cast<char>('a' + day)));
+		s64 now = LocalMs(2026, 3, 10, 12);
+		f.store().SetClock([&now]() { return now += 60'000; });
+		const std::string current = CardImage('z');
+		f.PutCard("a.ps2", current);
+		if (backed_up)
+			ASSERT_EQ(f.store().SnapshotIfChanged("a.ps2", Reason::Session, ""), CardStatus::Snapshotted);
+
+		for (int day = 9; day >= 5; day--)
+		{
+			for (const Snapshot& snap : f.store().List("a.ps2"))
+			{
+				if (snap.taken_at_ms == LocalMs(2026, 3, day, 12))
+					ASSERT_TRUE(f.store().Restore(snap).ok);
+			}
+			ASSERT_EQ(f.store().SnapshotIfChanged("a.ps2", Reason::Session, ""), CardStatus::Snapshotted);
+
+			const auto list = f.store().List("a.ps2");
+			EXPECT_TRUE(std::any_of(list.begin(), list.end(), [&](const Snapshot& snap) {
+				return snap.hash == SHA256Digest::HashHex(current.data(), current.size());
+			})) << "lost after restoring the backup of day " << day;
+		}
+	}
+}
+
+// The newer copy of a card must not be dropped for the sake of an older one that does not survive either.
+TEST(MemcardPrune, ADayKeepsItsNewestSnapshotAlsoWhenItRepeatsAnOlderOne)
+{
+	Fixture f;
+	const auto put = [&](int day, int hour, char contents) {
+		f.PutSnapshot("a.ps2", LocalMs(2026, 3, day, hour), true, CardImage(contents));
+	};
+	for (int day = 1; day <= 6; day++)
+		put(day, 12, static_cast<char>('a' + day - 1));
+	put(7, 8, 'g');
+	put(7, 12, 'a'); // the card of day 1, restored
+	put(8, 10, 'b'); // two more restores,
+	put(8, 11, 'c');
+	put(8, 12, 'z'); // and a changed card
+
+	f.store().Prune("a.ps2");
+
+	const std::string hash = SHA256Digest::HashHex(CardImage('a').data(), CardImage('a').size());
+	const auto list = f.store().List("a.ps2");
+	EXPECT_TRUE(std::any_of(list.begin(), list.end(), [&](const Snapshot& snap) { return snap.hash == hash; }));
 }
 
 TEST(MemcardPrune, ABrokenCardNeverReplacesTheLastGoodSnapshot)
@@ -1386,6 +1450,140 @@ TEST(MemcardReopenHook, ASwitchedOffBackupTakesNoSnapshotEvenAtBoot)
 	EXPECT_EQ(Count(f, "a.ps2"), 0u);
 }
 
+#ifdef PCSX2_RECOMPILER_TESTS
+namespace
+{
+	// The real file operations, but the first restore stops once it has moved the live card away and has not put the new
+	// one there yet, until `go_on` is set or half a second has passed.
+	class StopHalfWayOps final : public Catalog::FileOps
+	{
+	public:
+		std::promise<void> card_is_away;
+		std::promise<void> go_on;
+
+		bool Exists(const std::string& path) override { return m_real.Exists(path); }
+		bool Remove(const std::string& path) override { return m_real.Remove(path); }
+		bool Rename(const std::string& from, const std::string& to) override
+		{
+			const bool ok = m_real.Rename(from, to);
+			if (++m_renames == 1)
+			{
+				card_is_away.set_value();
+				go_on.get_future().wait_for(std::chrono::milliseconds(500));
+			}
+			return ok;
+		}
+
+	private:
+		Catalog::RealFileOps m_real;
+		int m_renames = 0;
+	};
+
+	class VmStateScope
+	{
+	public:
+		explicit VmStateScope(VMState state) { VMManager::Internal::SetStateForTests(state); }
+		~VmStateScope() { VMManager::Internal::SetStateForTests(VMState::Shutdown); }
+	};
+} // namespace
+
+// Whatever the setting for automatic backups says: a boot that opens the card before the restore swaps it plays from
+// a file that has no name any more, and what the player saves is thrown away.
+TEST(MemcardReopenHook, ABootOpensTheCardsAfterARunningRestoreHasFinished)
+{
+	Fixture f;
+	const std::string wanted = CardImage('a');
+	f.PutCard("a.ps2", wanted);
+	const Snapshot snap = f.store().BackUpNow("a.ps2", "").value();
+	f.PutCard("a.ps2", CardImage('b'));
+	ReopenHookScope scope(f);
+	EmuConfig.McdAutoBackup = false;
+
+	StopHalfWayOps ops;
+	f.store().SetFileOps(&ops);
+	std::thread restore([&]() { EXPECT_TRUE(f.store().Restore(snap).ok); });
+	ops.card_is_away.get_future().wait();
+	{
+		VmStateScope booting(VMState::Initializing);
+		FileMcd_Reopen("");
+		ops.go_on.set_value();
+		restore.join();
+
+		const std::vector<u8> saved(512, 0);
+		EXPECT_TRUE(FileMcd_IsPresent(0, 0));
+		EXPECT_TRUE(FileMcd_Save(0, 0, saved.data(), 64 * 1024, saved.size()));
+		FileMcd_EmuClose();
+	}
+
+	const std::string card = ReadFile(f.CardPath("a.ps2"));
+	ASSERT_EQ(card.size(), wanted.size());
+	EXPECT_EQ(card.substr(1024, 63 * 1024), wanted.substr(1024, 63 * 1024));
+	EXPECT_EQ(card.substr(64 * 1024, 512), std::string(512, '\0'));
+}
+
+// While the restore swaps it, a folder card is not there, and what is not there is taken for a card in one file.
+TEST(MemcardReopenHook, ABootFindsTheRestoredFolderCardToBeAFolder)
+{
+	Fixture f;
+	MakeFolderCard(f.CardPath("a.ps2"), 'a');
+	const Snapshot snap = f.store().BackUpNow("a.ps2", "").value();
+	ReopenHookScope scope(f);
+	EmuConfig.McdAutoBackup = false;
+
+	StopHalfWayOps ops;
+	f.store().SetFileOps(&ops);
+	std::thread restore([&]() { EXPECT_TRUE(f.store().Restore(snap).ok); });
+	ops.card_is_away.get_future().wait();
+	{
+		VmStateScope booting(VMState::Initializing);
+		FileMcd_Reopen("");
+		ops.go_on.set_value();
+		restore.join();
+		EXPECT_EQ(EmuConfig.Mcd[0].Type, MemoryCardType::Folder);
+		FileMcd_EmuClose();
+	}
+}
+
+// The player asks while no game runs, but another restore is in the way, and a game boots before it is done.
+TEST(MemcardReopenHook, ARestoreOrBackupWhoseTurnComesAfterTheBootIsRefused)
+{
+	Fixture f;
+	f.PutCard("a.ps2", CardImage('a'));
+	const Snapshot snap_a = f.store().BackUpNow("a.ps2", "").value();
+	f.PutCard("b.ps2", CardImage('b'));
+	const Snapshot snap_b = f.store().BackUpNow("b.ps2", "").value();
+	const std::string played = CardImage('c');
+	f.PutCard("b.ps2", played);
+	ReopenHookScope scope(f);
+
+	StopHalfWayOps ops;
+	f.store().SetFileOps(&ops);
+	std::thread first([&]() { EXPECT_TRUE(f.store().Restore(snap_a).ok); });
+	ops.card_is_away.get_future().wait();
+
+	Outcome restore, backup;
+	std::thread second([&]() { restore = RestoreSnapshot(snap_b); });
+	std::thread third([&]() { backup = BackUpCardNow("b.ps2"); });
+	std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	{
+		VmStateScope booting(VMState::Initializing);
+		ops.go_on.set_value();
+		first.join();
+		second.join();
+		third.join();
+	}
+	EXPECT_FALSE(restore.ok);
+	EXPECT_FALSE(backup.ok);
+	EXPECT_EQ(ReadFile(f.CardPath("b.ps2")), played);
+	EXPECT_EQ(Count(f, "b.ps2"), 1u);
+
+	// They work again when the game is closed.
+	EXPECT_TRUE(BackUpCardNow("b.ps2").ok);
+	EXPECT_TRUE(RestoreSnapshot(snap_b).ok);
+	EXPECT_EQ(ReadFile(f.CardPath("b.ps2")), CardImage('b'));
+}
+#endif
+
 namespace
 {
 	bool LoadAutoBackup(MemorySettingsInterface& si)
@@ -1413,12 +1611,11 @@ TEST(MemcardSettings, AutoBackupIsOnByDefaultAndFollowsTheMemoryCardsSection)
 
 TEST(MemcardSettings, AutoBackupIsOffWhereTheFrontEndHasNoBackupScreen)
 {
-	//                                   android libretro iOS
-	EXPECT_TRUE(AutoBackupDefaultFor(false, false, false));
-	EXPECT_FALSE(AutoBackupDefaultFor(true, false, false)); // the app's own snapshots run there
-	EXPECT_FALSE(AutoBackupDefaultFor(false, true, false));
-	EXPECT_FALSE(AutoBackupDefaultFor(false, false, true));
-	EXPECT_FALSE(AutoBackupDefaultFor(true, true, true));
+	//                                   android libretro
+	EXPECT_TRUE(AutoBackupDefaultFor(false, false));
+	EXPECT_FALSE(AutoBackupDefaultFor(true, false)); // the app's own snapshots run there
+	EXPECT_FALSE(AutoBackupDefaultFor(false, true));
+	EXPECT_FALSE(AutoBackupDefaultFor(true, true));
 
 	// And a fresh configuration starts with this build's value.
 	Pcsx2Config fresh;

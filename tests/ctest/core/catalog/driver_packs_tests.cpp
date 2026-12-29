@@ -8,6 +8,7 @@
 
 #include "Catalog/DriverPacks.h"
 #include "Catalog/Json.h"
+#include "GS/GSUtil.h"
 
 #include "Host.h"
 
@@ -24,11 +25,14 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <future>
+#include <map>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -552,9 +556,9 @@ TEST(DriverPacksGpu, ReadsEveryKbaseGpuInfoFormat)
 	EXPECT_FALSE(KbaseProductIdFromGpuInfo("Mali-G52 1 cores r1p0 0x07120002").has_value()); // a field past 4 bits
 }
 
-// malisx2's rule: every GPU of arch 7 or 9 on a job-manager kbase, of arch 10 or 11 on a
-// command-stream kbase. No product list.
-TEST(DriverPacksGpu, TheMalisx2ProductIdsAreEveryPartOfTheFourArches)
+// malisx2's rule: every GPU of arch 7 or 9 on a job-manager kbase, of arch 10 or 11 on a command-stream
+// kbase, and there the arch 12 and 13 parts of arch minor 8 and product major 0.
+TEST(DriverPacksGpu, TheMalisx2ProductIdsAreEveryPartOfItsArches)
 {
 	const u16 job_manager[] = {0x7002, 0x7212, 0x7402, // Mali-G52
 		0x7211, 0x7201, 0x7401, // Mali-G76, and other product major 1 parts kbase calls G76
@@ -566,7 +570,9 @@ TEST(DriverPacksGpu, TheMalisx2ProductIdsAreEveryPartOfTheFourArches)
 		0xa003, 0xa004, // Mali-G510, Mali-G310
 		0xaf0f, // an unnamed arch 10 product
 		0xb8a3, 0xb003, 0xb002, // Mali-G615, Mali-G715
-		0xb001, 0xbf0f}; // arch 11 products malisx2 has no name for
+		0xb001, 0xbf0f, // arch 11 products malisx2 has no name for
+		0xc800, 0xc870, // Mali-G720, sold as the Mali-G620 with fewer cores
+		0xd800, 0xd830}; // Mali-G725 and G925, sold as the Mali-G625 with fewer cores
 	for (const u16 id : job_manager)
 	{
 		EXPECT_TRUE(IsMalisx2ProductId(id)) << fmt::format("{:#06x}", id);
@@ -583,7 +589,9 @@ TEST(DriverPacksGpu, TheMalisx2ProductIdsAreEveryPartOfTheFourArches)
 
 	for (const u16 id : {0x6221, 0x6000, // Mali-G72, Mali-G71 (arch 6)
 			 0x8000, // arch 8: no such Mali
-			 0xc000, 0xc001, 0xd000, // Mali-G720, Mali-G620, arch 13
+			 0xc001, 0xc801, 0xc871, 0xc000, // Arm's other Mali-G620, and an arch 12 product nobody has named
+			 0xd001, 0xd801, 0xd831, 0xd000, // the same for the Mali-G625 and arch 13
+			 0xe800, // Mali-G1 (arch 14)
 			 0x0000, 0x0860, 0x0750, 0x6956}) // Midgard (T860, T760, T604) and nonsense
 	{
 		EXPECT_FALSE(IsMalisx2ProductId(id)) << fmt::format("{:#06x}", id);
@@ -606,9 +614,15 @@ TEST(DriverPacksGpu, TheHexDecidesAndTheNameStandsInWhenThereIsNone)
 	// A name kbase does not have, or its "(Unknown Mali GPU)": the hex decides.
 	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-TTUX 6 cores r1p3 0xB8A3"));
 	EXPECT_TRUE(IsMalisx2GpuInfo("(Unknown Mali GPU) 2 cores r0p0 0x9003"));
+	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-TTIX 7 cores r0p0 0xC870"));
 	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-TTUX 4 cores r0p0 0xC001"));
+	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-TKRX 12 cores r0p1 0xD830"));
+	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-TKRX 12 cores r0p1 0xE800"));
 	// A name of the right family on a number of the wrong one: the number wins.
 	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-G52 1 cores r0p0 0x6221"));
+	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-G620 4 cores r0p0 0xC801"));
+	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-G620 4 cores r0p0 0x0C080001"));
+	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-G625 4 cores r0p0 0xD801"));
 
 	// No number to read: the arch of the leading name.
 	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-G610 4 cores r0p0"));
@@ -617,7 +631,12 @@ TEST(DriverPacksGpu, TheHexDecidesAndTheNameStandsInWhenThereIsNone)
 	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-G31 1 cores r0p0"));
 	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-G310 1 cores r0p0"));
 	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-G72 12 cores r0p3"));
-	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-G720 6 cores r0p0"));
+	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-G620 4 cores r0p0")); // two chips have this name
+	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-G720 7 cores r0p0"));
+	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-G720-Immortalis 12 cores r0p0"));
+	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-G725 7 cores r0p0"));
+	EXPECT_TRUE(IsMalisx2GpuInfo("Mali-G925-Immortalis 12 cores r0p1"));
+	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-G625 4 cores r0p0")); // two chips have this name as well
 	EXPECT_FALSE(IsMalisx2GpuInfo("Mali-TTUX"));
 	EXPECT_FALSE(IsMalisx2GpuInfo(""));
 
@@ -1083,6 +1102,82 @@ TEST(DriverPacksListing, OnlyTheFeedForThisMachinesGpuIsRead)
 	g72.AddKbaseMali("Mali-G72 12 cores r0p3 0x6221");
 	EXPECT_TRUE(g72.manager->ListAvailable({}).drivers.empty());
 	EXPECT_TRUE(g72.http.Requests().empty());
+}
+
+// malisx2 up to 0.5.0 finds no GPU on a Mali-G720, and 0.5.1 to 0.7.3 let it write past the end of a table.
+// Up to 0.7.3 it finds none on a G725 or G925.
+TEST(DriverPacksListing, AFifthGenMaliIsOfferedOnlyTheReleasesThatDriveItWell)
+{
+	const auto release = [](const char* version) {
+		return fmt::format(R"({{"tag_name":"v{0}","assets":[{{"name":"malisx2-{0}-aarch64.tar.gz","size":8,)"
+						   R"("browser_download_url":"https://github.com/bmdhacks/malisx2/releases/download/v{0}/malisx2-{0}-aarch64.tar.gz"}}]}})",
+			version);
+	};
+	const std::string json = fmt::format("[{},{},{},{},{}]", release("1.0.0"), release("0.10.0"), release("0.8.0"), release("0.7.3"), release("0.5.0"));
+	const auto tags_on = [&json](const char* gpuinfo) {
+		Rig mali(false);
+		mali.AddKbaseMali(gpuinfo);
+		mali.http.Ok(MALISX2_RELEASES_URL, json);
+		std::vector<std::string> tags;
+		for (const RemoteDriver& driver : mali.manager->ListAvailable({}).drivers)
+			tags.push_back(driver.tag);
+		return tags;
+	};
+
+	const std::vector<std::string> since_080 = {"v1.0.0", "v0.10.0", "v0.8.0"};
+	EXPECT_EQ(tags_on("Mali-G720 7 cores r0p0 0xC870\n"), since_080);
+	EXPECT_EQ(tags_on("Mali-G620 4 cores r0p0 0xC870\n"), since_080);
+	EXPECT_EQ(tags_on("Mali-G925-Immortalis 12 cores r0p1 0xD830\n"), since_080);
+	EXPECT_EQ(tags_on("Mali-G625 4 cores r0p1 0xD830\n"), since_080);
+	const std::vector<std::string> all = {"v1.0.0", "v0.10.0", "v0.8.0", "v0.7.3", "v0.5.0"};
+	EXPECT_EQ(tags_on("Mali-G615 6 cores r1p3 0xB8A3\n"), all);
+	EXPECT_EQ(tags_on(RK3562_GPUINFO.c_str()), all);
+}
+
+// The Android app has a list of its own of the GPUs it offers malisx2 for, each with the first release to use there.
+TEST(DriverPacksListing, TheAndroidAppHasTheSameMalisx2GpusAndFirstReleases)
+{
+	const std::string kotlin = FileSystem::ReadFileToString(ANDROID_CUSTOM_DRIVER_KT).value_or(std::string());
+	const std::string start = "MALISX2_FIRST_RELEASE = mapOf(";
+	const size_t from = kotlin.find(start), to = kotlin.find("\n    )", from);
+	ASSERT_NE(from, std::string::npos) << ANDROID_CUSTOM_DRIVER_KT;
+	ASSERT_NE(to, std::string::npos);
+
+	// `720 to "0.8.0",`, or `57 to ANY,` where every release will do.
+	std::map<int, std::string> app;
+	std::istringstream table(kotlin.substr(from + start.size(), to - from - start.size()));
+	for (std::string line; std::getline(table, line);)
+	{
+		std::istringstream entries(line.substr(0, line.find("//")));
+		int model;
+		std::string separator, first;
+		while (entries >> model >> separator >> first)
+			app[model] = (first == "ANY,") ? std::string() : first.substr(1, first.size() - 3);
+	}
+	ASSERT_FALSE(app.empty());
+
+	for (int model = 0; model < 1000; model++)
+	{
+		// kbase has some of them only as "Mali-G715-Immortalis".
+		std::string name = fmt::format("Mali-G{}", model);
+		if (!IsMalisx2GpuInfo(name))
+			name += "-Immortalis";
+		const auto offered = app.find(model);
+		EXPECT_EQ(GSUtil::IsMalisx2Model(static_cast<u16>(model)), offered != app.end()) << name;
+		EXPECT_EQ(IsMalisx2GpuInfo(name), offered != app.end()) << name;
+		if (offered == app.end())
+			continue;
+
+		ScopedTempDir sysfs;
+		MakeFakeKbase(sysfs.Dir(), sysfs.Dir(), name);
+		const auto too_old = [&sysfs](const std::string& release) { return IsPackTooOldForGpu(GpuFamily::MaliKbase, release, sysfs.Dir()); };
+		EXPECT_FALSE(too_old(offered->second)) << name;
+		if (offered->second.empty())
+			continue;
+		int major = 0, minor = 0, patch = 0;
+		ASSERT_EQ(std::sscanf(offered->second.c_str(), "%d.%d.%d", &major, &minor, &patch), 3) << name << ": " << offered->second;
+		EXPECT_TRUE(too_old(fmt::format("{}.{}.{}", major, minor, patch - 1))) << name;
+	}
 }
 
 TEST(DriverPacksListing, OnlyFeedsForThisPlatformAreRead)
@@ -1999,6 +2094,42 @@ TEST(DriverPacksApply, AMalisx2PackAppliesOnlyOnAKbaseMaliItSupports)
 		EXPECT_EQ(Env("VK_DRIVER_FILES"), "<unset>");
 		EXPECT_EQ(GetLastApplyResult().outcome, ApplyOutcome::GpuNotSupported);
 	}
+}
+
+TEST(DriverPacksApply, AMalisx2PackTooOldForAMaliG720IsNotApplied)
+{
+	EnvGuard env;
+	Rig g720(false);
+	g720.AddKbaseMali("Mali-G720 7 cores r0p0 0xC870\n");
+	Rig other_g620(false); // malisx2 does not know this one
+	other_g620.AddKbaseMali("Mali-G620 4 cores r0p0 0xC801\n");
+	const auto apply = [&g720](const char* version, const Rig& machine) {
+		const std::string file = g720.dir.File(fmt::format("malisx2-{}.tar.gz", version));
+		const std::string manifest = fmt::format(R"({{"build_tag":"{}","platforms":"display,headless","gpu":"mali-kbase"}})", version);
+		EXPECT_TRUE(CatalogTest::WriteBytes(file, MakeMalisx2TarGz("lib", manifest)));
+		const InstallResult installed = g720.manager->InstallFromFile(file, {}, {});
+		EXPECT_TRUE(installed.Ok()) << installed.message;
+		return ApplyEnvironment(g720.config.drivers_dir, installed.id, machine.config.sysfs_root, machine.config.dev_root);
+	};
+
+	ApplyResult result;
+	for (const char* version : {"0.5.0", "0.7.3"})
+	{
+		result = apply(version, g720);
+		EXPECT_EQ(result.outcome, ApplyOutcome::PackTooOld) << result.message;
+		EXPECT_EQ(result.gpu, GpuFamily::MaliKbase);
+		EXPECT_NE(result.message.find("0.8.0"), std::string::npos) << result.message;
+		EXPECT_EQ(Env("VK_DRIVER_FILES"), "<unset>");
+	}
+	for (const char* version : {"0.7.3", "0.8.0"})
+	{
+		result = apply(version, other_g620);
+		EXPECT_EQ(result.outcome, ApplyOutcome::GpuNotSupported) << result.message;
+		EXPECT_EQ(Env("VK_DRIVER_FILES"), "<unset>");
+	}
+	result = apply("0.8.0", g720);
+	EXPECT_EQ(result.outcome, ApplyOutcome::Applied) << result.message;
+	EXPECT_NE(Env("VK_DRIVER_FILES"), "<unset>");
 }
 
 TEST(DriverPacksApply, ATurnipPackIsNotAppliedOnAKbaseMali)

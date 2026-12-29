@@ -51,12 +51,7 @@
 + (void)reloadTextureReplacements {
     if (!MTGS::IsOpen())
         return;
-    Host::RunOnGSThread([]() {
-        if (!g_gs_renderer)
-            return;
-        GSTextureReplacements::ReloadReplacementMap();
-        g_gs_renderer->PurgeTextureCache(true, false, true);
-    });
+    Host::RunOnGSThread(&GSTextureReplacements::ReloadPack);
 }
 
 static NSString* ARMSX2FailTexturePack(NSError** error, NSString* message)
@@ -109,7 +104,8 @@ static NSString* ARMSX2UnpackTextureZip(NSURL* archiveURL, NSURL* staging, unsig
             return [NSString stringWithFormat:@"%@ contains an unsafe entry: %s", name, stat.name];
         if (!serial)
             serial = TexturePackPaths::SerialFolderIn(stat.name);
-        if (entry.kind != TexturePackPaths::Kind::Texture)
+        // A name that is not UTF-8 has no NSString, and no texture a game asks for has one.
+        if (entry.kind != TexturePackPaths::Kind::Texture || ![NSString stringWithUTF8String:entry.path.c_str()])
             continue;
         if ((stat.valid & ZIP_STAT_SIZE) && stat.size > kMaxTextureBytes)
             return [NSString stringWithFormat:@"%s in %@ is too large to be a texture.", stat.name, name];
@@ -148,6 +144,63 @@ static NSString* ARMSX2UnpackTextureZip(NSURL* archiveURL, NSURL* staging, unsig
             ok = (!out || std::fclose(out) == 0) && ok && got == 0;
             if (!ok)
                 return [NSString stringWithFormat:@"Could not unpack %s from %@.", paths[n].c_str(), name];
+        }
+    }
+    return nil;
+}
+
+// A pack that was unpacked before: its textures are copied, each a clone where the volume can.
+static NSString* ARMSX2CopyTextureFolder(NSURL* folder, NSURL* staging, unsigned long long available,
+    std::vector<std::string>& paths, std::optional<std::string>& serial)
+{
+    NSFileManager* manager = [NSFileManager defaultManager];
+    NSString* base = folder.URLByResolvingSymlinksInPath.path;
+    NSArray<NSURLResourceKey>* keys = @[NSURLIsRegularFileKey, NSURLFileSizeKey];
+    const std::string own = TexturePackPaths::FolderName(folder.path.UTF8String);
+    std::optional<std::string> found;
+    std::unordered_set<std::string> destinations;
+    std::vector<NSURL*> files;
+    unsigned long long total = 0, count = 0;
+    for (NSURL* file in [manager enumeratorAtURL:folder includingPropertiesForKeys:keys options:NSDirectoryEnumerationSkipsHiddenFiles errorHandler:nil]) {
+        if (++count > kMaxEntries)
+            return [NSString stringWithFormat:@"%@ has more than %llu entries.", folder.lastPathComponent, kMaxEntries];
+        NSDictionary<NSURLResourceKey, id>* values = [file resourceValuesForKeys:keys error:nil];
+        NSString* path = file.URLByResolvingSymlinksInPath.path;
+        if (![values[NSURLIsRegularFileKey] boolValue] || ![path hasPrefix:[base stringByAppendingString:@"/"]])
+            continue;
+        const std::string name = own + "/" + [path substringFromIndex:base.length + 1].UTF8String;
+        const TexturePackPaths::Entry entry = TexturePackPaths::Classify(name);
+        if (entry.kind != TexturePackPaths::Kind::Texture)
+            continue;
+        std::string target = entry.path;
+        if (target.starts_with(own + "/"))
+            target.erase(0, own.size() + 1);
+        const std::optional<std::string> game = TexturePackPaths::SerialFolderIn(name);
+        if (found && game && *found != *game)
+            return [NSString stringWithFormat:@"%@ holds textures for more than one game. Choose one game's folder.", folder.lastPathComponent];
+        if (game)
+            found = game;
+        const unsigned long long size = [values[NSURLFileSizeKey] unsignedLongLongValue];
+        if (size > kMaxTextureBytes)
+            return [NSString stringWithFormat:@"%s in %@ is too large to be a texture.", target.c_str(), folder.lastPathComponent];
+        if (!destinations.insert(TexturePackPaths::Lower(target)).second)
+            return [NSString stringWithFormat:@"%@ holds two files for %s.", folder.lastPathComponent, target.c_str()];
+        total += size;
+        files.push_back(file);
+        paths.push_back(target);
+    }
+    if (!serial)
+        serial = found ? found : TexturePackPaths::FindSerial(own);
+    if (available < total + kSpareBytes)
+        return ARMSX2NoSpaceForTexturePack(folder.lastPathComponent, total + kSpareBytes, available);
+
+    for (size_t n = 0; n < paths.size(); n++) {
+        @autoreleasepool {
+            NSURL* destination = [staging URLByAppendingPathComponent:@(paths[n].c_str()) isDirectory:NO];
+            NSError* error = nil;
+            if (![manager createDirectoryAtURL:destination.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:&error] ||
+                ![manager copyItemAtURL:files[n] toURL:destination error:&error])
+                return [NSString stringWithFormat:@"Could not copy %s: %@", paths[n].c_str(), error.localizedDescription];
         }
     }
     return nil;
@@ -194,7 +247,7 @@ static NSString* ARMSX2UnpackTextureTarZstd(NSURL* archiveURL, NSURL* staging, u
                 serial = TexturePackPaths::SerialFolderIn(entry_name);
 
             std::FILE* file = nullptr;
-            if (entry.kind == TexturePackPaths::Kind::Texture) {
+            if (entry.kind == TexturePackPaths::Kind::Texture && [NSString stringWithUTF8String:entry.path.c_str()]) {
                 if (size > kMaxTextureBytes || !destinations.insert(TexturePackPaths::Lower(entry.path)).second) {
                     error = "it holds an oversized or repeated file: " + entry.path;
                     return false;
@@ -249,7 +302,10 @@ static NSString* ARMSX2UnpackTextureTarZstd(NSURL* archiveURL, NSURL* staging, u
     if (forcedSerial.length > 0)
         serial = forcedSerial.UTF8String;
     const BOOL tar = [name.lowercaseString hasSuffix:@".zst"] || [name.lowercaseString hasSuffix:@".tzst"];
-    NSString* failure = tar ? ARMSX2UnpackTextureTarZstd(archiveURL, staging, available, paths, serial) :
+    NSNumber* isFolder = nil;
+    [archiveURL getResourceValue:&isFolder forKey:NSURLIsDirectoryKey error:nil];
+    NSString* failure = isFolder.boolValue ? ARMSX2CopyTextureFolder(archiveURL, staging, available, paths, serial) :
+                        tar ? ARMSX2UnpackTextureTarZstd(archiveURL, staging, available, paths, serial) :
                               ARMSX2UnpackTextureZip(archiveURL, staging, available, paths, serial);
     if (!failure && paths.empty())
         failure = [NSString stringWithFormat:@"%@ has no PNG, DDS, ASTC or KTX textures.", name];
@@ -284,6 +340,13 @@ static NSString* ARMSX2UnpackTextureTarZstd(NSURL* archiveURL, NSURL* staging, u
     [manager removeItemAtURL:staging error:nil];
     if (!moved)
         return ARMSX2FailTexturePack(error, [NSString stringWithFormat:@"Could not install %@: %@", name, moveError.localizedDescription]);
+
+    // TexturePackLibrary turns this into the pack's own file list, so uninstalling takes nothing else.
+    std::string installed;
+    for (const std::string& path : paths)
+        installed += path + "\n";
+    [[NSData dataWithBytes:installed.data() length:installed.size()]
+        writeToURL:[target URLByAppendingPathComponent:@".armsx2-installed"] atomically:YES];
     return @(serial->c_str());
 }
 

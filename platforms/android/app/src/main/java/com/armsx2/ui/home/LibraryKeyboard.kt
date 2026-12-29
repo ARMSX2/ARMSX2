@@ -59,7 +59,7 @@ object LibraryKeyboard {
     val text = mutableStateOf("")
     private var onChange: (String) -> Unit = {}
 
-    /** Given what was typed when Done is pressed (not when the keyboard is closed any other way). */
+    /** Given what was typed when the player finishes with [submit], not when the keyboard is closed any other way. */
     private var onDone: ((String) -> Unit)? = null
 
     /** What is typed is shown as dots (a password). */
@@ -146,6 +146,10 @@ object LibraryKeyboard {
     }
 
     /**
+     * @param onChange given the text after every key: for a search that follows the typing, or a draft
+     *   that nothing acts on yet. A field that stores or checks what is typed uses [onDone].
+     * @param onDone given the text once, when the player finishes with Done. B and Back give up instead,
+     *   and then it is not called.
      * @param punctuation add the page of punctuation sentences need (' , ? ! ( ) @ # + = &). The
      *   library search and the settings fields do not ask for it and keep their grid unchanged.
      * @param systemKeyboard use the system keyboard for this one entry whatever the setting says.
@@ -153,7 +157,7 @@ object LibraryKeyboard {
      */
     fun open(
         initial: String,
-        onChange: (String) -> Unit,
+        onChange: (String) -> Unit = {},
         placeholder: String = "Search games…",
         punctuation: Boolean = false,
         systemKeyboard: Boolean = false,
@@ -183,6 +187,7 @@ object LibraryKeyboard {
         visible.value = true
     }
 
+    /** Leave without handing the text over: B, Back. */
     fun close() {
         visible.value = false
         onDone = null
@@ -190,6 +195,13 @@ object LibraryKeyboard {
             systemImeForced = false
             refreshUseSystemIme()
         }
+    }
+
+    /** Finish: the Done key, or with the system keyboard its action key or A on a controller. */
+    fun submit() {
+        val done = onDone
+        close()
+        done?.invoke(text.value)
     }
 
     fun move(dx: Int, dy: Int) {
@@ -223,13 +235,7 @@ object LibraryKeyboard {
             SPACE -> text.value + " "
             BACKSPACE -> text.value.dropLast(1)
             CLEAR -> ""
-            DONE -> {
-                val done = onDone
-                onDone = null
-                close()
-                done?.invoke(text.value)
-                return
-            }
+            DONE -> { submit(); return }
             else -> text.value + (if (shifted.value) key.uppercase() else key)
         }
         text.value = next
@@ -338,8 +344,8 @@ object LibraryKeyboard {
             },
             placeholder = { Text(placeholder.value) },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { ime?.hide(); close() }),
+            keyboardOptions = KeyboardOptions(imeAction = if (onDone != null) ImeAction.Done else ImeAction.Search),
+            keyboardActions = KeyboardActions(onAny = { ime?.hide(); submit() }),
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
         // Summon the IME with the field, and make sure it goes away with the overlay — otherwise a

@@ -622,17 +622,3 @@ u8* ArmConstantPool::GetJumpTrampoline(const void* target)
 
 	return trampoline_ptr;
 }
-
-u8* ArmConstantPool::GetBlob(const u8* bytes, size_t len)
-{
-	const u32 offset = Common::AlignUpPow2(m_used, 8);
-	if (offset + len > m_capacity)
-		return nullptr;
-
-	u8* const blob_ptr = &m_base_ptr[offset];
-	HostSys::BeginCodeWriteRange(blob_ptr, len);
-	std::memcpy(armGetWritableCodePtr(blob_ptr), bytes, len);
-	HostSys::EndCodeWriteRange(blob_ptr, len);
-	m_used = offset + static_cast<u32>(len);
-	return blob_ptr;
-}

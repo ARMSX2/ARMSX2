@@ -17,6 +17,15 @@
 
 namespace AutoCovers = Catalog::AutoCovers;
 
+// What the two questions about downloading covers again say about covers the player made.
+static QString ownCoversNote()
+{
+	return QStringLiteral("\n\n") +
+		   QCoreApplication::translate("CoverArtSettingsGroup",
+			   "Covers you chose yourself are kept. A cover that may be yours is first copied to the folder 'replaced' inside the covers "
+			   "folder.");
+}
+
 namespace
 {
 	QString regionName(int region)
@@ -94,7 +103,7 @@ void CoverArtSettingsGroup::offerRedownload(const QString& what)
 {
 	// Redownloading is opt-in: it can be a lot of downloading.
 	if (QMessageBox::question(this, tr("Download Covers Again?"),
-			tr("Covers you already have keep their old %1 until they are downloaded again. Download them again now?").arg(what)) != QMessageBox::Yes)
+			tr("Covers you already have keep their old %1 until they are downloaded again. Download them again now?").arg(what) + ownCoversNote()) != QMessageBox::Yes)
 	{
 		return;
 	}
@@ -132,7 +141,7 @@ void addCoverRegionPinRow(QFormLayout* form, QWidget* after_label, const GameLis
 
 		if (QMessageBox::question(combo, QCoreApplication::translate("CoverArtSettingsGroup", "Download Cover Again?"),
 				QCoreApplication::translate("CoverArtSettingsGroup",
-					"The cover you have keeps its old region until it is downloaded again. Download it again now?")) == QMessageBox::Yes)
+					"The cover you have keeps its old region until it is downloaded again. Download it again now?") + ownCoversNote()) == QMessageBox::Yes)
 		{
 			if (AutoCoversController* controller = AutoCoversController::instance())
 				controller->startRedownload({path});

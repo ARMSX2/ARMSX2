@@ -55,7 +55,7 @@
 //     floor(j/S) - j/S
 //
 // times the coordinate's step. At S = 1 it is zero for every pixel. floor(j/S) is the same
-// ownership rule the dither and SCANMSK paths use -- native pixel k owns device pixels
+// ownership rule the dither path uses -- native pixel k owns device pixels
 // [ceil(kS), ceil((k+1)S)) -- so fractional scales agree with them, provided j is the INTEGER pixel
 // index and the divide is a real divide.
 //

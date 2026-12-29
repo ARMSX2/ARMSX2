@@ -24,6 +24,10 @@ int main(int argc, char** argv)
 				entry.kind == TexturePackPaths::Kind::Skip ? "skip" : "unsafe";
 			std::cout << kind << " " << entry.path << "\n";
 		}
+		else if (mode == "around")
+		{
+			std::cout << TexturePackPaths::FolderName(argv[i]) << "\n";
+		}
 		else
 		{
 			const auto serial = mode == "folder" ? TexturePackPaths::SerialFolderIn(argv[i]) :
@@ -63,6 +67,11 @@ class TexturePackPathTests(unittest.TestCase):
             "pack-0123456789abcdef0123456789abcdef01234567/a.astc",
             "Some Pack/a.png",
         ), ["texture a.png", "texture sub/a.dds", "texture a.ktx", "texture a.astc", "texture Some Pack/a.png"])
+
+    def test_a_folder_named_replacements_goes_by_the_folder_around_it(self):
+        self.assertEqual(self.run_driver("around", "/x/SLUS-21137/replacements", "/x/SLUS-21137/", "/x/My Pack", "/replacements"),
+                         ["SLUS-21137/replacements", "SLUS-21137", "My Pack", "replacements"])
+        self.assertEqual(self.run_driver("folder", "SLUS-21137/replacements/a.png"), ["SLUS-21137"])
 
     def test_junk_and_non_textures_are_skipped(self):
         self.assertEqual(self.run_driver(

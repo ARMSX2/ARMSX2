@@ -33,6 +33,9 @@ extension MenuAudioPackManager {
     func playEvent(_ event: Event) {
         pendingTouchNavigationTask?.cancel()
         pendingTouchNavigationTask = nil
+#if ARMSX2_PS2_MODE
+        if PS2Mode.shared.play(event) { return }
+#endif
         guard introHasFinished, applicationIsActive, hasInstalledPack else { return }
 
         // A semantic action can run inside a generic controller activation.

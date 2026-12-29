@@ -22,6 +22,7 @@ static bool s_loggedGamepadRumbleFailure = false;
 static bool s_loggedSDLGamepadRumble = false;
 static bool s_loggedSDLGamepadRumbleForceStop = false;
 static constexpr u32 ARMSX2_GAMEPAD_RUMBLE_DURATION_MS = 220;
+static constexpr u32 ARMSX2_GAMEPAD_RUMBLE_RESEND_MS = 100;
 static constexpr double ARMSX2_GAMEPAD_RUMBLE_FORCE_STOP_SECONDS = 0.30;
 static constexpr u32 ARMSX2_GAMEPAD_RUMBLE_TEST_DURATION_MS = 1000;
 static constexpr double ARMSX2_GAMEPAD_RUMBLE_TEST_DURATION_SECONDS = 1.0;
@@ -307,19 +308,24 @@ void ARMSX2ApplyPendingGamepadRumble(unsigned int gamepad_index)
     const u32 packed = s_pendingGamepadRumble[gamepad_index].load(std::memory_order_relaxed);
     const float game_rumble_strength = ARMSX2GameRumbleStrength();
     const u32 native_packed = ARMSX2ScaleNativeRumble(packed, game_rumble_strength);
-    const u32 slot_bit = 1u << gamepad_index;
-    const bool native_resync =
-        (s_nativeHapticResyncSlotMask.fetch_and(~slot_bit, std::memory_order_acq_rel) & slot_bit) != 0;
-    if (s_appliedGamepadRumbleValid[gamepad_index] &&
-        packed == s_appliedGamepadRumble[gamepad_index] &&
-        game_rumble_strength == s_appliedGamepadRumbleStrength[gamepad_index] && !native_resync)
-        return;
-
     const u16 large = ARMSX2ScaleControllerRumbleMotor(
         static_cast<u16>((packed >> 16) & 0xffffu), game_rumble_strength);
     const u16 small = ARMSX2ScaleControllerRumbleMotor(
         static_cast<u16>(packed & 0xffffu), game_rumble_strength);
     const bool wants_rumble = (large != 0 || small != 0);
+    const u32 slot_bit = 1u << gamepad_index;
+    const bool native_resync =
+        (s_nativeHapticResyncSlotMask.fetch_and(~slot_bit, std::memory_order_acq_rel) & slot_bit) != 0;
+    // A controller rumble ends by itself, so a held one is sent again for as long as the game asks for it.
+    constexpr u64 stop_ms = static_cast<u64>(ARMSX2_GAMEPAD_RUMBLE_FORCE_STOP_SECONDS * 1000.0);
+    const u64 now = SDL_GetTicks();
+    const bool resend = wants_rumble && s_gamepads[gamepad_index] &&
+        now + stop_ms >= s_gamepadRumbleStopDeadlineMs[gamepad_index].load(std::memory_order_relaxed) + ARMSX2_GAMEPAD_RUMBLE_RESEND_MS &&
+        s_gamepadRumbleAsked[gamepad_index].exchange(false, std::memory_order_relaxed);
+    if (s_appliedGamepadRumbleValid[gamepad_index] &&
+        packed == s_appliedGamepadRumble[gamepad_index] &&
+        game_rumble_strength == s_appliedGamepadRumbleStrength[gamepad_index] && !native_resync && !resend)
+        return;
 
     if (!wants_rumble) {
         // The zero goes out through the normal path below, so the deadline has
@@ -358,6 +364,10 @@ void ARMSX2ApplyPendingGamepadRumble(unsigned int gamepad_index)
     }
 
     if (s_gamepads[gamepad_index]) {
+        // Each send pushes the deadline out, so a held rumble keeps going and a
+        // game that goes quiet gets stopped. The CoreHaptics pulse stops itself.
+        if (wants_rumble)
+            s_gamepadRumbleStopDeadlineMs[gamepad_index].store(now + stop_ms, std::memory_order_relaxed);
         if (SDL_RumbleGamepad(s_gamepads[gamepad_index], large, small, ARMSX2_GAMEPAD_RUMBLE_DURATION_MS)) {
             if (!s_loggedSDLGamepadRumble) {
                 Console.WriteLn("[ARMSX2 iOS Gamepad] SDL controller rumble accepted");
@@ -369,14 +379,6 @@ void ARMSX2ApplyPendingGamepadRumble(unsigned int gamepad_index)
                 dispatch_async(dispatch_get_main_queue(), ^{
                     ARMSX2ApplyNativeGamepadRumblePulseForJoyConOnMain(slot, native_packed_for_slot, "joycon-sdl-mirror");
                 });
-            }
-            if (wants_rumble) {
-                // Each new value pushes the deadline out, so a held rumble keeps
-                // going and a game that goes quiet gets stopped. The CoreHaptics
-                // pulse stops itself.
-                s_gamepadRumbleStopDeadlineMs[gamepad_index].store(
-                    SDL_GetTicks() + static_cast<u64>(ARMSX2_GAMEPAD_RUMBLE_FORCE_STOP_SECONDS * 1000.0),
-                    std::memory_order_relaxed);
             }
         } else {
             if (!s_loggedGamepadRumbleFailure) {

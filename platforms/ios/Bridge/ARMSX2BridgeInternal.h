@@ -14,6 +14,7 @@ class INISettingsInterface;
 namespace GameList { struct Entry; }
 
 static constexpr int ARMSX2DefaultAudioVolumePercent = 100;
+static constexpr int ARMSX2MaxAudioVolumePercent = 150; // SettingsStore.emulatorVolumeRange
 
 extern ARMSX2RetroAchievementsToastInfo* s_pendingRetroAchievementsNotification;
 extern std::atomic<uint64_t> s_ARMSX2PerGameSettingsReloadGeneration;
@@ -45,6 +46,7 @@ NSURL* ARMSX2ResolveExternalGameDirectoryRecord(NSDictionary* record);
 BOOL ARMSX2StartExternalGameDirectoryAccessForPathSafe(NSString* path);
 BOOL ARMSX2IsSupportedGameImageAtPath(NSString* path);
 NSString* ARMSX2ResolveISOPath(NSString* isoName);
+NSArray<NSString*>* ARMSX2DiscsAtPath(NSString* path);
 bool ARMSX2PathIsRunningDisc(NSString* resolvedPath);
 BOOL ARMSX2PopulateGameListEntryForISO(NSString* isoName, GameList::Entry* entry, NSString** resolvedPath);
 dispatch_queue_t ARMSX2SaveStateQueue();

@@ -9,6 +9,7 @@
 #include "pcsx2/Host.h"
 #include "pcsx2/GS/GS.h"
 #include "pcsx2/ImGui/ImGuiManager.h"
+#include "pcsx2/VMManager.h"
 
 #import "ARMSX2GameView.h"
 
@@ -61,6 +62,9 @@
     // Host::RunOnGSThread. The insets go direct: that hop drops work while the GS thread is closed.
     Host::RunOnGSThread([w, h, s]() {
         GSResizeDisplayWindow(w, h, s);
+        // A paused game sends no new frame, so the old one would stay stretched to the new size.
+        if (VMManager::GetState() == VMState::Paused)
+            GSPresentCurrentFrame();
     });
 }
 @end

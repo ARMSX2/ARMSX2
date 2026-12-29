@@ -130,7 +130,7 @@ enum ControllerAsset {
         let baseName = (fileName as NSString).deletingPathExtension
         let resolved: UIImage?
         if descriptor.source == .imported,
-           let directory = skinLibrary.importedAssetsDirectory(for: descriptor),
+           let directory = skinLibrary.assetsDirectory(for: descriptor),
            let customImage = customImage(named: fileName, baseName: baseName, directory: directory) {
             resolved = customImage
         } else if isLegacyCustomDescriptor(descriptor),
@@ -216,7 +216,7 @@ enum ControllerAsset {
         let baseName = (fileName as NSString).deletingPathExtension
         let skin = descriptor.virtualPadSkin
         if descriptor.source == .imported,
-           let directory = skinLibrary.importedAssetsDirectory(for: descriptor) {
+           let directory = skinLibrary.assetsDirectory(for: descriptor) {
             return FileManager.default.fileExists(atPath: directory.appendingPathComponent(fileName).path)
         }
 
@@ -250,8 +250,8 @@ enum ControllerAsset {
         skinLibrary: VPadSkinLibraryStore = .shared
     ) -> UIImage? {
         let directory: URL?
-        if descriptor.source == .imported {
-            directory = skinLibrary.importedAssetsDirectory(for: descriptor)
+        if descriptor.source == .imported || descriptor.manifestVersion == 2 {
+            directory = skinLibrary.assetsDirectory(for: descriptor)
         } else if isLegacyCustomDescriptor(descriptor) {
             directory = VirtualPadSkin.legacyCustomSkinDirectory()
         } else {
@@ -307,7 +307,7 @@ enum ControllerAsset {
     /// True where the skin's own picture or manifest places the buttons, which the built-in pad must not move.
     static func placesButtons(_ descriptor: VPadSkinDescriptor?, isLandscape: Bool) -> Bool {
         let descriptor = descriptor ?? VPadSkinLibraryStore.shared.selectedDescriptor
-        return descriptor.source == .imported && descriptor.manifestVersion == 2
+        return descriptor.manifestVersion == 2
             || gameplayFullSkinImage(descriptor: descriptor, isLandscape: isLandscape) != nil
     }
 
@@ -318,7 +318,7 @@ enum ControllerAsset {
     ) -> UIImage? {
         let directory: URL?
         if descriptor.source == .imported {
-            directory = skinLibrary.importedAssetsDirectory(for: descriptor)
+            directory = skinLibrary.assetsDirectory(for: descriptor)
         } else if isLegacyCustomDescriptor(descriptor) {
             directory = VirtualPadSkin.legacyCustomSkinDirectory()
         } else {

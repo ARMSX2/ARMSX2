@@ -12,7 +12,8 @@
 namespace
 {
 	// In-tile destination read: Mali or Adreno on Vulkan with rasterization-order access, Mali on GL
-	// through ARM fetch, Apple GPUs under Metal. Fetch implies texture barriers on all of them.
+	// through ARM fetch, Apple GPUs under Metal on macOS. Fetch implies texture barriers on all of
+	// them; Metal on iOS has fetch alone.
 	constexpr GSDrawRoadDevice FetchRoad()
 	{
 		return {.texture_barrier = true, .framebuffer_fetch = true};
@@ -56,14 +57,16 @@ TEST(GSDrawRoad, BarrierRoadOffsetReadDoesNotCopy)
 	EXPECT_FALSE(GSOffsetSelfReadNeedsCopy(BarrierRoad()));
 }
 
-// Without a texture barrier the backend already copies, with or without fetch advertised.
+// Without a texture barrier the backend already copies.
 TEST(GSDrawRoad, CopyRoadOffsetReadDoesNotCopyAgain)
 {
 	EXPECT_FALSE(GSOffsetSelfReadNeedsCopy(CopyRoad()));
+}
 
-	GSDrawRoadDevice with_fetch = CopyRoad();
-	with_fetch.framebuffer_fetch = true;
-	EXPECT_FALSE(GSOffsetSelfReadNeedsCopy(with_fetch));
+// Metal on iOS: fetch, no texture barrier, and no copy in the backend.
+TEST(GSDrawRoad, FetchWithoutBarriersOffsetReadCopies)
+{
+	EXPECT_TRUE(GSOffsetSelfReadNeedsCopy({.framebuffer_fetch = true}));
 }
 
 // The layout road samples through an ordinary sampler.
@@ -103,7 +106,7 @@ TEST(GSDrawRoad, OffsetReadCopiesOnlyOnTheFetchRoad)
 		in.fetch_orders_overlap = (bits & 8) != 0;
 		in.declared_loop_orders_overlap = (bits & 16) != 0;
 
-		const bool expected = in.framebuffer_fetch && in.texture_barrier && !in.feedback_loop_layout;
+		const bool expected = in.framebuffer_fetch && !in.feedback_loop_layout;
 		EXPECT_EQ(GSOffsetSelfReadNeedsCopy(in), expected) << "bits=" << bits;
 	}
 }

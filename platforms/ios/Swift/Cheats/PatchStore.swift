@@ -46,15 +46,20 @@ final class PatchStore {
             return false
         }
 
-        var message: String {
+        @MainActor var message: String {
             switch self {
-            case .success: return "Patch installed. Some changes apply after you restart the game."
-            case .invalid(let reason): return "This is not a valid patch: \(reason)"
-            case .blockedByHardcore: return "Enabling cheats and patches is blocked while RetroAchievements Hardcore Mode is enabled."
-            case .noIdentity: return "ARMSX2 could not find a safe patch location for this game."
-            case .writeFailed(let reason): return "Could not save the patch: \(reason)"
+            case .success: return text("Patch installed. Some changes apply after you restart the game.")
+            case .invalid(let reason): return text("This is not a valid patch: %@", text(reason))
+            case .blockedByHardcore: return text("Enabling cheats and patches is blocked while RetroAchievements Hardcore Mode is enabled.")
+            case .noIdentity: return text("ARMSX2 could not find a safe patch location for this game.")
+            case .writeFailed(let reason): return text("Could not save the patch: %@", reason)
             }
         }
+    }
+
+    /// A message in the app's language.
+    static func text(_ key: String, _ values: CVarArg...) -> String {
+        String(format: SettingsStore.shared.localized(key), arguments: values)
     }
 
     private let fileManager = FileManager.default
@@ -69,7 +74,11 @@ final class PatchStore {
     private(set) var lastMessage: String?
     private(set) var lastMessageKind: PatchFeedbackKind = .information
     private(set) var showMessage = false
+    /// A download's message shows beside its button: true for cheats, false for patches, nil at the top.
+    private(set) var messageBesideCheats: Bool?
     var isDownloading = false
+    /// What the database has for this game, while the player picks from it.
+    var offers: [PatchOffer] = []
 
     var currentSerial = ""
     var currentCRC = ""
@@ -144,6 +153,7 @@ final class PatchStore {
         lastMessageKind = .information
         showMessage = false
         isDownloading = false
+        offers = []
         currentSerial = ""
         currentCRC = ""
         currentTitle = ""
@@ -209,7 +219,7 @@ final class PatchStore {
             guard let runtimeInfo = ARMSX2Bridge.gameSettingsForCurrentGame() else {
                 currentSerial = ""
                 currentCRC = ""
-                currentTitle = iso
+                currentTitle = (iso as NSString).lastPathComponent
                 hasGameIdentity = false
                 canManageInstalledFiles = hasManagedPath(forISO: iso)
                 identityState = .inGameLoading
@@ -226,11 +236,12 @@ final class PatchStore {
             ? ARMSX2Bridge.gameMetadata(forISO: iso)[.title]
             : nil
         currentTitle = (metadataTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if currentTitle.isEmpty { currentTitle = iso }
+        if currentTitle.isEmpty { currentTitle = (iso as NSString).lastPathComponent }
         hasGameIdentity = !currentCRC.isEmpty
         identityState = hasGameIdentity
             ? .known(crc: currentCRC)
-            : (self.launchContext == .library ? .libraryAwaitingFirstLaunch : .inGameUnavailable)
+            : self.launchContext == .inGame ? .inGameUnavailable
+            : GameSession.shared.holdsDiscReader ? .libraryDuringGame : .libraryAwaitingFirstLaunch
         canManageInstalledFiles = hasManagedPath(forISO: iso)
         installed = canManageInstalledFiles ? readInstalledEntries(forISO: iso) : []
     }
@@ -317,7 +328,7 @@ final class PatchStore {
     func toggle(_ entry: PatchEntry) {
         guard canManageInstalledFiles, !entry.isLegacy, !entry.name.isEmpty else {
             if entry.isLegacy {
-                applyFeedback("Legacy patches are managed by removing or reinstalling the file.")
+                applyFeedback(Self.text("Legacy patches are managed by removing or reinstalling the file."))
             }
             return
         }
@@ -387,14 +398,14 @@ final class PatchStore {
         do {
             try fileManager.removeItem(atPath: path)
         } catch {
-            applyFeedback("Could not remove the patch file: \(error.localizedDescription)", kind: .error)
+            applyFeedback(Self.text("Could not remove the patch file: %@", error.localizedDescription), kind: .error)
             return
         }
         setEnableList([], forISO: isoName, isCheat: asCheat)
         clearSidecar(forISO: isoName, fileName: fileName)
         ARMSX2Bridge.reloadPatches()
         loadInstalled(forISO: isoName, launchContext: launchContext)
-        applyFeedback("Installed file removed.", kind: .success)
+        applyFeedback(Self.text("Installed file removed."), kind: .success)
     }
 
     func removeAllInstalled() {
@@ -410,7 +421,7 @@ final class PatchStore {
         setEnableList([], forISO: isoName, isCheat: false)
         ARMSX2Bridge.reloadPatches()
         loadInstalled(forISO: isoName, launchContext: launchContext)
-        applyFeedback("All installed patches removed.", kind: .success)
+        applyFeedback(Self.text("All installed patches removed."), kind: .success)
     }
 
     /// Removes a single named entry's lines from its .pnach file, preserving every other entry.
@@ -418,7 +429,7 @@ final class PatchStore {
     func removeEntry(_ entry: PatchEntry) {
         guard canManageInstalledFiles, !entry.isLegacy, !entry.name.isEmpty else {
             if entry.isLegacy {
-                applyFeedback("Legacy patches are managed by removing or reinstalling the file.")
+                applyFeedback(Self.text("Legacy patches are managed by removing or reinstalling the file."))
             }
             return
         }
@@ -426,21 +437,21 @@ final class PatchStore {
               !path.isEmpty,
               fileManager.fileExists(atPath: path),
               let text = try? String(contentsOfFile: path, encoding: .utf8) else {
-            applyFeedback("Could not read the patch file to remove this entry.", kind: .error)
+            applyFeedback(Self.text("Could not read the patch file to remove this entry."), kind: .error)
             return
         }
         guard let draftIndex = Self.draftIndex(forEntryID: entry.id) else {
-            applyFeedback("This entry could not be located for removal.", kind: .error)
+            applyFeedback(Self.text("This entry could not be found in the file."), kind: .error)
             return
         }
         guard let rewritten = PnachParser.removingDraftBlock(text, draftIndex: draftIndex) else {
-            applyFeedback("This entry could not be found in the file.", kind: .error)
+            applyFeedback(Self.text("This entry could not be found in the file."), kind: .error)
             return
         }
         do {
             try writeManaged(text: rewritten, to: path)
         } catch {
-            applyFeedback("Could not save the updated patch file: \(error.localizedDescription)", kind: .error)
+            applyFeedback(InstallOutcome.writeFailed(error.localizedDescription).message, kind: .error)
             return
         }
 
@@ -450,7 +461,7 @@ final class PatchStore {
 
         ARMSX2Bridge.reloadPatches()
         loadInstalled(forISO: isoName, launchContext: launchContext)
-        applyFeedback("Entry removed from the \(entry.isCheat ? "cheat" : "patch") file.", kind: .success)
+        applyFeedback(Self.text(entry.isCheat ? "Entry removed from the cheat file." : "Entry removed from the patch file."), kind: .success)
     }
 
     /// Extracts the draft index from a `PatchEntry.id` of the form "<path>|entry-N" or
@@ -551,7 +562,7 @@ final class PatchStore {
             let patchText = readText(from: url)
             if accessing { url.stopAccessingSecurityScopedResource() }
             guard let patchText else {
-                messages.append("\(url.lastPathComponent) could not be read as text.")
+                messages.append(Self.text("%@ could not be read as text.", url.lastPathComponent))
                 continue
             }
             // Wrap headerless (legacy) patches in a named section so the import stays a
@@ -559,7 +570,7 @@ final class PatchStore {
             let installText = PnachParser.wrappingLegacyPatches(patchText, header: Self.importLabel(for: url))
             let outcome = writePatch(text: installText, forISO: iso, asCheat: asCheat, autoEnable: true, source: .local)
             if outcome.isSuccess {
-                messages.append("Imported \(url.lastPathComponent).")
+                messages.append(Self.text("Imported %@.", url.lastPathComponent))
                 anySuccess = true
             } else {
                 messages.append("\(url.lastPathComponent): \(outcome.message)")
@@ -570,9 +581,9 @@ final class PatchStore {
             // Refresh the installed list so imported entries appear immediately.
             loadInstalled(forISO: iso, launchContext: launchContext)
         }
-        let result = messages.isEmpty ? "No patches imported." : messages.joined(separator: "\n")
+        let result = messages.isEmpty ? Self.text("No patches imported.") : messages.joined(separator: "\n")
         applyFeedback(
-            anySuccess ? "Import complete.\n\(result)\nSome changes apply after you restart the game." : result,
+            anySuccess ? Self.text("Import complete.\n%@\nSome changes apply after you restart the game.", result) : result,
             kind: anySuccess ? .success : .error
         )
         return result
@@ -583,7 +594,7 @@ final class PatchStore {
         return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii)
     }
 
-    static func importLabel(for url: URL) -> String {
+    nonisolated static func importLabel(for url: URL) -> String {
         let raw = (url.lastPathComponent as NSString).deletingPathExtension
             .replacingOccurrences(of: "[", with: "(")
             .replacingOccurrences(of: "]", with: ")")
@@ -731,9 +742,49 @@ final class PatchStore {
         lastMessage = nil
     }
 
-    func applyFeedback(_ message: String, kind: PatchFeedbackKind = .information) {
+    func applyFeedback(_ message: String, kind: PatchFeedbackKind = .information, beside cheats: Bool? = nil) {
         lastMessage = message
         lastMessageKind = kind
+        messageBesideCheats = cheats
         showMessage = true
     }
 }
+
+#if ARMSX2_PS2_MODE
+// MARK: - Whole files, for PS2 Mode
+
+extension PatchStore {
+    /// The open game's patch or cheat file as it is; nil without one.
+    func fileText(asCheat: Bool) -> String? {
+        managedPath(forISO: isoName, asCheat: asCheat).flatMap { Self.text(of: URL(fileURLWithPath: $0)) }
+    }
+
+    /// Older files are often not UTF-8; Latin-1 reads any of them.
+    nonisolated static func text(of file: URL) -> String? {
+        (try? Data(contentsOf: file)).flatMap { String(data: $0, encoding: .utf8) ?? String(data: $0, encoding: .isoLatin1) }
+    }
+
+    /// Puts `text` in that file's place, keeping a backup. What is switched on stays so; new entries start off.
+    func replaceFile(with text: String, asCheat: Bool) -> InstallOutcome {
+        guard canManageInstalledFiles, let path = managedPath(forISO: isoName, asCheat: asCheat), !path.isEmpty else { return .noIdentity }
+        if case .invalid(let reason) = PnachParser.parse(text) { return .invalid(reason) }
+        // One that is there but can't be read was never shown, so it isn't written over.
+        guard !fileManager.fileExists(atPath: path) || fileText(asCheat: asCheat) != nil else { return .writeFailed((path as NSString).lastPathComponent) }
+        do { try writeManaged(text: text, to: path) } catch { return .writeFailed(error.localizedDescription) }
+        // Written by hand from here on, so no database vouches for it any more.
+        recordSidecar(forISO: isoName, fileName: (path as NSString).lastPathComponent, source: .local)
+        ARMSX2Bridge.reloadPatches()
+        loadInstalled(forISO: isoName, launchContext: launchContext)
+        return .success
+    }
+
+    /// Adds to the file of another game, by its name without the extension.
+    func add(_ text: String, toFile name: String, asCheat: Bool) -> Bool {
+        guard let path = managedPath(forISO: isoName, asCheat: asCheat) else { return false }
+        let target = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("\(name).pnach")
+        let existing = Self.text(of: target)
+        guard existing != nil || !fileManager.fileExists(atPath: target.path) else { return false }
+        return (try? writeManaged(text: existing.map { PnachParser.merging(existing: $0, new: text) } ?? text, to: target.path)) != nil
+    }
+}
+#endif

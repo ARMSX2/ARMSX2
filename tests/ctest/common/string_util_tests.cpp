@@ -31,6 +31,21 @@ TEST(StringUtil, FromChars)
 	ASSERT_EQ(StringUtil::FromChars<int>("ff", 16).value_or(0), 255);
 }
 
+TEST(StringUtil, FromCharsBoolTakesWholeWordsOnly)
+{
+	for (const char* word : {"true", "yes", "on", "1", "enabled", "TRUE", "Yes", "eNaBlEd"})
+		EXPECT_EQ(StringUtil::FromChars<bool>(word), std::optional<bool>(true)) << word;
+	for (const char* word : {"false", "no", "off", "0", "disabled", "FALSE", "No", "dIsAbLeD"})
+		EXPECT_EQ(StringUtil::FromChars<bool>(word), std::optional<bool>(false)) << word;
+
+	for (const char* word : {"", "t", "y", "o", "en", "f", "n", "of", "dis", "true1", "10", "00", "offf", "trux", " on", "2"})
+		EXPECT_EQ(StringUtil::FromChars<bool>(word), std::nullopt) << '"' << word << '"';
+
+	// The word may be part of a longer text.
+	EXPECT_EQ(StringUtil::FromChars<bool>(std::string_view("offline").substr(0, 3)), std::optional<bool>(false));
+	EXPECT_EQ(StringUtil::FromChars<bool>(std::string_view("true").substr(0, 3)), std::nullopt);
+}
+
 TEST(StringUtil, FromCharsWithEndPtr)
 {
 	using namespace std::literals;
@@ -129,4 +144,40 @@ TEST(StringUtil, EllipsiseInPlace)
 	s = "Hello";
 	StringUtil::EllipsiseInPlace(s, 10, "...");
 	ASSERT_EQ(s, "Hello");
+}
+
+TEST(StringUtil, StartsAndEndsWithNoCase)
+{
+	EXPECT_TRUE(StringUtil::StartsWithNoCase("HelloWorld", "hello"));
+	EXPECT_TRUE(StringUtil::StartsWithNoCase("hello", "HELLO"));
+	EXPECT_FALSE(StringUtil::StartsWithNoCase("HelloWorld", "world"));
+	EXPECT_FALSE(StringUtil::StartsWithNoCase("", "hello"));
+
+	EXPECT_TRUE(StringUtil::EndsWithNoCase("HelloWorld", "WORLD"));
+	EXPECT_FALSE(StringUtil::EndsWithNoCase("World", "HelloWorld"));
+
+	// A view shorter than the prefix does not start with it, whatever follows the view in memory.
+	EXPECT_FALSE(StringUtil::StartsWithNoCase(std::string_view("HelloWorld").substr(0, 5), "helloworld"));
+}
+
+TEST(StringUtil, WildcardMatchIgnoresCaseUnlessAskedNotTo)
+{
+	for (const char* name : {"game.iso", "GAME.ISO", "Game.Iso", ".iso", "a.iso.iso"})
+	{
+		EXPECT_TRUE(StringUtil::WildcardMatch(name, "*.iso")) << name;
+		EXPECT_TRUE(StringUtil::WildcardMatch(name, "*.ISO")) << name;
+	}
+	for (const char* name : {"game.chd", "game.iso.txt", "iso", ""})
+		EXPECT_FALSE(StringUtil::WildcardMatch(name, "*.iso")) << name;
+
+	EXPECT_TRUE(StringUtil::WildcardMatch("SLUS-12345_AABBCCDD.PNACH", "slus-?????_*.pnach"));
+	EXPECT_FALSE(StringUtil::WildcardMatch("SLUS-1234_AABBCCDD.pnach", "slus-?????_*.pnach"));
+
+	// The file picker of Big Picture (ImGuiFullscreen::PopulateFileSelectorItems) asks like this.
+	EXPECT_TRUE(StringUtil::WildcardMatch("GAME.ISO", "*.iso", false));
+	EXPECT_TRUE(StringUtil::WildcardMatch("Disc.Chd", "*.chd", false));
+
+	EXPECT_TRUE(StringUtil::WildcardMatch("game.iso", "*.iso", true));
+	EXPECT_FALSE(StringUtil::WildcardMatch("GAME.ISO", "*.iso", true));
+	EXPECT_FALSE(StringUtil::WildcardMatch("Game.iso", "game.*", true));
 }

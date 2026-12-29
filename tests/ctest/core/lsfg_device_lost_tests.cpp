@@ -34,7 +34,7 @@ namespace
 
 		void TearDown() override
 		{
-			GSLsfg::NoteRendererCapability(false, false, std::string());
+			GSLsfg::NoteRendererCapability(false, std::string());
 			EmuFolders::Cache = m_saved;
 			std::filesystem::remove_all(m_dir);
 		}
@@ -49,70 +49,70 @@ namespace
 
 TEST_F(LsfgDeviceLost, NothingRecordedOnAFreshDevice)
 {
-	GSLsfg::NoteRendererCapability(true, true, kGpu);
+	GSLsfg::NoteRendererCapability(true, kGpu);
 	EXPECT_FALSE(GSLsfg::LostDeviceOnThisGpu());
 }
 
 TEST_F(LsfgDeviceLost, VerdictHoldsForTheReopenedDevice)
 {
-	GSLsfg::NoteRendererCapability(true, true, kGpu);
+	GSLsfg::NoteRendererCapability(true, kGpu);
 	GSLsfg::NoteDeviceLost();
 	EXPECT_TRUE(GSLsfg::LostDeviceOnThisGpu());
 
 	// The reopen creates a new device on the same GPU and driver.
-	GSLsfg::NoteRendererCapability(true, true, kGpu);
+	GSLsfg::NoteRendererCapability(true, kGpu);
 	EXPECT_TRUE(GSLsfg::LostDeviceOnThisGpu());
 }
 
 TEST_F(LsfgDeviceLost, VerdictHoldsForTheReopenedDeviceWhenItCannotBeWritten)
 {
 	EmuFolders::Cache += "/missing"; // no such folder, so the write fails
-	GSLsfg::NoteRendererCapability(true, true, kGpu);
+	GSLsfg::NoteRendererCapability(true, kGpu);
 	GSLsfg::NoteDeviceLost();
-	GSLsfg::NoteRendererCapability(true, true, kGpu); // the reopened device
+	GSLsfg::NoteRendererCapability(true, kGpu); // the reopened device
 	EXPECT_TRUE(GSLsfg::LostDeviceOnThisGpu());
 }
 
 TEST_F(LsfgDeviceLost, VerdictSurvivesARestart)
 {
-	GSLsfg::NoteRendererCapability(true, true, kGpu);
+	GSLsfg::NoteRendererCapability(true, kGpu);
 	GSLsfg::NoteDeviceLost();
 
 	// A new process starts with nothing in memory; the first device it creates reads the file.
-	GSLsfg::NoteRendererCapability(false, false, std::string());
+	GSLsfg::NoteRendererCapability(false, std::string());
 	EXPECT_FALSE(GSLsfg::LostDeviceOnThisGpu());
-	GSLsfg::NoteRendererCapability(true, true, kGpu);
+	GSLsfg::NoteRendererCapability(true, kGpu);
 	EXPECT_TRUE(GSLsfg::LostDeviceOnThisGpu());
 }
 
 TEST_F(LsfgDeviceLost, AnotherDriverBuildGetsAFreshTry)
 {
-	GSLsfg::NoteRendererCapability(true, true, kGpu);
+	GSLsfg::NoteRendererCapability(true, kGpu);
 	GSLsfg::NoteDeviceLost();
 
-	GSLsfg::NoteRendererCapability(true, true, "Mali-G57 v1.r44p1-malisx2.0.6.3");
+	GSLsfg::NoteRendererCapability(true, "Mali-G57 v1.r44p1-malisx2.0.6.3");
 	EXPECT_FALSE(GSLsfg::LostDeviceOnThisGpu());
 }
 
 TEST_F(LsfgDeviceLost, SwitchingItBackOnGivesAFreshTry)
 {
-	GSLsfg::NoteRendererCapability(true, true, kGpu);
+	GSLsfg::NoteRendererCapability(true, kGpu);
 	GSLsfg::NoteDeviceLost();
 
 	GSLsfg::ForgetDeviceLost();
 	EXPECT_FALSE(GSLsfg::LostDeviceOnThisGpu());
-	GSLsfg::NoteRendererCapability(true, true, kGpu);
+	GSLsfg::NoteRendererCapability(true, kGpu);
 	EXPECT_FALSE(GSLsfg::LostDeviceOnThisGpu());
 }
 
 TEST_F(LsfgDeviceLost, SwitchingItBackOnWorksBeforeAnyDeviceExists)
 {
-	GSLsfg::NoteRendererCapability(true, true, kGpu);
+	GSLsfg::NoteRendererCapability(true, kGpu);
 	GSLsfg::NoteDeviceLost();
 
 	// The settings screen after a restart: no game has run, so no device id is known yet.
-	GSLsfg::NoteRendererCapability(false, false, std::string());
+	GSLsfg::NoteRendererCapability(false, std::string());
 	GSLsfg::ForgetDeviceLost();
-	GSLsfg::NoteRendererCapability(true, true, kGpu);
+	GSLsfg::NoteRendererCapability(true, kGpu);
 	EXPECT_FALSE(GSLsfg::LostDeviceOnThisGpu());
 }

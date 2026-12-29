@@ -4,6 +4,7 @@
 package com.armsx2.runtime
 
 import com.armsx2.config.Settings
+import kr.co.iefriends.pcsx2.NativeApp
 
 /** One advisory request per display and guest video mode. Android may ignore the request. */
 internal class RefreshRateVote(private val request: (Float) -> Boolean) {
@@ -15,10 +16,20 @@ internal class RefreshRateVote(private val request: (Float) -> Boolean) {
         // The refreshes the panel lock follows a field of the game at (PanelClock::low and high).
         private fun lockRefresh(hz: Float): Boolean = hz.isFinite() && hz > 0f && 1000f / hz in 16.3f..16.9f
 
-        /** Whether the game's settings let the surface ask for a refresh rate at all. */
-        fun settingsAllow(settings: Settings, guestHz: Float): Boolean {
+        /**
+         * Whether the game's settings let the surface ask for a refresh rate at all. Frame generation stops the request
+         * only where it can run: not with OpenGL, and [canGenerate] says it for the Lossless.dll at a path.
+         */
+        fun settingsAllow(
+            settings: Settings,
+            guestHz: Float,
+            canGenerate: (String) -> Boolean = { NativeApp.lsfgAvailability(it) == 0 },
+        ): Boolean {
             val limit = settings.frameLimit
-            return settings.output.renderer != "software" && !settings.graphics.lsfgEnabled &&
+            val renderer = settings.output.renderer
+            val generates = settings.graphics.lsfgEnabled && renderer != "opengl" &&
+                canGenerate(settings.graphics.lsfgDllPath)
+            return renderer != "software" && !generates &&
                 limit.frameLimitEnable && limit.nominalSpeedPercent == 100 &&
                 canPresentEveryField(guestHz, limit.fpsLimit, limit.frameSkip)
         }

@@ -102,7 +102,7 @@ namespace
 			}
 
 			gs.Transfer<3>(reinterpret_cast<const u8*>(buf.data()), static_cast<u32>(buf.size()));
-			gs.FlushPrim();
+			gs.FlushPrim(GS_INVALID);
 		}
 
 	private:

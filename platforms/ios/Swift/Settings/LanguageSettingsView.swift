@@ -10,7 +10,7 @@ struct LanguageSettingsView: View {
         SettingsForm(order: ["settings.language.app-language"]) {
             SettingsGroup("Interface Language") {
                 SettingsPicker("App Language", id: "settings.language.app-language", selection: $settings.appLanguage,
-                               options: AppLanguage.allCases.map { (id: $0, title: $0.label) },
+                               options: AppLanguage.options,
                                line: "Some words may still be in English.",
                                info: "ARMSX2 iOS menus will use this language where available. Some emulator terms and debug messages may still appear in English.",
                                default: .system)

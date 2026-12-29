@@ -87,7 +87,7 @@ class UploadStateTest {
     @Test
     fun stateSurvivesAWriteAndReadWithEverythingTheUploaderNeeds() {
         val state = sample()
-        state.created = CreatedReport("7KQ4M2PD", "AX-7KQ4-M2PD", "tok", 1_762_300_000L, eight)
+        state.created = CreatedReport("7KQ4M2PD", "AX-7KQ4-M2PD", "tok", eight)
         state.phase = ReportPhase.UPLOADING
         state.files[0].uploadId = "u1"
         state.files[0].complete = true
@@ -103,7 +103,7 @@ class UploadStateTest {
 
         assertEquals("report-1", back.localId)
         assertEquals(ReportPhase.UPLOADING, back.phase)
-        assertEquals(CreatedReport("7KQ4M2PD", "AX-7KQ4-M2PD", "tok", 1_762_300_000L, eight), back.created)
+        assertEquals(CreatedReport("7KQ4M2PD", "AX-7KQ4-M2PD", "tok", eight), back.created)
         assertTrue(back.files[0].complete)
         assertEquals("u1", back.files[0].uploadId)
         assertEquals(listOf(PartRecord(1, "etag-1")), back.files[1].parts)
@@ -154,18 +154,16 @@ class UploadStateTest {
     fun anUnknownPhaseReadsAsReady() {
         assertEquals(ReportPhase.READY, ReportPhase.fromWire("nonsense"))
         assertEquals(ReportPhase.WAITING_RETRY, ReportPhase.fromWire("waiting-retry"))
-        assertEquals(ReportPhase.EVIDENCE, ReportPhase.fromWire(JSONObject("""{"p":"evidence"}""").getString("p")))
     }
 
     @Test
-    fun theDeadTokenFlagFailureKindsAndEarlierCodesSurviveTheStateFile() {
+    fun theDeadTokenFlagFailuresAndEarlierCodesSurviveTheStateFile() {
         val state = UploadState(
             localId = "report-1", kind = "crash", createdAt = 5,
             request = JSONObject().put("summary", JSONObject()),
             files = mutableListOf(
-                FileState("a.bin", 10, "aa", failure = "gone", failureKind = FailureKind.TRANSIENT),
-                FileState("b.bin", 10, "bb", failure = "refused", failureKind = FailureKind.PERMANENT),
-                FileState("c.bin", 10, "cc"),
+                FileState("a.bin", 10, "aa"),
+                FileState("b.bin", 10, "bb", failure = "refused"),
             ),
             phase = ReportPhase.FAILED,
             lastReason = UploadReason.TOKEN.key,
@@ -179,9 +177,8 @@ class UploadStateTest {
         assertTrue(back.tokenDead)
         assertEquals(listOf("AX-AAAA-BBBB"), back.earlierCodes)
         assertEquals(UploadReason.TOKEN.key, back.lastReason)
-        assertEquals(FailureKind.TRANSIENT, back.files[0].failureKind)
-        assertEquals(FailureKind.PERMANENT, back.files[1].failureKind)
-        assertNull(back.files[2].failureKind)
+        assertNull(back.files[0].failure)
+        assertEquals("refused", back.files[1].failure)
         assertEquals(ReportPhase.FAILED, back.phase)
     }
 
@@ -191,7 +188,6 @@ class UploadStateTest {
         val back = UploadState.fromJson(old)
         assertFalse(back.tokenDead)
         assertEquals(emptyList<String>(), back.earlierCodes)
-        assertNull(back.files[0].failureKind)
         assertEquals("The upload token was refused.", back.files[0].failure)
     }
 
@@ -203,13 +199,13 @@ class UploadStateTest {
             mutableListOf(
                 FileState("a.bin", 8, "aa", complete = true),
                 FileState("b.bin", 8, "bb", parts = mutableListOf(PartRecord(1, "e"))),
-                FileState("c.bin", 100, "cc", failure = "no", failureKind = FailureKind.PERMANENT),
-                FileState("d.bin", 6, "dd", failure = "gone", failureKind = FailureKind.TRANSIENT),
+                FileState("c.bin", 100, "cc", failure = "no"),
+                FileState("d.bin", 6, "dd"),
             ),
         )
         // Before the report exists nothing has been sent: the whole of b.bin and d.bin.
         assertEquals(8L + 6L, state.bytesLeft())
-        state.created = CreatedReport("ID", "AX-1111-2222", "t", 1, partSize)
+        state.created = CreatedReport("ID", "AX-1111-2222", "t", partSize)
         // b.bin has sent one 4-byte part of two; d.bin is all still to go.
         assertEquals(4L + 6L, state.bytesLeft())
     }

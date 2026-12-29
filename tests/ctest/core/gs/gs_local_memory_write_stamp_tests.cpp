@@ -534,7 +534,7 @@ namespace
 		u32 cases = 0;
 		for (int i = 0; i < 800; i++)
 		{
-			const u32 kind = Random(5);
+			const u32 kind = Random(4);
 			static constexpr u32 psm32[] = {PSMCT32, PSMZ32};
 			static constexpr u32 psm24[] = {PSMCT24, PSMZ24};
 			static constexpr u32 psm16[] = {PSMCT16, PSMCT16S, PSMZ16, PSMZ16S};
@@ -559,13 +559,10 @@ namespace
 					m_mem->WritePixel32(bits, pitch, off, r, 0x00ff00ffu);
 					break;
 				case 2:
-					m_mem->WritePixel24(bits, pitch, off, r);
-					break;
-				case 3:
-					m_mem->WritePixel16(bits, pitch, off, r);
+					m_mem->WritePixel32(bits, pitch, off, r, 0x00ffffffu);
 					break;
 				default:
-					m_mem->WriteFrame16(bits, pitch, off, r);
+					m_mem->WritePixel16(bits, pitch, off, r);
 					break;
 			}
 

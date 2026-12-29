@@ -307,7 +307,8 @@ static inline u32 branchAddr(const mV)
 	return ((((iPC + 2) + (_Imm11_ * 2)) & mVU.progMemMask) * 4);
 }
 
-// Called by the waitMTVU thunk when VU0 (or COP2 macro mode) addresses VU1's register window.
+// Called by the waitMTVU thunk when VU0 (or COP2 macro mode) addresses a quadword of VU1's register
+// window that VU1's thread uses (VU0_WINDOW_VU1_THREAD_QWORDS).
 // `vi` is the address mVUaddrFix was fixing up (the thunk passes gprT1). Under MTVU this waits for
 // the VU1 thread. Regardless of threading, an access to the quadword holding VU1's STATUS register
 // is reported to the vu-aot tier: something outside VU1 can see the sticky bits it drops.
@@ -360,12 +361,13 @@ __fi void mVUaddrFix(mV, const a64::Register& gprReg)
 			// COP2 macro mode emits this inline into an EE block where the
 			// caller-saved EE pins (x11/x12/x13 since Arm D) are live across
 			// the call — waitMTVU is plain AAPCS, not preserve_most, so the
-			// full clobber reload applies; micro mode runs behind a C
-			// boundary whose call site reloads instead. Flush-before is a
-			// lazy-dirty no-op in write-through mode.
+			// full clobber reload applies, and the pins, which can be newer
+			// than memory, are flushed before it; micro mode runs behind a C
+			// boundary whose call site takes care of them.
 			if (mVU.cop2)
 				armEmitEEClobberedPinFlushForCOP2();
-			// Need to wait for VU1 thread (and to tell the vu-aot tier if this is the STATUS quadword)
+			// Need to wait for VU1 thread (and to tell the vu-aot tier if this is the STATUS quadword).
+			// The thunk returns without waiting for a quadword that thread never touches.
 			armEmitCall((void*)mVU.waitMTVU);
 			if (mVU.cop2)
 				armEmitEEClobberedPinReloadForCOP2();
@@ -375,7 +377,8 @@ __fi void mVUaddrFix(mV, const a64::Register& gprReg)
 			// Nothing to wait for, but an access to VU1's STATUS register (VI[16], quadword 48 of the
 			// window) still goes to the same thunk. The thunk saves every register a C call can
 			// clobber, so no pin or cached value needs flushing around it. Other quadwords cost only
-			// the compare and branch. Emitted only while the vu-aot tier is wanted.
+			// the compare and branch. Emitted only while VU1's code can leave the sticky bits out: with the
+			// vu-aot tier, or with the hand-written loops (vuaot/VuAotKernels.h).
 			a64::Label notStatus;
 			armAsm->And(RWSCRATCH, gprReg.W(), 0x3f);
 			armAsm->Cmp(RWSCRATCH, VU0_WINDOW_VU1_STATUS_QWORD);
@@ -727,16 +730,23 @@ static void mVUemitLoadCurI(mV, const a64::Register& dst, u32 runtimeBits)
 	}
 }
 
-// The body of the block of the chunk being compiled whose entry is
-// `hostEntry`, or null if that entry is not a block of this chunk.
-static u8* mVUchunkBody(mV, const void* hostEntry)
+// The block of the chunk being compiled whose entry is `hostEntry`, or null
+// if that entry is not a block of this chunk.
+static const mVUChunkEpisode::Block* mVUchunkBlock(mV, const void* hostEntry)
 {
 	for (const mVUChunkEpisode::Block& cb : mVU.chunk.blocks)
 	{
 		if (cb.stub == hostEntry && cb.block->hostEntry == hostEntry)
-			return cb.body;
+			return &cb;
 	}
 	return nullptr;
+}
+
+// Where a link inside the chunk enters that block, or null.
+static const u8* mVUchunkLinked(mV, const void* hostEntry)
+{
+	const mVUChunkEpisode::Block* const cb = mVUchunkBlock(mVU, hostEntry);
+	return cb ? cb->linked : nullptr;
 }
 
 // The slot of the link from the chunk being compiled to the block outside it
@@ -767,7 +777,7 @@ static void mVUemitLink(mV, microBlock* target, void* hostEntry, u32 pc, microRe
 		armEmitJmp(hostEntry);
 		return;
 	}
-	if (const u8* body = mVUchunkBody(mVU, hostEntry))
+	if (const u8* body = mVUchunkLinked(mVU, hostEntry))
 	{
 		armEmitJmp(body);
 		return;
@@ -787,7 +797,7 @@ static void mVUemitLink(mV, microBlock* target, void* hostEntry, u32 pc, microRe
 static void mVUemitCondLink(mV, a64::Condition cond, microBlock* target, u32 pc, microRegInfo* key)
 {
 	void* const hostEntry = target->hostEntry;
-	const u8* body = mVUrootRelative(mVU) ? mVUchunkBody(mVU, hostEntry) : static_cast<const u8*>(hostEntry);
+	const u8* body = mVUrootRelative(mVU) ? mVUchunkLinked(mVU, hostEntry) : static_cast<const u8*>(hostEntry);
 	if (body)
 	{
 		armEmitCondBranch(cond, body);

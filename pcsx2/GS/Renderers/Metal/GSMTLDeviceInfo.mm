@@ -146,9 +146,11 @@ GSMTLDevice::GSMTLDevice(MRCOwned<id<MTLDevice>> dev)
 		if ([dev supportsFamily:MTLGPUFamilyMac2] || [dev supportsFamily:MTLGPUFamilyApple1])
 			features.texture_swizzle = true;
 
+#if !TARGET_OS_SIMULATOR // The Simulator reports an Apple GPU family but can't do this
 	if (@available(macOS 11.0, iOS 13.0, *))
 		if ([dev supportsFamily:MTLGPUFamilyApple1])
 			features.framebuffer_fetch = features.memoryless_textures = true;
+#endif
 
 	if (@available(macOS 10.15, iOS 13.0, *))
 		if ([dev supportsFamily:MTLGPUFamilyApple1])

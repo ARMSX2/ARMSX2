@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import com.armsx2.runtime.MainActivityRuntime
 import androidx.core.content.edit
 import org.json.JSONObject
-import java.io.File
 
 object ControllerMappings {
     data class Action(
@@ -775,7 +774,9 @@ object ControllerMappings {
     // whichever player you apply it to, because the stored keys are unprefixed.
 
     private const val KEY_PAD_PROFILES = "pad.profiles"
-    private const val PAD_PROFILE_FILE_SUFFIX = ".pad.json"
+    private val profileCopies = ProfileCopies(".pad.json", ::readCopy) { name, values ->
+        JSONObject().put("name", name).put("values", values).toString()
+    }
 
     /** Every mapping key for [player], WITHOUT the player prefix — the prefix is
      *  applied on read/write so a profile can move between players. */
@@ -822,93 +823,66 @@ object ControllerMappings {
         stickBindTick.value++
     }
 
-    private fun readProfiles(): JSONObject =
-        runCatching { JSONObject(MainActivityRuntime.prefs.getString(KEY_PAD_PROFILES, "{}") ?: "{}") }
+    /** The profiles in prefs, values by name. */
+    private fun storedProfiles(): Map<String, JSONObject> {
+        val store = runCatching { JSONObject(MainActivityRuntime.prefs.getString(KEY_PAD_PROFILES, "{}") ?: "{}") }
             .getOrDefault(JSONObject())
-
-    private fun padFileNameFor(name: String): String =
-        name.replace(Regex("[^A-Za-z0-9 _.-]"), "_") + PAD_PROFILE_FILE_SUFFIX
-
-    /** Mirror prefs to `<DataRoot>/inputprofiles/<name>.pad.json`, dropping orphans.
-     *  Same portable-folder contract as the touch profiles, different suffix, so the
-     *  two kinds coexist in one folder. Best-effort. */
-    private fun syncPadProfileFolder() {
-        val dir = MainActivityRuntime.inputProfilesDir() ?: return
-        runCatching {
-            val store = readProfiles()
-            val want = HashMap<String, JSONObject>()
-            store.keys().forEach { n ->
-                store.optJSONObject(n)?.let { v ->
-                    want[padFileNameFor(n)] = JSONObject().put("name", n).put("values", v)
-                }
-            }
-            for ((fn, body) in want) File(dir, fn).writeText(body.toString())
-            dir.listFiles { f -> f.name.endsWith(PAD_PROFILE_FILE_SUFFIX) }?.forEach { f ->
-                if (f.name !in want) runCatching { f.delete() }
-            }
-        }
+        return store.keys().asSequence().mapNotNull { name -> store.optJSONObject(name)?.let { name to it } }.toMap()
     }
 
-    /** Pull in folder profiles prefs doesn't have yet, so a hand-dropped file or a
-     *  moved data folder shows up. Prefs stays the live source. */
-    private fun importPadProfileFolder(store: JSONObject) {
-        val dir = MainActivityRuntime.inputProfilesDir() ?: return
-        runCatching {
-            dir.listFiles { f -> f.name.endsWith(PAD_PROFILE_FILE_SUFFIX) }
-                ?.sortedBy { it.name }
-                ?.forEach { f ->
-                    runCatching {
-                        val o = JSONObject(f.readText())
-                        val n = o.optString("name")
-                        val v = o.optJSONObject("values")
-                        if (n.isNotEmpty() && v != null && !store.has(n)) store.put(n, v)
-                    }
-                }
+    /** The name and the values in the text of a copy, or null when it holds no profile. */
+    private fun readCopy(text: String): Pair<String, JSONObject>? {
+        val o = JSONObject(text)
+        val name = o.optString("name").ifEmpty { return null }
+        return name to (o.optJSONObject("values") ?: return null)
+    }
+
+    /** All profiles, values by name: those in prefs, and those only in `<DataRoot>/inputprofiles/`, from a file
+     *  the player put there or a data folder that was moved. */
+    private fun allProfiles(): Map<String, JSONObject> {
+        val stored = storedProfiles()
+        val dir = MainActivityRuntime.inputProfilesDir() ?: return stored
+        return stored + profileCopies.others(dir, stored)
+    }
+
+    /** Store what [change] makes of all the profiles, in prefs and in the folder. */
+    private fun changeProfiles(change: (Map<String, JSONObject>) -> Map<String, JSONObject>) {
+        val stored = storedProfiles()
+        profileCopies.update(MainActivityRuntime.inputProfilesDir(), stored) { others ->
+            change(stored + others).also {
+                MainActivityRuntime.prefs.edit { putString(KEY_PAD_PROFILES, JSONObject(it).toString()) }
+            }
         }
+        padProfileTick.value++
     }
 
     /** Bumped on any profile add/delete so the Pad tab's list recomposes. */
     val padProfileTick = mutableStateOf(0)
 
     /** Saved profile names, prefs + portable folder merged, A→Z. */
-    fun listProfiles(): List<String> {
-        val store = readProfiles()
-        importPadProfileFolder(store)
-        return store.keys().asSequence().toList().sortedBy { it.lowercase() }
-    }
+    fun listProfiles(): List<String> = allProfiles().keys.sortedBy { it.lowercase() }
+
+    /** Whether saving under [name] would replace a profile saved before. */
+    fun isProfileNameTaken(name: String): Boolean = name.trim() in listProfiles()
 
     /** Snapshot [player]'s mapping at [serial]'s tier under [name], overwriting a
-     *  same-named profile. Returns false if the name is blank — the caller reports
-     *  that rather than silently doing nothing. */
+     *  same-named profile: ask first when [isProfileNameTaken]. Returns false if the
+     *  name is blank — the caller reports that rather than silently doing nothing. */
     fun saveProfile(name: String, player: Int, serial: String?): Boolean {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return false
-        val store = readProfiles()
-        importPadProfileFolder(store)
-        store.put(trimmed, captureProfile(player, serial))
-        MainActivityRuntime.prefs.edit { putString(KEY_PAD_PROFILES, store.toString()) }
-        syncPadProfileFolder()
-        padProfileTick.value++
+        changeProfiles { it + (trimmed to captureProfile(player, serial)) }
         return true
     }
 
     /** Apply saved profile [name] to [player] at [serial]'s tier. False if it's gone. */
     fun applyProfile(name: String, player: Int, serial: String?): Boolean {
-        val store = readProfiles()
-        importPadProfileFolder(store)
-        val values = store.optJSONObject(name) ?: return false
+        val values = allProfiles()[name] ?: return false
         applyProfile(values, player, serial)
         return true
     }
 
-    fun deleteProfile(name: String) {
-        val store = readProfiles()
-        importPadProfileFolder(store)
-        store.remove(name)
-        MainActivityRuntime.prefs.edit { putString(KEY_PAD_PROFILES, store.toString()) }
-        syncPadProfileFolder()
-        padProfileTick.value++
-    }
+    fun deleteProfile(name: String) = changeProfiles { it - name }
 
     /** True if [serial] has ANY per-game controller override for [player]. Drives
      *  the Pad-tab "Game" scope badge so the user knows a game-specific map exists. */
@@ -946,8 +920,18 @@ object ControllerMappings {
         MainActivityRuntime.prefs.getBoolean(turboKey(action, player), false)
     fun setTurboAction(action: Action, player: Int, on: Boolean) {
         MainActivityRuntime.prefs.edit { putBoolean(turboKey(action, player), on) }
+        if (on) turboPaused = false
         invalidateRuntimeCaches()
     }
+
+    /** Set by the TURBO_TOGGLE hotkey: every turbo-flagged button acts as a plain one. The flags
+     *  stay as they are. Lasts until the app closes, so a flag never looks set and dead later on;
+     *  flagging a button clears it too. */
+    @Volatile
+    var turboPaused = false
+
+    /** True when any button of either player is turbo-flagged. */
+    fun hasTurboTargets(): Boolean = runtimeBindings().turboTargets.any { it.isNotEmpty() }
 
     // A latch-flagged button toggles on a TAP instead of following the physical button: press
     // once to hold the PS2 button down, press again to release. The on-screen controls have had
@@ -1092,9 +1076,10 @@ object ControllerMappings {
     /** True for the save half of the per-slot pair. */
     fun isSaveSlotHotkey(h: SysHotkey): Boolean = h.name.startsWith("SAVE_SLOT_")
 
-    /** True when a physical button's PS2 target [targetKeyCode] is turbo-flagged. */
+    /** True when a physical button's PS2 target [targetKeyCode] is turbo-flagged and turbo isn't
+     *  paused by its hotkey. */
     fun isTurboTarget(targetKeyCode: Int, player: Int = 0): Boolean {
-        return targetKeyCode in runtimeBindings().turboTargets[if (player == P2) P2 else P1]
+        return !turboPaused && targetKeyCode in runtimeBindings().turboTargets[if (player == P2) P2 else P1]
     }
 
     // ---- System hotkeys (menu / quick save / quick load) -----------------
@@ -1202,17 +1187,21 @@ object ControllerMappings {
         // Back) would lose unsaved progress. Appended last for the persisted-by-ordinal reason above.
         CLOSE_GAME_NOW("pad.closegamenow.keycode", "Close Game (no confirm)"),
         QUIT_APP_NOW("pad.quitappnow.keycode", "Close Game & Quit (no confirm)"),
+        // Turbo on every button flagged for it, off and on again without opening Button Mapping
+        // (requested by Fusion on Discord). Appended last for the persisted-by-ordinal reason above.
+        TURBO_TOGGLE("pad.turbotoggle.keycode", "Turbo Buttons (toggle)"),
     }
 
     /**
      * The hotkeys in the order the screens list them. The enum's order is persisted (ordinals,
      * append only), so a later addition lands at the end even when it belongs beside an older
-     * one: the Pressure Modifier toggle beside the hold binding, each no-confirm close beside the
-     * close that asks.
+     * one: the Pressure Modifier toggle beside the hold binding, the Turbo toggle after it, each
+     * no-confirm close beside the close that asks.
      */
     val hotkeysInDisplayOrder: List<SysHotkey> by lazy {
         val placed = listOf(
             SysHotkey.PRESSURE_MOD to SysHotkey.PRESSURE_MOD_TOGGLE,
+            SysHotkey.PRESSURE_MOD_TOGGLE to SysHotkey.TURBO_TOGGLE,
             SysHotkey.CLOSE_GAME to SysHotkey.CLOSE_GAME_NOW,
             SysHotkey.QUIT_APP to SysHotkey.QUIT_APP_NOW,
         )

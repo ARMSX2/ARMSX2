@@ -27,70 +27,83 @@ enum AppearancePaletteOptions {
     }
 }
 
-/// One picker target plus an explicit custom-colour action.
-/// Step buttons stay touch-only so each row has predictable controller order.
-struct AppearanceColourPickerRow<Value: Hashable>: View {
+/// A menu with arrows beside it that step through its choices, and room for a "+".
+struct AppearanceStepPickerRow<Value: Hashable>: View {
     let title: String
     let id: String
     @Binding var selection: Value
     let options: [(id: Value, title: String)]
-    let preview: Color
-    let addCustom: (() -> Void)?
-
-    private var selectedIndex: Int {
-        options.firstIndex { $0.id == selection } ?? 0
-    }
+    var icon: (Value) -> String? = { _ in nil }
+    var preview: Color?
+    var addCustom: (() -> Void)?
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        HStack(spacing: 2) {
-            Picker(selection: $selection) {
-                ForEach(options, id: \.id) { option in
-                    Text(option.title).tag(option.id)
-                }
-            } label: {
+        let settings = SettingsStore.shared
+        let index = options.firstIndex { $0.id == selection } ?? 0
+        let chosen = options.indices.contains(index) ? options[index].title : ""
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Circle().fill(preview).frame(width: 12, height: 12)
-                        .accessibilityHidden(true)
+                    if let preview { Circle().fill(preview).frame(width: 12, height: 12) }
                     Text(title)
                 }
+                .opacity(isEnabled ? 1 : 0.5)
+                .accessibilityHidden(true)
+                Menu {
+                    Picker(title, selection: $selection) {
+                        ForEach(options, id: \.id) { option in
+                            if let icon = icon(option.id) {
+                                Label(option.title, systemImage: icon).tag(option.id)
+                            } else {
+                                Text(option.title).tag(option.id)
+                            }
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(chosen).lineLimit(1).minimumScaleFactor(0.75)
+                        Image(systemName: "chevron.up.chevron.down").font(.footnote)
+                    }
+                    .contentShape(Rectangle().inset(by: -10))
+                }
+                .settingsMenuTint()
+                .accessibilityLabel(title)
+                .accessibilityValue(chosen)
             }
-            .pickerStyle(.menu)
-            .settingsMenuTint()
-            .buttonStyle(.plain)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .controllerAccessibilityOptionsPickerTarget(
-                id: id, label: title,
-                selection: $selection, options: options
-            )
+            .controllerAccessibilityOptionsPickerTarget(id: id, label: title, selection: $selection, options: options)
+
             SettingsValueStepButtons(
-                previousAccessibilityLabel: "Previous " + title,
-                nextAccessibilityLabel: "Next " + title,
-                canSelectPrevious: selectedIndex > 0,
-                canSelectNext: selectedIndex + 1 < options.count,
-                selectPrevious: { move(-1) },
-                selectNext: { move(1) }
+                previousAccessibilityLabel: settings.localized("Previous") + ", " + title,
+                nextAccessibilityLabel: settings.localized("Next") + ", " + title,
+                canSelectPrevious: index > 0,
+                canSelectNext: index + 1 < options.count,
+                selectPrevious: { select(index - 1) },
+                selectNext: { select(index + 1) }
             )
             if let addCustom {
+                let label = settings.localized("Add Custom Colour") + ", " + title
                 Button(action: addCustom) {
                     Image(systemName: "plus")
-                        .frame(width: 36, height: 44)
-                        .contentShape(Rectangle())
+                        .font(.caption.weight(.bold))
+                        .frame(width: 28, height: 28)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Add Custom " + title)
-                .controllerAccessibilityActionTarget(
-                    id: id + ".custom", label: "Add Custom " + title,
-                    action: addCustom
-                )
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
+                .accessibilityLabel(label)
+                .controllerAccessibilityActionTarget(id: id + ".custom", label: label, action: addCustom)
                 .controllerAccessibilityTargetID(id + ".custom")
             }
         }
+        .settingsRow(id)
     }
 
-    private func move(_ delta: Int) {
-        let next = selectedIndex + delta
-        guard options.indices.contains(next) else { return }
-        selection = options[next].id
+    private func select(_ index: Int) {
+        guard options.indices.contains(index) else { return }
+        selection = options[index].id
         UISelectionFeedbackGenerator().selectionChanged()
     }
 }

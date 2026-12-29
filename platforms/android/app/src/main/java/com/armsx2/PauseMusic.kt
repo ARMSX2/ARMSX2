@@ -119,11 +119,7 @@ object PauseMusic {
     }
 
     fun setCustomTrack(context: Context, uri: android.net.Uri, displayName: String): Boolean {
-        val ok = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                customFile(context).outputStream().use { input.copyTo(it) }
-            } != null
-        }.getOrDefault(false)
+        val ok = importSound(customFile(context)) { context.contentResolver.openInputStream(uri) }
         if (ok) {
             customName.value = displayName
             MainActivityRuntime.prefs.edit { putString(CustomNameKey, displayName) }

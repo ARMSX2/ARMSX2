@@ -4,7 +4,7 @@
 // The SPU2 mixer must give the same answers whatever is done to make it faster: the same output samples, and the same
 // SPU2 state afterwards, which includes what the guest can see (ENDX, the IRQ flags, the envelope and volume registers,
 // the capture areas the mixer writes into SPU2 RAM) and what a savestate carries (the voices' decode FIFOs, their positions
-// in the ADPCM stream, the decoded-block cache).
+// in the ADPCM stream, their decoded blocks).
 //
 // spu2_mixer_reference.inc is the mixer as it was before it was optimized, compiled as isa_reference. spu2_mixer_current.cpp
 // is pcsx2/SPU2/Mixer.cpp compiled as isa_current. Each test builds a random SPU2 (random voices in every envelope phase,
@@ -88,7 +88,7 @@ namespace
 		std::unique_ptr<u8[]> cores = std::make_unique<u8[]>(sizeof(Cores));
 		std::unique_ptr<s16[]> regs = std::make_unique<s16[]>(sizeof(spu2regs) / sizeof(s16));
 		std::unique_ptr<s16[]> mem = std::make_unique<s16[]>(sizeof(_spu2mem) / sizeof(s16));
-		std::unique_ptr<PcmCacheEntry[]> cache = std::make_unique<PcmCacheEntry[]>(pcm_BlockCount);
+		std::unique_ptr<u8[]> samples = std::make_unique<u8[]>(sizeof(VoiceSamples));
 		V_SPDIF spdif;
 		u16 outpos, inputpos;
 		u32 cycles;
@@ -99,7 +99,7 @@ namespace
 			std::memcpy(cores.get(), Cores, sizeof(Cores));
 			std::memcpy(regs.get(), spu2regs, sizeof(spu2regs));
 			std::memcpy(mem.get(), _spu2mem, sizeof(_spu2mem));
-			std::memcpy(cache.get(), pcm_cache_data, sizeof(PcmCacheEntry) * pcm_BlockCount);
+			std::memcpy(samples.get(), VoiceSamples, sizeof(VoiceSamples));
 			spdif = Spdif;
 			outpos = OutPos;
 			inputpos = InputPos;
@@ -112,7 +112,7 @@ namespace
 			std::memcpy(Cores, cores.get(), sizeof(Cores));
 			std::memcpy(spu2regs, regs.get(), sizeof(spu2regs));
 			std::memcpy(_spu2mem, mem.get(), sizeof(_spu2mem));
-			std::memcpy(pcm_cache_data, cache.get(), sizeof(PcmCacheEntry) * pcm_BlockCount);
+			std::memcpy(VoiceSamples, samples.get(), sizeof(VoiceSamples));
 			Spdif = spdif;
 			OutPos = outpos;
 			InputPos = inputpos;
@@ -137,8 +137,8 @@ namespace
 		return h;
 	}
 
-	// Everything that can differ after one mixed sample, cheap enough to take after every sample. The decoded-block
-	// cache and the whole of SPU2 RAM are compared once at the end instead.
+	// Everything that can differ after one mixed sample, cheap enough to take after every sample. The decoded
+	// blocks and the whole of SPU2 RAM are compared once at the end instead.
 	struct Step
 	{
 		StereoOut32 out;
@@ -155,7 +155,7 @@ namespace
 	{
 		u64 samples = 0, nonzero_out = 0, clipped_out = 0, irq_samples = 0, endx_sets = 0, voices_stopped = 0, voices_started_by_loop = 0;
 		u64 phase_samples[5] = {};
-		u64 slide_voices = 0, modulated_voices = 0, noise_voices = 0, cache_hits_possible = 0;
+		u64 slide_voices = 0, modulated_voices = 0, noise_voices = 0;
 		void Print() const
 		{
 			std::printf("SPU2 mixer test coverage: samples %llu, nonzero output %llu, clipped %llu, IRQ raised in %llu, ENDX bits set %llu, "
@@ -205,17 +205,10 @@ namespace
 			header = static_cast<u16>((header & 0xf8ff) | (flags << 8));
 			_spu2mem[blk] = static_cast<s16>(header);
 		}
-		std::memset(pcm_cache_data, 0, sizeof(PcmCacheEntry) * pcm_BlockCount);
-		// Some cache entries valid and matching what a voice carries, so the cache-hit path runs.
-		for (int i = 0; i < 4000; i++)
-		{
-			PcmCacheEntry& e = pcm_cache_data[r.Below(pcm_BlockCount)];
-			e.Validated = true;
-			e.Prev1 = static_cast<s16>(r.U32());
-			e.Prev2 = static_cast<s16>(r.U32());
-			for (s16& s : e.Sampledata)
-				s = static_cast<s16>(r.U32());
-		}
+		for (auto& core : VoiceSamples)
+			for (auto& voice : core)
+				for (s16& s : voice)
+					s = static_cast<s16>(r.U32());
 
 		static const u16 s_pitches[] = {0, 0, 0x200, 0x800, 0x1000, 0x1000, 0x1400, 0x2000, 0x3fff, 0x4000, 0xffff};
 
@@ -365,7 +358,7 @@ namespace
 				vc.Prev2 = static_cast<s16>(r.U32());
 				vc.SP = r.Below(0x1000);
 				vc.OutX = static_cast<s16>(r.U32());
-				vc.SBuffer = r.Chance(70) ? pcm_cache_data[vc.NextA / pcm_WordsPerBlock].Sampledata : nullptr;
+				vc.SBuffer = r.Chance(70) ? VoiceSamples[c.Index][vi] : nullptr;
 				for (s32& f : vc.DecodeFifo)
 					f = static_cast<s16>(r.U32());
 				vc.DecPosWrite = r.Below(250) * 4;
@@ -500,12 +493,12 @@ namespace
 		std::vector<StereoOut32> out_ref, out_cur;
 		const std::vector<Step> ref = Run(*snap, ReferenceSpu2Mix, samples, out_ref, true);
 		const u64 ram_ref = Hash(_spu2mem, sizeof(_spu2mem));
-		const u64 cache_ref = Hash(pcm_cache_data, sizeof(PcmCacheEntry) * pcm_BlockCount);
+		const u64 samples_ref = Hash(VoiceSamples, sizeof(VoiceSamples));
 		const u64 regs_ref = Hash(spu2regs, sizeof(spu2regs));
 
 		const std::vector<Step> cur = Run(*snap, CurrentSpu2Mix, samples, out_cur, false);
 		const u64 ram_cur = Hash(_spu2mem, sizeof(_spu2mem));
-		const u64 cache_cur = Hash(pcm_cache_data, sizeof(PcmCacheEntry) * pcm_BlockCount);
+		const u64 samples_cur = Hash(VoiceSamples, sizeof(VoiceSamples));
 		const u64 regs_cur = Hash(spu2regs, sizeof(spu2regs));
 
 		ASSERT_EQ(ref.size(), cur.size());
@@ -520,7 +513,7 @@ namespace
 			ASSERT_EQ(ref[i].istat, cur[i].istat) << "IOP interrupt status differs: seed " << seed << " sample " << i;
 		}
 		ASSERT_EQ(ram_ref, ram_cur) << "SPU2 RAM differs: seed " << seed;
-		ASSERT_EQ(cache_ref, cache_cur) << "decoded-block cache differs: seed " << seed;
+		ASSERT_EQ(samples_ref, samples_cur) << "the blocks that the voices play differ: seed " << seed;
 		ASSERT_EQ(regs_ref, regs_cur) << "seed " << seed;
 	}
 
@@ -595,7 +588,7 @@ TEST_F(Spu2Mixer, ReverbWrapMatchesTheFrozenMixerAcrossBothCores)
 }
 
 // A state saved while voices are partway through their ADPCM blocks plays on, once loaded, as the saved SPU2 does. The
-// load starts from an empty decoded-block cache, as in a new process.
+// load starts without decoded blocks, as in a new process.
 TEST_F(Spu2Mixer, ALoadedStatePlaysOnLikeTheOneThatWasSaved)
 {
 	u32 mid_block = 0;
@@ -625,7 +618,7 @@ TEST_F(Spu2Mixer, ALoadedStatePlaysOnLikeTheOneThatWasSaved)
 		const std::vector<Step> run_saved = ::Run(*saved, CurrentSpu2Mix, 64, out_saved, false);
 
 		saved->Restore();
-		std::memset(pcm_cache_data, 0, sizeof(PcmCacheEntry) * pcm_BlockCount);
+		std::memset(VoiceSamples, 0, sizeof(VoiceSamples));
 		ASSERT_EQ(SPU2freeze(FreezeAction::Load, &spu2), 0);
 		ASSERT_EQ(SPU2freezeVoiceBlocks(FreezeAction::Load, &blocks), 0);
 		auto loaded = std::make_unique<Snapshot>();
@@ -640,6 +633,61 @@ TEST_F(Spu2Mixer, ALoadedStatePlaysOnLikeTheOneThatWasSaved)
 		}
 	}
 	EXPECT_GT(mid_block, 0u) << "no voice was partway through a block when the state was saved";
+}
+
+// Two voices play the same data, one a little behind the other. What the first plays is not changed by what the other decodes: it
+// had come to the block with other samples before it, so it decodes the block to something else.
+TEST_F(Spu2Mixer, AVoiceIsNotChangedByAnotherInTheSameBlock)
+{
+	const auto play = [](bool both) {
+		Rng r(5);
+		RandomState(r);
+		PlayMode = 0;
+		for (V_Core& core : Cores)
+		{
+			core.IRQEnable = core.FxEnable = core.Mute = false;
+			core.MasterVol = V_VolumeSlideLR::Max;
+			core.ExtVol = V_VolumeLR::Max;
+			core.FxVol = V_VolumeLR(0);
+			core.DryGate = {0, 0, -1, -1, -1, -1};
+			core.VoiceGates[0].DryL = core.VoiceGates[0].DryR = -1;
+			for (V_Voice& vc : core.Voices)
+			{
+				vc.Stop();
+				vc.Pitch = 0;
+				vc.Modulated = vc.Noise = false;
+			}
+		}
+		for (u32 v = 0; v < 2; v++)
+		{
+			V_Voice& vc = Cores[0].Voices[v];
+			vc.StartA = 0x30000;
+			if (v == 0 || both)
+				vc.Start();
+			vc.Pitch = 0x1000;
+			vc.ADSR.Phase = V_ADSR::PHASE_SUSTAIN;
+			vc.ADSR.reg32 = 0;
+			vc.ADSR.UpdateCache();
+			vc.ADSR.Value = 0x7fff;
+			vc.Volume = V_VolumeSlideLR(0, v == 0 ? 0x7fff : 0);
+		}
+		for (u32 block = 0x30000; block < 0x31000; block += 8)
+			_spu2mem[block] = 0x0024; // the filter that keeps most of the samples before
+		if (both)
+			Cores[0].Voices[1].Prev1 = 0x4000;
+		else
+			Cores[0].Voices[1].Stop();
+		std::vector<StereoOut32> out;
+		auto snap = std::make_unique<Snapshot>();
+		snap->Take();
+		::Run(*snap, CurrentSpu2Mix, 200, out, false);
+		return out;
+	};
+	const std::vector<StereoOut32> alone = play(false), together = play(true);
+	ASSERT_EQ(alone.size(), together.size());
+	EXPECT_NE(alone.back().Left, 0);
+	for (size_t i = 0; i < alone.size(); i++)
+		ASSERT_EQ(alone[i].Left, together[i].Left) << "sample " << i;
 }
 
 TEST_F(Spu2Mixer, ReverbResamplersMatchTheFrozenOnesAtEveryBufferPosition)
@@ -1099,76 +1147,6 @@ TEST_F(Spu2Mixer, DISABLED_ColdCache)
 		}
 		std::printf("COLD shape=%s pollute_kb=%zu warm: instructions_per_mix=%.0f cycles_per_mix=%.0f | cold: instructions_per_mix=%.0f cycles_per_mix=%.0f (+%.0f%%)\n", sh.name,
 			pollute / 1024, warm_instr, warm_cyc, cold_instr, cold_cyc, 100.0 * (cold_cyc - warm_cyc) / warm_cyc);
-	}
-}
-
-// Writes the three game-shaped states (busy, mixed, quiet) to $SPU2_TEST_SNAPSHOT_DIR/<shape>.snap, for tools/devlib_bench, which
-// runs the spu2Mix of a device build of libemucore on them. The file is: a header of four u32 (magic 'SPU2', sizeof(Cores),
-// pcm cache entries, sizeof(PcmCacheEntry)), the bytes of Cores with each voice's SBuffer turned into a byte offset into the
-// decoded-block cache (-1 for null), SPU2 RAM (4 MB), the decoded-block cache, then Spdif (14 bytes), OutPos, InputPos (u16),
-// Cycles (u32), PlayMode (s32), and last the expected result: a hash of SPU2 RAM below 0x2800 and OutPos after 100 mixes
-// by the frozen reference mixer, so that the tool can tell its mixer computes the same thing.
-// Disabled by default:
-//   SPU2_TEST_SNAPSHOT_DIR=/path spu2_tests --gtest_also_run_disabled_tests --gtest_filter='*DISABLED_DumpSnapshots*'
-TEST_F(Spu2Mixer, DISABLED_DumpSnapshots)
-{
-	const char* dir = std::getenv("SPU2_TEST_SNAPSHOT_DIR");
-	ASSERT_NE(dir, nullptr);
-	struct Shape
-	{
-		const char* name;
-		u32 a0, a1;
-	};
-	for (const Shape sh : {Shape{"busy", 20, 20}, Shape{"mixed", 15, 7}, Shape{"quiet", 0, 2}})
-	{
-		Rng r(4242);
-		ShapeState(r, sh.a0, sh.a1);
-		auto snap = std::make_unique<Snapshot>();
-		snap->Take();
-
-		std::vector<StereoOut32> out;
-		out.reserve(128);
-		snap->Restore();
-		s_capture = &out;
-		for (int i = 0; i < 100; i++)
-		{
-			Cycles++;
-			ReferenceSpu2Mix();
-		}
-		s_capture = nullptr;
-		const u64 expect = Hash(_spu2mem, 0x2800 * sizeof(s16), Hash(&OutPos, sizeof(OutPos)));
-		snap->Restore();
-
-		std::vector<u8> cores(sizeof(Cores));
-		std::memcpy(cores.data(), Cores, sizeof(Cores));
-		for (int c = 0; c < 2; c++)
-		{
-			for (u32 v = 0; v < V_Core::NumVoices; v++)
-			{
-				const V_Voice& vc = Cores[c].Voices[v];
-				const size_t field = reinterpret_cast<const u8*>(&vc.SBuffer) - reinterpret_cast<const u8*>(Cores);
-				const s64 off = vc.SBuffer ? (reinterpret_cast<const u8*>(vc.SBuffer) - reinterpret_cast<const u8*>(pcm_cache_data)) : -1;
-				std::memcpy(cores.data() + field, &off, sizeof(off));
-			}
-		}
-		char path[512];
-		std::snprintf(path, sizeof(path), "%s/%s.snap", dir, sh.name);
-		std::FILE* f = std::fopen(path, "wb");
-		ASSERT_NE(f, nullptr) << path;
-		const u32 header[4] = {0x32555053u, static_cast<u32>(sizeof(Cores)), static_cast<u32>(pcm_BlockCount), static_cast<u32>(sizeof(PcmCacheEntry))};
-		std::fwrite(header, sizeof(header), 1, f);
-		std::fwrite(cores.data(), cores.size(), 1, f);
-		std::fwrite(_spu2mem, sizeof(_spu2mem), 1, f);
-		std::fwrite(pcm_cache_data, sizeof(PcmCacheEntry), pcm_BlockCount, f);
-		std::fwrite(&Spdif, sizeof(Spdif), 1, f);
-		std::fwrite(&OutPos, sizeof(OutPos), 1, f);
-		std::fwrite(&InputPos, sizeof(InputPos), 1, f);
-		std::fwrite(&Cycles, sizeof(Cycles), 1, f);
-		std::fwrite(&PlayMode, sizeof(PlayMode), 1, f);
-		std::fwrite(&expect, sizeof(expect), 1, f);
-		std::fclose(f);
-		std::printf("SNAPSHOT %s sizeof(Cores)=%zu sizeof(PcmCacheEntry)=%zu sizeof(V_Voice)=%zu offsetof(SBuffer)=%zu expected hash %016llx\n", path, sizeof(Cores),
-			sizeof(PcmCacheEntry), sizeof(V_Voice), offsetof(V_Voice, SBuffer), static_cast<unsigned long long>(expect));
 	}
 }
 

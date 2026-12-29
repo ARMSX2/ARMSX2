@@ -16,16 +16,6 @@
 #include <unordered_map>
 #include <vector>
 
-struct GSPixelOffset
-{
-	// 16 bit offsets (m_vm16[...])
-
-	GSVector2i row[2048]; // f yn | z yn
-	GSVector2i col[2048]; // f xn | z xn
-	u32 hash;
-	u32 fbp, zbp, fpsm, zpsm, bw;
-};
-
 struct GSPixelOffset4
 {
 	// 16 bit offsets (m_vm16[...])
@@ -445,16 +435,11 @@ class GSLocalMemory final : public GSAlignedClass<32>
 	MULTI_ISA_FRIEND(GSLocalMemoryFunctions)
 
 public:
-	typedef u32 (*pixelAddress)(int x, int y, u32 bp, u32 bw);
 	typedef void (GSLocalMemory::*writePixel)(int x, int y, u32 c, u32 bp, u32 bw);
-	typedef void (GSLocalMemory::*writeFrame)(int x, int y, u32 c, u32 bp, u32 bw);
 	typedef u32 (GSLocalMemory::*readPixel)(int x, int y, u32 bp, u32 bw) const;
 	typedef u32 (GSLocalMemory::*readTexel)(int x, int y, const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA) const;
 	typedef void (GSLocalMemory::*writePixelAddr)(u32 addr, u32 c);
-	typedef void (GSLocalMemory::*writeFrameAddr)(u32 addr, u32 c);
-	typedef u32(GSLocalMemory::*PixelAddr)(int x, int y, u32 bp, u32 bw) const;
 	typedef u32 (GSLocalMemory::*readPixelAddr)(u32 addr) const;
-	typedef u32 (GSLocalMemory::*readTexelAddr)(u32 addr, const GIFRegTEXA& TEXA) const;
 	typedef void (*writeImage)(GSLocalMemory& mem, int& tx, int& ty, const u8* src, int len, GIFRegBITBLTBUF& BITBLTBUF, GIFRegTRXPOS& TRXPOS, GIFRegTRXREG& TRXREG);
 	typedef void (*readImage)(const GSLocalMemory& mem, int& tx, int& ty, u8* dst, int len, GIFRegBITBLTBUF& BITBLTBUF, GIFRegTRXPOS& TRXPOS, GIFRegTRXREG& TRXREG);
 	typedef void (*readTexture)(GSLocalMemory& mem, const GSOffset& off, const GSVector4i& r, u8* dst, int dstpitch, const GIFRegTEXA& TEXA);
@@ -478,14 +463,13 @@ public:
 		writePixel wp;
 		writePixelAddr wpa;
 		readTexel rt;
-		readTexelAddr rta;
-		writeFrameAddr wfa;
 		writeImage wi;
-		readImage ri;
 		readTexture rtx, rtxP;
 		readTextureBlock rtxb, rtxbP;
-		u16 bpp, trbpp, pal, fmt;
-		GSVector2i cs, bs, pgs;
+		/// The numbers draws read, from here to the end of the struct, share one cache line.
+		alignas(64) u16 bpp;
+		u16 trbpp, pal, fmt;
+		GSVector2i bs, pgs;
 		u8 msk, depth;
 		u32 fmsk;
 	};
@@ -505,6 +489,15 @@ public:
 	u64 m_write_seq = 1;
 	u64 m_page_stamp[GS_MAX_PAGES] = {};
 
+	/// What FillPage() left in a page: `word` in `bits` of every word. True while the page's stamp is `stamp`.
+	struct PageFill
+	{
+		u64 stamp = 0;
+		u32 word = 0;
+		u32 bits = 0;
+	};
+	PageFill m_page_fill[GS_MAX_PAGES] = {};
+
 public:
 	static constexpr GSSwizzleInfo swizzle32   {swizzleTables32,  0x00};
 	static constexpr GSSwizzleInfo swizzle32Z  {swizzleTables32,  0x18};
@@ -516,6 +509,9 @@ public:
 	static constexpr GSSwizzleInfo swizzle4    {swizzleTables4,   0x00};
 
 protected:
+	/// Fills m_psm and the function pointers beside it, for every object.
+	void BuildFormatTable();
+
 	// Dirty bitmap: one bit per 256-byte block, set by the same marks as the stamps. See HashDirty().
 	static constexpr u32 DIRTY_WORDS = GS_MAX_BLOCKS / 64;
 	u64 m_hash_dirty[DIRTY_WORDS];
@@ -577,7 +573,6 @@ protected:
 
 	//
 
-	std::unordered_map<u32, GSPixelOffset*> m_pomap;
 	std::unordered_map<u32, GSPixelOffset4*> m_po4map;
 	std::unordered_map<u64, std::vector<GSVector2i>*> m_p2tmap;
 
@@ -620,6 +615,48 @@ public:
 	/// The step that last wrote `page` (0 if none has).
 	__forceinline u64 PageStamp(u32 page) const { return m_page_stamp[page]; }
 
+	// Local memory can be behind: what was written to a page is not in its bytes yet. Whatever reads or writes bytes of
+	// local memory says so right before, with the address, the format and the rectangle that it then goes by. The functions
+	// of this class and of its format table that take a rectangle do that themselves, except those that the EE thread
+	// calls (m_readImageX); wi, the block functions and everything that goes through vm8() leave it to their caller.
+
+	/// Writes the words that the texture cache holds for pages among those of the rectangle (GSTextureCache::HoldPages).
+	using WriteHeld = void (*)(u32 bp, u32 bw, u32 psm, const GSVector4i& r);
+	/// Set while there are any.
+	WriteHeld m_write_held = nullptr;
+
+	__forceinline void BeforeAccess(u32 bp, u32 bw, u32 psm, const GSVector4i& r)
+	{
+		if (m_write_held) [[unlikely]]
+			m_write_held(bp, bw, psm, r);
+	}
+	__forceinline void BeforeAccess(const GSOffset& off, const GSVector4i& r) { BeforeAccess(off.bp(), off.bw(), off.psm(), r); }
+	/// Whether BeforeAccess can have anything to do, for a caller that has to work its rectangles out.
+	__forceinline bool IsBehind() const { return m_write_held != nullptr; }
+
+	// Fills. A page that was filled with one word is known to hold it until something else writes to the page and
+	// moves its stamp. This describes the bytes of local memory, whatever format they were written or are read in. A
+	// 16-bit format has two pixels in a word. Words the texture cache holds for a page
+	// (GSTextureCache::MaterialiseHeldPages) are not in its bytes, here as for any other reader.
+
+	/// Makes every word of `page` hold `word` in `bits`, and leaves the other bits. Returns false, with the page
+	/// neither written nor marked, if it is known to hold that already.
+	bool FillPage(u32 page, u32 word, u32 bits);
+	/// Whether every word of `page` is known to hold `word` in `bits`.
+	__forceinline bool PageHolds(u32 page, u32 word, u32 bits) const
+	{
+		const PageFill& fill = m_page_fill[page];
+		return fill.stamp == m_page_stamp[page] && (bits & ~fill.bits) == 0 && ((fill.word ^ word) & bits) == 0;
+	}
+	/// The same for every page that the rectangle `r` of the surface `off` covers.
+	bool PagesHold(const GSOffset& off, const GSVector4i& r, u32 word, u32 bits) const;
+	/// The bits of each word of `page` that a fill is known to have left, and what they hold, for a check of them.
+	__forceinline std::pair<u32, u32> KnownFill(u32 page) const
+	{
+		const PageFill& fill = m_page_fill[page];
+		return (fill.stamp == m_page_stamp[page]) ? std::pair(fill.bits, fill.word) : std::pair(0u, 0u);
+	}
+
 	// Dirty bitmap. Every mark above also sets a bit for each 256-byte block it covers (all 32 blocks of each
 	// page for a page range, every block for a mark of everything). It belongs to the texture cache's per-block
 	// hash cache: a block whose bit is set has no valid cached hash, and the cache clears the bit when it hashes
@@ -659,7 +696,6 @@ public:
 	{
 		return GSOffset(m_psm[psm].info, bp, bw, psm);
 	}
-	GSPixelOffset* GetPixelOffset(const GIFRegFRAME& FRAME, const GIFRegZBUF& ZBUF);
 	GSPixelOffset4* GetPixelOffset4(const GIFRegFRAME& FRAME, const GIFRegZBUF& ZBUF);
 	std::vector<GSVector2i>* GetPage2TileMap(const GIFRegTEX0& TEX0);
 	static bool HasOverlap(u32 src_bp, u32 src_bw, u32 src_psm, GSVector4i src_rect, u32 dst_bp, u32 dst_bw, u32 dst_psm, GSVector4i dst_rect);
@@ -851,18 +887,6 @@ public:
 		return (vm32()[addr] >> 28) & 0x0f;
 	}
 
-	__forceinline u32 ReadFrame24(u32 addr) const
-	{
-		return 0x80000000 | (vm32()[addr] & 0xffffff);
-	}
-
-	__forceinline u32 ReadFrame16(u32 addr) const
-	{
-		u32 c = (u32)vm16()[addr];
-
-		return ((c & 0x8000) << 16) | ((c & 0x7c00) << 9) | ((c & 0x03e0) << 6) | ((c & 0x001f) << 3);
-	}
-
 	__forceinline u32 ReadPixel32(int x, int y, u32 bp, u32 bw) const
 	{
 		return ReadPixel32(PixelAddress32(x, y, bp, bw));
@@ -928,36 +952,6 @@ public:
 		return ReadPixel16(PixelAddress16SZ(x, y, bp, bw));
 	}
 
-	__forceinline u32 ReadFrame24(int x, int y, u32 bp, u32 bw) const
-	{
-		return ReadFrame24(PixelAddress32(x, y, bp, bw));
-	}
-
-	__forceinline u32 ReadFrame16(int x, int y, u32 bp, u32 bw) const
-	{
-		return ReadFrame16(PixelAddress16(x, y, bp, bw));
-	}
-
-	__forceinline u32 ReadFrame16S(int x, int y, u32 bp, u32 bw) const
-	{
-		return ReadFrame16(PixelAddress16S(x, y, bp, bw));
-	}
-
-	__forceinline u32 ReadFrame24Z(int x, int y, u32 bp, u32 bw) const
-	{
-		return ReadFrame24(PixelAddress32Z(x, y, bp, bw));
-	}
-
-	__forceinline u32 ReadFrame16Z(int x, int y, u32 bp, u32 bw) const
-	{
-		return ReadFrame16(PixelAddress16Z(x, y, bp, bw));
-	}
-
-	__forceinline u32 ReadFrame16SZ(int x, int y, u32 bp, u32 bw) const
-	{
-		return ReadFrame16(PixelAddress16SZ(x, y, bp, bw));
-	}
-
 	__forceinline void WritePixel32(u32 addr, u32 c)
 	{
 		vm32()[addr] = c;
@@ -1019,14 +1013,6 @@ public:
 	__forceinline void WritePixel4HH(u32 addr, u32 c)
 	{
 		WritePixel4HH(vm32() + addr, c);
-	}
-
-	__forceinline void WriteFrame16(u32 addr, u32 c)
-	{
-		u32 rb = c & 0x00f800f8;
-		u32 ga = c & 0x8000f800;
-
-		WritePixel16(addr, (ga >> 16) | (rb >> 9) | (ga >> 6) | (rb >> 3));
 	}
 
 	__forceinline void WritePixel32(int x, int y, u32 c, u32 bp, u32 bw)
@@ -1094,28 +1080,9 @@ public:
 		WritePixel16(PixelAddress16SZ(x, y, bp, bw), c);
 	}
 
-	__forceinline void WriteFrame16(int x, int y, u32 c, u32 bp, u32 bw)
-	{
-		WriteFrame16(PixelAddress16(x, y, bp, bw), c);
-	}
-
-	__forceinline void WriteFrame16S(int x, int y, u32 c, u32 bp, u32 bw)
-	{
-		WriteFrame16(PixelAddress16S(x, y, bp, bw), c);
-	}
-
-	__forceinline void WriteFrame16Z(int x, int y, u32 c, u32 bp, u32 bw)
-	{
-		WriteFrame16(PixelAddress16Z(x, y, bp, bw), c);
-	}
-
-	__forceinline void WriteFrame16SZ(int x, int y, u32 c, u32 bp, u32 bw)
-	{
-		WriteFrame16(PixelAddress16SZ(x, y, bp, bw), c);
-	}
-
 	void WritePixel32(u8* RESTRICT src, u32 pitch, const GSOffset& off, const GSVector4i& r)
 	{
+		BeforeAccess(off, r);
 		if (m_writeBlocksOfPixel32(*this, src, pitch, off, r, 0xffffffffu))
 		{
 			MarkPagesWritten(off, r);
@@ -1127,6 +1094,7 @@ public:
 
 	void WritePixel32(u8* RESTRICT src, u32 pitch, const GSOffset& off, const GSVector4i& r, u32 write_mask)
 	{
+		BeforeAccess(off, r);
 		// The masks block writes can handle: 32-bit with alpha, or 24-bit.
 		if ((write_mask == 0xffffffffu || write_mask == 0x00ffffffu) && m_writeBlocksOfPixel32(*this, src, pitch, off, r, write_mask))
 		{
@@ -1137,37 +1105,15 @@ public:
 		MarkPagesWritten(off, r);
 	}
 
-	void WritePixel24(u8* RESTRICT src, u32 pitch, const GSOffset& off, const GSVector4i& r)
-	{
-		off.loopPixels(r, vm32(), (u32*)src, pitch,
-			[&](u32* dst, u32* src)
-		{
-			*dst = (*dst & 0xff000000) | (*src & 0x00ffffff);
-		});
-		MarkPagesWritten(off, r);
-	}
-
 	void WritePixel16(u8* RESTRICT src, u32 pitch, const GSOffset& off, const GSVector4i& r)
 	{
+		BeforeAccess(off, r);
 		if (m_writeBlocksOfPixel16(*this, src, pitch, off, r, 0xffffu))
 		{
 			MarkPagesWritten(off, r);
 			return;
 		}
 		off.loopPixels(r, vm16(), (u16*)src, pitch, [&](u16* dst, u16* src) { *dst = *src; });
-		MarkPagesWritten(off, r);
-	}
-
-	void WriteFrame16(u8* RESTRICT src, u32 pitch, const GSOffset& off, const GSVector4i& r)
-	{
-		off.loopPixels(r, vm16(), (u32*)src, pitch,
-		[&](u16* dst, u32* src)
-		{
-			u32 rb = *src & 0x00f800f8;
-			u32 ga = *src & 0x8000f800;
-
-			*dst = (u16)((ga >> 16) | (rb >> 9) | (ga >> 6) | (rb >> 3));
-		});
 		MarkPagesWritten(off, r);
 	}
 

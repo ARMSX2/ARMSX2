@@ -56,7 +56,7 @@ struct GameLibraryNowRunningSection: View {
                             Text(controller.settings.localized("Resume"))
                                 .font(.subheadline)
                                 .fontWeight(.medium)
-                            Image(systemName: "chevron.right")
+                            Image(systemName: "chevron.forward")
                                 .font(.caption)
                                 .foregroundStyle(.tertiary)
                         }
@@ -122,6 +122,19 @@ struct GameLibraryNowRunningSection: View {
     }
 }
 
+private extension View {
+    /// The bordered Stop button is under 44 points tall, so the space around it takes the touch too.
+    func stopTouchArea(_ controller: GameLibraryControllerCoordinator) -> some View {
+        background {
+            Color.clear
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+                .onTapGesture { controller.showStopAlert = true }
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 struct GameLibraryNowRunningCard: View {
     let controller: GameLibraryControllerCoordinator
     let title: String
@@ -168,6 +181,7 @@ struct GameLibraryNowRunningCard: View {
                     Button(controller.settings.localized("Resume")) {
                         controller.session.returnToGame()
                     }
+                    .onAccentText()
                     .buttonStyle(.borderedProminent)
                     .modifier(controller.nowRunningControllerFocus(.resume, controllerInput: controllerInput, menuTabIsActive: menuTabIsActive))
                     Button(role: .destructive) {
@@ -176,6 +190,7 @@ struct GameLibraryNowRunningCard: View {
                         Image(systemName: "stop.circle")
                     }
                     .buttonStyle(.bordered)
+                    .stopTouchArea(controller)
                     .modifier(controller.nowRunningControllerFocus(.stop, controllerInput: controllerInput, menuTabIsActive: menuTabIsActive))
                     .stopConfirmationSource()
                 }
@@ -256,6 +271,7 @@ struct GameLibraryNowRunningCoverCard: View {
                     Button(controller.settings.localized("Resume")) {
                         controller.session.returnToGame()
                     }
+                    .onAccentText()
                     .buttonStyle(.borderedProminent)
                     .modifier(controller.nowRunningControllerFocus(.resume, controllerInput: controllerInput, menuTabIsActive: menuTabIsActive))
                     Button(role: .destructive) {
@@ -264,6 +280,7 @@ struct GameLibraryNowRunningCoverCard: View {
                         Image(systemName: "stop.circle")
                     }
                     .buttonStyle(.bordered)
+                    .stopTouchArea(controller)
                     .modifier(controller.nowRunningControllerFocus(.stop, controllerInput: controllerInput, menuTabIsActive: menuTabIsActive))
                     .stopConfirmationSource()
                 }
@@ -366,7 +383,7 @@ private struct RunningStatusText: View {
                 Text(runningLabel)
                     .font(.caption)
                     .foregroundStyle(statusColor)
-                Text(gameTitle)
+                Text(gameTitle.keepingDashes)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(titleColor)
                     .lineLimit(centered ? 2 : 1)

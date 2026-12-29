@@ -40,6 +40,7 @@ enum OverlayTheme {
     // MARK: Accents — used sparingly
 
     /// Status / warning ONLY (e.g. "Start this game once before saving").
+    static let stopRed = Color(red: 0.820, green: 0.204, blue: 0.220)       // #D13438, white text on it
     static let warm = Color(red: 0.941, green: 0.627, blue: 0.125)           // #F0A020
 
     // MARK: Text
@@ -273,10 +274,9 @@ struct OverlayHeader: View {
 
 // MARK: - Rows
 
-/// A fixed-min-height overlay action row that GUARANTEES the main label wins over a trailing
-/// value: the label gets `layoutPriority(1)` and the trailing value `layoutPriority(-1)` with tail
-/// truncation, so on a narrow width the trailing value elides first while the label stays intact.
-/// `keepsTrailingValue` reverses that for a short status such as "In drive".
+/// An overlay action row, at least 44 points tall. A trailing value that has no room beside the label
+/// sits under it, and a label that is still too long wraps. `keepsTrailingValue` holds a check mark
+/// at the side.
 /// The label is never blue (`textPrimary`); red is used only when `isDestructive`.
 struct OverlayActionRow: View {
     private let controllerNavigationID: String?
@@ -286,7 +286,6 @@ struct OverlayActionRow: View {
     private let isDestructive: Bool
     private let keepsTrailingValue: Bool
     private let action: () -> Void
-    @Environment(\.uiCriticalTextColour) private var criticalTextColour
     @Environment(\.uiAccentColour) private var accentColour
     @Environment(\.controllerTextAppearance) private var textAppearance
 
@@ -308,7 +307,25 @@ struct OverlayActionRow: View {
         self.action = action
     }
 
+    private var criticalRowColour: Color { SettingsStore.shared.appearance.criticalRowColor }
+
     var body: some View {
+        let title = Text(label)
+            .controllerFocusedTextColor(
+                normal: isDestructive
+                    ? criticalRowColour
+                    : (textAppearance.normalColor
+                        ?? OverlayTheme.textPrimary),
+                allowsFocusedBlue: !isDestructive
+            )
+            .fixedSize(horizontal: false, vertical: true)
+        let value = trailingValue.map {
+            Text($0)
+                .foregroundStyle(
+                    textAppearance.secondaryColor
+                        ?? OverlayTheme.textSecondary
+                )
+        }
         Button(action: action) {
             HStack(spacing: OverlayTheme.rowIconSpacing) {
                 if let systemImage {
@@ -316,41 +333,36 @@ struct OverlayActionRow: View {
                         .frame(width: OverlayTheme.rowIconWidth)
                         .foregroundStyle(
                             isDestructive
-                                ? criticalTextColour
+                                ? criticalRowColour
                                 : accentColour
                         )
                 }
-                Text(label)
-                    .controllerFocusedTextColor(
-                        normal: isDestructive
-                            ? criticalTextColour
-                            : (textAppearance.normalColor
-                                ?? OverlayTheme.textPrimary),
-                        allowsFocusedBlue: !isDestructive
-                    )
-                    .lineLimit(1)
-                    .layoutPriority(keepsTrailingValue ? 0 : 1)
-                Spacer(minLength: 0)
-                if let trailingValue {
-                    Text(trailingValue)
-                        .foregroundStyle(
-                            textAppearance.secondaryColor
-                                ?? OverlayTheme.textSecondary
-                        )
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .layoutPriority(keepsTrailingValue ? 2 : -1)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: OverlayTheme.rowIconSpacing) {
+                        title
+                        Spacer(minLength: 0)
+                        value.fixedSize()
+                    }
+                    if !keepsTrailingValue {
+                        VStack(alignment: .leading, spacing: 4) {
+                            title
+                            value
+                        }
+                    }
                 }
+                .multilineTextAlignment(.leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(minHeight: 44)
+            // Red text fades over a bright game without it.
+            .shadow(color: .black.opacity(isDestructive ? 0.7 : 0), radius: 3)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .controllerAccessibilityActionTarget(
             id: controllerNavigationID,
             label: label,
-            focusedColor: isDestructive ? criticalTextColour : nil,
+            focusedColor: isDestructive ? criticalRowColour : nil,
             action: action
         )
     }
@@ -389,7 +401,7 @@ struct OverlayToggleRow: View {
                         normal: textAppearance.normalColor
                             ?? OverlayTheme.textPrimary
                     )
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
                     .layoutPriority(1)
             }
         }

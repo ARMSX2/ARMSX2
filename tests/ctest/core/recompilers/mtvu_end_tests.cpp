@@ -39,10 +39,25 @@
 #include "Vif_Dma.h"
 #include "arm64/vuaot/VuAotLive.h"
 
+#include <atomic>
 #include <cstring>
 #include <memory>
+#include <thread>
+#include <utility>
 #include <vector>
 #include <gtest/gtest.h>
+
+// In pcsx2/arm64/microVU-arm64.cpp, for the tests.
+namespace mvu_test_hooks
+{
+	void ShrinkCacheForTest(int vu_index, size_t bytes_after_start);
+	void RestoreCacheGeometry(int vu_index);
+} // namespace mvu_test_hooks
+
+namespace vu_capture_internal
+{
+	void GetCompiledRange(int vu_index, const u8** out_start, const u8** out_end);
+} // namespace vu_capture_internal
 
 namespace recompiler_tests {
 
@@ -113,6 +128,63 @@ private:
 };
 
 u32& VpuStat() { return VU0.VI[REG_VPU_STAT].UL; }
+
+// Takes microVU1's place and holds the next program at its start: the VU1
+// thread waits in Execute until Finish, or until this object goes away, and
+// then runs the program to its end. What a test does before that comes before
+// the end, however long either thread is kept off the CPU.
+//
+// A run asked for by the test's own thread, or by a program on its way out, is
+// counted and not made.
+class HeldVu1 final : public BaseVUmicroCPU
+{
+public:
+	HeldVu1()
+	{
+		m_Idx = 1;
+		vu1Thread.WaitVU();
+		CpuVU1 = this;
+	}
+	~HeldVu1() override
+	{
+		Finish();
+		CpuVU1 = &CpuMicroVU1;
+	}
+
+	void Finish()
+	{
+		m_go.Post();
+		vu1Thread.WaitVU();
+	}
+	u32 StrayRuns() const { return m_stray_runs; }
+
+	const char* GetShortName() const override { return "heldVU1"; }
+	const char* GetLongName() const override { return "microVU1, held"; }
+	void Shutdown() override {}
+	void Reset() override { CpuMicroVU1.Reset(); }
+	void SetStartPC(u32 startPC) override { CpuMicroVU1.SetStartPC(startPC); }
+	void Step() override {}
+	void Clear(u32 addr, u32 size) override { CpuMicroVU1.Clear(addr, size); }
+	void Execute(u32 cycles) override
+	{
+		if (std::this_thread::get_id() == m_test_thread || m_running)
+		{
+			m_stray_runs++;
+			return;
+		}
+		m_running = true;
+		if (std::exchange(m_hold, false))
+			m_go.Wait();
+		CpuMicroVU1.Execute(cycles);
+		m_running = false;
+	}
+
+private:
+	const std::thread::id m_test_thread = std::this_thread::get_id();
+	Threading::KernelSemaphore m_go;
+	std::atomic<u32> m_stray_runs{0};
+	bool m_hold = true, m_running = false; // VU1 thread
+};
 
 class MtvuEnd : public ::testing::Test
 {
@@ -197,11 +269,12 @@ protected:
 	}
 
 	// A program end the EE has not applied yet: the VU1 thread ran it, and no
-	// Get_MTVUChanges has been called since.
+	// Get_MTVUChanges has been called since. Held, because the launch itself
+	// looks once more after it has started the VU1 thread.
 	static void RunToEnd(u32 pc)
 	{
+		HeldVu1 held;
 		vu1ExecMicro(pc);
-		vu1Thread.WaitVU();
 	}
 
 	// A T stop of an earlier program, applied: VPU_STAT 0x400 and the VU1 interrupt.
@@ -286,10 +359,12 @@ TEST_F(MtvuEnd, ALaterEEndClearsATStopLeftByAnEarlierProgram)
 	VU0.VI[REG_FBRST].UL |= kFbrstTe1;
 	RunToEnd(kT); // the T stop, not applied
 	ASSERT_EQ(VpuStat() & kVu1Bits, 0u);
-	vu1ExecMicro(kLong); // applies the T stop on its way in
-	EXPECT_EQ(VpuStat() & kVu1Bits, kTStop) << "the launch did not apply the earlier T stop";
-	EXPECT_NE(psHu32(INTC_STAT) & (1u << kIntcVu1), 0u);
-	vu1Thread.WaitVU();
+	{
+		HeldVu1 held;
+		vu1ExecMicro(kShort); // applies the T stop on its way in
+		EXPECT_EQ(VpuStat() & kVu1Bits, kTStop) << "the launch did not apply the earlier T stop";
+		EXPECT_NE(psHu32(INTC_STAT) & (1u << kIntcVu1), 0u);
+	}
 	vu1Thread.Get_MTVUChanges();
 	EXPECT_EQ(VpuStat() & kVu1Bits, 0u) << "the later program's E end left the T stop set";
 	EXPECT_FALSE(Vif1StallsOn(kFlushE)) << "FLUSHE waits on a T stop a later program's end cleared";
@@ -333,18 +408,15 @@ TEST_F(MtvuEnd, InstantOffSchedulesTheEndFromTheLastFourPrograms)
 	before = std::max(before >> 2, 4u);
 	cpuRegs.interrupt &= ~(1u << VU_MTVU_BUSY);
 	const u32 cycle0 = cpuRegs.cycle;
-	vu1ExecMicro(kShort);
+	{
+		// The average the launch reads does not hold the program it launches.
+		HeldVu1 held;
+		vu1ExecMicro(kShort);
+	}
 	EXPECT_EQ(cpuRegs.cycle, cycle0) << "a launch charged the EE with the cycle skip off";
-	vu1Thread.WaitVU();
-	u32 after = 0;
-	for (auto& c : vu1Thread.vuCycles)
-		after += c.load();
-	after = std::max(after >> 2, 4u);
 	EXPECT_EQ(VpuStat() & kVu1Bits, kBusy);
 	ASSERT_NE(cpuRegs.interrupt & (1u << VU_MTVU_BUSY), 0u) << "no end scheduled";
-	const u32 scheduled = cpuRegs.eCycle[VU_MTVU_BUSY];
-	// The VU1 thread may finish the new program before the launch reads the average.
-	EXPECT_TRUE(scheduled == before || scheduled == after) << scheduled << " vs " << before << " or " << after;
+	EXPECT_EQ(cpuRegs.eCycle[VU_MTVU_BUSY], before);
 	vu1Thread.Get_MTVUChanges();
 	EXPECT_EQ(VpuStat() & kVu1Bits, kBusy) << "the E end cleared busy with Instant VU1 off";
 	EXPECT_TRUE(Vif1StallsOn(kFlushE));
@@ -359,14 +431,62 @@ TEST_F(MtvuEnd, InstantOnWhileBusyWaitsForTheProgramsOwnEnd)
 		RunToEnd(kShort);
 	vu1Thread.Get_MTVUChanges(); // taken in with VPU_STAT clear
 	EmuConfig.Speedhacks.vu1Instant = false;
-	vu1ExecMicro(kLong);
-	ASSERT_EQ(VpuStat() & kVu1Bits, kBusy);
-	EmuConfig.Speedhacks.vu1Instant = true;
-	vu1Thread.Get_MTVUChanges();
-	EXPECT_EQ(VpuStat() & kVu1Bits, kBusy) << "an end from before the launch cleared busy";
-	vu1Thread.WaitVU();
+	{
+		HeldVu1 held;
+		vu1ExecMicro(kShort);
+		ASSERT_EQ(VpuStat() & kVu1Bits, kBusy);
+		EmuConfig.Speedhacks.vu1Instant = true;
+		vu1Thread.Get_MTVUChanges();
+		EXPECT_EQ(VpuStat() & kVu1Bits, kBusy) << "an end from before the launch cleared busy";
+	}
 	vu1Thread.Get_MTVUChanges();
 	EXPECT_EQ(VpuStat() & kVu1Bits, 0u) << "the program's own end did not clear busy";
+}
+
+// With Instant VU1 off, busy stays set from a launch to its scheduled end, and
+// the program is the VU1 thread's. A microVU reset in that time (the EE cycle
+// rate and a full VU0 code cache reset VU0, a settings change resets both VUs)
+// starts nothing on VU1 and leaves busy to its event.
+TEST_F(MtvuEnd, AResetWhileVu1IsBusyLeavesVu1Alone)
+{
+	EmuConfig.Speedhacks.vu1Instant = false;
+	HeldVu1 vu1;
+	vu1ExecMicro(kShort);
+	ASSERT_EQ(VpuStat() & kVu1Bits, kBusy);
+	CpuMicroVU0.Reset();
+	EXPECT_EQ(vu1.StrayRuns(), 0u) << "VU0's reset ran VU1 beside the VU1 thread";
+	EXPECT_EQ(VpuStat() & kVu1Bits, kBusy) << "VU0's reset ended VU1's busy time";
+
+	vu1.Finish();
+	VpuStat() |= kBusy;
+	CpuVU1->Reset();
+	EXPECT_EQ(vu1.StrayRuns(), 0u) << "VU1's reset ran VU1 after its program had ended";
+	EXPECT_EQ(VpuStat() & kVu1Bits, kBusy) << "VU1's reset ended VU1's busy time";
+}
+
+// A program that leaves VU1's code cache full resets it from the VU1 thread, on
+// its way out. That starts nothing on VU1 either, and leaves the EE's VPU_STAT alone.
+TEST_F(MtvuEnd, AProgramThatFillsTheCodeCacheRunsOnce)
+{
+	struct Geometry
+	{
+		~Geometry() { mvu_test_hooks::RestoreCacheGeometry(1); }
+	} restore; // TearDown resets VU1, which takes the restored size
+
+	mvu_test_hooks::ShrinkCacheForTest(1, 16); // any program fills it
+	RecompilerTestEnvironment::ResetVuBlockCache(1);
+	EmuConfig.Speedhacks.vu1Instant = false;
+	HeldVu1 vu1;
+	vu1ExecMicro(kShort);
+	ASSERT_EQ(VpuStat() & kVu1Bits, kBusy);
+	const u32 ends = vu1Thread.m_ato_ends.load();
+	vu1.Finish();
+	EXPECT_EQ(vu1Thread.m_ato_ends.load(), ends + 1);
+	const u8 *start = nullptr, *end = nullptr;
+	vu_capture_internal::GetCompiledRange(1, &start, &end);
+	EXPECT_EQ(start, end) << "the full cache was not reset, so this shows nothing";
+	EXPECT_EQ(vu1.StrayRuns(), 0u) << "the reset ran VU1 inside the program's own exit";
+	EXPECT_EQ(VpuStat() & kVu1Bits, kBusy) << "the VU1 thread changed VPU_STAT";
 }
 
 // With the EE cycle skip on, a launch charges the EE the average of the last
@@ -396,9 +516,11 @@ TEST_F(MtvuEnd, ASaveStateKeepsAnEndNotYetApplied)
 {
 	VU0.VI[REG_FBRST].UL |= kFbrstTe1;
 	RunToEnd(kT);
-	vu1ExecMicro(kLong);
-	ASSERT_EQ(VpuStat() & kVu1Bits, kTStop) << "the loop ended before the launch returned";
-	vu1Thread.WaitVU();
+	{
+		HeldVu1 held;
+		vu1ExecMicro(kShort);
+		ASSERT_EQ(VpuStat() & kVu1Bits, kTStop) << "the launch did not apply the earlier T stop";
+	}
 
 	SaveStateBase::VmStateBuffer block;
 	{
@@ -442,9 +564,11 @@ TEST_F(MtvuEnd, SwitchingMtvuOffKeepsAnEndNotYetApplied)
 {
 	VU0.VI[REG_FBRST].UL |= kFbrstTe1;
 	RunToEnd(kT);
-	vu1ExecMicro(kLong);
-	ASSERT_EQ(VpuStat() & kVu1Bits, kTStop) << "the loop ended before the launch returned";
-	vu1Thread.WaitVU();
+	{
+		HeldVu1 held;
+		vu1ExecMicro(kShort);
+		ASSERT_EQ(VpuStat() & kVu1Bits, kTStop) << "the launch did not apply the earlier T stop";
+	}
 	EmuConfig.Speedhacks.vuThread = false;
 	vif1MtvuChanged(true);
 	vu1Thread.Get_MTVUChanges(); // as vif1VUFinish calls it with MTVU off

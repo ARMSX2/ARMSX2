@@ -86,6 +86,13 @@ namespace FileSystem
 	/// Directory exists?
 	bool DirectoryExists(const char* path);
 
+	/// Is there, and can be looked into.
+	bool DirectoryIsReadable(const char* path);
+
+	/// Certain that there is no such file: the folder it belongs in can be looked into and does not have it. When this and
+	/// FileExists() are both false nobody knows, as when the file is on a card that was taken out.
+	bool FileIsAbsent(const char* path);
+
 	/// Directory does not contain any files?
 	bool DirectoryIsEmpty(const char* path);
 

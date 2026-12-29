@@ -314,6 +314,17 @@ struct AutoTuneLeverState
 	bool placement_done = true;
 };
 
+/// What a diagnosis judged by: the mean of its windows, how many there were, and how many of them measured each
+/// of the EE's waits (a wait's mean is over those alone).
+struct AutoTuneEvidence
+{
+	AutoTuneWindow mean;
+	uint32_t windows = 0;
+	uint32_t gs_wait_windows = 0;
+	uint32_t vu1_wait_windows = 0;
+	uint32_t iop_wait_windows = 0;
+};
+
 struct AutoTuneAction
 {
 	enum class Kind : uint8_t
@@ -352,6 +363,8 @@ struct AutoTuneAction
 	/// Revert only: the game changed while the lever was tried (a rejection that is also explained by the scene).
 	/// The step is not written off and not held back for the session; it comes round again with a fresh baseline.
 	bool retry = false;
+	/// ReportBottleneck and Unclassified only: the figures behind the verdict, for the log.
+	AutoTuneEvidence evidence;
 };
 
 enum class AutoTuneDisturbance : uint8_t

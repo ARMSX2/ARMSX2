@@ -170,8 +170,14 @@ final class PadLayoutStore {
     nonisolated static let perButtonIDs = ["triangle", "circle", "square", "cross", "up", "down", "left", "right"]
     nonisolated static let clusterMembers = ["dpad": ["up", "down", "left", "right"], "action": ["triangle", "circle", "square", "cross"]]
     nonisolated static let groupIDs = ["dpad", "action", "l1", "l2", "r1", "r2", "lstick", "rstick", "select", "start", "l3", "r3", "pressure"]
+        + PadShortcut.allCases.map(\.rawValue)
     // A stick tap already clicks L3 and R3 and the pressure modifier is an extra, so all three stay hidden until shown.
-    nonisolated static let hiddenByDefault: Set<String> = ["l3", "r3", "pressure"]
+    nonisolated static let hiddenByDefault = Set(["l3", "r3", "pressure"] + PadShortcut.allCases.map(\.rawValue))
+
+    /// The buttons a DualShock does not have. Moving one leaves the rest of the pad on the built-in layout.
+    nonisolated static func isExtra(_ id: String) -> Bool {
+        PadShortcut(rawValue: id) != nil || id.hasPrefix(PadCustomButton.idPrefix)
+    }
 
     // An orientation with no rows plays `PadDefaultLayout`.
     var portrait: [String: PadGroupPosition] = [:]
@@ -186,6 +192,8 @@ final class PadLayoutStore {
     // Group-level control visibility. Keys are group IDs; value `false` means hidden.
     // Absent key means visible (default). Stored globally, not per-orientation.
     var controlVisibility: [String: Bool] = [:]
+    var customButtons: [PadCustomButton] = []
+    var tapToHold: Set<String> = []
 
     // MARK: - The default before `PadDefaultLayout`
     // Saved layouts fill their missing rows from it, and skins that place the buttons themselves were drawn for it.
@@ -206,6 +214,12 @@ final class PadLayoutStore {
         "l3":     PadGroupPosition(x: 0.10, y: 0.78, scale: 1.0),
         "r3":     PadGroupPosition(x: 0.90, y: 0.78, scale: 1.0),
         "pressure": PadGroupPosition(x: 0.55, y: 0.44, scale: 1.0),
+        "fastforward": PadGroupPosition(x: 0.38, y: 0.07, scale: 1.0),
+        "savestate":   PadGroupPosition(x: 0.50, y: 0.07, scale: 1.0),
+        "loadstate":   PadGroupPosition(x: 0.62, y: 0.07, scale: 1.0),
+        "undostate":   PadGroupPosition(x: 0.38, y: 0.33, scale: 1.0),
+        "screenshot":  PadGroupPosition(x: 0.50, y: 0.33, scale: 1.0),
+        "performance": PadGroupPosition(x: 0.62, y: 0.33, scale: 1.0),
     ]
 
     // Landscape: relative to full screen — positions kept well inside safe area
@@ -224,6 +238,12 @@ final class PadLayoutStore {
         "l3":     PadGroupPosition(x: 0.26, y: 0.69, scale: 1.0),
         "r3":     PadGroupPosition(x: 0.68, y: 0.69, scale: 1.0),
         "pressure": PadGroupPosition(x: 0.68, y: 0.50, scale: 1.0),
+        "fastforward": PadGroupPosition(x: 0.325, y: 0.08, scale: 1.0),
+        "savestate":   PadGroupPosition(x: 0.395, y: 0.08, scale: 1.0),
+        "loadstate":   PadGroupPosition(x: 0.465, y: 0.08, scale: 1.0),
+        "undostate":   PadGroupPosition(x: 0.535, y: 0.08, scale: 1.0),
+        "screenshot":  PadGroupPosition(x: 0.605, y: 0.08, scale: 1.0),
+        "performance": PadGroupPosition(x: 0.675, y: 0.08, scale: 1.0),
     ]
 
     init() {
@@ -274,7 +294,12 @@ final class PadLayoutStore {
     }
 
     func save() {
-        for id in Self.groupIDs {
+        let snapshot = snapshot()
+        if let json = try? JSONEncoder().encode(customButtons) {
+            ARMSX2Bridge.setINIString("ARMSX2iOS/PadLayout", key: "CustomButtons", value: String(decoding: json, as: UTF8.self))
+        }
+        ARMSX2Bridge.setINIString("ARMSX2iOS/PadLayout", key: "TapToHold", value: tapToHold.sorted().joined(separator: ","))
+        for id in snapshot.groupIDs {
             writePosition(portrait[id], section: "ARMSX2iOS/PadLayout/Portrait", id: id)
             writePosition(landscape[id], section: "ARMSX2iOS/PadLayout/Landscape", id: id)
         }
@@ -299,11 +324,11 @@ final class PadLayoutStore {
                 writeSizeKeysSentinel(section: "ARMSX2iOS/PadLayout/PerButtonLandscape", id: id)
             }
         }
-        writePositions(book, section: "ARMSX2iOS/PadLayout/Book", ids: Self.groupIDs)
+        writePositions(book, section: "ARMSX2iOS/PadLayout/Book", ids: snapshot.groupIDs)
         writePositions(perButtonBook, section: "ARMSX2iOS/PadLayout/PerButtonBook", ids: Self.perButtonIDs)
         // Visibility: `0` = hidden, `1` = visible. Absent means visible (default).
-        for id in Self.groupIDs {
-            let isVisible = snapshot().isControlVisible(id)
+        for id in snapshot.groupIDs {
+            let isVisible = snapshot.isControlVisible(id)
             ARMSX2Bridge.setINIFloat("ARMSX2iOS/PadLayout/ControlVisibility", key: id, value: isVisible ? 1.0 : 0.0)
         }
         for id in Self.perButtonIDs {
@@ -386,7 +411,12 @@ final class PadLayoutStore {
     }
 
     func load() {
-        for id in Self.groupIDs {
+        let json = ARMSX2Bridge.getINIString("ARMSX2iOS/PadLayout", key: "CustomButtons", defaultValue: "")
+        customButtons = PadCustomButton.cleaned((try? JSONDecoder().decode([PadCustomButton].self, from: Data(json.utf8))) ?? [])
+        let held = ARMSX2Bridge.getINIString("ARMSX2iOS/PadLayout", key: "TapToHold", defaultValue: "")
+        tapToHold = Set(held.split(separator: ",").map(String.init))
+        let groupIDs = snapshot().groupIDs
+        for id in groupIDs {
             // Portrait
             let px = ARMSX2Bridge.getINIFloat("ARMSX2iOS/PadLayout/Portrait", key: "\(id)_x", defaultValue: -1)
             if px >= 0 {
@@ -458,10 +488,10 @@ final class PadLayoutStore {
                 perButtonLandscape[id] = pos
             }
         }
-        book = readPositions(section: "ARMSX2iOS/PadLayout/Book", ids: Self.groupIDs)
+        book = readPositions(section: "ARMSX2iOS/PadLayout/Book", ids: groupIDs)
         perButtonBook = readPositions(section: "ARMSX2iOS/PadLayout/PerButtonBook", ids: Self.perButtonIDs)
         // Visibility: `0` = hidden, `1` = visible, absent = visible, or hidden for `hiddenByDefault`.
-        for id in Self.groupIDs {
+        for id in groupIDs {
             let value = ARMSX2Bridge.getINIFloat("ARMSX2iOS/PadLayout/ControlVisibility", key: id, defaultValue: -1)
             if value >= 0 {
                 controlVisibility[id] = (value > 0.5)
@@ -485,8 +515,9 @@ final class PadLayoutStore {
         perButtonLandscape.removeAll()
         book = nil
         perButtonBook = nil
+        tapToHold = []
         // Note: controlVisibility is intentionally NOT reset here.
-        // Use resetControlVisibility() for that.
+        // Use resetControlVisibility() for that. It takes the custom buttons off the pad and keeps them to add again.
     }
 
     func snapshot() -> PadLayoutSnapshot {
@@ -497,7 +528,9 @@ final class PadLayoutStore {
             perButtonLandscape: perButtonLandscape,
             controlVisibility: controlVisibility,
             book: book,
-            perButtonBook: perButtonBook
+            perButtonBook: perButtonBook,
+            customButtons: customButtons,
+            tapToHold: tapToHold
         )
     }
 
@@ -509,5 +542,7 @@ final class PadLayoutStore {
         controlVisibility = snapshot.controlVisibility
         book = snapshot.book
         perButtonBook = snapshot.perButtonBook
+        customButtons = snapshot.customButtons
+        tapToHold = snapshot.tapToHold
     }
 }

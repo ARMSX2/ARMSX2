@@ -213,6 +213,19 @@ object PadRouter {
         return false
     }
 
+    /** The controller [deviceId] is part of, or null when it is not a gamepad or joystick. The two halves
+     *  of a Joy-Con pair are one controller; any other device is a controller of its own. */
+    fun controllerOf(deviceId: Int): Int? {
+        if (deviceId in syntheticPads) return deviceId
+        val dev = runCatching { InputDevice.getDevice(deviceId) }.getOrNull() ?: return null
+        if (JoyCon.isHalf(dev.vendorId, dev.productId)) return JOY_CON_PAIR
+        val pad = dev.supportsSource(InputDevice.SOURCE_GAMEPAD) || dev.supportsSource(InputDevice.SOURCE_JOYSTICK)
+        return if (pad) deviceId else null
+    }
+
+    /** What [controllerOf] says for both Joy-Cons. No input device has this id. */
+    private const val JOY_CON_PAIR = Int.MIN_VALUE
+
     /**
      * A pad we deliver ourselves, and the slot it belongs to.
      *

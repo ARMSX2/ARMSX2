@@ -217,6 +217,17 @@ enum PnachParser {
         buildBlocks(normalizedLines(text))
     }
 
+    /// The named entries of `text`, each with its own lines.
+    static func offers(_ text: String, source: String, isCheat: Bool) -> [PatchOffer] {
+        guard case .valid(let entries) = parse(text) else { return [] }
+        let lines = normalizedLines(text)
+        return zip(entries, buildBlocks(lines).filter(\.hasPatch)).compactMap { entry, block in
+            guard !block.isLegacy else { return nil }
+            return PatchOffer(name: entry.name, summary: entry.summary,
+                              text: lines[block.startLine..<block.endLine].joined(separator: "\n"), source: source, isCheat: isCheat)
+        }
+    }
+
     /// Returns the text with the draft block at `draftIndex` removed, or nil if no such block
     /// exists. Removes only that entry's lines so the rest of the file is preserved.
     static func removingDraftBlock(_ text: String, draftIndex target: Int) -> String? {

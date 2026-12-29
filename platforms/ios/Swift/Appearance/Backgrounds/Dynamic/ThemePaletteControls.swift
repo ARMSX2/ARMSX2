@@ -119,7 +119,7 @@ struct ThemePaletteControls: View {
         let selection = activeMultiColorSelection
 
         return VStack(alignment: .leading, spacing: 10) {
-            Toggle("Multi-Color", isOn: multiColorEnabledBinding)
+            Toggle("Multi-Colour", isOn: multiColorEnabledBinding)
 
             Toggle("Animate", isOn: selection.animates)
                 .disabled(!selection.wrappedValue.isEnabled)
@@ -210,15 +210,15 @@ struct ThemePaletteControls: View {
                             Button(role: .destructive) {
                                 delete(savedColor)
                             } label: {
-                                Label("Delete", systemImage: "trash")
+                                Label(SettingsStore.shared.localized("Delete"), systemImage: "trash")
                             }
                         }
-                        .accessibilityLabel("Saved colour \(savedColor.hex)")
+                        .accessibilityLabel(SettingsStore.shared.localized("Saved Colour") + " " + savedColor.hex)
                         .controllerAccessibilityActionTarget(
-                            id: "palette.saved." + savedColor.id, label: "Saved colour \(savedColor.hex)"
+                            id: "palette.saved." + savedColor.id, label: SettingsStore.shared.localized("Saved Colour") + " " + savedColor.hex
                         ) { apply(savedColor) }
                         .controllerAccessibilityTargetID("palette.saved." + savedColor.id)
-                        .accessibilityAction(named: "Delete") {
+                        .accessibilityAction(named: SettingsStore.shared.localized("Delete")) {
                             delete(savedColor)
                         }
                     }
@@ -292,15 +292,15 @@ struct ThemePaletteControls: View {
                             Button(role: .destructive) {
                                 delete(palette)
                             } label: {
-                                Label("Delete", systemImage: "trash")
+                                Label(SettingsStore.shared.localized("Delete"), systemImage: "trash")
                             }
                         }
-                        .accessibilityLabel("Saved custom palette")
+                        .accessibilityLabel(SettingsStore.shared.localized("Custom palette"))
                         .controllerAccessibilityActionTarget(
-                            id: "palette.saved." + palette.id, label: "Saved Custom Palette"
+                            id: "palette.saved." + palette.id, label: SettingsStore.shared.localized("Custom palette")
                         ) { apply(palette) }
                         .controllerAccessibilityTargetID("palette.saved." + palette.id)
-                        .accessibilityAction(named: "Delete") {
+                        .accessibilityAction(named: SettingsStore.shared.localized("Delete")) {
                             delete(palette)
                         }
                     }

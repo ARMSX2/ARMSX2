@@ -11,17 +11,20 @@ enum GameLibraryControllerMenuSection: Equatable {
 }
 
 enum GameLibraryControllerMenuAction: String, Identifiable, Equatable {
+    case back
     case playOrStop
     case gameInfo
+    case toggleFavorite
     case perGameSettings
     case perGameShaders
     case perGameCustomSkin
     case editTouchLayout
     case discPath
     case cheatsAndPatches
+    case ps2Saves
+    case texturePacks
     case covers
     case gameData
-    case copyLaunchLink
     case downloadCover
     case chooseCoverPhoto
     case chooseCoverFile
@@ -31,6 +34,7 @@ enum GameLibraryControllerMenuAction: String, Identifiable, Equatable {
     case compressToCHD
     case deleteGame
     case rename
+    case editLibrary
 
     var id: String { rawValue }
 }
@@ -56,14 +60,17 @@ struct ControllerGameContextMenu: View {
     let onSelect: (GameLibraryControllerMenuAction) -> Void
     let onDismiss: () -> Void
 
+    @State private var dragOffset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.uiContextMenuColour) private var contentTextColour
     @Environment(\.uiContextMenuSecondaryColour) private var secondaryTextColour
-    @Environment(\.uiContextMenuFocusedColour) private var focusedTextColour
     @Environment(\.uiAccentColour) private var accentColour
     @Environment(\.uiCriticalTextColour) private var criticalTextColour
     @Environment(\.menuControllerInputRouter) private var environmentControllerInput
+
+    private var criticalRowColour: Color { SettingsStore.shared.appearance.criticalRowColor }
 
     private var feedbackInput: MenuControllerInputRouter? {
         controllerInput ?? environmentControllerInput
@@ -84,13 +91,14 @@ struct ControllerGameContextMenu: View {
             let bandHeight = tabletopFold.map { max(0, proxy.size.height - bottomInset - 8 - ($0.maxY + 8)) }
             let rowHeight: CGFloat = isCompact ? 42 : 46
             let rowSpacing: CGFloat = isCompact ? 5 : 7
-            let estimatedItemsHeight = CGFloat(items.count) * rowHeight
-                + CGFloat(max(0, items.count - 1)) * rowSpacing
+            // The scroll target above the first row takes a gap too.
+            let estimatedItemsHeight = CGFloat(items.count) * (rowHeight + rowSpacing)
             let availableItemsHeight = max(
                 rowHeight,
                 proxy.size.height - (isCompact ? 132 : 230)
             )
             let menuHeight = min(estimatedItemsHeight, availableItemsHeight)
+            let listScrolls = estimatedItemsHeight > availableItemsHeight || dynamicTypeSize.isAccessibilitySize
 
             ZStack {
                 // Keep the modal hit shield, but do not tint the library. The
@@ -102,17 +110,23 @@ struct ControllerGameContextMenu: View {
                         feedbackInput?.playFeedback(.back)
                         onDismiss()
                     }
+                    .gesture(swipeToDismiss)
 
                 OverlayPanelScaffold(usesRegularGlass: true) {
                     VStack(alignment: .leading, spacing: isCompact ? 7 : 14) {
                         header(isCompact: isCompact)
+                            .contentShape(Rectangle())
+                            .highPriorityGesture(swipeToDismiss)
                         Divider()
                         menuItems(maxHeight: menuHeight, isCompact: isCompact)
+                            .scrollBounceBehavior(.basedOnSize)
+                            .highPriorityGesture(swipeToDismiss, including: listScrolls ? .subviews : .all)
                     }
                     .padding(isCompact ? 11 : 18)
                 }
                 .frame(width: panelWidth)
                 .frame(maxHeight: bandHeight)
+                .offset(y: dragOffset)
                 .environment(\.clearLiquidGlassUIEnabled, false)
                 .padding(.vertical, tabletopFold == nil ? (isCompact ? 6 : 21) : 0)
                 .padding(.top, tabletopFold.map { $0.maxY + 8 } ?? 0)
@@ -136,7 +150,7 @@ struct ControllerGameContextMenu: View {
         .preferredColorScheme(.dark)
         .environment(\.clearLiquidGlassUIEnabled, false)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Context Menu for \(game.displayName)")
+        .accessibilityLabel(game.displayName)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) {
             feedbackInput?.playFeedback(.back)
@@ -148,6 +162,20 @@ struct ControllerGameContextMenu: View {
             // transition so the menu cannot play twice.
             feedbackInput?.playTouchHaptics(.contextMenu)
         }
+    }
+
+    /// The menu follows the finger and closes on a flick or a longer pull, up or down.
+    private var swipeToDismiss: some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .onChanged { dragOffset = $0.translation.height }
+            .onEnded { drag in
+                guard max(abs(drag.translation.height), abs(drag.predictedEndTranslation.height) / 2) > 76 else {
+                    withAnimation(.snappy) { dragOffset = 0 }
+                    return
+                }
+                feedbackInput?.playFeedback(.back)
+                onDismiss()
+            }
     }
 
     private func header(isCompact: Bool) -> some View {
@@ -173,7 +201,7 @@ struct ControllerGameContextMenu: View {
                         .foregroundStyle(secondaryTextColour)
                         .textCase(.uppercase)
                 }
-                Text(game.displayName)
+                Text(game.displayName.keepingDashes)
                     .font(
                         isCompact
                             ? .headline.weight(.bold)
@@ -259,12 +287,14 @@ struct ControllerGameContextMenu: View {
                     }
                 }
             }
+            .contentMargins(.vertical, 0, for: .scrollContent)
             .frame(maxHeight: maxHeight)
             .scrollIndicators(.visible)
             .onChange(of: selectedAction) { _, action in
                 guard let action else { return }
                 withAnimation(.snappy(duration: 0.22)) {
-                    proxy.scrollTo(action, anchor: .center)
+                    // By touch the list stays where it is, unless the row is out of view.
+                    proxy.scrollTo(action, anchor: controllerInput?.hasConnectedController == true ? .center : nil)
                 }
             }
         }
@@ -280,38 +310,38 @@ struct ControllerGameContextMenu: View {
             && item.action == selectedAction
 
         return Button {
-            feedbackInput?.playFeedback(
-                item.showsDisclosure ? .destination : .activate
-            )
+            if item.action != .back {
+                feedbackInput?.playFeedback(
+                    item.showsDisclosure ? .destination : .activate
+                )
+            }
             onSelect(item.action)
         } label: {
             HStack(spacing: isCompact ? 9 : 12) {
                 Image(systemName: item.systemImage)
                     .frame(width: isCompact ? 18 : 22)
                     .foregroundStyle(
-                        item.isDestructive ? criticalTextColour : accentColour
+                        item.isDestructive ? criticalRowColour : accentColour
                     )
+                    // Red fades over a bright cover without it.
+                    .shadow(color: .black.opacity(item.isDestructive ? 0.7 : 0), radius: 3)
                 Text(item.title)
                     .font((isCompact ? Font.callout : .body).weight(isSelected ? .semibold : .regular))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if item.showsDisclosure {
-                        Image(systemName: "chevron.right")
+                        Image(systemName: "chevron.forward")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(accentColour)
                         .accessibilityHidden(true)
                 }
             }
-            .foregroundStyle(
-                item.isDestructive
-                    ? criticalTextColour
-                    : (isSelected ? focusedTextColour : contentTextColour)
-            )
+            .foregroundStyle(isSelected ? .white : contentTextColour)
             .padding(.horizontal, isCompact ? 10 : 14)
             .frame(minHeight: isCompact ? 42 : 46)
             .contentShape(Rectangle())
             .background {
                 RoundedRectangle(cornerRadius: isCompact ? 11 : 14, style: .continuous)
-                    .fill(isSelected ? Color.black.opacity(0.28) : .clear)
+                    .fill(isSelected ? .black.opacity(0.28) : .clear)
             }
             .controllerFocusBoxPresentation(
                 isVisible: isSelected,

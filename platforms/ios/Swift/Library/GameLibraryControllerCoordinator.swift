@@ -10,6 +10,8 @@ import Observation
 @Observable
 final class GameLibraryControllerCoordinator {
     var showGameImporter = false
+    /// The start card's second button, once the player moves there or the first step is done.
+    var focusesGamesStep = false
     var showCoverImporter = false
     var showCoverPhotoPicker = false
     var showRestartAlert = false
@@ -35,9 +37,16 @@ final class GameLibraryControllerCoordinator {
     var preparedGameSettingsID: String?
     var preparedGameSettings: [ARMSX2PerGameKey: Any]?
     var renameTarget: ISOEntry?
+    var touchRenameTarget: ISOEntry?
+    var renameDraft = ""
+    var showsSearchKeyboard = false
+    var showsSearchField = false
+    var searchDraft = ""
     var discLinkTarget: ISOEntry?
     var compressGamesTarget: ISOEntry?
     var cheatsManagerTarget: ISOEntry?
+    var savesTarget: ISOEntry?
+    var texturePacks: TextureCatalogModel?
     var pendingDeleteGame: ISOEntry?
     var pendingDeleteDataGame: ISOEntry?
     var gameActionTitle = ""
@@ -70,9 +79,6 @@ final class GameLibraryControllerCoordinator {
     var controllerAlertSelectedIndex = 0
     var controllerLayoutMenuPresented = false
     var controllerLayoutMenuSelectedIndex = 0
-    var gameLibraryViewOptionsPresented = false
-    var gameLibraryViewOptionsPreview: GameLibraryViewOptionsPreview?
-    var gameLibraryViewOptionsBaseline: GameLibraryViewOptionsValues?
     var controllerMoreMenuPresented = false
     var controllerMoreMenuSelectedIndex = 0
     var controllerFocusReleased = false
@@ -103,7 +109,12 @@ final class GameLibraryControllerCoordinator {
     }
 
     var canFocusNowRunning: Bool {
-        session.runningGameName != nil && !nowRunningRemovalAnimationActive
+        session.runningGameName != nil && !nowRunningRemovalAnimationActive && library.arrangement.openFolderID == nil
+    }
+
+    /// An open folder shows only its own games.
+    var showsNowRunning: Bool {
+        displayedRunningGameName != nil && library.arrangement.openFolderID == nil
     }
 
     /// Departure values belong only to the retained stopping placeholder.
@@ -121,16 +132,11 @@ final class GameLibraryControllerCoordinator {
         departingRunningGameName == nil ? 1 : nowRunningStatusOpacity
     }
 
-    /// Clean display title for the running game, preferring the library entry over the raw path.
     func displayTitle(forRunningName name: String) -> String {
         if name == "BIOS" {
             return settings.localized("Boot BIOS")
         }
-        if let entry = library.games.first(where: { $0.bootName == name || $0.name == name }) {
-            let title = entry.metadata[.title]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return title.isEmpty ? GameListView.cleanGameFileName(entry.name) : title
-        }
-        return GameListView.cleanGameFileName(name)
+        return GameDisplayNameStore.shared.displayName(for: name)
     }
 
     func runningLibraryEntry(for name: String) -> ISOEntry? {
@@ -140,11 +146,29 @@ final class GameLibraryControllerCoordinator {
             }
     }
 
-    var usesLandscapeGameCardScale: Bool {
+    private var currentContainerSize: CGSize {
         // The read of libraryContainerSize keeps views outside the geometry pass subscribed to rotations.
         let observed = libraryContainerSize
-        let size = seededContainerSize == .zero ? observed : seededContainerSize
-        return size.width > size.height
+        return seededContainerSize == .zero ? observed : seededContainerSize
+    }
+
+    var usesLandscapeGameCardScale: Bool {
+        currentContainerSize.width > currentContainerSize.height
+    }
+
+    /// The list of a phone held sideways. A controller moves through it as through the grid.
+    var usesTwoColumnList: Bool {
+        appearance.libraryLayout != "grid" && usesLandscapeGameCardScale
+            && UIDevice.current.userInterfaceIdiom == .phone && currentContainerSize.height < 500
+    }
+
+    var gridColumnCount: Int {
+        usesTwoColumnList ? 2 : GameLibraryGridLayout.gameGridColumnCount(
+            for: libraryContainerSize.width,
+            cardScale: resolvedGameCardScale,
+            widthScale: resolvedGameCardWidthScale,
+            gapScale: resolvedGameCardGapScale
+        )
     }
 
     func seedLibraryContainerSize(_ size: CGSize) {
@@ -324,7 +348,6 @@ final class GameLibraryControllerCoordinator {
 
 
     var activeControllerAlertKind: GameLibraryControllerAlertKind? {
-        if pendingAutomaticCustomSkinLaunch != nil { return .automaticCustomSkin }
         if showRestartAlert { return .restart }
         if showStopAlert { return .stop }
         if pendingDeleteDataGame != nil { return .deleteGameData }
@@ -349,12 +372,18 @@ final class GameLibraryControllerCoordinator {
             || pendingAutomaticCustomSkinLaunch != nil
             || showBackgroundAssetError
             || gameInfoTarget != nil
+            || library.arrangement.styledFolder != nil
             || gameSettingsTarget != nil
             || padLayoutEditorTarget != nil
             || renameTarget != nil
+            || touchRenameTarget != nil
+            || showsSearchKeyboard
+            || showsSearchField
             || discLinkTarget != nil
             || compressGamesTarget != nil
+            || savesTarget != nil
             || cheatsManagerTarget != nil
+            || texturePacks != nil
             || pendingDeleteGame != nil
             || pendingDeleteDataGame != nil
             || gameActionMessage != nil
@@ -362,19 +391,23 @@ final class GameLibraryControllerCoordinator {
             || deferredControllerContextMenuSelection != nil
     }
 
-    /// Per-game settings and the pad editor own their controller focus and must
-    /// remain routable. The other library presentations are driven by the custom
-    /// command listener or native UIKit and therefore capture the retained
-    /// library explicitly.
+    /// These pages own their controller focus and must remain routable. The other
+    /// library presentations are driven by the custom command listener or native
+    /// UIKit and therefore capture the retained library explicitly.
     var manuallyCapturedControllerPresentationActive: Bool {
         nonContextControllerNavigationPresentationActive
             && gameSettingsTarget == nil
             && padLayoutEditorTarget == nil
+            && texturePacks == nil
+            && pendingAutomaticCustomSkinLaunch == nil
+            && savesTarget == nil
+            && compressGamesTarget == nil
+            && library.arrangement.styledFolder == nil
     }
 
     var controllerNavigationPresentationActive: Bool {
         controllerContextMenuState.gameID != nil
-            || gameLibraryViewOptionsPresented
+            || library.arrangement.showsViewOptions
             || nonContextControllerNavigationPresentationActive
     }
 
@@ -422,7 +455,7 @@ final class GameLibraryControllerCoordinator {
               let gameID = focusScrollCoordinator.centeredVisibleGameID(
                   axis: usesLandscapeCoverFlow ? .horizontal : .vertical
               ),
-              library.games.contains(where: { $0.id == gameID }) else { return }
+              library.arrangement.items.contains(where: { $0.id == gameID }) else { return }
         controllerFocusReleased = false
         controllerNavigationActive = true
         controllerNowRunningFocusState.selectedAction = nil
@@ -447,7 +480,7 @@ final class GameLibraryControllerCoordinator {
         // OrbitKeys reads the controller profile directly to keep both sticks,
         // triggers, shoulders, L3/R3 and all four face buttons. The library
         // capture stays mounted only to keep the cards and toolbar passive.
-        if renameTarget != nil {
+        if renameTarget != nil || showsSearchKeyboard {
             return
         }
 
@@ -471,7 +504,9 @@ final class GameLibraryControllerCoordinator {
         // presentation so one button press cannot trigger two actions.
         if gameSettingsTarget != nil
             || padLayoutEditorTarget != nil
-            || cheatsManagerTarget != nil {
+            || cheatsManagerTarget != nil
+            || texturePacks != nil
+            || pendingAutomaticCustomSkinLaunch != nil {
             return
         }
 
@@ -496,6 +531,11 @@ final class GameLibraryControllerCoordinator {
         }
 
         guard controllerLibraryNavigationAllowed else { return }
+
+        if library.arrangement.isEditing || library.arrangement.newFolder != nil,
+           handleControllerEditingCommand(command) {
+            return
+        }
 
         if controllerInput?.navigationZone == .tabBar {
             return
@@ -546,6 +586,10 @@ final class GameLibraryControllerCoordinator {
                 }
                 return
             }
+            if let item = controllerSelectedItem, item.game == nil {
+                openFolder(item.id)
+                return
+            }
             guard let game = controllerSelectedGame else {
                 if selectInitialControllerGame(preferLast: false) {
                     controllerInput?.playFeedback(.move(.down))
@@ -556,6 +600,10 @@ final class GameLibraryControllerCoordinator {
             // recommendation remains a touch/library-management surface.
             open(game, allowsAutomaticSkinPrompt: false)
         case .back:
+            if library.arrangement.openFolderID != nil {
+                closeFolder()
+                return
+            }
             guard controllerNavigationActive else { return }
             controllerSelectedGameID = nil
             controllerNowRunningFocusState.selectedAction = nil
@@ -577,6 +625,11 @@ final class GameLibraryControllerCoordinator {
         case .showContextMenu:
             guard controllerNowRunningFocusState.selectedAction == nil else {
                 controllerInput?.playFeedback(.boundary)
+                return
+            }
+            if case .folder(let folder, _) = controllerSelectedItem {
+                library.arrangement.styledFolder = folder
+                controllerInput?.playFeedback(.destination)
                 return
             }
             guard let game = controllerSelectedGame else { return }
@@ -636,7 +689,7 @@ final class GameLibraryControllerCoordinator {
         }
     }
 
-    func handleGamesChange(_ updatedGames: [ISOEntry]) {
+    func handleGamesChange(_ updatedGames: [LibraryItem]) {
         controllerFocusState.updateGameIDs(updatedGames.map(\.id))
         updateGameCoverThemePreview(for: controllerSelectedGameID)
         if let controllerSelectedGameID,
@@ -732,7 +785,7 @@ final class GameLibraryControllerCoordinator {
 
     func handleLibraryDisappear() {
         controllerLayoutMenuPresented = false
-        gameLibraryViewOptionsPresented = false
+        library.arrangement.showsViewOptions = false
         controllerMoreMenuPresented = false
         landscapeControllerAutofocusTask?.cancel()
         landscapeControllerAutofocusTask = nil

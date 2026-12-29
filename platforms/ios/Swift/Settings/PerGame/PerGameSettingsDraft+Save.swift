@@ -98,7 +98,7 @@ extension PerGameSettingsDraft {
         enableGameDBHardwareFixes == -1 ? settings.enableGameDBHardwareFixes : enableGameDBHardwareFixes == 1
     }
 
-    var restartNote: String? { savesToRunningGame ? "Save, then restart the game." : nil }
+    var restartNote: String? { savesToRunningGame ? (writesAtOnce ? "Restart the game to apply." : "Save, then restart the game.") : nil }
 
     // MARK: - Frame pacing
 

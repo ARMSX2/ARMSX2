@@ -44,5 +44,13 @@ class PrefsLiveInTheModels(unittest.TestCase):
                     self.assertNotIn(key, keys)
 
 
+class SameNameTwice(unittest.TestCase):
+    """Documents and Documents/iso can both hold X.iso; both get the key local:X.iso."""
+
+    def test_the_list_of_keys_has_no_doubles(self):
+        update = block(read(swift("LibraryArrangement.swift")), "func update(_ entries: [ISOEntry])")
+        self.assertIn(".filter { seen.insert($0).inserted }", update)
+
+
 if __name__ == "__main__":
     unittest.main()

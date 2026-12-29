@@ -69,6 +69,24 @@ extension ControllerAccessibilityNavigationSession {
         if let focusedKey { setFocus(focusedKey) }
     }
 
+    /// A finger scrolls without a word to this session, so the ring watches the list its row is in.
+    func followTouchScroll(of key: String) {
+        guard let scrollView = targets[key]?.view.value.flatMap(enclosingScrollView),
+              scrollView !== touchScrollView else { return }
+        touchScrollView = scrollView
+        touchScrollObservation = scrollView.observe(\.contentOffset) { [weak self] scrollView, _ in
+            MainActor.assumeIsolated {
+                guard let self, let key = self.focusedKey, !self.focusIsSuspendedForScrolling,
+                      scrollView.isDragging || scrollView.isDecelerating else { return }
+                if !self.isVisibleInScrollViewport(key), let nearest = self.nearestVisibleScrollableKey() {
+                    self.setFocus(nearest, scrolls: false)
+                } else if !self.isScrollPresentationActive {
+                    self.startScrollPresentationTracking(for: key)
+                }
+            }
+        }
+    }
+
     /// Supplies the shared analog driver with the focused probe's actual
     /// scroll ancestor. This removes per-screen hierarchy guessing while
     /// retaining local fallbacks for fixed, non-scrolling controls.

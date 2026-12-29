@@ -664,11 +664,18 @@ bool iopMemSafeWriteBytes(u32 mem, const void* src, u32 size)
 
 		const u32 remaining_in_page = std::min(0x1000 - (mem & 0xfff), static_cast<u32>(sptr_end - sptr));
 		std::memcpy(dst, sptr, remaining_in_page);
+		iopMemClearCode(mem, remaining_in_page);
 		sptr += remaining_in_page;
 		mem += remaining_in_page;
 	}
 
 	return true;
+}
+
+void iopMemClearCode(u32 mem, u32 size)
+{
+	mem &= 0x1fffffff;
+	psxCpu->Clear(mem & ~3u, ((mem & 3) + size + 3) / 4);
 }
 
 std::string iopMemReadString(u32 mem, int maxlen)

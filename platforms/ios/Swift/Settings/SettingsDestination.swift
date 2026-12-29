@@ -83,6 +83,8 @@ struct SettingsDestination: View {
             VirtualPadButtonsPage()
         case .virtualPadDynamic:
             VirtualPadDynamicPage()
+        case .macroStudio:
+            PadMacroStudio()
         case .menuSounds:
             MenuSoundsSettingsView()
         case .appearanceBackground:

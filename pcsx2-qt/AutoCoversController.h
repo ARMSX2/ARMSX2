@@ -42,7 +42,7 @@ public:
 	void startAfterRefresh();
 
 	/// Downloads covers again for the games at `paths` (game list paths; empty means every game),
-	/// replacing what they have. The user asked for this, so it reports even when nothing came of it.
+	/// replacing what they have except the player's own. The user asked for this, so it reports even when nothing came of it.
 	void startRedownload(std::vector<std::string> paths);
 
 private Q_SLOTS:

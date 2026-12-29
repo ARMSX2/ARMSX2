@@ -115,6 +115,12 @@ void ControllerSettingsWindow::onNewProfileClicked()
 		QMessageBox::critical(this, tr("Error"), tr("A profile with the name '%1' already exists.").arg(profile_name));
 		return;
 	}
+	if (!FileSystem::FileIsAbsent(profile_path.c_str()))
+	{
+		QMessageBox::critical(this, tr("Error"),
+			tr("The folder of the input profiles cannot be read. If it is on a card or drive that was taken out, put that back."));
+		return;
+	}
 
 	const int res = QMessageBox::question(this, tr("Create Input Profile"),
 		tr("Do you want to copy all bindings from the currently-selected profile to the new profile? Selecting No will create a completely "
@@ -604,7 +610,13 @@ void ControllerSettingsWindow::switchProfile(const QString& name)
 		}
 
 		std::unique_ptr<INISettingsInterface> sif(std::make_unique<INISettingsInterface>(std::move(path)));
-		sif->Load();
+		if (!sif->Reload())
+		{
+			// Every change saves the whole profile, and here it would be an empty one.
+			QMessageBox::critical(this, tr("Error"), tr("The input profile named '%1' cannot be read.").arg(name));
+			switchProfile({});
+			return;
+		}
 		m_profile_interface = std::move(sif);
 		m_ui.currentProfile->setCurrentIndex(m_ui.currentProfile->findText(name));
 	}

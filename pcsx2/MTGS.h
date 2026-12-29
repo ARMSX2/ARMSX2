@@ -12,6 +12,11 @@
 /////////////////////////////////////////////////////////////////////////////
 // MTGS Threaded Class Declaration
 
+namespace GSLateReads
+{
+	struct Read;
+}
+
 namespace MTGS
 {
 	using AsyncCallType = std::function<void()>;
@@ -26,7 +31,7 @@ namespace MTGS
 		GSPacket,
 		MTVUGSPacket,
 		InitAndReadFIFO,
-		AsyncReadFIFO,
+		LateRead,
 		AsyncCall,
 		PaceMark,
 	};
@@ -81,7 +86,8 @@ namespace MTGS
 	/// The vblank ends. A display register written inside it belongs to the field whose scanout follows: if game data
 	/// sent this field's packet before then, the GS thread gets the registers as they are now and shows the field.
 	void VblankEnd();
-	/// GS thread: if the EE has passed the vblank end of the provisional field, gives the field its registers now.
+	/// GS thread: if the EE has passed the vblank end of the provisional field, and the data the game sent before its last
+	/// swap has run, gives the field its registers now.
 	void PollVblankEnd();
 	/// GS thread: the last vsync packet no longer counts as queued. A field that waits for its copy ends here when it is
 	/// shown or the game draws something else first, so that the EE gets no further ahead than when every field was shown
@@ -91,6 +97,8 @@ namespace MTGS
 	/// thread is told: what follows is drawn into the buffer that packet has on show.
 	void NoteDisplaySwap();
 	void InitAndReadFIFO(u8* mem, u32 qwc);
+	/// Has the GS thread make the copy of the read that its registers describe (GSLateReads).
+	void SendLateRead(const GSLateReads::Read& read, bool wait);
 
 	/// Posts a call to the GS thread, from any thread, without waiting for it. The CPU thread's call goes straight into the
 	/// ring, ahead of the tasks still queued with Host::RunOnCPUThread(), and a WaitGS() after it waits for it. While the GS

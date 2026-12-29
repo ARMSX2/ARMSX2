@@ -100,6 +100,13 @@ RenderAPI GSGetCurrentRenderAPI()
 	return GSCurrentRenderAPI.load(std::memory_order_relaxed);
 }
 
+#ifdef PCSX2_RECOMPILER_TESTS
+void GSSetCurrentRenderAPIForTest(RenderAPI api)
+{
+	GSCurrentRenderAPI.store(api, std::memory_order_relaxed);
+}
+#endif
+
 bool GSPresenterOffsetsFramebufferRead()
 {
 	// Resolved per renderer instance in OpenGSRenderer rather than derived from the renderer
@@ -338,7 +345,7 @@ static void GSResolveBackThreadMode(Pcsx2Config::GSOptions& config, GSRendererTy
 		Console.WriteLn("GS: back thread %s (%s).", decision.on ? "pipelined" : "off", GSBackThreadReasonText(decision.reason));
 }
 
-// GV7-1d-ii: the front parser object of the two-object split (GSState.h).
+// The front parser object of the two-object split (GSState.h).
 // Non-null only when GS multi-threading engaged; all GIF-parse entry
 // points below route to it, while draw/present/TC stay on g_gs_renderer.
 std::unique_ptr<GSFrontState> g_gs_front;
@@ -402,37 +409,20 @@ static bool OpenGSRenderer(GSRendererType renderer, u8* basemem)
 			g_gs_device->SetGameIdentity(std::string(), 0);
 	}
 
-	// GV7-1d-ii: instantiate the front parser only when the back thread really
-	// engaged. GSResolveBackThreadMode has already turned a pipelined request into
-	// Off where it cannot pipeline (an OpenGL HW device, Unsynchronized
-	// downloads); the check below is what remains of the original refusal.
+	// Instantiate the front parser only when the back thread really engaged.
+	// GSResolveBackThreadMode has already turned the split off where it cannot
+	// run (an OpenGL HW device, Unsynchronized downloads).
 	if (GSConfig.BackThreadResolved && g_gs_renderer->IsBackThreadRunning())
 	{
-		// Which thread performs the readback is the wrong question here; what it reads is the
-		// right one. Unsynchronized takes GS local memory directly, with no lock and no drain,
-		// so a queued back thread leaves it arbitrarily far behind what the EE expects.
-		// Asynchronous instead takes the CPU shadow under m_async_readback_mutex, and that
-		// mutex is the synchronization point: the shadow only moves when the GS thread
-		// publishes a completed GPU download, never when a record is queued or executed. Queue
-		// depth therefore cannot change what the EE sees, and every shadow accessor already
-		// routes through m_mem_target, so a front object reaches the back's authoritative copy.
-		//
-		// The one exception is a shadow that never came up — ReadLocalMemoryUnsync then falls
-		// back to live local memory, which is exactly the Unsynchronized hazard, now against a
-		// concurrently drawing back thread. The renderer is already constructed at this point,
-		// so its shadow state is the thing to ask. (Its constructor allocates the shadow and
-		// marks it ready, so this is a guard, not a road: Unsynchronized itself never reaches
-		// here.)
-		const bool ee_thread_reads_live_memory =
-			GSConfig.HWDownloadMode == GSHardwareDownloadMode::Unsynchronized ||
-			(GSConfig.HWDownloadMode == GSHardwareDownloadMode::Asynchronous &&
-				!g_gs_renderer->IsAsyncReadbackReady());
-
-		if (ee_thread_reads_live_memory && GSConfig.UseHardwareRenderer())
+		// Unsynchronized takes GS local memory directly, with no lock and no drain, so a queued back
+		// thread leaves it arbitrarily far behind what the EE expects. Of the renderers, only Null gets
+		// here with it: GSResolveBackThreadMode turns the split off for the rest.
+		if (GSConfig.HWDownloadMode == GSHardwareDownloadMode::Unsynchronized && GSIsHardwareRenderer())
 		{
 			// Without a front object nothing produces records, so the renderer parses and draws on
 			// this thread exactly as with multi-threading off.
 			g_gs_renderer->StopBackThread();
+			GSConfig.BackThreadResolved = false;
 			Console.Warning("GS: back thread off, not pipelined (EE-thread reads of live GS memory).");
 		}
 		else
@@ -465,7 +455,7 @@ static void CloseGSRenderer()
 	}
 }
 
-// GV7-2, same hazard GSUpdateConfig documents: the back thread executes draws
+// Same hazard GSUpdateConfig documents: the back thread executes draws
 // against g_gs_device, so mutating that device from the MTGS thread — swapchain
 // resize, window recreate, vsync change — races it. Drain first. The front only
 // parses on this thread, so one drain up front quiesces the back thread for the
@@ -722,6 +712,11 @@ void GSInitAndReadFIFO(u8* mem, u32 size)
 	GSParseTarget()->ReadFIFO(mem, size);
 }
 
+void GSLateRead(u32 number, u32 number_here, u32 field, bool wait)
+{
+	GSParseTarget()->LateRead(number, number_here, field, wait);
+}
+
 void GSReadLocalMemoryUnsync(u8* mem, u32 qwc, u64 BITBLITBUF, u64 TRXPOS, u64 TRXREG)
 {
 	GSParseTarget()->ReadLocalMemoryUnsync(mem, qwc, GIFRegBITBLTBUF{BITBLITBUF}, GIFRegTRXPOS{TRXPOS}, GIFRegTRXREG{TRXREG});
@@ -951,6 +946,10 @@ void GSNoteDraw(const GIFRegFRAME& FRAME, const GSVector4i& r, bool textured, u3
 
 void GSNoteTransfer(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r)
 {
+	// The 8H, 4HL and 4HH formats store only into the alpha of 32-bit pixels, which is not shown.
+	if ((GSLocalMemory::m_psm[BITBLTBUF.DPSM].fmsk & 0x00FFFFFF) == 0)
+		return;
+
 	s_field_show.OnTransfer(GetPages(BITBLTBUF.DBP, BITBLTBUF.DBW, BITBLTBUF.DPSM, r));
 }
 
@@ -1174,6 +1173,22 @@ void GSPresentCurrentFrame()
 	DrainBackQueueBeforeDeviceMutation();
 
 	g_gs_renderer->PresentCurrentFrame();
+}
+
+bool GSIsPresentHeld()
+{
+	return g_gs_device && g_gs_device->IsPresentHeld();
+}
+
+void GSPresentHeld(bool at_once)
+{
+	// The device is the back thread's while that has draws, and its draws look too.
+	if (at_once)
+		g_gs_renderer->DrainBackQueue();
+	else if (!g_gs_renderer->IsBackQueueDrained())
+		return Threading::Sleep(1);
+
+	g_gs_device->PresentHeld(at_once ? GSDevice::FOREVER : 1'000'000);
 }
 
 void GSThrottlePresentation()
@@ -1486,6 +1501,7 @@ void GSUpdateConfig(const Pcsx2Config::GSOptions& new_config)
 	// before draining the back thread and changing the renderer's coordinate system.
 	if (g_gs_renderer && new_config.UpscaleMultiplier != GSConfig.UpscaleMultiplier)
 	{
+		DevCon.WriteLn("GS: Resolution scale %.2fx -> %.2fx", GSConfig.UpscaleMultiplier, new_config.UpscaleMultiplier);
 		GSFinishField();
 		GSParseTarget()->Flush(GSState::GSREOPEN);
 	}
@@ -1602,10 +1618,6 @@ void GSUpdateConfig(const Pcsx2Config::GSOptions& new_config)
 		g_gs_device->PurgePool();
 	}
 
-	// clear out the sampler cache when AF options change, since the anisotropy gets baked into them
-	if (GSConfig.MaxAnisotropy != old_config.MaxAnisotropy)
-		g_gs_device->ClearSamplerCache();
-
 	// texture dumping/replacement options
 	if (GSIsHardwareRenderer())
 		GSTextureReplacements::UpdateConfig(old_config);
@@ -1684,7 +1696,7 @@ void* GSAllocateWrappedMemory(size_t size, size_t repeat)
 {
 	// No static handle: the mapped views keep the section alive, so the handle
 	// closes before returning and multiple wrapped allocations can coexist
-	// (the GV7 two-object split runs two GSStates, each with a wrapped vm).
+	// (the two-object split runs two GSStates, each with a wrapped vm).
 	const HANDLE fh = CreateFileMapping(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, size, nullptr);
 	if (fh == NULL)
 	{
@@ -1752,7 +1764,7 @@ void* GSAllocateWrappedMemory(size_t size, size_t repeat)
 {
 	// No static fd: the mappings keep the shm object alive, so the descriptor
 	// closes before returning and multiple wrapped allocations can coexist
-	// (the GV7 two-object split runs two GSStates, each with a wrapped vm).
+	// (the two-object split runs two GSStates, each with a wrapped vm).
 	// Creation routes through HostSys::CreateSharedMemory so iOS gets the
 	// file-backed fallback (the bare shm_open the prior implementation used
 	// is rejected by the iOS sandbox); the helper unlinks the name (or uses
@@ -2155,13 +2167,7 @@ BEGIN_HOTKEY_LIST(g_gs_hotkeys){"Screenshot", TRANSLATE_NOOP("Hotkeys", "Graphic
 				{
 					Host::AddKeyedOSDMessage("ReloadTextureReplacements",
 						TRANSLATE_STR("Hotkeys", "Reloading texture replacements..."), Host::OSD_INFO_DURATION);
-					MTGS::RunOnGSThread([]() {
-						if (!g_gs_renderer)
-							return;
-
-						GSTextureReplacements::ReloadReplacementMap();
-						g_gs_renderer->PurgeTextureCache(true, false, true);
-					});
+					MTGS::RunOnGSThread(&GSTextureReplacements::ReloadPack);
 				}
 			}
 		}},

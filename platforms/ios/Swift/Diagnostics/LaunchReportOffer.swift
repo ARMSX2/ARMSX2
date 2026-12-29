@@ -17,11 +17,11 @@ struct LaunchReportOffer: ViewModifier {
 
     private static let scanned = OSAllocatedUnfairLock(initialState: false)
 
-    // The sources RootView.activeControllerAlertKind reads: ControllerPrompt has one slot and shows over gameplay too.
+    // The sources RootView.activeControllerAlertKind reads: ControllerPrompt asks one at a time and shows over gameplay too.
     private var gateOpen: Bool {
         menuScreenActive && !showBootSplash && !session.automaticGameStartupPending
             && session.pendingJITGameBoot == nil && session.pendingRestartGame == nil
-            && !fileImporter.showImportAlert && session.bootDisclaimerMessage == nil
+            && !fileImporter.showImportAlert && fileImporter.copying == nil && session.bootDisclaimerMessage == nil
             && appState.pendingLibraryExport == nil
             && menuControllerInput.pendingNavigationModeSwitchRequest == nil
             && ControllerPrompt.shared.request == nil

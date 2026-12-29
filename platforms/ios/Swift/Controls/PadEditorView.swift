@@ -36,6 +36,7 @@ struct PadEditorView: View {
     @State private var saveAsNew = false
     @State private var nameRequest: PadEditorNameRequest?
     @State private var nameDraft = ""
+    @State private var editedButton: PadCustomButton?
     @State private var barFrame: CGRect = .zero
     @State private var padFrame: CGRect = .zero
     @State private var panelSize: CGSize = .zero
@@ -43,18 +44,19 @@ struct PadEditorView: View {
     private var preferences = PadEditorPreferences()
     @AppStorage("ARMSX2iOSPadEditorHintShown") private var hintShown = false
     @State private var hintHeight: CGFloat = 0
+    @State private var controllerHintHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.menuControllerInputRouter) private var controllerInput
     @State private var controllerSession = UUID()
     @State private var panelFocused = false
-    // With a controller connected a name is typed in OrbitKeys; the alert's field takes no pad input.
+    // With a controller in use a name is typed in OrbitKeys; the alert's field takes no pad input.
     @State private var keyboardRequest: PadEditorNameRequest?
     @State private var typedName: PadEditorNameRequest.Purpose?
     // The Duo portrait split, held so a drop at a deck edge does not refit the pad under the finger.
     @State private var heldSplit: (key: [CGFloat?], gameHeight: CGFloat, fit: PadPortraitFit?)?
 
-    private enum Drop { case save, more, reset, layouts }
+    private enum Drop { case save, more, add, reset, layouts }
 
     init(context: PadLayoutEditorContext, backdrop: PadEditorBackdrop = .cover(nil), onDismiss: @escaping () -> Void) {
         _context = State(initialValue: context)
@@ -85,17 +87,17 @@ struct PadEditorView: View {
         return editsCurrentLayout || store.preset(id: context.presetID).map { $0.source != .builtIn } ?? false
     }
 
-    /// An imported V2 skin plays its own layout, so the editor draws the built-in look under a banner.
+    /// A V2 skin plays its own layout, so the editor draws the built-in look under a banner.
     private var overridingSkin: VPadSkinDescriptor? {
         let skin = context.skinDescriptor ?? VPadSkinLibraryStore.shared.selectedDescriptor
-        return skin.source == .imported && skin.manifestVersion == 2 ? skin : nil
+        return skin.manifestVersion == 2 ? skin : nil
     }
 
     /// The layout on screen. A game on the default layout opens that preset with presetID nil, so Update stays off.
     private var openID: String? { context.presetID ?? context.effectivePresetID }
 
     private var layoutName: String {
-        store.preset(id: openID)?.displayName ?? settings.localized("Current Layout")
+        store.preset(id: openID)?.title ?? settings.localized("Current Layout")
     }
 
     var body: some View {
@@ -127,6 +129,7 @@ struct PadEditorView: View {
                 barStack(size: geo.size, windowSlot: windowSlot)
                 if controllerInput?.hasConnectedController == true, drop == nil, !panelFocused {
                     PadEditorControllerHint(parts: hintParts)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controllerHintHeight = $0 }
                         .frame(maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, 8)
                         .allowsHitTesting(false)
@@ -182,6 +185,9 @@ struct PadEditorView: View {
             Button(request.confirm) { named(request.purpose) }
                 .disabled(nameDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button(request.cancel, role: .cancel) {}
+        }
+        .sheet(item: $editedButton) { button in
+            PadCustomButtonEditor(editor: editor, button: button)
         }
         .fullScreenCover(item: $keyboardRequest, onDismiss: {
             // After the keyboard has gone, since saving can close the editor's own cover.
@@ -246,14 +252,14 @@ struct PadEditorView: View {
         let l = { settings.localized($0) }
         if editor.trying { return [.init(.circle, l("Stop"))] }
         guard editor.selection != nil else {
-            return [.init(.dpadUp, l("Select")), .init(.triangle, l("Done")), .init(.square, l("More")), .init(.circle, l("Cancel"))]
+            return [.init(.dpadUp, l("Choose")), .init(.triangle, l("Done")), .init(.square, l("More")), .init(.circle, l("Cancel"))]
         }
         return [.init(.dpadUp, l("Move")), .init(.l1, l("Previous")), .init(.r1, l("Next")),
                 .init(.cross, l("Options")), .init(.circle, l("Deselect"))]
     }
 
     private func askName(_ request: PadEditorNameRequest) {
-        if controllerInput?.hasConnectedController == true { keyboardRequest = request } else { nameRequest = request }
+        if controllerInput?.typesOnPad == true { keyboardRequest = request } else { nameRequest = request }
     }
 
     // MARK: Canvas
@@ -346,12 +352,18 @@ struct PadEditorView: View {
                     layoutSnapshot: editor.trying ? editor.shownSnapshot() : editor.drawnSnapshot(),
                     skinDescriptor: shownSkin,
                     largeLayout: largeLayout,
-                    fitScale: fit?.scale ?? (isBuiltIn ? builtIn.scale : nil)
+                    fitScale: fit?.scale ?? (isBuiltIn ? builtIn.scale : nil),
+                    onShortcut: { _ in }
                 )
                 .allowsHitTesting(editor.trying)
                 .accessibilityHidden(!editor.trying)
                 PadEditorMarks(editor: editor, showGrid: preferences.grid && !editor.trying, showTouchAreas: touchAreas || editor.trying)
-                if !editor.trying { PadEditorPieces(editor: editor) }
+                if !editor.trying {
+                    PadEditorPieces(editor: editor)
+                        // Without it, a button added while a menu hides the pieces gets the whole pad as its VoiceOver area.
+                        .accessibilityElement(children: .contain)
+                        .accessibilityHidden(drop != nil)
+                }
             }
             // Pieces and marks share the pad's left-to-right points.
             .environment(\.layoutDirection, .leftToRight)
@@ -377,8 +389,9 @@ struct PadEditorView: View {
             if let id = shown {
                 let room = dockRoom(id, width: width, geo)
                 PadPiecePanel(
-                    editor: editor, id: id, controllerInput: controllerInput, focused: panelFocused, maxHeight: room
-                ) { panelFocused = false }
+                    editor: editor, id: id, controllerInput: controllerInput, focused: panelFocused, maxHeight: room,
+                    onLeave: { panelFocused = false }, onEdit: { editedButton = $0 }
+                )
                     .frame(width: width)
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { panelSize = $0 }
                     .position(dock(id, geo, size: CGSize(width: width, height: min(panelSize == .zero ? 300 : panelSize.height, room))))
@@ -394,11 +407,16 @@ struct PadEditorView: View {
         return CGRect(x: padFrame.minX + f.minX * s, y: padFrame.minY + f.minY * s, width: f.width * s, height: f.height * s)
     }
 
+    /// Kept while the hint is away, so the panel stays where it is.
+    private var controllerHintRoom: CGFloat {
+        controllerInput?.hasConnectedController == true ? controllerHintHeight + 8 : 0
+    }
+
     /// The panel's height under the bar. With no room to either side of the selected piece it takes the taller
     /// gap above or below it and scrolls, since a panel that fits neither is put on the pad's centre, over the piece.
     /// A card can't cross a tabletop fold, so the room ends at the fold on the piece's side of it.
     private func dockRoom(_ id: String, width: CGFloat, _ geo: GeometryProxy) -> CGFloat {
-        var top = barFrame.maxY, bottom = geo.size.height
+        var top = barFrame.maxY, bottom = geo.size.height - controllerHintRoom
         guard let s = editor.geometries().first(where: { $0.id == id }).map({ onScreen($0.visibleFrame) }) else {
             return max(160, bottom - top - 16)
         }
@@ -417,7 +435,7 @@ struct PadEditorView: View {
         return PadPiecePanel.dock(
             size,
             top: barFrame.maxY + 8,
-            bounds: geo.size,
+            bounds: CGSize(width: geo.size.width, height: geo.size.height - controllerHintRoom),
             selected: selected,
             others: frames.filter { $0.0 != id }.map(\.1),
             fold: geo.activeFold(),
@@ -451,7 +469,7 @@ struct PadEditorView: View {
                 card(open, room: room, windowSlot: windowSlot).padEditorDropScope(controllerInput) { drop = nil }
             } else if let skin = overridingSkin, !editor.dragging, !editor.trying {
                 PadEditorSkinBanner(name: skin.displayName) { askDefaultSkin(skin) }
-                    .frame(width: barFrame.width > 0 ? barFrame.width : nil)
+                    .frame(maxWidth: barFrame.width > 0 ? barFrame.width : nil)
             }
         }
         .frame(maxWidth: .infinity, alignment: side < 0 ? .leading : side > 0 ? .trailing : .center)
@@ -471,10 +489,16 @@ struct PadEditorView: View {
                 grid: preferences.$grid,
                 mirror: preferences.$mirror,
                 touchAreas: $touchAreas,
+                onAdd: { drop = .add },
                 onLayouts: { drop = .layouts },
                 onReset: { drop = .reset },
                 onTry: startTrying
             )
+        case .add:
+            PadEditorAddCard(editor: editor, maxHeight: room, onNew: {
+                drop = nil
+                editedButton = $0
+            }, onClose: { drop = nil })
         case .reset: PadEditorResetCard(editor: editor, maxHeight: room) { drop = nil }
         case .layouts:
             PadEditorLayoutsCard(
@@ -577,7 +601,7 @@ struct PadEditorView: View {
     private func endTrying() {
         editor.trying = false
         EmulatorBridge.shared.muted = false
-        EmulatorBridge.shared.resetVirtualPadAnalogInput()
+        EmulatorBridge.shared.resetVirtualPadInput()
     }
 
     private func close() {
@@ -621,7 +645,7 @@ struct PadEditorView: View {
                 ? settings.localized("Update Current Layout")
                 : String(format: settings.localized("Update “%@”"), layoutName),
             hasGame: context.gameIdentity != nil,
-            globalName: store.preset(id: store.globalPresetID)?.displayName ?? settings.localized("Current Layout"),
+            globalName: store.preset(id: store.globalPresetID)?.title ?? settings.localized("Current Layout"),
             readOnly: store.readOnly && (saveAsNew || !editsCurrentLayout),
             maxHeight: maxHeight,
             saveAsNew: $saveAsNew,
@@ -686,7 +710,7 @@ struct PadEditorView: View {
             return
         }
         ControllerPrompt.shared.ask(
-            String(format: settings.localized("Switch to “%@”?"), preset?.displayName ?? settings.localized("Current Layout")),
+            String(format: settings.localized("Switch to “%@”?"), preset?.title ?? settings.localized("Current Layout")),
             message: String(format: settings.localized("Your changes to “%@” aren't saved."), layoutName),
             actions: [
                 .init(title: settings.localized("Discard and Switch"), isDestructive: true, run: open),

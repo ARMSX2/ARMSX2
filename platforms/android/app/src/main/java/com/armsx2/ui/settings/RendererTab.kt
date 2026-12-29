@@ -40,7 +40,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.co.iefriends.pcsx2.NativeApp
-import java.io.File
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -787,7 +786,7 @@ private fun ClearShaderCacheRow() {
             com.armsx2.ui.ps2.ps2Toast(context, I18n.get("renderer.clearShaderCache.stopGameFirst"), long = true)
             return
         }
-        val n = clearShaderCache(File(MainActivityRuntime.assetCopyRoot(context), "cache"))
+        val n = NativeApp.clearShaderCache()
         status.value = if (n > 0)
             "Cleared $n shader-cache file${if (n == 1) "" else "s"}. Restart the game to rebuild."
         else
@@ -822,30 +821,6 @@ private fun ClearShaderCacheRow() {
             )
         }
     }
-}
-
-/** Delete the on-disk compiled shader/pipeline caches: every renderer's files, their debug
- *  variants, the per-game shader packs (gs_packs/), the pipeline key lists of older builds, the
- *  frame-generation SPIR-V and any temporary file a killed write left behind. They rebuild on the
- *  next renderer init. Same set as the core's GSCacheFile::DeleteAll. Returns how many files were
- *  removed. */
-private fun clearShaderCache(cacheDir: File): Int {
-    val prefixes = listOf("vulkan_shaders", "vulkan_pipelines", "gl_programs", "lsfg_spirv")
-    var removed = 0
-    cacheDir.listFiles()?.forEach { f ->
-        if (f.isFile && prefixes.any { f.name.startsWith(it) } && runCatching { f.delete() }.getOrDefault(false))
-            removed++
-    }
-    for (dir in listOf("vulkan_pipeline_keys", "gs_packs")) {
-        File(cacheDir, dir).walkBottomUp().forEach { f ->
-            if (f.isFile) {
-                if (runCatching { f.delete() }.getOrDefault(false)) removed++
-            } else {
-                runCatching { f.delete() }
-            }
-        }
-    }
-    return removed
 }
 
 @Composable
@@ -891,6 +866,11 @@ private fun GsDumpCaptureRow() {
 }
 
 
+/** These settings with the preset just saved at [path] as the one in use. The file holds its values: changes
+ *  these settings still have for a preset of that name are dropped, or they would hide the saved ones. */
+internal fun Settings.withSavedShaderPreset(path: String): Settings =
+    copy(graphics = graphics.copy(shaderChainPreset = path, shaderChainParams = graphics.shaderChainParams - path))
+
 @Composable
 internal fun ShaderTools(s: Settings, apply: (Settings) -> Unit, onPacksChanged: () -> Unit = {}) {
     com.armsx2.ui.common.ShaderChainSection(
@@ -900,6 +880,7 @@ internal fun ShaderTools(s: Settings, apply: (Settings) -> Unit, onPacksChanged:
         params = s.graphics.shaderChainParams,
         onEnabledChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainEnabled = it))) },
         onPresetChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainPreset = it))) },
+        onPresetSaved = { apply(s.withSavedShaderPreset(it)) },
         onParamsChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainParams = it))) },
         scale = s.graphics.shaderChainScale,
         onScaleChange = { apply(s.copy(graphics = s.graphics.copy(shaderChainScale = it))) },

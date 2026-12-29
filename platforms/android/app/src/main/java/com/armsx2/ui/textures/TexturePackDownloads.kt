@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import com.armsx2.TextureCatalog
 import com.armsx2.TexturePackInstaller
 import com.armsx2.i18n.I18n
+import com.armsx2.ui.common.GlobalConfirm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,10 +41,28 @@ internal object TexturePackDownloads {
 
     /** Installs [pack] into [targetSerial]'s folder: one of the pack's own serials (see
      *  [TextureCatalog.Pack.installSerialFor]), so it works with no game running and cannot drop a
-     *  pack into another game's folder. Does nothing while another is going. */
+     *  pack into another game's folder. Asks first when that folder may hold the player's own
+     *  textures. Does nothing while another is going. */
     fun start(context: Context, pack: TextureCatalog.Pack, targetSerial: String) {
         if (busyPackId.value != null) return
         val app = context.applicationContext
+        scope.launch {
+            val own = withContext(Dispatchers.IO) { TexturePackInstaller.holdsOwnTextures(app, targetSerial) }
+            if (!own) {
+                download(app, pack, targetSerial)
+                return@launch
+            }
+            GlobalConfirm.ask(
+                title = pack.name.ifBlank { pack.gameTitle },
+                message = I18n.get("textures.online.keepAsk")
+                    .replace("%s", TexturePackInstaller.keptFolderFor(targetSerial)),
+                confirmLabel = I18n.get("textures.pack.download"),
+            ) { download(app, pack, targetSerial) }
+        }
+    }
+
+    private fun download(app: Context, pack: TextureCatalog.Pack, targetSerial: String) {
+        if (busyPackId.value != null) return
         busyPackId.value = pack.id
         cancelRequested = false
         commitStarted.value = false
@@ -79,11 +98,13 @@ internal object TexturePackDownloads {
             }
             busyPackId.value = null
             progressText.value = ""
-            status.value = when {
+            val ended = when {
                 outcome.ok -> I18n.get("textures.online.done")
                 outcome.error == null -> I18n.get("textures.online.cancelled")
                 else -> outcome.error
             }
+            val kept = outcome.kept?.let { I18n.get("textures.online.kept").replace("%s", it) }
+            status.value = listOfNotNull(ended, kept).joinToString(" ")
             if (outcome.ok) {
                 installedCount.intValue++
                 // For Popular Today: an install the player chose, counted anonymously.

@@ -159,9 +159,10 @@ extension SettingsStore {
         enabled ? 1.0 : 10.0
     }
 
-    func setRuntimeFastForwardEnabled(_ enabled: Bool) {
+    /// `percent` runs at another speed than the player's own, which stays stored.
+    func setRuntimeFastForwardEnabled(_ enabled: Bool, percent: Int? = nil) {
         fastForwardRuntimeEnabled = enabled
-        let speedPercent = Int32((fastForwardScalar * 100).rounded())
+        let speedPercent = Int32(percent ?? Int((fastForwardScalar * 100).rounded()))
         ARMSX2Bridge.setRuntimeFastForward(
             enabled: enabled,
             speedPercent: speedPercent
@@ -176,6 +177,9 @@ extension SettingsStore {
         guard preset != .custom else { return }
         ARMSX2Bridge.applyOsdPreset(Int32(preset.rawValue))
         if preset == .off {
+            if osdPerformancePosition != 0 {
+                ARMSX2Bridge.setINIInt("ARMSX2iOS/UI", key: "OsdLastPosition", value: Int32(osdPerformancePosition))
+            }
             osdPerformancePosition = 0
         } else {
             revealOsdPerformancePositionIfHidden()
@@ -201,11 +205,12 @@ extension SettingsStore {
         osdShowDeviceStats = isSimple || isDetail || isFull
     }
 
-    /// If the perf overlay is at the hidden position (None/0), restore it to the default
+    /// If the perf overlay is at the hidden position (None/0), put it back where Off took it from
     /// so newly-enabled perf stats become visible. Shared by applyOsdPreset + restoreCustomOsd.
     func revealOsdPerformancePositionIfHidden() {
         if osdPerformancePosition == 0 {
-            osdPerformancePosition = Self.defaultOsdPerformancePosition
+            osdPerformancePosition = Self.normalizedOsdPerformancePosition(Int(ARMSX2Bridge.getINIInt(
+                "ARMSX2iOS/UI", key: "OsdLastPosition", defaultValue: Int32(Self.defaultOsdPerformancePosition))))
         }
     }
 
@@ -244,6 +249,7 @@ extension SettingsStore {
     func markOsdCustom() {
         guard !suppressINIWrites, !isProgrammaticOsdFlagChange else { return }
         isAutoMarkingCustom = true
+        if osdPreset == .off { revealOsdPerformancePositionIfHidden() }
         if osdPreset != .custom {
             osdPreset = .custom
         }
@@ -288,11 +294,8 @@ extension SettingsStore {
 }
 
 extension SettingsStore {
-    var hasCustomBackground: Bool {
-        appearance.dynamicBackgroundsEnabled
-            || appearance.backgroundPrimaryAsset != nil
-            || appearance.backgroundLandscapeAsset != nil
-    }
+    // Always there: a picture, a video, or the theme, moving or still.
+    var hasCustomBackground: Bool { true }
 }
 
 extension SettingsStore {

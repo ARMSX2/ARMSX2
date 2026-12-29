@@ -1558,11 +1558,13 @@ void InputManager::SetUSBVibrationIntensity(u32 port, float large_or_single_moto
 // The Android pad is fed by the custom JNI input path, not an input source with motor
 // bindings (this is why rumble did nothing after the mono migration). Forward intensity
 // changes straight to the gamepad's Android vibrator via onPadRumble (NativeApp routes
-// them to that player's controller, or the handheld's own haptic as a fallback). Deduped
-// per pad to match the Java one-shot model (RUMBLE_MS re-issued only on change, cancelled
-// on 0). NOT the libretro core, even on Android: it is linked without the JNI layer, so
+// them to that player's controller, or the handheld's own haptic as a fallback). Java plays
+// a level as one vibration of RUMBLE_MS and cancels it on 0; RumbleRelay sends what changes
+// and what is held. NOT the libretro core, even on Android: it is linked without the JNI layer, so
 // there is no vibrator at this end of the call - it uses the frontend's interface below.
 #include "Input/AndroidNativeRumble.h"
+static RumbleRelay s_android_rumble;
+static_assert(RumbleRelay::NUM_PADS == Pad::NUM_CONTROLLER_PORTS);
 #endif
 
 #if defined(__APPLE__) && TARGET_OS_IPHONE
@@ -1575,18 +1577,20 @@ extern "C" void ARMSX2_iOSUpdatePadVibration(u32 pad_index, float large_intensit
 
 void InputManager::SetPadVibrationIntensity(u32 pad_index, float large_or_single_motor_intensity, float small_motor_intensity)
 {
+	// The IOP thread posts a pad's levels, so those of its last poll can arrive after PauseVibration and would
+	// start the motors again. A pad gives them at every poll. A USB device gives a level once, so it is kept.
+	if (pad_index < Pad::NUM_CONTROLLER_PORTS && VMManager::GetState() != VMState::Running)
+		return;
+
 #if defined(__APPLE__) && TARGET_OS_IPHONE
 	ARMSX2_iOSUpdatePadVibration(pad_index, large_or_single_motor_intensity, small_motor_intensity);
 #endif
 #if defined(__ANDROID__) && !defined(ENABLE_LIBRETRO)
 	if (pad_index < Pad::NUM_CONTROLLER_PORTS)
 	{
-		static float s_android_last[Pad::NUM_CONTROLLER_PORTS][2] = {};
-		if (s_android_last[pad_index][0] != large_or_single_motor_intensity ||
-			s_android_last[pad_index][1] != small_motor_intensity)
+		if (s_android_rumble.Set(pad_index, large_or_single_motor_intensity, small_motor_intensity,
+				Common::Timer::ConvertValueToSeconds(Common::Timer::GetCurrentValue())))
 		{
-			s_android_last[pad_index][0] = large_or_single_motor_intensity;
-			s_android_last[pad_index][1] = small_motor_intensity;
 			Native::onPadRumble(static_cast<int>(pad_index),
 				static_cast<int>(large_or_single_motor_intensity * 255.0f + 0.5f),
 				static_cast<int>(small_motor_intensity * 255.0f + 0.5f));
@@ -1596,8 +1600,7 @@ void InputManager::SetPadVibrationIntensity(u32 pad_index, float large_or_single
 #ifdef ENABLE_LIBRETRO
 	// Pads only. The USB entry point above maps its ports past NUM_CONTROLLER_PORTS,
 	// and a libretro port number means a controller - there is nothing for a trance
-	// vibrator to be. (Its intensities are also raw 0..255, not the 0..1 everything
-	// else passes, which would come out of the scale below as a solid 65535.)
+	// vibrator to be.
 	if (pad_index < Pad::NUM_CONTROLLER_PORTS)
 		Host::SetPadVibration(pad_index, large_or_single_motor_intensity, small_motor_intensity);
 #endif
@@ -1655,6 +1658,14 @@ void InputManager::PauseVibration()
 	// rumbling when you opened the menu keeps rumbling behind it.
 	for (u32 pad_index = 0; pad_index < Pad::NUM_CONTROLLER_PORTS; pad_index++)
 		ARMSX2_iOSUpdatePadVibration(pad_index, 0.0f, 0.0f);
+#endif
+#if defined(__ANDROID__) && !defined(ENABLE_LIBRETRO)
+	// A DualShock 3, DualShock 4 or DualSense on USB runs its motors until it is told to stop.
+	for (u32 pad_index = 0; pad_index < Pad::NUM_CONTROLLER_PORTS; pad_index++)
+	{
+		if (s_android_rumble.Stop(pad_index))
+			Native::onPadRumble(static_cast<int>(pad_index), 0, 0);
+	}
 #endif
 #ifdef ENABLE_LIBRETRO
 	// Same reason, and it matters more here: the frontend's rumble state is sticky -

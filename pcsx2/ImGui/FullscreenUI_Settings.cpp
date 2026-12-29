@@ -559,7 +559,8 @@ void FullscreenUI::DrawIntListSetting(SettingsInterface* bsi, const char* title,
 				(i == static_cast<size_t>(index)));
 		}
 		OpenChoiceDialog(title, false, std::move(cd_options),
-			[game_settings, section, key, option_offset](s32 index, const std::string& title, bool checked) {
+			[game_settings, section = std::string(section), key = std::string(key), option_offset](
+				s32 index, const std::string& title, bool checked) {
 				if (index >= 0)
 				{
 					auto lock = Host::GetSettingsLock();
@@ -567,16 +568,16 @@ void FullscreenUI::DrawIntListSetting(SettingsInterface* bsi, const char* title,
 					if (game_settings)
 					{
 						if (index == 0)
-							bsi->DeleteValue(section, key);
+							bsi->DeleteValue(section.c_str(), key.c_str());
 						else
-							bsi->SetIntValue(section, key, index - 1 + option_offset);
+							bsi->SetIntValue(section.c_str(), key.c_str(), index - 1 + option_offset);
 					}
 					else
 					{
-						bsi->SetIntValue(section, key, index + option_offset);
+						bsi->SetIntValue(section.c_str(), key.c_str(), index + option_offset);
 					}
 
-					SetSettingsChanged(bsi, section, key);
+					SetSettingsChanged(bsi, section.c_str(), key.c_str());
 				}
 
 				CloseChoiceDialog();
@@ -584,412 +585,274 @@ void FullscreenUI::DrawIntListSetting(SettingsInterface* bsi, const char* title,
 	}
 }
 
-void FullscreenUI::DrawIntRangeSetting(SettingsInterface* bsi, const char* title, const char* summary, const char* section, const char* key,
-	int default_value, int min_value, int max_value, const char* format, bool enabled, float height, std::pair<ImFont*, float> font, std::pair<ImFont*, float> summary_font)
+namespace FullscreenUI
 {
-	const bool game_settings = IsEditingGameSettings(bsi);
-	const std::optional<int> value =
-		bsi->GetOptionalIntValue(section, key, game_settings ? std::nullopt : std::optional<int>(default_value));
-	const SmallString value_text =
-		value.has_value() ? SmallString::from_sprintf(format, value.value()) : SmallString(FSUI_VSTR("Use Global Setting"));
-
-	if (MenuButtonWithValue(title, summary, value_text.c_str(), enabled, height, font, summary_font))
-		ImGui::OpenPopup(title);
-
-	ImGui::SetNextWindowSize(LayoutScale(500.0f, 192.0f));
-	ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-
-	ImGui::PushFont(g_large_font.first, g_large_font.second);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(ImGuiFullscreen::LAYOUT_WINDOW_ROUNDING));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, LayoutScale(20.0f, 20.0f));
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-		LayoutScale(ImGuiFullscreen::LAYOUT_MENU_BUTTON_X_PADDING, ImGuiFullscreen::LAYOUT_MENU_BUTTON_Y_PADDING));
-
-	bool is_open = true;
-	if (ImGui::BeginPopupModal(title, &is_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar))
+	namespace
 	{
-		BeginMenuButtons();
-
-		const float end = ImGui::GetCurrentWindow()->WorkRect.GetWidth();
-		ImGui::SetNextItemWidth(end);
-		s32 dlg_value = static_cast<s32>(value.value_or(default_value));
-
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, LayoutScale(ImGuiFullscreen::LAYOUT_FRAME_ROUNDING));
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, LayoutScale(1.0f));
-		ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, LayoutScale(8.0f));
-		ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.25f, 0.25f, 0.25f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.3f, 0.3f, 0.3f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.4f, 0.4f, 0.4f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0.45f, 0.65f, 0.95f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0.55f, 0.75f, 1.0f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-
-		if (ImGui::SliderInt("##value", &dlg_value, min_value, max_value, format, ImGuiSliderFlags_NoInput))
+		template <typename T>
+		std::optional<T> GetNumber(const SettingsInterface& si, const char* section, const char* key, std::optional<T> default_value)
 		{
-			if (IsEditingGameSettings(bsi) && dlg_value == default_value)
-				bsi->DeleteValue(section, key);
+			if constexpr (std::is_same_v<T, float>)
+				return si.GetOptionalFloatValue(section, key, default_value);
 			else
-				bsi->SetIntValue(section, key, dlg_value);
+				return si.GetOptionalIntValue(section, key, default_value);
+		}
+
+		// The number that is in use: a game without one of its own has the global one.
+		template <typename T>
+		T GetEffectiveNumber(const SettingsInterface& si, const char* section, const char* key, T default_value)
+		{
+			return GetNumber<T>(si, section, key, GetNumber<T>(*Host::Internal::GetBaseSettingsLayer(), section, key, default_value)).value();
+		}
+
+		// Stores the number that the player picked, whatever the built-in default is. With none a game goes back to the global
+		// number, and the global setting to the built-in default.
+		template <typename T>
+		void StoreNumber(SettingsInterface* bsi, const char* section, const char* key, std::optional<T> picked, T default_value, T min_value, T max_value)
+		{
+			const T value = std::clamp(picked.value_or(default_value), min_value, max_value);
+			if (IsEditingGameSettings(bsi) && !picked.has_value())
+				bsi->DeleteValue(section, key);
+			else if constexpr (std::is_same_v<T, float>)
+				bsi->SetFloatValue(section, key, value);
+			else
+				bsi->SetIntValue(section, key, value);
 
 			SetSettingsChanged(bsi, section, key);
 		}
 
-		ImGui::PopStyleColor(7);
-		ImGui::PopStyleVar(3);
-
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(10.0f));
-		if (MenuButtonWithoutSummary(FSUI_CSTR("OK"), true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY, g_large_font, ImVec2(0.5f, 0.0f)))
+		void PopNumberWindowStyle()
 		{
-			ImGui::CloseCurrentPopup();
+			ImGui::PopStyleVar(4);
+			ImGui::PopFont();
 		}
-		EndMenuButtons();
 
-		ImGui::EndPopup();
-	}
+		// The window in which the numbers of a row are picked. EndNumberWindow() follows only when it is open.
+		bool BeginNumberWindow(const char* title, float width, float height)
+		{
+			ImGui::SetNextWindowSize(LayoutScale(width, height));
+			ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 
-	ImGui::PopStyleVar(4);
-	ImGui::PopFont();
+			ImGui::PushFont(g_large_font.first, g_large_font.second);
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(ImGuiFullscreen::LAYOUT_WINDOW_ROUNDING));
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, LayoutScale(20.0f, 20.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+				LayoutScale(ImGuiFullscreen::LAYOUT_MENU_BUTTON_X_PADDING, ImGuiFullscreen::LAYOUT_MENU_BUTTON_Y_PADDING));
+
+			bool is_open = true;
+			if (!ImGui::BeginPopupModal(title, &is_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar))
+			{
+				PopNumberWindowStyle();
+				return false;
+			}
+
+			BeginMenuButtons();
+			return true;
+		}
+
+		void EndNumberWindow()
+		{
+			if (MenuButtonWithoutSummary(FSUI_CSTR("OK"), true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY, g_large_font, ImVec2(0.5f, 0.0f)))
+				ImGui::CloseCurrentPopup();
+
+			EndMenuButtons();
+			ImGui::EndPopup();
+			PopNumberWindowStyle();
+		}
+
+		// Draws a slider or a text box over the rest of the line. Returns what `draw` does: whether there is a number to store.
+		template <typename F>
+		bool DrawNumberField(const F& draw)
+		{
+			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+			ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, LayoutScale(ImGuiFullscreen::LAYOUT_FRAME_ROUNDING));
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, LayoutScale(12.0f, 10.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, LayoutScale(1.0f));
+			ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, LayoutScale(8.0f));
+			ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.25f, 0.25f, 0.25f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.3f, 0.3f, 0.3f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.4f, 0.4f, 0.4f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0.45f, 0.65f, 0.95f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0.55f, 0.75f, 1.0f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+
+			const bool changed = draw();
+
+			ImGui::PopStyleColor(7);
+			ImGui::PopStyleVar(4);
+			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(10.0f));
+			return changed;
+		}
+
+		// Returns whether `number` was changed, or with `pick_shown` also whether the player let go of the slider where it was.
+		template <typename T>
+		bool DrawNumberSlider(T* number, T min_value, T max_value, const char* format, bool pick_shown)
+		{
+			constexpr ImGuiDataType type = std::is_same_v<T, float> ? ImGuiDataType_Float : ImGuiDataType_S32;
+			return DrawNumberField([&] {
+				// After Cancel nothing holds the slider any more when the frame begins.
+				const bool held = (ImGui::GetActiveID() == ImGui::GetID("##value"));
+				const bool changed = ImGui::SliderScalar("##value", type, number, &min_value, &max_value, format, ImGuiSliderFlags_NoInput);
+				return changed || (pick_shown && held && !ImGui::IsItemActive());
+			});
+		}
+
+		// A line with a number, after a label if there is one, and buttons that change it by `step`, let the player type it, or
+		// leave none. While `typing` is set it is a text box instead. Returns whether `number` was changed, or with `pick_shown`
+		// also whether the player typed the same one.
+		template <typename T>
+		bool DrawNumberBox(const char* label, std::optional<T>* number, T step, const char* format, bool* typing, bool pick_shown)
+		{
+			const ImVec2& padding(ImGui::GetStyle().FramePadding);
+			const float line_y = ImGui::GetCursorPosY();
+
+			// Align the text in the middle.
+			ImGui::SetCursorPosY(line_y + ((LayoutScale(LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY) + padding.y * 2.0f) - g_large_font.second) * 0.5f);
+			if (label)
+			{
+				ImGui::TextUnformatted(label);
+				ImGui::SameLine(LayoutScale(125.0f));
+			}
+
+			const T shown = number->value();
+			char text[32];
+			std::snprintf(text, std::size(text), format, shown);
+
+			if (*typing)
+			{
+				// Without what the format adds to the number, a percent sign for example.
+				if (const std::optional<T> plain = StringUtil::FromChars<T>(text); plain.has_value())
+				{
+					std::snprintf(text, std::size(text), ((plain.value() - std::floor(plain.value())) < 0.01f) ? "%.0f" : "%f",
+						static_cast<double>(plain.value()));
+				}
+
+				ImGui::SetCursorPosY(line_y);
+				return DrawNumberField([&] {
+					// The box itself returns only whether the text differs from `text`.
+					bool edited = false;
+					const auto on_edit = [](ImGuiInputTextCallbackData* data) {
+						*static_cast<bool*>(data->UserData) = true;
+						return 0;
+					};
+					if (!ImGui::InputText("##value", text, std::size(text), ImGuiInputTextFlags_CharsDecimal | ImGuiInputTextFlags_CallbackEdit, on_edit, &edited) &&
+						!(pick_shown && edited))
+					{
+						return false;
+					}
+
+					const std::optional<T> typed = StringUtil::FromChars<T>(text);
+					*number = typed.value_or(shown);
+					return typed.has_value() && (pick_shown || typed.value() != shown);
+				});
+			}
+
+			ImGui::TextUnformatted(text);
+
+			// The buttons go from the right to the left.
+			bool changed = false;
+			ImVec2 pos;
+			if (FloatingButton(ICON_FA_CHEVRON_UP, padding.x, line_y, -1.0f, -1.0f, 1.0f, 0.0f, true, g_large_font, &pos, true))
+			{
+				*number = shown + step;
+				changed = true;
+			}
+			if (FloatingButton(ICON_FA_CHEVRON_DOWN, pos.x - padding.x, line_y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font, &pos, true))
+			{
+				*number = shown - step;
+				changed = true;
+			}
+			if (FloatingButton(ICON_FA_KEYBOARD, pos.x - padding.x, line_y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font, &pos))
+				*typing = true;
+			if (FloatingButton(ICON_FA_TRASH, pos.x - padding.x, line_y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font, &pos))
+			{
+				number->reset();
+				changed = true;
+			}
+
+			ImGui::SetCursorPosY(line_y + (padding.y * 2.0f) + LayoutScale(LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY + 10.0f));
+			return changed;
+		}
+
+		// A row that holds a number. It is picked with a slider, or when there is a step in a number box. The player sees it times
+		// `multiplier`.
+		template <typename T>
+		void DrawNumberSetting(SettingsInterface* bsi, const char* title, const char* summary, const char* section, const char* key,
+			T default_value, T min_value, T max_value, std::optional<T> step, T multiplier, const char* format, bool enabled, float height,
+			std::pair<ImFont*, float> font, std::pair<ImFont*, float> summary_font)
+		{
+			const bool game_settings = IsEditingGameSettings(bsi);
+			const std::optional<T> value = GetNumber<T>(*bsi, section, key, game_settings ? std::nullopt : std::optional<T>(default_value));
+			const SmallString value_text =
+				value.has_value() ? SmallString::from_sprintf(format, value.value() * multiplier) : SmallString(FSUI_VSTR("Use Global Setting"));
+
+			static bool typing = false;
+			if (MenuButtonWithValue(title, summary, value_text.c_str(), enabled, height, font, summary_font))
+			{
+				ImGui::OpenPopup(title);
+				typing = false;
+			}
+
+			// A number box has a button that takes the number out. For a slider there is a line below it.
+			const bool global_line = game_settings && !step.has_value();
+			constexpr float LINE_HEIGHT = LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY + ImGuiFullscreen::LAYOUT_MENU_BUTTON_Y_PADDING * 2.0f;
+			if (!BeginNumberWindow(title, 500.0f, 192.0f + (global_line ? LINE_HEIGHT : 0.0f)))
+				return;
+
+			// A game without a number of its own shows the global one. When the player picks just that, the game keeps it.
+			const bool pick_shown = game_settings && !value.has_value();
+			std::optional<T> number = GetEffectiveNumber<T>(*bsi, section, key, default_value) * multiplier;
+			if (step.has_value() ? DrawNumberBox<T>(nullptr, &number, step.value() * multiplier, format, &typing, pick_shown) :
+								   DrawNumberSlider<T>(&number.value(), min_value * multiplier, max_value * multiplier, format, pick_shown))
+			{
+				if (number.has_value())
+					number = number.value() / multiplier;
+				StoreNumber(bsi, section, key, number, default_value, min_value, max_value);
+			}
+
+			if (global_line && MenuButtonWithoutSummary(FSUI_CSTR("Use Global Setting"), value.has_value(), LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY,
+								   g_large_font, ImVec2(0.5f, 0.0f)))
+			{
+				StoreNumber<T>(bsi, section, key, std::nullopt, default_value, min_value, max_value);
+				ImGui::CloseCurrentPopup();
+			}
+
+			EndNumberWindow();
+		}
+	} // namespace
+} // namespace FullscreenUI
+
+void FullscreenUI::DrawIntRangeSetting(SettingsInterface* bsi, const char* title, const char* summary, const char* section, const char* key,
+	int default_value, int min_value, int max_value, const char* format, bool enabled, float height, std::pair<ImFont*, float> font, std::pair<ImFont*, float> summary_font)
+{
+	DrawNumberSetting<int>(bsi, title, summary, section, key, default_value, min_value, max_value, std::nullopt, 1, format, enabled, height,
+		font, summary_font);
 }
 
 void FullscreenUI::DrawIntSpinBoxSetting(SettingsInterface* bsi, const char* title, const char* summary, const char* section,
 	const char* key, int default_value, int min_value, int max_value, int step_value, const char* format, bool enabled, float height,
 	std::pair<ImFont*, float> font, std::pair<ImFont*, float> summary_font)
 {
-	const bool game_settings = IsEditingGameSettings(bsi);
-	const std::optional<int> value =
-		bsi->GetOptionalIntValue(section, key, game_settings ? std::nullopt : std::optional<int>(default_value));
-	const SmallString value_text =
-		value.has_value() ? SmallString::from_sprintf(format, value.value()) : SmallString(FSUI_VSTR("Use Global Setting"));
-
-	static bool manual_input = false;
-
-	if (MenuButtonWithValue(title, summary, value_text.c_str(), enabled, height, font, summary_font))
-	{
-		ImGui::OpenPopup(title);
-		manual_input = false;
-	}
-
-	ImGui::SetNextWindowSize(LayoutScale(500.0f, 192.0f));
-	ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-
-	ImGui::PushFont(g_large_font.first, g_large_font.second);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(ImGuiFullscreen::LAYOUT_WINDOW_ROUNDING));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, LayoutScale(20.0f, 20.0f));
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-		LayoutScale(ImGuiFullscreen::LAYOUT_MENU_BUTTON_X_PADDING, ImGuiFullscreen::LAYOUT_MENU_BUTTON_Y_PADDING));
-
-	bool is_open = true;
-	if (ImGui::BeginPopupModal(title, &is_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar))
-	{
-		BeginMenuButtons();
-
-		s32 dlg_value = static_cast<s32>(value.value_or(default_value));
-		bool dlg_value_changed = false;
-
-		char str_value[32];
-		std::snprintf(str_value, std::size(str_value), format, dlg_value);
-
-		if (manual_input)
-		{
-			const float end = ImGui::GetCurrentWindow()->WorkRect.GetWidth();
-			ImGui::SetNextItemWidth(end);
-
-			ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, LayoutScale(ImGuiFullscreen::LAYOUT_FRAME_ROUNDING));
-			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, LayoutScale(12.0f, 10.0f));
-			ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, LayoutScale(1.0f));
-			ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.25f, 0.25f, 0.25f, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.3f, 0.3f, 0.3f, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.4f, 0.4f, 0.4f, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-
-			if (ImGui::InputText("##value", str_value, std::size(str_value), ImGuiInputTextFlags_CharsDecimal))
-			{
-				const s32 new_value = StringUtil::FromChars<s32>(str_value).value_or(dlg_value);
-				dlg_value_changed = (dlg_value != new_value);
-				dlg_value = new_value;
-			}
-
-			ImGui::PopStyleColor(5);
-			ImGui::PopStyleVar(3);
-
-			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(10.0f));
-		}
-		else
-		{
-			const ImVec2& padding(ImGui::GetStyle().FramePadding);
-			ImVec2 button_pos(ImGui::GetCursorPos());
-
-			// Align value text in middle.
-			ImGui::SetCursorPosY(
-				button_pos.y + ((LayoutScale(LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY) + padding.y * 2.0f) - g_large_font.second) * 0.5f);
-			ImGui::TextUnformatted(str_value);
-
-			s32 step = 0;
-			if (FloatingButton(
-					ICON_FA_CHEVRON_UP, padding.x, button_pos.y, -1.0f, -1.0f, 1.0f, 0.0f, true, g_large_font, &button_pos, true))
-			{
-				step = step_value;
-			}
-			if (FloatingButton(ICON_FA_CHEVRON_DOWN, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font,
-					&button_pos, true))
-			{
-				step = -step_value;
-			}
-			if (FloatingButton(
-					ICON_FA_KEYBOARD, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font, &button_pos))
-			{
-				manual_input = true;
-			}
-			if (FloatingButton(
-					ICON_FA_TRASH, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font, &button_pos))
-			{
-				dlg_value = default_value;
-				dlg_value_changed = true;
-			}
-
-			if (step != 0)
-			{
-				dlg_value += step;
-				dlg_value_changed = true;
-			}
-
-			ImGui::SetCursorPosY(button_pos.y + (padding.y * 2.0f) + LayoutScale(LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY + 10.0f));
-		}
-
-		if (dlg_value_changed)
-		{
-			dlg_value = std::clamp(dlg_value, min_value, max_value);
-			if (IsEditingGameSettings(bsi) && dlg_value == default_value)
-				bsi->DeleteValue(section, key);
-			else
-				bsi->SetIntValue(section, key, dlg_value);
-
-			SetSettingsChanged(bsi, section, key);
-		}
-
-		if (MenuButtonWithoutSummary(FSUI_CSTR("OK"), true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY, g_large_font, ImVec2(0.5f, 0.0f)))
-		{
-			ImGui::CloseCurrentPopup();
-		}
-		EndMenuButtons();
-
-		ImGui::EndPopup();
-	}
-
-	ImGui::PopStyleVar(4);
-	ImGui::PopFont();
+	DrawNumberSetting<int>(bsi, title, summary, section, key, default_value, min_value, max_value, step_value, 1, format, enabled, height,
+		font, summary_font);
 }
 
 void FullscreenUI::DrawFloatRangeSetting(SettingsInterface* bsi, const char* title, const char* summary, const char* section,
 	const char* key, float default_value, float min_value, float max_value, const char* format, float multiplier, bool enabled,
 	float height, std::pair<ImFont*, float> font, std::pair<ImFont*, float> summary_font)
 {
-	const bool game_settings = IsEditingGameSettings(bsi);
-	const std::optional<float> value =
-		bsi->GetOptionalFloatValue(section, key, game_settings ? std::nullopt : std::optional<float>(default_value));
-	const SmallString value_text =
-		value.has_value() ? SmallString::from_sprintf(format, value.value() * multiplier) : SmallString(FSUI_VSTR("Use Global Setting"));
-
-	if (MenuButtonWithValue(title, summary, value_text.c_str(), enabled, height, font, summary_font))
-		ImGui::OpenPopup(title);
-
-	ImGui::SetNextWindowSize(LayoutScale(500.0f, 190.0f));
-	ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-
-	ImGui::PushFont(g_large_font.first, g_large_font.second);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(ImGuiFullscreen::LAYOUT_WINDOW_ROUNDING));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, LayoutScale(20.0f, 20.0f));
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-		LayoutScale(ImGuiFullscreen::LAYOUT_MENU_BUTTON_X_PADDING, ImGuiFullscreen::LAYOUT_MENU_BUTTON_Y_PADDING));
-
-	bool is_open = true;
-	if (ImGui::BeginPopupModal(title, &is_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar))
-	{
-		BeginMenuButtons();
-
-		const float end = ImGui::GetCurrentWindow()->WorkRect.GetWidth();
-		ImGui::SetNextItemWidth(end);
-		float dlg_value = value.value_or(default_value) * multiplier;
-
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, LayoutScale(ImGuiFullscreen::LAYOUT_FRAME_ROUNDING));
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, LayoutScale(1.0f));
-		ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, LayoutScale(8.0f));
-		ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.25f, 0.25f, 0.25f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.3f, 0.3f, 0.3f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.4f, 0.4f, 0.4f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0.45f, 0.65f, 0.95f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0.55f, 0.75f, 1.0f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-
-		if (ImGui::SliderFloat("##value", &dlg_value, min_value * multiplier, max_value * multiplier, format, ImGuiSliderFlags_NoInput))
-		{
-			dlg_value /= multiplier;
-
-			if (IsEditingGameSettings(bsi) && dlg_value == default_value)
-				bsi->DeleteValue(section, key);
-			else
-				bsi->SetFloatValue(section, key, dlg_value);
-
-			SetSettingsChanged(bsi, section, key);
-		}
-
-		ImGui::PopStyleColor(7);
-		ImGui::PopStyleVar(3);
-
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(10.0f));
-		if (MenuButtonWithoutSummary(FSUI_CSTR("OK"), true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY, g_large_font, ImVec2(0.5f, 0.0f)))
-		{
-			ImGui::CloseCurrentPopup();
-		}
-		EndMenuButtons();
-
-		ImGui::EndPopup();
-	}
-
-	ImGui::PopStyleVar(4);
-	ImGui::PopFont();
+	DrawNumberSetting<float>(bsi, title, summary, section, key, default_value, min_value, max_value, std::nullopt, multiplier, format,
+		enabled, height, font, summary_font);
 }
 
 void FullscreenUI::DrawFloatSpinBoxSetting(SettingsInterface* bsi, const char* title, const char* summary, const char* section,
 	const char* key, float default_value, float min_value, float max_value, float step_value, float multiplier, const char* format,
 	bool enabled, float height, std::pair<ImFont*, float> font, std::pair<ImFont*, float> summary_font)
 {
-	const bool game_settings = IsEditingGameSettings(bsi);
-	const std::optional<float> value =
-		bsi->GetOptionalFloatValue(section, key, game_settings ? std::nullopt : std::optional<int>(default_value));
-	const SmallString value_text =
-		value.has_value() ? SmallString::from_sprintf(format, value.value() * multiplier) : SmallString(FSUI_VSTR("Use Global Setting"));
-
-	static bool manual_input = false;
-
-	if (MenuButtonWithValue(title, summary, value_text.c_str(), enabled, height, font, summary_font))
-	{
-		ImGui::OpenPopup(title);
-		manual_input = false;
-	}
-
-	ImGui::SetNextWindowSize(LayoutScale(500.0f, 192.0f));
-	ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-
-	ImGui::PushFont(g_large_font.first, g_large_font.second);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(ImGuiFullscreen::LAYOUT_WINDOW_ROUNDING));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, LayoutScale(20.0f, 20.0f));
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-		LayoutScale(ImGuiFullscreen::LAYOUT_MENU_BUTTON_X_PADDING, ImGuiFullscreen::LAYOUT_MENU_BUTTON_Y_PADDING));
-
-	bool is_open = true;
-	if (ImGui::BeginPopupModal(title, &is_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove))
-	{
-		BeginMenuButtons();
-
-		float dlg_value = value.value_or(default_value) * multiplier;
-		bool dlg_value_changed = false;
-
-		char str_value[32];
-		std::snprintf(str_value, std::size(str_value), format, dlg_value);
-
-		if (manual_input)
-		{
-			const float end = ImGui::GetCurrentWindow()->WorkRect.GetWidth();
-			ImGui::SetNextItemWidth(end);
-
-			// round trip to drop any suffixes (e.g. percent)
-			if (auto tmp_value = StringUtil::FromChars<float>(str_value); tmp_value.has_value())
-			{
-				std::snprintf(str_value, std::size(str_value),
-					((tmp_value.value() - std::floor(tmp_value.value())) < 0.01f) ? "%.0f" : "%f", tmp_value.value());
-			}
-
-			ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, LayoutScale(ImGuiFullscreen::LAYOUT_FRAME_ROUNDING));
-			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, LayoutScale(12.0f, 10.0f));
-			ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.25f, 0.25f, 0.25f, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.3f, 0.3f, 0.3f, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-
-			if (ImGui::InputText("##value", str_value, std::size(str_value), ImGuiInputTextFlags_CharsDecimal))
-			{
-				const float new_value = StringUtil::FromChars<float>(str_value).value_or(dlg_value);
-				dlg_value_changed = (dlg_value != new_value);
-				dlg_value = new_value;
-			}
-
-			ImGui::PopStyleColor(4);
-			ImGui::PopStyleVar(2);
-
-			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(10.0f));
-		}
-		else
-		{
-			const ImVec2& padding(ImGui::GetStyle().FramePadding);
-			ImVec2 button_pos(ImGui::GetCursorPos());
-
-			// Align value text in middle.
-			ImGui::SetCursorPosY(
-				button_pos.y + ((LayoutScale(LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY) + padding.y * 2.0f) - g_large_font.second) * 0.5f);
-			ImGui::TextUnformatted(str_value);
-
-			float step = 0;
-			if (FloatingButton(
-					ICON_FA_CHEVRON_UP, padding.x, button_pos.y, -1.0f, -1.0f, 1.0f, 0.0f, true, g_large_font, &button_pos, true))
-			{
-				step = step_value;
-			}
-			if (FloatingButton(ICON_FA_CHEVRON_DOWN, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font,
-					&button_pos, true))
-			{
-				step = -step_value;
-			}
-			if (FloatingButton(
-					ICON_FA_KEYBOARD, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font, &button_pos))
-			{
-				manual_input = true;
-			}
-			if (FloatingButton(
-					ICON_FA_TRASH, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font, &button_pos))
-			{
-				dlg_value = default_value * multiplier;
-				dlg_value_changed = true;
-			}
-
-			if (step != 0)
-			{
-				dlg_value += step * multiplier;
-				dlg_value_changed = true;
-			}
-
-			ImGui::SetCursorPosY(button_pos.y + (padding.y * 2.0f) + LayoutScale(LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY + 10.0f));
-		}
-
-		if (dlg_value_changed)
-		{
-			dlg_value = std::clamp(dlg_value / multiplier, min_value, max_value);
-			if (IsEditingGameSettings(bsi) && dlg_value == default_value)
-				bsi->DeleteValue(section, key);
-			else
-				bsi->SetFloatValue(section, key, dlg_value);
-
-			SetSettingsChanged(bsi, section, key);
-		}
-
-		if (MenuButtonWithoutSummary(FSUI_CSTR("OK"), true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY, g_large_font, ImVec2(0.5f, 0.0f)))
-		{
-			ImGui::CloseCurrentPopup();
-		}
-		EndMenuButtons();
-
-		ImGui::EndPopup();
-	}
-
-	ImGui::PopStyleVar(4);
-	ImGui::PopFont();
+	DrawNumberSetting<float>(bsi, title, summary, section, key, default_value, min_value, max_value, step_value, multiplier, format,
+		enabled, height, font, summary_font);
 }
 
 void FullscreenUI::DrawIntRectSetting(SettingsInterface* bsi, const char* title, const char* summary, const char* section,
@@ -997,180 +860,47 @@ void FullscreenUI::DrawIntRectSetting(SettingsInterface* bsi, const char* title,
 	const char* bottom_key, int default_bottom, int min_value, int max_value, int step_value, const char* format, bool enabled,
 	float height, std::pair<ImFont*, float> font, std::pair<ImFont*, float> summary_font)
 {
+	static constexpr const char* labels[4] = {
+		FSUI_NSTR("Left: "),
+		FSUI_NSTR("Top: "),
+		FSUI_NSTR("Right: "),
+		FSUI_NSTR("Bottom: "),
+	};
+	const char* const keys[4] = {left_key, top_key, right_key, bottom_key};
+	const int defaults[4] = {default_left, default_top, default_right, default_bottom};
+
 	const bool game_settings = IsEditingGameSettings(bsi);
-	const std::optional<int> left_value =
-		bsi->GetOptionalIntValue(section, left_key, game_settings ? std::nullopt : std::optional<int>(default_left));
-	const std::optional<int> top_value =
-		bsi->GetOptionalIntValue(section, top_key, game_settings ? std::nullopt : std::optional<int>(default_top));
-	const std::optional<int> right_value =
-		bsi->GetOptionalIntValue(section, right_key, game_settings ? std::nullopt : std::optional<int>(default_right));
-	const std::optional<int> bottom_value =
-		bsi->GetOptionalIntValue(section, bottom_key, game_settings ? std::nullopt : std::optional<int>(default_bottom));
-	const SmallString value_text = SmallString::from_format(FSUI_FSTR("{0}/{1}/{2}/{3}"),
-		left_value.has_value() ? TinyString::from_sprintf(format, left_value.value()) : TinyString(FSUI_VSTR("Default")),
-		top_value.has_value() ? TinyString::from_sprintf(format, top_value.value()) : TinyString(FSUI_VSTR("Default")),
-		right_value.has_value() ? TinyString::from_sprintf(format, right_value.value()) : TinyString(FSUI_VSTR("Default")),
-		bottom_value.has_value() ? TinyString::from_sprintf(format, bottom_value.value()) : TinyString(FSUI_VSTR("Default")));
+	std::optional<int> values[4];
+	TinyString texts[4];
+	for (u32 i = 0; i < std::size(keys); i++)
+	{
+		values[i] = GetNumber<int>(*bsi, section, keys[i], game_settings ? std::nullopt : std::optional<int>(defaults[i]));
+		texts[i] = values[i].has_value() ? TinyString::from_sprintf(format, values[i].value()) : TinyString(FSUI_VSTR("Default"));
+	}
+	const SmallString value_text = SmallString::from_format(FSUI_FSTR("{0}/{1}/{2}/{3}"), texts[0], texts[1], texts[2], texts[3]);
 
-	static bool manual_input = false;
-
+	static bool typing = false;
 	if (MenuButtonWithValue(title, summary, value_text.c_str(), enabled, height, font, summary_font))
 	{
 		ImGui::OpenPopup(title);
-		manual_input = false;
+		typing = false;
 	}
 
-	ImGui::SetNextWindowSize(LayoutScale(550.0f, 370.0f));
-	ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+	if (!BeginNumberWindow(title, 550.0f, 370.0f))
+		return;
 
-	ImGui::PushFont(g_large_font.first, g_large_font.second);
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(ImGuiFullscreen::LAYOUT_WINDOW_ROUNDING));
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, LayoutScale(20.0f, 20.0f));
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-		LayoutScale(ImGuiFullscreen::LAYOUT_MENU_BUTTON_X_PADDING, ImGuiFullscreen::LAYOUT_MENU_BUTTON_Y_PADDING));
-
-	bool is_open = true;
-	if (ImGui::BeginPopupModal(title, &is_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar))
+	for (u32 i = 0; i < std::size(keys); i++)
 	{
-		static constexpr const char* labels[4] = {
-			FSUI_NSTR("Left: "),
-			FSUI_NSTR("Top: "),
-			FSUI_NSTR("Right: "),
-			FSUI_NSTR("Bottom: "),
-		};
-		const char* keys[4] = {
-			left_key,
-			top_key,
-			right_key,
-			bottom_key,
-		};
-		int defaults[4] = {
-			default_left,
-			default_top,
-			default_right,
-			default_bottom,
-		};
-		s32 values[4] = {
-			static_cast<s32>(left_value.value_or(default_left)),
-			static_cast<s32>(top_value.value_or(default_top)),
-			static_cast<s32>(right_value.value_or(default_right)),
-			static_cast<s32>(bottom_value.value_or(default_bottom)),
-		};
+		ImGui::PushID(i);
 
-		BeginMenuButtons();
+		std::optional<int> number = GetEffectiveNumber<int>(*bsi, section, keys[i], defaults[i]);
+		if (DrawNumberBox(Host::TranslateToCString(TR_CONTEXT, labels[i]), &number, step_value, format, &typing, game_settings && !values[i].has_value()))
+			StoreNumber(bsi, section, keys[i], number, defaults[i], min_value, max_value);
 
-		const ImVec2& padding(ImGui::GetStyle().FramePadding);
-
-		for (u32 i = 0; i < std::size(labels); i++)
-		{
-			s32 dlg_value = values[i];
-			bool dlg_value_changed = false;
-
-			char str_value[32];
-			std::snprintf(str_value, std::size(str_value), format, dlg_value);
-
-			ImGui::PushID(i);
-
-			const float midpoint = LayoutScale(125.0f);
-			const float end = (ImGui::GetCurrentWindow()->WorkRect.GetWidth() - midpoint) + ImGui::GetStyle().WindowPadding.x;
-			ImVec2 button_pos(ImGui::GetCursorPos());
-
-			// Align value text in middle.
-			ImGui::SetCursorPosY(ImGui::GetCursorPosY() +
-								 ((LayoutScale(LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY) + padding.y * 2.0f) - g_large_font.second) * 0.5f);
-			ImGui::TextUnformatted(Host::TranslateToCString(TR_CONTEXT, labels[i]));
-			ImGui::SameLine(midpoint);
-			ImGui::SetNextItemWidth(end);
-			button_pos.x = ImGui::GetCursorPosX();
-
-			if (manual_input)
-			{
-				ImGui::SetNextItemWidth(end);
-				ImGui::SetCursorPosY(button_pos.y);
-
-				ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, LayoutScale(ImGuiFullscreen::LAYOUT_FRAME_ROUNDING));
-				ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, LayoutScale(12.0f, 10.0f));
-				ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, LayoutScale(1.0f));
-				ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.25f, 0.25f, 0.25f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.3f, 0.3f, 0.3f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.4f, 0.4f, 0.4f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-
-				if (ImGui::InputText("##value", str_value, std::size(str_value), ImGuiInputTextFlags_CharsDecimal))
-				{
-					const s32 new_value = StringUtil::FromChars<s32>(str_value).value_or(dlg_value);
-					dlg_value_changed = (dlg_value != new_value);
-					dlg_value = new_value;
-				}
-
-				ImGui::PopStyleColor(5);
-				ImGui::PopStyleVar(3);
-
-				ImGui::SetCursorPosY(ImGui::GetCursorPosY() + LayoutScale(10.0f));
-			}
-			else
-			{
-				ImGui::TextUnformatted(str_value);
-
-				s32 step = 0;
-				if (FloatingButton(
-						ICON_FA_CHEVRON_UP, padding.x, button_pos.y, -1.0f, -1.0f, 1.0f, 0.0f, true, g_large_font, &button_pos, true))
-				{
-					step = step_value;
-				}
-				if (FloatingButton(ICON_FA_CHEVRON_DOWN, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true,
-						g_large_font, &button_pos, true))
-				{
-					step = -step_value;
-				}
-				if (FloatingButton(ICON_FA_KEYBOARD, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font,
-						&button_pos))
-				{
-					manual_input = true;
-				}
-				if (FloatingButton(
-						ICON_FA_TRASH, button_pos.x - padding.x, button_pos.y, -1.0f, -1.0f, -1.0f, 0.0f, true, g_large_font, &button_pos))
-				{
-					dlg_value = defaults[i];
-					dlg_value_changed = true;
-				}
-
-				if (step != 0)
-				{
-					dlg_value += step;
-					dlg_value_changed = true;
-				}
-
-				ImGui::SetCursorPosY(button_pos.y + (padding.y * 2.0f) + LayoutScale(LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY + 10.0f));
-			}
-
-			if (dlg_value_changed)
-			{
-				dlg_value = std::clamp(dlg_value, min_value, max_value);
-				if (IsEditingGameSettings(bsi) && dlg_value == defaults[i])
-					bsi->DeleteValue(section, keys[i]);
-				else
-					bsi->SetIntValue(section, keys[i], dlg_value);
-
-				SetSettingsChanged(bsi);
-			}
-
-			ImGui::PopID();
-		}
-
-		if (MenuButtonWithoutSummary(FSUI_CSTR("OK"), true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY, g_large_font, ImVec2(0.5f, 0.0f)))
-		{
-			ImGui::CloseCurrentPopup();
-		}
-		EndMenuButtons();
-
-		ImGui::EndPopup();
+		ImGui::PopID();
 	}
 
-	ImGui::PopStyleVar(4);
-	ImGui::PopFont();
+	EndNumberWindow();
 }
 
 void FullscreenUI::DrawStringListSetting(SettingsInterface* bsi, const char* title, const char* summary, const char* section,
@@ -1223,7 +953,8 @@ void FullscreenUI::DrawStringListSetting(SettingsInterface* bsi, const char* tit
 				(value.has_value() && i == static_cast<size_t>(index)));
 		}
 		OpenChoiceDialog(title, false, std::move(cd_options),
-			[game_settings, section, key, option_values_copy = std::move(option_values_copy)](s32 index, const std::string& title, bool checked) {
+			[game_settings, section = std::string(section), key = std::string(key), option_values_copy = std::move(option_values_copy)](
+				s32 index, const std::string& title, bool checked) {
 				if (index >= 0)
 				{
 					auto lock = Host::GetSettingsLock();
@@ -1231,16 +962,16 @@ void FullscreenUI::DrawStringListSetting(SettingsInterface* bsi, const char* tit
 					if (game_settings)
 					{
 						if (index == 0)
-							bsi->DeleteValue(section, key);
+							bsi->DeleteValue(section.c_str(), key.c_str());
 						else
-							bsi->SetStringValue(section, key, option_values_copy[index - 1].c_str());
+							bsi->SetStringValue(section.c_str(), key.c_str(), option_values_copy[index - 1].c_str());
 					}
 					else
 					{
-						bsi->SetStringValue(section, key, option_values_copy[index].c_str());
+						bsi->SetStringValue(section.c_str(), key.c_str(), option_values_copy[index].c_str());
 					}
 
-					SetSettingsChanged(bsi, section, key);
+					SetSettingsChanged(bsi, section.c_str(), key.c_str());
 				}
 
 				CloseChoiceDialog();
@@ -1267,7 +998,8 @@ void FullscreenUI::DrawStringListSetting(SettingsInterface* bsi, const char* tit
 		for (size_t i = 0; i < raw_options.size(); i++)
 			cd_options.emplace_back(raw_options[i].second, (value.has_value() && value.value() == raw_options[i].first));
 		OpenChoiceDialog(title, false, std::move(cd_options),
-			[game_settings, section, key, raw_options = std::move(raw_options)](s32 index, const std::string& title, bool checked) {
+			[game_settings, section = std::string(section), key = std::string(key), raw_options = std::move(raw_options)](
+				s32 index, const std::string& title, bool checked) {
 				if (index >= 0)
 				{
 					auto lock = Host::GetSettingsLock();
@@ -1275,16 +1007,16 @@ void FullscreenUI::DrawStringListSetting(SettingsInterface* bsi, const char* tit
 					if (game_settings)
 					{
 						if (index == 0)
-							bsi->DeleteValue(section, key);
+							bsi->DeleteValue(section.c_str(), key.c_str());
 						else
-							bsi->SetStringValue(section, key, raw_options[index - 1].first.c_str());
+							bsi->SetStringValue(section.c_str(), key.c_str(), raw_options[index - 1].first.c_str());
 					}
 					else
 					{
-						bsi->SetStringValue(section, key, raw_options[index].first.c_str());
+						bsi->SetStringValue(section.c_str(), key.c_str(), raw_options[index].first.c_str());
 					}
 
-					SetSettingsChanged(bsi, section, key);
+					SetSettingsChanged(bsi, section.c_str(), key.c_str());
 				}
 
 				CloseChoiceDialog();
@@ -1337,7 +1069,8 @@ void FullscreenUI::DrawFloatListSetting(SettingsInterface* bsi, const char* titl
 				(value.has_value() && i == static_cast<size_t>(index)));
 		}
 		OpenChoiceDialog(title, false, std::move(cd_options),
-			[game_settings, section, key, option_values](s32 index, const std::string& title, bool checked) {
+			[game_settings, section = std::string(section), key = std::string(key), option_values](
+				s32 index, const std::string& title, bool checked) {
 				if (index >= 0)
 				{
 					auto lock = Host::GetSettingsLock();
@@ -1345,16 +1078,16 @@ void FullscreenUI::DrawFloatListSetting(SettingsInterface* bsi, const char* titl
 					if (game_settings)
 					{
 						if (index == 0)
-							bsi->DeleteValue(section, key);
+							bsi->DeleteValue(section.c_str(), key.c_str());
 						else
-							bsi->SetFloatValue(section, key, option_values[index - 1]);
+							bsi->SetFloatValue(section.c_str(), key.c_str(), option_values[index - 1]);
 					}
 					else
 					{
-						bsi->SetFloatValue(section, key, option_values[index]);
+						bsi->SetFloatValue(section.c_str(), key.c_str(), option_values[index]);
 					}
 
-					SetSettingsChanged(bsi, section, key);
+					SetSettingsChanged(bsi, section.c_str(), key.c_str());
 				}
 
 				CloseChoiceDialog();
@@ -1388,7 +1121,8 @@ void FullscreenUI::DrawEnumSetting(SettingsInterface* bsi, const char* title, co
 				(typed_value.has_value() && i == static_cast<u32>(typed_value.value())));
 		OpenChoiceDialog(
 			title, false, std::move(cd_options),
-			[section, key, to_string_function, game_settings](s32 index, const std::string& title, bool checked) {
+			[section = std::string(section), key = std::string(key), to_string_function, game_settings](
+				s32 index, const std::string& title, bool checked) {
 				if (index >= 0)
 				{
 					auto lock = Host::GetSettingsLock();
@@ -1396,16 +1130,16 @@ void FullscreenUI::DrawEnumSetting(SettingsInterface* bsi, const char* title, co
 					if (game_settings)
 					{
 						if (index == 0)
-							bsi->DeleteValue(section, key);
+							bsi->DeleteValue(section.c_str(), key.c_str());
 						else
-							bsi->SetStringValue(section, key, to_string_function(static_cast<DataType>(index - 1)));
+							bsi->SetStringValue(section.c_str(), key.c_str(), to_string_function(static_cast<DataType>(index - 1)));
 					}
 					else
 					{
-						bsi->SetStringValue(section, key, to_string_function(static_cast<DataType>(index)));
+						bsi->SetStringValue(section.c_str(), key.c_str(), to_string_function(static_cast<DataType>(index)));
 					}
 
-					SetSettingsChanged(bsi, section, key);
+					SetSettingsChanged(bsi, section.c_str(), key.c_str());
 				}
 
 				CloseChoiceDialog();
@@ -1532,7 +1266,8 @@ void FullscreenUI::DrawIPAddressSetting(SettingsInterface* bsi, const char* titl
 			message,
 			"",
 			std::string(FSUI_ICONSTR(ICON_FA_CHECK, "OK")),
-			[bsi, section, key, default_value](std::string text) {
+			[game_settings, section = std::string(section), key = std::string(key), default_value = std::string(default_value)](
+				std::string text) {
 				// Validate and clean up the IP address
 				std::array<int, 4> new_octets = {0, 0, 0, 0};
 				std::istringstream iss(text);
@@ -1547,15 +1282,23 @@ void FullscreenUI::DrawIPAddressSetting(SettingsInterface* bsi, const char* titl
 				char ip_str[16];
 				std::snprintf(ip_str, sizeof(ip_str), "%d.%d.%d.%d", new_octets[0], new_octets[1], new_octets[2], new_octets[3]);
 
-				if (IsEditingGameSettings(bsi) && strcmp(ip_str, default_value) == 0)
-					bsi->DeleteValue(section, key);
+				auto lock = Host::GetSettingsLock();
+				SettingsInterface* bsi = GetEditingSettingsInterface(game_settings);
+				if (IsEditingGameSettings(bsi) && default_value == ip_str)
+					bsi->DeleteValue(section.c_str(), key.c_str());
 				else
-					bsi->SetStringValue(section, key, ip_str);
+					bsi->SetStringValue(section.c_str(), key.c_str(), ip_str);
 				SetSettingsChanged(bsi);
 			},
 			ip_str_value,
 			ImGuiFullscreen::InputFilterType::IPAddress);
 	}
+}
+
+// The SDL frontend has none.
+static bool HostHasKeyboard()
+{
+	return InputManager::ConvertHostKeyboardStringToCode("Escape").has_value();
 }
 
 void FullscreenUI::StartAutomaticBinding(u32 port)
@@ -1591,7 +1334,9 @@ void FullscreenUI::StartAutomaticBinding(u32 port)
 					Host::RunOnCPUThread([port, name = std::move(names[index])]() {
 						auto lock = Host::GetSettingsLock();
 						SettingsInterface* bsi = GetEditingSettingsInterface();
-						const bool result = Pad::MapController(*bsi, port, InputManager::GetGenericBindingMapping(name));
+						const InputManager::GenericInputBindingMapping mapping = InputManager::GetGenericBindingMapping(name);
+						const bool result = HostHasKeyboard() ? Pad::MapController(*bsi, port, mapping) :
+						                                        Pad::MapControllerWithPauseMenu(*bsi, port, mapping);
 						SetSettingsChanged(bsi);
 
 
@@ -1675,13 +1420,30 @@ void FullscreenUI::SwitchToSettings()
 	s_settings_page = SettingsPage::Interface;
 }
 
+// What the game's file held when s_game_settings_interface was last brought level with it.
+static INISettingsInterface s_unedited_game_settings{std::string()};
+
+static void CopySettings(INISettingsInterface& to, const INISettingsInterface& from)
+{
+	to.Clear();
+	to.ApplyChanges(INISettingsInterface(std::string()), from);
+}
+
 void FullscreenUI::SwitchToGameSettings(const std::string_view serial, u32 crc)
 {
 	s_game_settings_entry.reset();
 	s_game_settings_serial = serial;
 	s_game_settings_crc = crc;
-	s_game_settings_interface = std::make_unique<INISettingsInterface>(VMManager::GetGameSettingsPath(serial, crc));
-	s_game_settings_interface->Load();
+	s_game_settings_interface = std::make_unique<INISettingsInterface>(VMManager::FindGameSettingsPath(serial, crc));
+	if (!s_game_settings_interface->Reload()) // from here on its destructor does not write the file
+	{
+		ImGuiFullscreen::OpenInfoMessageDialog(FSUI_STR("Error"),
+			FSUI_STR("The settings file of this game cannot be read, so these pages do not show what is set for it. "
+					 "The file stays as it is. If it is on a card or drive that was taken out, put that back."));
+	}
+	CopySettings(s_unedited_game_settings, *s_game_settings_interface);
+	if (VMManager::Internal::MigrateGameSettings(*s_game_settings_interface))
+		SaveGameSettings();
 	RefreshGameAutoTuneLines();
 	PopulatePatchesAndCheatsList(serial, crc);
 	s_current_main_window = MainWindowType::Settings;
@@ -1726,6 +1488,7 @@ void FullscreenUI::SwitchToGameSettings(const GameList::Entry* entry)
 void FullscreenUI::PopulateGraphicsAdapterList()
 {
 	s_graphics_adapter_list_cache = GSGetAdapterInfo(GSConfig.Renderer);
+	s_graphics_adapter_list_renderer = GSConfig.Renderer;
 }
 
 void FullscreenUI::PopulateGameListDirectoryCache(SettingsInterface* si)
@@ -1757,11 +1520,58 @@ void FullscreenUI::PopulatePatchesAndCheatsList(const std::string_view serial, u
 	s_enabled_game_cheat_cache = s_game_settings_interface->GetStringList(Patch::CHEATS_CONFIG_SECTION, Patch::PATCH_ENABLE_CONFIG_KEY);
 }
 
+// Looked up each time: a file with the name of older versions is not found while its card is out.
+static INISettingsInterface GameSettingsFile()
+{
+	return INISettingsInterface(VMManager::FindGameSettingsPath(FullscreenUI::s_game_settings_serial, FullscreenUI::s_game_settings_crc));
+}
+
+// False when the file cannot be read. The pages stay as they are.
+bool FullscreenUI::ReloadGameSettings()
+{
+	INISettingsInterface file = GameSettingsFile();
+	if (!file.Reload())
+		return false;
+
+	CopySettings(*s_game_settings_interface, file);
+	CopySettings(s_unedited_game_settings, file);
+	return true;
+}
+
+void FullscreenUI::SaveGameSettings()
+{
+	if (!s_game_settings_interface)
+		return;
+
+	Error error;
+	INISettingsInterface file = GameSettingsFile();
+	file.Reload(); // when the file cannot be read, it is not written either
+	file.ApplyChanges(s_unedited_game_settings, *s_game_settings_interface);
+	if (!file.SaveOrDelete(&error))
+	{
+		ImGuiFullscreen::OpenInfoMessageDialog(
+			FSUI_STR("Error"),
+			fmt::format(FSUI_FSTR("An error occurred while saving game settings:\n{}"), error.GetDescription()));
+		return;
+	}
+
+	CopySettings(*s_game_settings_interface, file);
+	CopySettings(s_unedited_game_settings, file);
+
+	if (VMManager::HasValidVM())
+		Host::RunOnCPUThread([]() { VMManager::ReloadGameSettings(); });
+}
+
 void FullscreenUI::DoCopyGameSettings()
 {
 	if (!s_game_settings_interface)
 		return;
 
+	if (!ReloadGameSettings()) // so that what others stored since the page opened is replaced too
+	{
+		ShowToast(ICON_FA_TRIANGLE_EXCLAMATION, FSUI_STR("The settings file of this game cannot be read. Nothing was changed."));
+		return;
+	}
 	Pcsx2Config::CopyConfiguration(s_game_settings_interface.get(), *GetEditingSettingsInterface(false), s_game_settings_serial);
 	Pcsx2Config::ClearInvalidPerGameConfiguration(s_game_settings_interface.get());
 
@@ -1776,6 +1586,11 @@ void FullscreenUI::DoClearGameSettings()
 	if (!s_game_settings_interface)
 		return;
 
+	if (!ReloadGameSettings()) // so that what others stored since the page opened is cleared too
+	{
+		ShowToast(ICON_FA_TRIANGLE_EXCLAMATION, FSUI_STR("The settings file of this game cannot be read. Nothing was changed."));
+		return;
+	}
 	Pcsx2Config::ClearConfiguration(s_game_settings_interface.get());
 	// The record of what auto-tune changed goes with the settings it describes.
 	s_game_settings_interface->RemoveSection(AutoTune::kStoreSection);
@@ -1797,16 +1612,20 @@ void FullscreenUI::DoResetGameAutoTune()
 	if (!s_game_settings_interface)
 		return;
 
-	// ResetForGame edits the game's file (and applies the change on the CPU thread when this game is running). This
-	// page holds its own copy of that file and would write the old values back on its next change, so read it again.
+	// ResetForGame edits the game's file (and applies the change on the CPU thread when this game is running).
 	const AutoTune::ResetResult result = AutoTune::ResetForGame(s_game_settings_serial, s_game_settings_crc);
+	bool readable;
 	{
 		auto lock = Host::GetSettingsLock();
-		s_game_settings_interface->Clear();
-		s_game_settings_interface->Load();
+		readable = ReloadGameSettings();
 	}
 	RefreshGameAutoTuneLines();
 
+	if (!readable)
+	{
+		ShowToast(ICON_FA_TRIANGLE_EXCLAMATION, FSUI_STR("The settings file of this game cannot be read. Nothing was changed."));
+		return;
+	}
 	if (!result.had_record)
 	{
 		ShowToast(ICON_FA_WAND_MAGIC, FSUI_STR("Auto-tune had not changed anything for this game."));
@@ -2167,13 +1986,11 @@ void FullscreenUI::DrawSummarySettingsPage()
 				auto callback = [](const std::string& path) {
 					if (!path.empty())
 					{
+						if (s_game_settings_interface)
 						{
 							auto lock = Host::GetSettingsLock();
-							if (s_game_settings_interface)
-							{
-								s_game_settings_interface->SetStringValue("EmuCore", "DiscPath", path.c_str());
-								s_game_settings_interface->Save();
-							}
+							s_game_settings_interface->SetStringValue("EmuCore", "DiscPath", path.c_str());
+							SaveGameSettings(); // now, because the scan below reads the file
 						}
 
 						if (s_game_settings_entry)
@@ -2185,6 +2002,11 @@ void FullscreenUI::DrawSummarySettingsPage()
 								const GameList::Entry* entry = GameList::GetEntryForPath(s_game_settings_entry->path.c_str());
 								if (entry)
 									*s_game_settings_entry = *entry;
+							}
+							else
+							{
+								ShowToast(ICON_FA_TRIANGLE_EXCLAMATION,
+									FSUI_STR("Disc path saved. The disc cannot be read right now; the game list will show its serial after the next scan."));
 							}
 						}
 					}
@@ -3101,11 +2923,10 @@ void FullscreenUI::DrawGraphicsSettingsPage(SettingsInterface* bsi, bool show_ad
 							  renderer == GSRendererType::OGL || renderer == GSRendererType::VK || renderer == GSRendererType::Metal);
 	//const bool is_software = (renderer == GSRendererType::SW);
 
-	static std::optional<GSRendererType> s_last_adapter_list_renderer;
-	if (!s_last_adapter_list_renderer.has_value() || s_last_adapter_list_renderer.value() != effective_renderer)
+	if (s_graphics_adapter_list_renderer != effective_renderer)
 	{
 		s_graphics_adapter_list_cache = GSGetAdapterInfo(effective_renderer);
-		s_last_adapter_list_renderer = effective_renderer;
+		s_graphics_adapter_list_renderer = effective_renderer;
 	}
 
 	u32 max_upscale_multiplier = 12;
@@ -3480,7 +3301,7 @@ void FullscreenUI::DrawGraphicsSettingsPage(SettingsInterface* bsi, bool show_ad
 
 		if (!IsEditingGameSettings(bsi))
 		{
-			DrawFolderSetting(bsi, FSUI_ICONSTR(ICON_FA_FOLDER_OPEN, "Search Directory"), FSUI_CSTR("Folders"), "Textures", EmuFolders::Textures);
+			DrawFolderSetting(bsi, FSUI_ICONSTR(ICON_FA_FOLDER_OPEN, "Search Directory"), "Folders", "Textures", EmuFolders::Textures);
 		}
 
 		MenuHeading(FSUI_CSTR("Texture Dumping"));
@@ -3769,7 +3590,7 @@ void FullscreenUI::DrawOSDSettingsPage()
 		"OsdShowInputRec", true);
 	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_IMAGES, "Show Texture Replacement Status"),
 		FSUI_CSTR("Shows the status of the number of dumped and loaded texture replacements in the top-right corner of the display."), "EmuCore/GS",
-		"OsdShowTextureReplacements", true);
+		"OsdShowTextureReplacements", false);
 	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_TRIANGLE_EXCLAMATION, "Warn About Unsafe Settings"),
 		FSUI_CSTR("Displays warnings when settings are enabled which may break games."), "EmuCore", "WarnAboutUnsafeSettings", true);
 
@@ -3814,7 +3635,7 @@ void FullscreenUI::DrawAudioSettingsPage()
 	DrawIntRangeSetting(bsi, FSUI_ICONSTR(ICON_FA_BUCKET, "Buffer Size"),
 		FSUI_CSTR("Determines the amount of audio buffered before being pulled by the host API."),
 		"SPU2/Output", "BufferMS", AudioStreamParameters::DEFAULT_BUFFER_MS, 10, 500, FSUI_CSTR("%d ms"));
-	if (!GetEffectiveBoolSetting(bsi, "Audio", "OutputLatencyMinimal", AudioStreamParameters::DEFAULT_OUTPUT_LATENCY_MINIMAL))
+	if (!GetEffectiveBoolSetting(bsi, "SPU2/Output", "OutputLatencyMinimal", AudioStreamParameters::DEFAULT_OUTPUT_LATENCY_MINIMAL))
 	{
 		DrawIntRangeSetting(
 			bsi, FSUI_ICONSTR(ICON_FA_STOPWATCH_20, "Output Latency"),
@@ -4643,6 +4464,12 @@ void FullscreenUI::DoCreateMemoryCard(std::string name, MemoryCardType type, Mem
 	ShowToast(ICON_FA_CIRCLE_CHECK, fmt::format(FSUI_FSTR("Memory Card '{}' created."), name));
 }
 
+void FullscreenUI::ShutdownAchievementsLogin()
+{
+	if (s_achievements_login_thread.joinable())
+		s_achievements_login_thread.join();
+}
+
 void FullscreenUI::DrawAchievementsLoginWindow()
 {
 	// The keyboard dialog for a field takes this popup's place until it closes. Beginning the popup in the
@@ -4877,22 +4704,27 @@ void FullscreenUI::DrawAchievementsLoginWindow()
 			s_achievements_login_logging_in = true;
 			s_achievements_login_show_dismiss = false;
 
-			Host::RunOnCPUThread([username = std::string(s_achievements_login_username),
-									 password = std::string(s_achievements_login_password)]() {
+			// Not on the CPU thread: the game would stop until the server answers. The last login has handed in its
+			// result (the button was enabled), so joining it returns at once.
+			ShutdownAchievementsLogin();
+			s_achievements_login_thread = std::thread([username = std::string(s_achievements_login_username),
+														  password = std::string(s_achievements_login_password)]() {
 				Error error;
 				const bool result = Achievements::Login(username.c_str(), password.c_str(), &error);
 
-				s_achievements_login_logging_in = false;
+				Host::RunOnCPUThread([result, message = error.GetDescription()]() {
+					s_achievements_login_logging_in = false;
 
-				if (!result)
-				{
-					ShowToast(ICON_FA_TRIANGLE_EXCLAMATION, fmt::format(FSUI_FSTR("Login failed.\nError: {}\n\nPlease check your username and password, and try again."),
-												 error.GetDescription()));
-					return;
-				}
+					if (!result)
+					{
+						ShowToast(ICON_FA_TRIANGLE_EXCLAMATION, fmt::format(FSUI_FSTR("Login failed.\nError: {}\n\nPlease check your username and password, and try again."),
+													 message));
+						return;
+					}
 
-				s_achievements_login_password[0] = '\0';
-				s_achievements_login_show_dismiss = true;
+					s_achievements_login_password[0] = '\0';
+					s_achievements_login_show_dismiss = true;
+				});
 			});
 		}
 
@@ -5038,61 +4870,6 @@ void FullscreenUI::DrawAchievementsSettingsPage()
 		FSUI_CSTR(
 			"\"Challenge\" mode for achievements, including leaderboard tracking. Disables save state, cheats, and slowdown functions."),
 		"Achievements", "ChallengeMode", false, enabled);
-	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_BELL, "Achievement Notifications"),
-		FSUI_CSTR("Displays popup messages on events such as achievement unlocks and leaderboard submissions."), "Achievements",
-		"Notifications", true, enabled);
-	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_LIST_OL, "Leaderboard Notifications"),
-		FSUI_CSTR("Displays popup messages when starting, submitting, or failing a leaderboard challenge."), "Achievements",
-		"LeaderboardNotifications", true, enabled);
-	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_HEADPHONES, "Sound Effects"),
-		FSUI_CSTR("Plays sound effects for events such as achievement unlocks and leaderboard submissions."), "Achievements",
-		"SoundEffects", true, enabled);
-	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_PF_HEARTBEAT_ALT, "Enable In-Game Overlays"),
-		FSUI_CSTR("Shows icons in the screen when a challenge/primed achievement is active."), "Achievements",
-		"Overlays", true, enabled);
-	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_PF_HEARTBEAT_ALT, "Enable In-Game Leaderboard Overlays"),
-		FSUI_CSTR("Shows icons in the screen when leaderboard tracking is active."), "Achievements",
-		"LBOverlays", true, enabled);
-
-	if (enabled)
-	{
-		const char* alignment_options[] = {
-			TRANSLATE_NOOP("FullscreenUI", "Top Left"),
-			TRANSLATE_NOOP("FullscreenUI", "Top Center"),
-			TRANSLATE_NOOP("FullscreenUI", "Top Right"),
-			TRANSLATE_NOOP("FullscreenUI", "Center Left"),
-			TRANSLATE_NOOP("FullscreenUI", "Center"),
-			TRANSLATE_NOOP("FullscreenUI", "Center Right"),
-			TRANSLATE_NOOP("FullscreenUI", "Bottom Left"),
-			TRANSLATE_NOOP("FullscreenUI", "Bottom Center"),
-			TRANSLATE_NOOP("FullscreenUI", "Bottom Right")};
-
-		DrawIntListSetting(bsi, FSUI_ICONSTR(ICON_FA_ALIGN_CENTER, "Overlay Position"),
-			FSUI_CSTR("Determines where achievement/leaderboard overlays are positioned on the screen."), "Achievements", "OverlayPosition",
-			8, alignment_options, std::size(alignment_options), true, 0, enabled);
-
-		const bool notifications_enabled = GetEffectiveBoolSetting(bsi, "Achievements", "Notifications", true) ||
-		                                   GetEffectiveBoolSetting(bsi, "Achievements", "LeaderboardNotifications", true);
-		if (notifications_enabled)
-		{
-			DrawIntListSetting(bsi, FSUI_ICONSTR(ICON_FA_BELL, "Notification Position"),
-				FSUI_CSTR("Determines where achievement/leaderboard notification popups are positioned on the screen."), "Achievements", "NotificationPosition",
-				2, alignment_options, std::size(alignment_options), true, 0, enabled);
-
-			const bool achievement_notifications_enabled = enabled && GetEffectiveBoolSetting(bsi, "Achievements", "Notifications", true);
-			DrawIntRangeSetting(bsi, FSUI_ICONSTR(ICON_FA_CLOCK, "Unlock Notification Duration"),
-				FSUI_CSTR("Determines the display duration for achievement unlock popups."),
-				"Achievements", "NotificationsDuration", 5, 3, 30, "%d seconds", achievement_notifications_enabled);
-
-			const bool leaderboard_notifications_enabled = enabled && GetEffectiveBoolSetting(bsi, "Achievements", "LeaderboardNotifications", true);
-			DrawIntRangeSetting(bsi, FSUI_ICONSTR(ICON_FA_CLOCK, "Leaderboard Notification Duration"),
-				FSUI_CSTR("Determines the display duration for leaderboard popups."),
-				"Achievements", "LeaderboardsDuration", 10, 3, 30, "%d seconds", leaderboard_notifications_enabled);
-		}
-	}
-	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_LOCK, "Encore Mode"),
-		FSUI_CSTR("When enabled, each session will behave as if no achievements have been unlocked."), "Achievements", "EncoreMode", false,
-		enabled);
 	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_EYE, "Spectator Mode"),
 		FSUI_CSTR("When enabled, ARMSX2 will assume all achievements are locked and not send any unlock notifications to the server."),
 		"Achievements", "SpectatorMode", false, enabled);
@@ -5192,6 +4969,7 @@ void FullscreenUI::DrawAchievementsSettingsPage()
 						auto callback = [bsi, key = key](const std::string& path) {
 							if (!path.empty())
 							{
+								auto lock = Host::GetSettingsLock();
 								bsi->SetStringValue("Achievements", key.c_str(), path.c_str());
 								SetSettingsChanged(bsi);
 							}
@@ -5201,7 +4979,9 @@ void FullscreenUI::DrawAchievementsSettingsPage()
 					}
 					else if (index == 1)
 					{
+						auto lock = Host::GetSettingsLock();
 						const TinyString preview_path = bsi->GetTinyStringValue("Achievements", key.c_str(), default_path.c_str());
+						lock.unlock();
 						if (!Common::PlaySoundAsync(preview_path.c_str()))
 						{
 							ShowToast(ICON_FA_TRIANGLE_EXCLAMATION,
@@ -5211,6 +4991,7 @@ void FullscreenUI::DrawAchievementsSettingsPage()
 					}
 					else if (index == 2)
 					{
+						auto lock = Host::GetSettingsLock();
 						if (bsi->ContainsValue("Achievements", key.c_str()))
 						{
 							bsi->DeleteValue("Achievements", key.c_str());
@@ -5237,22 +5018,33 @@ void FullscreenUI::DrawAchievementsSettingsPage()
 	EndMenuButtons();
 }
 
+// Has the host reset the settings, on the CPU thread because it may read the controllers. Shows `message` when it has.
+static void HaveHostResetSettings(bool core, bool controllers, std::string message)
+{
+	Host::RunOnCPUThread([core, controllers, message = std::move(message)]() mutable {
+		if (Host::RequestResetSettings(false, core, controllers, controllers, false))
+			MTGS::RunOnGSThread([message = std::move(message)]() mutable { ShowToast(ICON_FA_CIRCLE_CHECK, std::move(message)); });
+	});
+}
+
 void FullscreenUI::ResetControllerSettings()
 {
+	// The default bindings are keys of a keyboard. A host that has none keeps the player's hotkeys, and maps the first
+	// controller that it knows or keeps the buttons.
+	const bool maps_controller = !HostHasKeyboard();
 	OpenConfirmMessageDialog(FSUI_ICONSTR(u8"🔥", "Reset Controller Settings"),
-		FSUI_STR("Are you sure you want to restore the default controller configuration?\n\n"
-				 "All shared bindings and configuration will be lost, but your input profiles will remain.\n\n"
-				 "You cannot undo this action."),
+		maps_controller ?
+			FSUI_STR("Are you sure you want to restore the default controller configuration?\n\n"
+					 "All shared bindings and configuration will be lost, but your hotkeys and input profiles will remain. "
+					 "The first connected controller with a known layout is mapped to port 1.\n\n"
+					 "If there is none, every controller port keeps its type and buttons.\n\n"
+					 "You cannot undo this action.") :
+			FSUI_STR("Are you sure you want to restore the default controller configuration?\n\n"
+					 "All shared bindings and configuration will be lost, but your input profiles will remain.\n\n"
+					 "You cannot undo this action."),
 		[](bool result) {
 			if (result)
-			{
-				SettingsInterface* dsi = GetEditingSettingsInterface();
-
-				Pad::SetDefaultControllerConfig(*dsi);
-				Pad::SetDefaultHotkeyConfig(*dsi);
-				USB::SetDefaultConfiguration(dsi);
-				ShowToast(ICON_FA_CIRCLE_CHECK, FSUI_STR("Controller settings reset to default."));
-			}
+				HaveHostResetSettings(false, true, FSUI_STR("Controller settings reset to default."));
 		});
 }
 
@@ -5346,10 +5138,7 @@ void FullscreenUI::DoResetSettings()
 	OpenConfirmMessageDialog(FSUI_ICONSTR(u8"🔥", "Reset Settings"),
 		FSUI_STR("Are you sure you want to restore the default settings? Any preferences will be lost."), [](bool result) {
 			if (result)
-			{
-				Host::RunOnCPUThread([]() { Host::RequestResetSettings(false, true, false, false, false); });
-				ShowToast(ICON_FA_CIRCLE_CHECK, FSUI_STR("Settings reset to defaults."));
-			}
+				HaveHostResetSettings(true, false, FSUI_STR("Settings reset to defaults."));
 		});
 }
 
@@ -5507,7 +5296,9 @@ void FullscreenUI::DrawControllerSettingsPage()
 							break;
 						}
 					}
-					pretty_binds_string.append_format("{}{}", pretty_binds_string.empty() ? "" : " ", dispname);
+					// A macro made for another controller type can name a button this one does not have.
+					if (dispname)
+						pretty_binds_string.append_format("{}{}", pretty_binds_string.empty() ? "" : " ", dispname);
 				}
 			}
 			if (MenuButtonWithValue(FSUI_ICONSTR(ICON_FA_KEYBOARD, "Buttons"), nullptr, pretty_binds_string.empty() ? FSUI_CSTR("-") : pretty_binds_string.c_str(), true,
@@ -5515,6 +5306,7 @@ void FullscreenUI::DrawControllerSettingsPage()
 			{
 				std::vector<std::string_view> buttons_split(StringUtil::SplitString(binds_string, '&', true));
 				ImGuiFullscreen::ChoiceDialogOptions options;
+				std::vector<const char*> names; // the bind names of the options
 				for (const InputBindingInfo& bi : ci->bindings)
 				{
 					if (bi.bind_type != InputBindingInfo::Type::Button && bi.bind_type != InputBindingInfo::Type::Axis &&
@@ -5525,26 +5317,15 @@ void FullscreenUI::DrawControllerSettingsPage()
 					options.emplace_back(Host::TranslateToCString("Pad", bi.display_name),
 						std::any_of(
 							buttons_split.begin(), buttons_split.end(), [bi](const std::string_view& it) { return (it == bi.name); }));
+					names.push_back(bi.name);
 				}
 
 				OpenChoiceDialog(fmt::format(FSUI_FSTR("Select Macro {} Binds"), macro_index + 1).c_str(), true, std::move(options),
-					[section, macro_index, ci](s32 index, const std::string& title, bool checked) {
-						// convert display name back to bind name
-						std::string_view to_modify;
-						for (const InputBindingInfo& bi : ci->bindings)
-						{
-							if (bi.display_name == title)
-							{
-								to_modify = bi.name;
-								break;
-							}
-						}
-						if (to_modify.empty())
-						{
-							// wtf?
+					[section, macro_index, names = std::move(names)](s32 index, const std::string& title, bool checked) {
+						if (index < 0)
 							return;
-						}
 
+						const std::string_view to_modify = names[index];
 						auto lock = Host::GetSettingsLock();
 						SettingsInterface* bsi = GetEditingSettingsInterface();
 						const std::string key(fmt::format("Macro{}Binds", macro_index + 1));
@@ -5596,31 +5377,9 @@ void FullscreenUI::DrawControllerSettingsPage()
 				FSUI_CSTR("Determines the pressure required to activate the macro."), section, deadzone_key.c_str(), 0.0f, 0.00f, 1.0f,
 				0.01f, 100.0f, "%.0f%%");
 
-			ImGui::SetNextWindowSize(LayoutScale(500.0f, 180.0f));
-			ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-
-			ImGui::PushFont(g_large_font.first, g_large_font.second);
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(ImGuiFullscreen::LAYOUT_WINDOW_ROUNDING));
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, LayoutScale(20.0f, 20.0f));
-			ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-				LayoutScale(ImGuiFullscreen::LAYOUT_MENU_BUTTON_X_PADDING, ImGuiFullscreen::LAYOUT_MENU_BUTTON_Y_PADDING));
-
-			if (ImGui::BeginPopupModal(
-					freq_label.c_str(), nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove))
+			if (BeginNumberWindow(freq_label.c_str(), 500.0f, 192.0f))
 			{
-				ImGui::SetNextItemWidth(LayoutScale(450.0f));
-				ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, LayoutScale(ImGuiFullscreen::LAYOUT_FRAME_ROUNDING));
-				ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, LayoutScale(1.0f));
-				ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, LayoutScale(8.0f));
-				ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.2f, 0.2f, 0.2f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.25f, 0.25f, 0.25f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.3f, 0.3f, 0.3f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.4f, 0.4f, 0.4f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0.45f, 0.65f, 0.95f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0.55f, 0.75f, 1.0f, 1.0f));
-				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-				if (ImGui::SliderInt("##value", &frequency, 0, 60, FSUI_CSTR("Toggle every %d frames"), ImGuiSliderFlags_NoInput))
+				if (DrawNumberSlider(&frequency, 0, 60, FSUI_CSTR("Toggle every %d frames"), false))
 				{
 					if (frequency == 0)
 						bsi->DeleteValue(section, freq_key.c_str());
@@ -5630,19 +5389,8 @@ void FullscreenUI::DrawControllerSettingsPage()
 					SetSettingsChanged(bsi);
 				}
 
-				ImGui::PopStyleColor(7);
-				ImGui::PopStyleVar(3);
-
-				BeginMenuButtons();
-				if (MenuButton("OK", nullptr, true, LAYOUT_MENU_BUTTON_HEIGHT_NO_SUMMARY))
-					ImGui::CloseCurrentPopup();
-				EndMenuButtons();
-
-				ImGui::EndPopup();
+				EndNumberWindow();
 			}
-
-			ImGui::PopStyleVar(4);
-			ImGui::PopFont();
 
 			ImGui::PopID();
 		}
@@ -5661,7 +5409,7 @@ void FullscreenUI::DrawControllerSettingsPage()
 			}
 
 			for (const SettingInfo& si : ci->settings)
-				DrawSettingInfoSetting(bsi, section, Host::TranslateToCString("Pad", si.name), si, "Pad");
+				DrawSettingInfoSetting(bsi, section, si.name, si, "Pad");
 		}
 
 		ImGui::PopID();
@@ -6114,7 +5862,7 @@ void FullscreenUI::DrawGameFixesSettingsPage()
 		FSUI_CSTR("For Tri-Ace Games: Star Ocean 3, Radiata Stories, Valkyrie Profile 2."), "EmuCore/Gamefixes",
 		"VuAddSubHack", false);
 	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_WAVE_SQUARE, "VU Overflow Hack"), FSUI_CSTR("To check for possible float overflows (Superman Returns)."),
-		"EmuCore/Gamefixes", "VUOverflowHack", false, false);
+		"EmuCore/Gamefixes", "VUOverflowHack", false);
 	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_ARROWS_ROTATE, "VU Sync"), FSUI_CSTR("Run behind. To avoid sync problems when reading or writing VU registers."),
 		"EmuCore/Gamefixes", "VUSyncHack", false);
 	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_CLOCK, "VU XGKick Sync"), FSUI_CSTR("Use accurate timing for VU XGKicks (slower)."), "EmuCore/Gamefixes",
@@ -6137,6 +5885,8 @@ void FullscreenUI::DrawGameFixesSettingsPage()
 // TRANSLATION-STRING-AREA-BEGIN
 TRANSLATE_NOOP("FullscreenUI", "Use Global Setting");
 TRANSLATE_NOOP("FullscreenUI", "Automatic binding failed, no devices are available.");
+TRANSLATE_NOOP("FullscreenUI", "The settings file of this game cannot be read, so these pages do not show what is set for it. The file stays as it is. If it is on a card or drive that was taken out, put that back.");
+TRANSLATE_NOOP("FullscreenUI", "The settings file of this game cannot be read. Nothing was changed.");
 TRANSLATE_NOOP("FullscreenUI", "Auto-tune had not changed anything for this game.");
 TRANSLATE_NOOP("FullscreenUI", "Game title copied to clipboard.");
 TRANSLATE_NOOP("FullscreenUI", "Game serial copied to clipboard.");
@@ -6145,6 +5895,7 @@ TRANSLATE_NOOP("FullscreenUI", "Game type copied to clipboard.");
 TRANSLATE_NOOP("FullscreenUI", "Game region copied to clipboard.");
 TRANSLATE_NOOP("FullscreenUI", "Game compatibility copied to clipboard.");
 TRANSLATE_NOOP("FullscreenUI", "Game path copied to clipboard.");
+TRANSLATE_NOOP("FullscreenUI", "Disc path saved. The disc cannot be read right now; the game list will show its serial after the next scan.");
 TRANSLATE_NOOP("FullscreenUI", "Put back the settings that automatic performance tuning changed for this game? Settings you changed yourself since are left as they are, and auto-tune may try the same settings again.");
 TRANSLATE_NOOP("FullscreenUI", "None");
 TRANSLATE_NOOP("FullscreenUI", "Automatic");
@@ -6176,6 +5927,7 @@ TRANSLATE_NOOP("FullscreenUI", "Achievement tracking is not currently enabled. Y
 TRANSLATE_NOOP("FullscreenUI", "No file selected.");
 TRANSLATE_NOOP("FullscreenUI", "Sound reset to default.");
 TRANSLATE_NOOP("FullscreenUI", "Sound is already using default.");
+TRANSLATE_NOOP("FullscreenUI", "Are you sure you want to restore the default controller configuration?\n\nAll shared bindings and configuration will be lost, but your hotkeys and input profiles will remain. The first connected controller with a known layout is mapped to port 1.\n\nIf there is none, every controller port keeps its type and buttons.\n\nYou cannot undo this action.");
 TRANSLATE_NOOP("FullscreenUI", "Are you sure you want to restore the default controller configuration?\n\nAll shared bindings and configuration will be lost, but your input profiles will remain.\n\nYou cannot undo this action.");
 TRANSLATE_NOOP("FullscreenUI", "Controller settings reset to default.");
 TRANSLATE_NOOP("FullscreenUI", "No input profiles available.");
@@ -6342,7 +6094,6 @@ TRANSLATE_NOOP("FullscreenUI", "Texture Replacement");
 TRANSLATE_NOOP("FullscreenUI", "Loads replacement textures where available and user-provided.");
 TRANSLATE_NOOP("FullscreenUI", "Loads replacement textures on a worker thread, reducing microstutter when replacements are enabled.");
 TRANSLATE_NOOP("FullscreenUI", "Preloads all replacement textures to memory. Not necessary with asynchronous loading.");
-TRANSLATE_NOOP("FullscreenUI", "Folders");
 TRANSLATE_NOOP("FullscreenUI", "Texture Dumping");
 TRANSLATE_NOOP("FullscreenUI", "Dumps replaceable textures to disk. Will reduce performance.");
 TRANSLATE_NOOP("FullscreenUI", "Includes mipmaps when dumping textures.");
@@ -6462,7 +6213,6 @@ TRANSLATE_NOOP("FullscreenUI", "Game Info");
 TRANSLATE_NOOP("FullscreenUI", "Settings");
 TRANSLATE_NOOP("FullscreenUI", "When enabled and logged in, ARMSX2 will scan for achievements on startup.");
 TRANSLATE_NOOP("FullscreenUI", "\"Challenge\" mode for achievements, including leaderboard tracking. Disables save state, cheats, and slowdown functions.");
-TRANSLATE_NOOP("FullscreenUI", "Displays popup messages on events such as achievement unlocks and leaderboard submissions.");
 TRANSLATE_NOOP("FullscreenUI", "Displays popup messages when starting, submitting, or failing a leaderboard challenge.");
 TRANSLATE_NOOP("FullscreenUI", "Plays sound effects for events such as achievement unlocks and leaderboard submissions.");
 TRANSLATE_NOOP("FullscreenUI", "Shows icons in the screen when a challenge/primed achievement is active.");
@@ -6470,7 +6220,6 @@ TRANSLATE_NOOP("FullscreenUI", "Shows icons in the screen when leaderboard track
 TRANSLATE_NOOP("FullscreenUI", "Determines where achievement/leaderboard overlays are positioned on the screen.");
 TRANSLATE_NOOP("FullscreenUI", "Determines where achievement/leaderboard notification popups are positioned on the screen.");
 TRANSLATE_NOOP("FullscreenUI", "Determines the display duration for achievement unlock popups.");
-TRANSLATE_NOOP("FullscreenUI", "Determines the display duration for leaderboard popups.");
 TRANSLATE_NOOP("FullscreenUI", "When enabled, each session will behave as if no achievements have been unlocked.");
 TRANSLATE_NOOP("FullscreenUI", "When enabled, ARMSX2 will assume all achievements are locked and not send any unlock notifications to the server.");
 TRANSLATE_NOOP("FullscreenUI", "When enabled, ARMSX2 will list achievements from unofficial sets. These achievements are not tracked by RetroAchievements, so they unlock every time.");
@@ -6573,6 +6322,8 @@ TRANSLATE_NOOP("FullscreenUI", "Use alternative method to calculate internal FPS
 TRANSLATE_NOOP("FullscreenUI", "{0}/{1}/{2}/{3}");
 TRANSLATE_NOOP("FullscreenUI", "Automatic mapping completed for {}.");
 TRANSLATE_NOOP("FullscreenUI", "Automatic mapping failed for {}.");
+TRANSLATE_NOOP("FullscreenUI", "Error");
+TRANSLATE_NOOP("FullscreenUI", "An error occurred while saving game settings:\n{}");
 TRANSLATE_NOOP("FullscreenUI", "Game settings initialized with global settings for '{}'.");
 TRANSLATE_NOOP("FullscreenUI", "Game settings have been cleared for '{}'.");
 TRANSLATE_NOOP("FullscreenUI", "Auto-tune reset: {} setting(s) put back.");
@@ -7094,15 +6845,12 @@ TRANSLATE_NOOP("FullscreenUI", "Not Logged In");
 TRANSLATE_NOOP("FullscreenUI", "Game: {0} ({1})");
 TRANSLATE_NOOP("FullscreenUI", "Rich presence inactive or unsupported.");
 TRANSLATE_NOOP("FullscreenUI", "Game not loaded or no RetroAchievements available.");
-TRANSLATE_NOOP("FullscreenUI", "Achievement Notifications");
-TRANSLATE_NOOP("FullscreenUI", "Leaderboard Notifications");
 TRANSLATE_NOOP("FullscreenUI", "Enable In-Game Overlays");
 TRANSLATE_NOOP("FullscreenUI", "Enable In-Game Leaderboard Overlays");
 TRANSLATE_NOOP("FullscreenUI", "Overlay Position");
 TRANSLATE_NOOP("FullscreenUI", "Notification Position");
 TRANSLATE_NOOP("FullscreenUI", "Unlock Notification Duration");
 TRANSLATE_NOOP("FullscreenUI", "Leaderboard Notification Duration");
-TRANSLATE_NOOP("FullscreenUI", "Encore Mode");
 TRANSLATE_NOOP("FullscreenUI", "Spectator Mode");
 TRANSLATE_NOOP("FullscreenUI", "Enable Encore Mode");
 TRANSLATE_NOOP("FullscreenUI", "Test Unofficial Achievements");

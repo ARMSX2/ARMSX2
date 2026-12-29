@@ -210,13 +210,12 @@ TEST(IopThreadResolveFromMask, TheBigCoreDevicesAreOn)
 	}
 }
 
-TEST(IopThreadResolveFromMask, FourEqualCoresLeaveNoSpareCoreAndResolveOff)
+TEST(IopThreadResolveFromMask, FourEqualCoresAreEnough)
 {
-	// The RK3562: the tier is all four cores, which is enough for the threads and leaves none for the
-	// OS, the GS back thread and the audio callback.
+	// The RK3562: the tier is all four cores, one for each thread.
 	EXPECT_EQ(PerformanceMask(Rk3562()), 0xFu);
-	EXPECT_EQ(ResolveFor(Rk3562(), false, true), IopThreadMode::Off);
-	EXPECT_EQ(ResolveFor(Rk3562(), false, false), IopThreadMode::Off);
+	EXPECT_EQ(ResolveFor(Rk3562(), false, true), IopThreadMode::Threaded);
+	EXPECT_EQ(ResolveFor(Rk3562(), false, false), IopThreadMode::Threaded);
 }
 
 TEST(IopThreadResolveFromMask, TheRk3562StillRunsLockstep)
@@ -227,7 +226,7 @@ TEST(IopThreadResolveFromMask, TheRk3562StillRunsLockstep)
 TEST(IopThreadResolveFromMask, ADeviceWithFewerFastCoresThanThreadsIsStillThreaded)
 {
 	// Three fast cores and five slow ones: a tier of three cannot hold the EE, the GS, the VU1 thread and the IOP, so
-	// the planner puts the IOP thread on the slow ones. Eight cores leave two for the rest.
+	// the planner puts the IOP thread on the slow ones.
 	std::vector<CpuCapacity> cpus;
 	Add(cpus, 0, 5, 300);
 	Add(cpus, 5, 3, 1024);
@@ -248,12 +247,12 @@ TEST(IopThreadResolveFromMask, TheRg55g1HasTwoBigCoresAndIsThreadedWithTheIopThr
 	}
 }
 
-TEST(IopThreadResolveFromMask, AHostWithTwoBigAndTwoLittleCoresStillHasNoCoreToSpare)
+TEST(IopThreadResolveFromMask, AHostWithTwoBigAndTwoLittleCoresHasOneForEachThread)
 {
 	std::vector<CpuCapacity> cpus;
 	Add(cpus, 0, 2, 280);
 	Add(cpus, 2, 2, 1024);
-	EXPECT_EQ(ResolveFor(cpus, false, false), IopThreadMode::Off);
+	EXPECT_EQ(ResolveFor(cpus, false, true), IopThreadMode::Threaded);
 }
 
 TEST(IopThreadResolveFromMask, ADeviceWhoseCoresCannotBeReadIsOffForThreadedAndOnForLockstep)

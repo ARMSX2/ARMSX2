@@ -42,12 +42,10 @@ constexpr u32 kFollowOnPc  = 0x00014000;
 // Place the marker 0x20 bytes before the J so the first scan probe hits it.
 // Libname at marker+0xc; sysmem::Kprintf_HLE is index 14.
 constexpr u32 kMarkerAddr = kProgramPc - 0x20;
-} // namespace
 
-TEST(IopIrxHle, KprintfInterceptReDispatchesToRa)
+// The program calls Kprintf_HLE, which returns to kFollowOnPc.
+void LoadKprintfCall(JitTestHarness& h)
 {
-	JitTestHarness h;
-
 	h.WriteU32(kMarkerAddr, 0x41e00000u);
 	const char kLibname[8] = {'s', 'y', 's', 'm', 'e', 'm', '\0', '\0'};
 	h.WriteBytes(kMarkerAddr + 0xc, kLibname, 8);
@@ -68,6 +66,13 @@ TEST(IopIrxHle, KprintfInterceptReDispatchesToRa)
 		J(kParkingPc),
 		ADDIU(reg::zero, reg::zero, 14),
 	}, /*append_jr_ra_term=*/false);
+}
+} // namespace
+
+TEST(IopIrxHle, KprintfInterceptReDispatchesToRa)
+{
+	JitTestHarness h;
+	LoadKprintfCall(h);
 
 	// Block 2: runs only if the JIT re-dispatched after the HLE returned 1.
 	// v0 |= 0x1234 is the witness — missing in the buggy (no-hook) path, where
@@ -85,4 +90,19 @@ TEST(IopIrxHle, KprintfInterceptReDispatchesToRa)
 	// machinery ever grows an escape hatch.
 	EXPECT_EQ(h.GetGprJit(reg::v0), 0x1234u);
 	EXPECT_EQ(h.GetGprInterp(reg::v0), 0x1234u);
+}
+
+// The J of the call has run no delay slot, and what follows its return is in none.
+TEST(IopIrxHle, ATrapWhereAnImportReturnsIsInNoDelaySlot)
+{
+	JitTestHarness h;
+	LoadKprintfCall(h);
+	h.LoadProgramAt(kFollowOnPc, {SYSCALL_()});
+	h.LoadProgramAt(0x80000080u, {J(kParkingPc), NOP});
+	h.Run();
+	for (const IopSnapshot& after : {h.JitSnapshot(), h.InterpSnapshot()})
+	{
+		EXPECT_EQ(after.regs.CP0.n.Cause & 0x80000000u, 0u);
+		EXPECT_EQ(after.regs.CP0.n.EPC, kFollowOnPc);
+	}
 }

@@ -45,7 +45,7 @@ struct SkinOrientationRepresentation: Codable, Equatable {
     var assets: SkinAssets?
     /// Whether this orientation supports the opacity/translucency feature.
     var translucent: Bool?
-    /// Reserved: parsed but ignored in manifest v2.0.
+    /// Optional screen cutout rectangle in mappingSize points.
     var screen: SkinFrame?
     var controls: [SkinControl]?
     /// Touch-target inflation for every control that does not set its own.
@@ -125,7 +125,7 @@ struct SkinControl: Codable, Equatable {
     var haptic: String?
     var sound: String?
     var animation: SkinAnimation?
-    /// Reserved function-button action, never executed yet.
+    /// Function-button action; `pauseResume` opens the pause menu.
     var action: String?
 
     var resolvedKind: SkinControlKind { SkinControlKind.from(kind ?? "") }

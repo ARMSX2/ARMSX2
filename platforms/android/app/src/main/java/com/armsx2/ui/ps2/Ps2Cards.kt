@@ -15,7 +15,9 @@ import com.armsx2.i18n.I18n
 import com.armsx2.i18n.str
 import com.armsx2.ui.memorycards.MemoryCardItem
 import com.armsx2.ui.memorycards.MemoryCardViewModel
+import com.armsx2.ui.memorycards.cardInSlot
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -43,6 +45,17 @@ internal fun ps2MemoryCardsOpener(controller: Ps2Controller): (GameInfo?) -> Uni
         val text = state.error ?: state.message ?: return@LaunchedEffect
         controller.tell(text, error = state.error != null)
         vm.dismissMessage()
+    }
+    val importWord = str("action.import")
+    val importing = vm.importing.value
+    LaunchedEffect(importing) {
+        if (!importing) return@LaunchedEffect
+        val p = controller.startProgress(importWord)
+        try {
+            awaitCancellation()
+        } finally {
+            controller.finish(p)
+        }
     }
     val title = str("memcard.title")
     val slot1 = str("memcard.slot1")
@@ -116,17 +129,17 @@ internal fun ps2MemoryCardsOpener(controller: Ps2Controller): (GameInfo?) -> Uni
     // The card an import just added: games only read the slots, so offer them unless it is in one.
     state.imported?.let { card ->
         val name = card.file.name
-        val serial = game?.serial?.takeIf { it.isNotBlank() }
+        val own = game?.takeIf { !it.serial.isNullOrBlank() }
         val head = (if (card.replaced) replacedTitle else doneTitle).format(name)
         val backed = if (card.replaced) backedUp.format(backupsWord) else null
-        if (vm.inUse(name, serial)) {
+        if (vm.inUse(name, own)) {
             Ps2Notify("memcard-imported", head, listOfNotNull(backed, inSlot).joinToString("\n"), ok) { vm.dismissImported() }
         } else {
             Ps2Choose(
                 "memcard-imported", head, listOfNotNull(backed, useSlot.format(slot1, slot2)).joinToString("\n"),
                 listOf(
-                    slot1 to { vm.useImported(card, 1, serial) },
-                    slot2 to { vm.useImported(card, 2, serial) },
+                    slot1 to { vm.useImported(card, 1, own) },
+                    slot2 to { vm.useImported(card, 2, own) },
                     notNow to { vm.dismissImported() },
                 ),
                 focus = 0,
@@ -206,9 +219,9 @@ internal fun ps2MemoryCardsOpener(controller: Ps2Controller): (GameInfo?) -> Uni
 
     /** The slots [item] is in: for the game this list is for, its own card where it has one, else the global. */
     fun slotsOf(item: MemoryCardItem): List<Int> {
-        val serial = game?.serial?.takeIf { it.isNotBlank() }
+        val g = game?.takeIf { !it.serial.isNullOrBlank() }
         return (1..2).filter { n ->
-            val own = serial?.let { vm.perGameCard(it, n) }.orEmpty()
+            val own = g?.let { cardInSlot(it, n) }.orEmpty()
             if (own.isNotBlank()) own.equals(item.file.name, true) else if (n == 1) item.slot1 else item.slot2
         }
     }
@@ -219,32 +232,31 @@ internal fun ps2MemoryCardsOpener(controller: Ps2Controller): (GameInfo?) -> Uni
             "card.file:$name", name, sub = Ps2Picker.sizeText(item.size), layout = Ps2Layout.DETAIL,
             art = Ps2Art.Card(0, item.file, slotsOf(item)), live = true,
         ) {
-            val g = game
-            val serial = g?.settingsKey
+            val g = game?.takeIf { it.settingsKey != null }
             // The card as the view model has it now (its slots change as they are set).
             val now = vm.state.value.cards.firstOrNull { it.file.name == name } ?: item
             buildList {
                 fun slot(n: Int, label: String) {
-                    val active = if (serial != null) vm.perGameCard(serial, n).equals(name, true) else if (n == 1) now.slot1 else now.slot2
+                    val active = if (g != null) cardInSlot(g, n).equals(name, true) else if (n == 1) now.slot1 else now.slot2
                     val sub = when {
-                        active && serial != null -> "${I18n.get("bios.thisGame.active").removePrefix("✓ ")}: $label"
+                        active && g != null -> "${I18n.get("bios.thisGame.active").removePrefix("✓ ")}: $label"
                         active -> I18n.get("backend.driver.active")
                         else -> null
                     }
-                    add(Ps2Node.Action("card.slot$n", if (serial != null) "$label  ($thisGame)" else label, sub = sub) {
-                        if (serial != null) vm.assignToGame(serial, n, now) else vm.assign(n, now)
+                    add(Ps2Node.Action("card.slot$n", if (g != null) "$label  ($thisGame)" else label, sub = sub) {
+                        if (g != null) vm.assignToGame(g, n, now) else vm.assign(n, now)
                     })
-                    if (serial != null && active) add(Ps2Node.Action("card.global$n", "$label  ($useGlobal)") { vm.clearGameCard(serial, n) })
+                    if (g != null && active) add(Ps2Node.Action("card.global$n", "$label  ($useGlobal)") { vm.clearGameCard(g, n) })
                 }
                 slot(1, slot1)
                 slot(2, slot2)
                 add(backupsNode(now))
                 if (!now.file.isDirectory) {
                     add(Ps2Node.Action("card.export", exportWord) {
-                        picker.saveAs(exportWord, name) { uri -> vm.export(now.file, uri) }
+                        if (vm.canCopy(now.file)) picker.saveAs(exportWord, name) { uri -> vm.export(now.file, uri) }
                     })
                 }
-                if (serial == null) {
+                if (g == null) {
                     add(Ps2Node.Action("card.delete", deleteWord) {
                         if (runCatching { vm.deletionBlockReason(now) }.getOrElse { I18n.get("library.cardInvalidPath") } != null) {
                             vm.delete(now) // Reports the refusal through the normal card message flow.

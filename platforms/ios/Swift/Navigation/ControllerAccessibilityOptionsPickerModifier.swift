@@ -49,7 +49,11 @@ private struct ControllerAccessibilityOptionsPickerModifier<Selection: Hashable>
                 )
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
+                .contextMenuPanelTextAppearance(text: .white)
             }
+#if ARMSX2_PS2_MODE
+            .ps2Choice(navigationID, label, selection: $selection, options: options)
+#endif
     }
 
     private func moveSelection(by offset: Int) {
@@ -117,6 +121,7 @@ private struct ControllerAccessibilityOptionsList<Selection: Hashable>: View {
                         choose(option.id)
                     }
                 }
+                .environment(\.controllerFocusOutset, SettingsCardBackground.focusOutset)
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)

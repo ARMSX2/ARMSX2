@@ -714,16 +714,25 @@ class ReportCollector(
             "collected",
             JSONArray().also { a -> for ((name, size) in collected) a.put(JSONObject().put("name", name).put("size", size)) },
         )
+        putProblems(report)
+        return report
+    }
+
+    /**
+     * Adds what could not be collected and what went wrong while making the report. Both hold the text
+     * of exceptions, which name full paths.
+     */
+    internal fun putProblems(report: JSONObject) {
         report.put(
             "failed",
             JSONArray().also { a ->
                 for ((name, why) in failed) {
-                    a.put(JSONObject().put("name", name).put("kind", why.kind.name).put("reason", why.detail.ifBlank { why.kind.name }))
+                    val reason = scrubber.text(why.detail).ifBlank { why.kind.name }
+                    a.put(JSONObject().put("name", name).put("kind", why.kind.name).put("reason", reason))
                 }
             },
         )
-        report.put("errors", JSONArray(errors))
-        return report
+        report.put("errors", JSONArray(errors.map(scrubber::text)))
     }
 
     /**

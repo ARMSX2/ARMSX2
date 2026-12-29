@@ -15,19 +15,28 @@ struct SkinManifestControllerOverlay<InputZones: View>: View {
     let legacyThumbsticks: Bool
     let swipeCamera: Bool
     let inputSessionGeneration: Int
+    var onPauseMenu: (() -> Void)? = nil
     let inputZones: InputZones
 
+    @Environment(\.padOpacity) private var padOpacity
+
     var body: some View {
-        let transform = v2Transform(mappingWidth: layout.mappingWidth, mappingHeight: layout.mappingHeight, canvasW: w, canvasH: h)
+        let transform = layout.transform(canvasSize: CGSize(width: w, height: h), fitsDeck: fitScale != nil && !isLandscape)
+        let effectivePadOpacity = layout.translucent ? padOpacity : 1.0
         ZStack {
             if let backgroundPath = layout.backgroundAssetPath,
                let backgroundImage = SkinManifestRuntimeLayout.image(forRelativePath: backgroundPath, in: assetsDirectory) {
-                Image(uiImage: backgroundImage)
-                    .resizable()
-                    .interpolation(.high)
-                    .antialiased(true)
-                    .scaledToFill()
-                    .frame(width: transform.scaleX, height: transform.scaleY)
+                Color.clear
+                    .frame(width: w, height: h)
+                    .overlay {
+                        Image(uiImage: backgroundImage)
+                            .resizable()
+                            .interpolation(.high)
+                            .antialiased(true)
+                            .scaledToFill()
+                            .frame(width: transform.scaleX, height: transform.scaleY)
+                            .clipped()
+                    }
                     .clipped()
                     .allowsHitTesting(false)
             }
@@ -49,42 +58,16 @@ struct SkinManifestControllerOverlay<InputZones: View>: View {
                 }
             }
         }
+        .environment(\.padOpacity, effectivePadOpacity)
         .frame(width: w, height: h)
         .clipped()
     }
 
-    // Uniform transform from the manifest mapping size to the controller canvas.
-    private struct V2CanvasTransform {
-        let originX: CGFloat
-        let originY: CGFloat
-        let scaleX: CGFloat
-        let scaleY: CGFloat
-
-        func rect(_ frame: NormalizedFrame) -> CGRect {
-            CGRect(
-                x: originX + frame.x * scaleX,
-                y: originY + frame.y * scaleY,
-                width: frame.width * scaleX,
-                height: frame.height * scaleY
-            )
-        }
-    }
-
-    private func v2Transform(mappingWidth: CGFloat, mappingHeight: CGFloat, canvasW: CGFloat, canvasH: CGFloat) -> V2CanvasTransform {
-        let fitsDeck = fitScale != nil && !isLandscape
-        let scale = fitsDeck
-            ? min(canvasW / mappingWidth, canvasH / mappingHeight)
-            : max(canvasW / mappingWidth, canvasH / mappingHeight)
-        let sx = mappingWidth * scale
-        let sy = mappingHeight * scale
-        return V2CanvasTransform(originX: (canvasW - sx) / 2, originY: (canvasH - sy) / 2, scaleX: sx, scaleY: sy)
-    }
-
-    private func v2VisualRect(_ control: SkinManifestRuntimeLayout.Control, transform: V2CanvasTransform) -> CGRect {
+    private func v2VisualRect(_ control: SkinManifestRuntimeLayout.Control, transform: SkinManifestRuntimeLayout.V2CanvasTransform) -> CGRect {
         transform.rect(control.visualFrame)
     }
 
-    private func v2HitRect(_ control: SkinManifestRuntimeLayout.Control, transform: V2CanvasTransform) -> CGRect {
+    private func v2HitRect(_ control: SkinManifestRuntimeLayout.Control, transform: SkinManifestRuntimeLayout.V2CanvasTransform) -> CGRect {
         let visual = v2VisualRect(control, transform: transform)
         let insets = control.hitInsets
         return CGRect(
@@ -96,7 +79,7 @@ struct SkinManifestControllerOverlay<InputZones: View>: View {
     }
 
     @ViewBuilder
-    private func v2ControlView(_ control: SkinManifestRuntimeLayout.Control, transform: V2CanvasTransform, assetsDirectory: URL, descriptor: VPadSkinDescriptor) -> some View {
+    private func v2ControlView(_ control: SkinManifestRuntimeLayout.Control, transform: SkinManifestRuntimeLayout.V2CanvasTransform, assetsDirectory: URL, descriptor: VPadSkinDescriptor) -> some View {
         let visual = v2VisualRect(control, transform: transform)
         let hit = v2HitRect(control, transform: transform)
         let knobSize: CGSize? = {
@@ -125,6 +108,17 @@ struct SkinManifestControllerOverlay<InputZones: View>: View {
             if legacyThumbsticks && !(side == .right && swipeCamera) {
                 v2StickView(visualRect: visual, captureDiameter: min(hit.width, hit.height), normalPath: control.normalAssetPath, knobPath: control.knobAssetPath, knobSize: knobSize, assetsDirectory: assetsDirectory, side: side)
                     .id(inputSessionGeneration)
+            }
+        case .action(let action):
+            if action == .pauseResume {
+                SkinManifestActionButtonView(
+                    visualRect: visual,
+                    hitRect: hit,
+                    normalPath: control.normalAssetPath,
+                    pressedPath: control.pressedAssetPath,
+                    assetsDirectory: assetsDirectory,
+                    onTap: onPauseMenu
+                )
             }
         }
     }
@@ -177,6 +171,7 @@ struct SkinManifestControllerOverlay<InputZones: View>: View {
         let target = min(visualRect.width, visualRect.height)
         let sizeScale = min(max(target / 68.0, 0.8), 1.6)
         let knobImage = knobPath.flatMap({ SkinManifestRuntimeLayout.image(forRelativePath: $0, in: assetsDirectory) })
+        let hasCustomArt = normalPath != nil || knobPath != nil
         ZStack {
             if let baseImage = normalPath.flatMap({ SkinManifestRuntimeLayout.image(forRelativePath: $0, in: assetsDirectory) }) {
                 Image(uiImage: baseImage)
@@ -185,9 +180,11 @@ struct SkinManifestControllerOverlay<InputZones: View>: View {
                     .antialiased(true)
                     .scaledToFit()
                     .frame(width: visualRect.width, height: visualRect.height)
+                    .opacity(layout.translucent ? padOpacity : 1)
                     .allowsHitTesting(false)
             }
             StickView(isLeft: side == .left, sizeScale: sizeScale, layoutScale: 1.0, captureDiameter: captureDiameter, knobImage: knobImage, knobSize: knobSize)
+                .environment(\.padUsesFullSkin, hasCustomArt)
         }
         .position(x: visualRect.midX, y: visualRect.midY)
     }
@@ -232,14 +229,14 @@ private struct SkinManifestButtonView: View {
 
     private var accessibilityName: String {
         switch button {
-        case .up: return "D-pad up"
-        case .down: return "D-pad down"
-        case .left: return "D-pad left"
-        case .right: return "D-pad right"
-        case .triangle: return "Triangle"
-        case .cross: return "Cross"
-        case .square: return "Square"
-        case .circle: return "Circle"
+        case .up: return SettingsStore.shared.localized("D-Pad Up")
+        case .down: return SettingsStore.shared.localized("D-Pad Down")
+        case .left: return SettingsStore.shared.localized("D-Pad Left")
+        case .right: return SettingsStore.shared.localized("D-Pad Right")
+        case .triangle: return SettingsStore.shared.localized("Triangle")
+        case .cross: return SettingsStore.shared.localized("Cross")
+        case .square: return SettingsStore.shared.localized("Square")
+        case .circle: return SettingsStore.shared.localized("Circle")
         case .L1: return "L1"
         case .R1: return "R1"
         case .L2: return "L2"
@@ -248,7 +245,7 @@ private struct SkinManifestButtonView: View {
         case .select: return "Select"
         case .L3: return "L3"
         case .R3: return "R3"
-        case .pressure: return "Pressure Modifier"
+        case .pressure: return SettingsStore.shared.localized("Pressure Modifier")
         @unknown default: return symbol
         }
     }
@@ -258,11 +255,9 @@ private struct SkinManifestButtonView: View {
             Color.clear
                 .frame(width: hitRect.width, height: hitRect.height)
                 .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { _ in setPressed(true) }
-                        .onEnded { _ in setPressed(false) }
-                )
+                .modifier(PadDrag(drag: DragGesture(minimumDistance: 0)
+                    .onChanged { _ in setPressed(true) }
+                    .onEnded { _ in setPressed(false) }) { setPressed(false) })
                 .position(x: hitRect.midX, y: hitRect.midY)
 
             visualFace
@@ -319,6 +314,88 @@ private struct SkinManifestButtonView: View {
         EmulatorBridge.shared.setPadButton(button, pressed: pressed)
         if pressed, SettingsStore.shared.controller.hapticFeedback {
             GameEventHaptics.shared.medium.impactOccurred()
+        }
+    }
+}
+
+// MARK: - Manifest v2 function action button (pauseResume)
+private struct SkinManifestActionButtonView: View {
+    let visualRect: CGRect
+    let hitRect: CGRect
+    let normalPath: String?
+    let pressedPath: String?
+    let assetsDirectory: URL
+    let onTap: (() -> Void)?
+    @State private var on = false
+    @Environment(\.padOpacity) private var padOpacity
+
+    var body: some View {
+        let normalImage = normalPath.flatMap { SkinManifestRuntimeLayout.image(forRelativePath: $0, in: assetsDirectory) }
+        let pressedImage = pressedPath.flatMap { SkinManifestRuntimeLayout.image(forRelativePath: $0, in: assetsDirectory) }
+        let face = visualFace(normalImage: normalImage, pressedImage: pressedImage)
+            .frame(width: visualRect.width, height: visualRect.height)
+            .position(x: visualRect.midX, y: visualRect.midY)
+            .allowsHitTesting(false)
+            .opacity(padOpacity)
+
+        if let onTap {
+            ZStack {
+                Color.clear
+                    .frame(width: hitRect.width, height: hitRect.height)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                on = CGRect(origin: .zero, size: hitRect.size).contains(value.location)
+                            }
+                            .onEnded { value in
+                                let shouldFire = on && CGRect(origin: .zero, size: hitRect.size).contains(value.location)
+                                on = false
+                                if shouldFire { onTap() }
+                            }
+                    )
+                    .position(x: hitRect.midX, y: hitRect.midY)
+
+                face
+            }
+            .onDisappear { on = false }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("Pause Menu"))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onTap() }
+        } else {
+            face
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private func visualFace(normalImage: UIImage?, pressedImage: UIImage?) -> some View {
+        if on, let pressed = pressedImage ?? normalImage {
+            Image(uiImage: pressed)
+                .resizable()
+                .interpolation(.high)
+                .antialiased(true)
+                .scaledToFit()
+                .brightness(0.12)
+                .scaleEffect(0.94)
+        } else if let normal = normalImage {
+            Image(uiImage: normal)
+                .resizable()
+                .interpolation(.high)
+                .antialiased(true)
+                .scaledToFit()
+        } else {
+            Image(systemName: "pause.circle.fill")
+                .resizable()
+                .scaledToFit()
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(.white)
+                .padding(min(visualRect.width, visualRect.height) * 0.14)
+                .background(.black.opacity(0.40), in: Circle())
+                .brightness(on ? 0.18 : 0)
+                .scaleEffect(on ? 0.92 : 1.0)
         }
     }
 }

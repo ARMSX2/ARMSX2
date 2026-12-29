@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 struct AppearanceMyThemesView: View {
     @State private var settings = SettingsStore.shared
     @State private var themeGallery = ThemeGalleryStore.shared
-    @State private var showsThemeNameKeyboard = false
+    @State private var asksThemeName = false
     @State private var themeSaveError = false
     @State private var themeShareItem: ShareSheetItem?
     @State private var showsThemeImporter = false
@@ -15,11 +15,11 @@ struct AppearanceMyThemesView: View {
     @State private var showsThemeTransferResult = false
 
     var body: some View {
-        SettingsForm(order: AppearanceSettingsView.themesOrder) {
+        SettingsForm(order: AppearanceSettingsView.themesOrder + themeGallery.themes.flatMap { [rowID($0), SettingsChoiceRow.menuID(rowID($0))] }) {
             SettingsGroup {
                 SettingsButton("Save Custom Theme", id: "settings.appearance.save-custom-theme", icon: "plus",
                                info: "Saves your current colours and background as a theme you can pick later.") {
-                    showsThemeNameKeyboard = true
+                    asksThemeName = true
                 }
                 SettingsButton("Share Theme Preset", id: "settings.appearance.share-theme",
                                icon: "square.and.arrow.up",
@@ -31,21 +31,26 @@ struct AppearanceMyThemesView: View {
                     showsThemeImporter = true
                 }
             }
+            if !themeGallery.themes.isEmpty {
+                SettingsGroup("Saved") {
+                    ForEach(themeGallery.themes) { theme in
+                        let selection = AppearanceThemeSelection.saved(theme.id)
+                        SettingsChoiceRow(
+                            title: theme.name, id: rowID(theme), icon: "paintpalette",
+                            isChosen: themeGallery.currentSelection(for: settings.appearance) == selection,
+                            more: [.init(title: settings.localized("Delete"), isDestructive: true) { themeGallery.remove(theme.id) }]
+                        ) {
+                            themeGallery.apply(selection, to: settings.appearance)
+                        }
+                    }
+                }
+            }
         }
         .navigationTitle(settings.localized("My Themes"))
         .navigationBarTitleDisplayMode(.inline)
-        .fullScreenCover(isPresented: $showsThemeNameKeyboard) {
-            OrbitKeysKeyboardView(
-                title: settings.localized("Save Custom Theme"), initialText: "",
-                startsInNormalKeyboard: true,
-                onCommit: { name in
-                    themeSaveError = !ThemeGalleryStore.shared.save(name: name, settings: settings.appearance)
-                    showsThemeNameKeyboard = false
-                },
-                onCancel: { showsThemeNameKeyboard = false }
-            )
-            .presentationBackground(.clear)
-            .appStatusBarHidden()
+        .themeNamePrompt(isPresented: $asksThemeName) { name in
+            themeSaveError = !ThemeGalleryStore.shared.save(name: name, settings: settings.appearance)
+            asksThemeName = false
         }
         .controllerPrompt(
             settings.localized("Theme Not Saved"),
@@ -70,6 +75,10 @@ struct AppearanceMyThemesView: View {
             message: settings.localized(themeTransferMessage),
             actions: [.ok]
         )
+    }
+
+    private func rowID(_ theme: SavedAppearanceTheme) -> String {
+        "settings.appearance.theme.\(theme.id)"
     }
 
     private func shareCurrentTheme() {

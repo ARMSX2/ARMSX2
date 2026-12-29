@@ -9,9 +9,8 @@
 # Windows-on-arm64 builds natively on a Windows 11 arm64 runner (see
 # windows_build_qt.yml): a single arm64 deps stage, then the arm64 GUI.
 #
-# NOTE: The Android and iOS jobs build against the freshly-collapsed single core
-# and have not yet had a green run; they are the mechanism that will surface the
-# remaining reconciliation work. Keep them non-blocking until they first pass.
+# The Android and iOS jobs block as well. The Android job also runs the app's
+# unit tests.
 #
 # INVARIANT (do not weaken): the PC arm64 jobs (pc-macos-arm64 / pc-linux-arm64 /
 # pc-windows-arm64) are BLOCKING and must stay so. They are the guardrail that a
@@ -96,8 +95,6 @@ jobs:
   android:
     name: Android APK
     runs-on: ubuntu-24.04
-    # Non-blocking until the collapsed-core Android build first goes green.
-    continue-on-error: true
     defaults:
       run:
         working-directory: platforms/android
@@ -145,6 +142,11 @@ jobs:
           name: armsx2-android-arm64
           path: platforms/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: warn
+
+      # JVM tests of the app's Kotlin code: they need no device. They come after the upload, so a
+      # failed test does not take the APK away.
+      - name: Run the app's unit tests
+        run: ./gradlew :app:testGithubDebugUnitTest --stacktrace
 
   # ---- iOS .app ----------------------------------------------------------
   ios:

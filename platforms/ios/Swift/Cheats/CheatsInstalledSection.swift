@@ -23,6 +23,9 @@ struct CheatsInstalledSection: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
+                if hasNamedEntries, controllerInput?.isControllerNavigationEnabled == true {
+                    ControllerHintLine(parts: [.init(.square, settings.localized("Remove Entry"))])
+                }
                 ForEach(PatchDisplayGroup.allCases, id: \.self) { group in
                     let entries = store.installed.filter { $0.displayGroup == group }
                     if !entries.isEmpty {
@@ -37,7 +40,7 @@ struct CheatsInstalledSection: View {
                                 )
                                 .id(ControllerTarget.installed(entry.id))
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                    if !entry.isLegacy && !entry.name.isEmpty {
+                                    if entry.isNamed {
                                         Button(role: .destructive) {
                                             pendingEntryRemoval = entry
                                         } label: {
@@ -116,7 +119,7 @@ struct CheatsInstalledSection: View {
     }
 
     private var hasNamedEntries: Bool {
-        store.installed.contains { !$0.isLegacy && !$0.name.isEmpty }
+        store.installed.contains(where: \.isNamed)
     }
 
     private var patchEntryCount: Int {

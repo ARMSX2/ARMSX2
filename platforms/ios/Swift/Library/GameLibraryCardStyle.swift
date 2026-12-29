@@ -28,19 +28,29 @@ struct GameLibraryCardStyle: Equatable {
     let hideRegionFlag: Bool
     let hideRunningIndicator: Bool
     let singleLineGameNames: Bool
+    let isVeryLargeText: Bool
     let runningLabel: String
     let externalLabel: String
     let ownSettingsLabel: String
     let regionLabel: String
     let addToFavoritesLabel: String
     let removeFromFavoritesLabel: String
-    let cardFocusedColor: Color
+    let contextMenuLabel: String
     let favoriteGlowEnabled: Bool
     let glowPrimaryColor: Color
     let glowSecondaryColor: Color
 
     var gameNameLineLimit: Int {
-        singleLineGameNames ? 1 : 2
+        singleLineGameNames ? 1 : isVeryLargeText ? 3 : 2
+    }
+
+    /// A list row can grow, so very large text gets all the lines it needs there.
+    var rowNameLineLimit: Int? {
+        isVeryLargeText && !singleLineGameNames ? nil : gameNameLineLimit
+    }
+
+    var gameNameMinimumScale: CGFloat {
+        isVeryLargeText ? 0.5 : 1
     }
 }
 
@@ -53,6 +63,25 @@ struct GameOwnSettingsMark: View {
             Image(systemName: "slider.horizontal.3")
                 .accessibilityHidden(true)
         }
+    }
+}
+
+extension View {
+    /// What VoiceOver reads on a game, and its way to the menu that a touch opens by holding.
+    func gameCardAccessibility(
+        _ game: ISOEntry,
+        running: Bool,
+        style: GameLibraryCardStyle,
+        actions: GameLibraryControllerCoordinator
+    ) -> some View {
+        accessibilityLabel(game.displayName)
+            .accessibilityValue(
+                [running ? style.runningLabel : nil, game.hasOwnSettings ? style.ownSettingsLabel : nil]
+                    .compactMap { $0 }.joined(separator: ", ")
+            )
+            .accessibilityAction(named: style.contextMenuLabel) {
+                actions.handleGameContextMenuLongPress(for: game)
+            }
     }
 }
 

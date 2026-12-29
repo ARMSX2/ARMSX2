@@ -82,6 +82,7 @@ private final class RootAlertWindowAnchor: UIView {
 
 private enum RootControllerAlertKind: Equatable {
     case fileImport
+    case copying
     case bios
     case restartVM
     case jitInitial
@@ -105,7 +106,13 @@ struct RootView: View {
     @State private var settings = SettingsStore.shared
     @State private var frameRates = UIFrameRateSettings.shared
     @State private var fileImporter = FileImportHandler.shared
+#if !ARMSX2_PS2_MODE
     @State private var showBootSplash = !GameSession.shared.automaticGameStartupPending
+#else
+    @State private var ps2Mode = PS2Mode.shared
+    @State private var showBootSplash = !GameSession.shared.automaticGameStartupPending
+        && !PS2Mode.shared.isActive
+#endif
     @State private var showNoJITFinalConfirmation = false
     @State private var rootControllerAlertSelection = 0
     @State private var menuControllerInput = MenuControllerInputRouter()
@@ -130,6 +137,15 @@ struct RootView: View {
         return false
     }
 
+    /// PS2 Mode stands in place of the library.
+    private var libraryIsReplaced: Bool {
+#if !ARMSX2_PS2_MODE
+        false
+#else
+        ps2Mode.isActive
+#endif
+    }
+
     private var mainAudioInterfaceActive: Bool {
         menuPresentationActive || session.gameplayLaunchTransition != nil
     }
@@ -138,6 +154,7 @@ struct RootView: View {
         // Keep library layout, covers and dynamic background
         // rendering out of the intro's first-frame presentation transaction.
         menuScreenActive && !showBootSplash && !session.automaticGameStartupPending
+            && !libraryIsReplaced
     }
 
     var body: some View {
@@ -181,7 +198,7 @@ struct RootView: View {
                     selectedTab: $selectedMenuTab,
                     settingsNavigationPath: $settingsMenuNavigationPath
                 )
-                    .opacity(menuScreenActive && !ThemeGalleryStore.shared.isPreviewing ? 1 : 0)
+                    .opacity(menuScreenActive ? 1 : 0)
                     .animation(
                         .easeOut(duration: 0.34),
                         value: menuScreenActive
@@ -248,6 +265,23 @@ struct RootView: View {
                 .zIndex(100)
             }
 
+#if ARMSX2_PS2_MODE
+            if menuScreenActive, !session.automaticGameStartupPending,
+               let ps2Session = ps2Mode.session {
+                PS2ModeView(
+                    session: ps2Session,
+                    controllerInput: menuControllerInput,
+                    onExit: { ps2Mode.leave(showIntro: showBootSplashAgain) }
+                )
+                .zIndex(100)
+            }
+            Color.black
+                .ignoresSafeArea()
+                .opacity(ps2Mode.curtain)
+                .allowsHitTesting(ps2Mode.curtain > 0)
+                .zIndex(110)
+#endif
+
             if session.automaticGameStartupPending {
                 ZStack {
                     Color.black.ignoresSafeArea()
@@ -270,13 +304,16 @@ struct RootView: View {
         .background {
             NativeMenuTouchInputObserver(
                 observesTouchActions:
-                    !menuControllerInput.isControllerNavigationEnabled,
+                    !menuControllerInput.isControllerNavigationEnabled
+                        && !libraryIsReplaced,
                 blocksUnderlyingTouches:
                     menuControllerInput.isMenuActive
                         && menuControllerInput.isControllerNavigationEnabled
                         && menuControllerInput.pendingNavigationModeSwitchRequest == nil
-                        && frameRates.asksBeforeTouchNavigation,
+                        && frameRates.asksBeforeTouchNavigation
+                        && !libraryIsReplaced,
                 onTouch: {
+                    guard !libraryIsReplaced else { return }
                     menuControllerInput.noteTouchInput()
                 },
                 onTap: {
@@ -296,6 +333,8 @@ struct RootView: View {
                     menuControllerInput.playTouchHaptics(.contextMenu)
                 },
                 onEmptySpaceLongPress: { step in
+                    let library = GameLibraryModel.shared.arrangement
+                    guard !library.isEditing, library.newFolder == nil else { return }
                     menuControllerInput.requestThemePresetChangeFromTouch(
                         step: step
                     )
@@ -307,7 +346,8 @@ struct RootView: View {
         .statusBarHidden(
             showBootSplash
                 ? settings.appearance.hideIntroStatusBar
-                : (menuScreenActive && settings.appearance.hideMenuStatusBar)
+                : ((menuScreenActive || session.gameplayLaunchTransition != nil)
+                    && (settings.appearance.hideMenuStatusBar || libraryIsReplaced))
         )
     }
 
@@ -316,6 +356,7 @@ struct RootView: View {
         .modifier(RootLifecycleModifier(
             showBootSplash: showBootSplash,
             menuScreenActive: menuScreenActive,
+            libraryIsReplaced: libraryIsReplaced,
             mainAudioInterfaceActive: mainAudioInterfaceActive,
             menuControllerInput: menuControllerInput,
             backgroundHost: backgroundHost,
@@ -323,6 +364,9 @@ struct RootView: View {
             scheduleGameplayControllerHelpIfReady: scheduleGameplayControllerHelpIfReady,
             handleMenuScreenActiveChange: handleMenuScreenActiveChange
         ))
+        .onChange(of: libraryIsReplaced && menuScreenActive, initial: true) { _, active in
+            if active { appState.hideStatusBar = true }
+        }
         .onChange(of: activeControllerAlertKind, initial: true) { previous, kind in
             rootControllerAlertSelection = 0
             updateRootAlertNavigationCapture(isPresented: kind != nil)
@@ -332,6 +376,8 @@ struct RootView: View {
             switch kind {
             case .fileImport, .bios, .restartVM, .libraryExport:
                 MenuAudioPackManager.shared.playEvent(.uiToast)
+            case .copying:
+                break
             case .jitInitial, .jitFinal:
                 break
             case .navigationMode, .prompt:
@@ -396,12 +442,24 @@ struct RootView: View {
         }
     }
 
+#if ARMSX2_PS2_MODE
+    /// Leaving PS2 Mode plays the app's intro, as opening the app does.
+    @MainActor
+    private func showBootSplashAgain() {
+        showBootSplash = true
+        appState.hideStatusBar = settings.appearance.hideIntroStatusBar
+        menuControllerInput.setLaunchInputInterceptor { finishBootSplash() }
+    }
+#endif
+
     private var rootControllerAlert: AnyView? {
         guard let kind = activeControllerAlertKind,
               menuScreenActive || kind.showsOverGameplay else { return nil }
         return AnyView(
             ControllerNavigationAlert(
                 title: controllerAlertTitle(for: kind),
+                stacksActions: ControllerPrompt.shared.request?.stacked == true,
+                progress: kind == .copying ? fileImporter.copying : nil,
                 message: controllerAlertMessage(for: kind),
                 actions: controllerAlertActions(for: kind),
                 selectedIndex: rootControllerAlertSelection,
@@ -434,7 +492,10 @@ struct RootView: View {
             return showNoJITFinalConfirmation ? .jitFinal : .jitInitial
         }
         if session.pendingRestartGame != nil { return .restartVM }
-        if fileImporter.showImportAlert { return .fileImport }
+        if menuPresentationActive {
+            if fileImporter.showImportAlert { return .fileImport }
+            if fileImporter.copying != nil { return .copying }
+        }
         if session.bootDisclaimerMessage != nil { return .bios }
         if appState.pendingLibraryExport != nil { return .libraryExport }
         return nil
@@ -446,7 +507,7 @@ struct RootView: View {
             scheduleGameplayControllerHelpIfReady()
             return
         }
-        if !showBootSplash {
+        if !showBootSplash, !libraryIsReplaced {
             appState.hideStatusBar = settings.appearance.hideMenuStatusBar
         }
         gameplayHelpBanner.clear()
@@ -495,8 +556,9 @@ struct RootView: View {
     ) -> String {
         switch kind {
         case .fileImport: settings.localized("File Import")
+        case .copying: settings.localized("Copying…")
         case .bios: settings.localized(session.bootDisclaimerTitle)
-        case .restartVM: settings.localized("Restart game?")
+        case .restartVM: settings.localized("Close Running Game?")
         case .jitInitial, .jitFinal:
             "⚠️ \(settings.localized("JIT Access Not Detected"))"
         case .navigationMode(.controller):
@@ -516,12 +578,12 @@ struct RootView: View {
         switch kind {
         case .fileImport:
             settings.localized(fileImporter.lastImportMessage ?? "")
+        case .copying:
+            ""
         case .bios:
-            settings.localized(
-                session.bootDisclaimerMessage ?? "BIOS not yet imported."
-            )
+            session.bootDisclaimerMessage ?? ""
         case .restartVM:
-            "\(settings.localized("VM is currently running."))\n\(settings.localized("Shut down and start")) \(((session.pendingRestartGame ?? "") as NSString).lastPathComponent)?"
+            session.replaceRunningQuestion(startsWith: session.pendingRestartGame)
         case .jitInitial:
             settings.localized(
                 "JIT access is not available. Match the StikDebug script to the JIT Script setting in Emulator settings."
@@ -563,14 +625,21 @@ struct RootView: View {
                     isDestructive: $0.element.isDestructive
                 )
             }
+        case .bios where session.bootDisclaimerOffersBIOS:
+            [
+                .init(id: "cancel", title: settings.localized("Cancel")),
+                .init(id: "import", title: settings.localized("Import BIOS")),
+            ]
         case .fileImport, .bios:
             [.init(id: "ok", title: settings.localized("OK"))]
+        case .copying:
+            [.init(id: "cancel", title: settings.localized("Cancel"))]
         case .restartVM:
             [
                 .init(id: "cancel", title: settings.localized("Cancel")),
                 .init(
                     id: "restart",
-                    title: settings.localized("Restart"),
+                    title: settings.localized("Close and Start"),
                     isDestructive: true
                 ),
             ]
@@ -655,6 +724,14 @@ struct RootView: View {
         switch kind {
         case .fileImport, .bios:
             closeControllerAlert(kind, feedback: .activate)
+            // Only the BIOS offer has a second button.
+            if index == 1 {
+                selectedMenuTab = 1
+                restoreControllerFocusAfterModeHandoff()
+            }
+        case .copying:
+            fileImporter.copying?.cancel()
+            menuControllerInput.playFeedback(.back)
         case .restartVM:
             if index == 0 {
                 session.pendingRestartGame = nil
@@ -700,7 +777,7 @@ struct RootView: View {
             }
         case .libraryExport:
             if index == 1, let callback = appState.pendingLibraryExport {
-                ARMSX2DeepLinkHandler.performLibraryExport(callback: callback)
+                Task { await ARMSX2DeepLinkHandler.performLibraryExport(callback: callback) }
             }
             appState.pendingLibraryExport = nil
             menuControllerInput.playFeedback(index == 1 ? .activate : .back)
@@ -724,7 +801,7 @@ struct RootView: View {
                 menuControllerInput.requestLibraryEntry(preferLast: true)
             } else {
                 _ = menuControllerInput.requestNavigationSessionEntry(
-                    preferLast: true,
+                    preferLast: false,
                     matchingScopePrefix: selectedMenuTab == 1
                         ? "menu.bios"
                         : "settings."
@@ -738,6 +815,9 @@ struct RootView: View {
         switch kind {
         case .fileImport, .bios, .restartVM, .libraryExport:
             closeControllerAlert(kind, feedback: .back)
+        // Only its button stops a copy, not a tap beside the panel.
+        case .copying:
+            menuControllerInput.playFeedback(.boundary)
         case .jitInitial, .jitFinal:
             showNoJITFinalConfirmation = false
             session.cancelPendingJITGameBoot()
@@ -759,6 +839,8 @@ struct RootView: View {
         switch kind {
         case .fileImport:
             fileImporter.showImportAlert = false
+        case .copying:
+            break
         case .bios:
             session.bootDisclaimerMessage = nil
         case .restartVM:

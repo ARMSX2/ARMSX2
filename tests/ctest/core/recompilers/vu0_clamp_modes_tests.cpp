@@ -198,8 +198,8 @@ TEST(Vu0ClampModes, SignOverflowOffLargeNegativeResultClampsViaBaseOverflow)
 //  (AX-02): the sign-preserving operand clamp selects the 2-row bounds
 //  table (row 0 clamps only lane 0, sentinel no-ops in lanes 1-3, mirroring
 //  x86 sse4_min/maxvals). MULx carries the cFs operand clamp, so a -NaN in
-//  Fs.x must be sign-clamped to -MAX_FLOAT before the multiply — exactly
-//  what the interp's vuDouble does on read, so both engines agree. The
+//  Fs.x must be sign-clamped to -MAX_FLOAT before the multiply. The interp
+//  reads it at its full value, so only the JIT's answer is pinned. The
 //  sibling NaNs in Fs.y/z/w ride in the clamped copy's lanes 1-3 and die at
 //  the masked writeback either way; the test pins the emit path (offsets,
 //  lane-0 bound) rather than discriminating the row select.

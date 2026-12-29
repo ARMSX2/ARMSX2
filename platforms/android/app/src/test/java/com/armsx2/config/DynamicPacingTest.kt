@@ -30,22 +30,18 @@ class DynamicPacingTest {
 
     // The JVM has no native game database. Supply just the two answers the app caches from JNI.
     private fun withDatabase(test: (GameDbOverrides.Entry) -> Unit) {
-        val db = GameDbOverrides
-        val keys = db.javaClass.getDeclaredField("claimingKeyCache").apply { isAccessible = true }
-        val previous = keys.get(db)
-        @Suppress("UNCHECKED_CAST")
-        val entries = db.javaClass.getDeclaredField("entryCache").apply { isAccessible = true }
-            .get(db) as MutableMap<String, List<GameDbOverrides.Entry>>
+        val previous = GameDbOverrides.claimingKeyCache
+        val entries = GameDbOverrides.entryCache
         val entry = GameDbOverrides.Entry(field, 1, true, false, listOf(key))
         try {
-            keys.set(db, setOf(key))
+            GameDbOverrides.claimingKeyCache = setOf(key)
             entries[game] = listOf(entry)
             entries[other] = emptyList()
             test(entry)
         } finally {
             entries.remove(game)
             entries.remove(other)
-            keys.set(db, previous)
+            GameDbOverrides.claimingKeyCache = previous
         }
     }
 

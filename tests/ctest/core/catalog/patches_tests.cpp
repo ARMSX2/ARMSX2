@@ -11,6 +11,8 @@
 
 #include "FakeFetcher.h"
 
+#include "../storage_out.h"
+
 #include "Catalog/PatchRepo.h"
 #include "Catalog/PnachText.h"
 
@@ -125,7 +127,8 @@ namespace
 			m_old_game_settings = EmuFolders::GameSettings;
 			EmuFolders::Patches = m_dir.File("patches");
 			EmuFolders::Cheats = m_dir.File("cheats");
-			EmuFolders::GameSettings = m_dir.File("gamesettings");
+			EmuFolders::GameSettings = m_dir.File("gamesettings"); // made at the start of the emulator
+			ASSERT_TRUE(FileSystem::CreateDirectoryPath(EmuFolders::GameSettings.c_str(), true));
 			m_clock = std::time(nullptr);
 		}
 
@@ -227,6 +230,16 @@ namespace
 		std::string m_old_patches, m_old_cheats, m_old_game_settings;
 	};
 } // namespace
+
+TEST(PatchAspectRatio, AcceptsTheRatiosTheAppOffers)
+{
+	EXPECT_FLOAT_EQ(Patch::ParseAspectRatio("16:9").value_or(0.f), 16.f / 9.f);
+	EXPECT_FLOAT_EQ(Patch::ParseAspectRatio("19.5:9").value_or(0.f), 19.5f / 9.f);
+	EXPECT_FLOAT_EQ(Patch::ParseAspectRatio(" 20 : 9 ").value_or(0.f), 20.f / 9.f);
+	EXPECT_FALSE(Patch::ParseAspectRatio("Stretch").has_value());
+	EXPECT_FALSE(Patch::ParseAspectRatio("16:0").has_value());
+	EXPECT_FALSE(Patch::ParseAspectRatio("16:").has_value());
+}
 
 TEST(PatchRepoMatching, CheatFilesMatchByCrcInTheFileNameOnly)
 {
@@ -1053,10 +1066,10 @@ TEST_F(PatchRepoTest, InstallRefusesAnUnknownCrcAndWritesNothing)
 	EXPECT_FALSE(result.error.empty());
 	EXPECT_TRUE(result.files_written.empty());
 
-	// Not even the folders: no "<serial>_00000000.pnach" and no settings file.
+	// No "<serial>_00000000.pnach", not even its folder, and no settings file.
 	EXPECT_FALSE(std::filesystem::exists(EmuFolders::Patches));
 	EXPECT_FALSE(std::filesystem::exists(EmuFolders::Cheats));
-	EXPECT_FALSE(std::filesystem::exists(EmuFolders::GameSettings));
+	EXPECT_TRUE(std::filesystem::is_empty(EmuFolders::GameSettings));
 }
 
 TEST_F(PatchRepoTest, InstallChecksTheSerialAndThatSomethingWasChosen)
@@ -1076,7 +1089,7 @@ TEST_F(PatchRepoTest, InstallChecksTheSerialAndThatSomethingWasChosen)
 	EXPECT_EQ(repo->Install(InstallRequest({nameless, bodiless})).status, PatchInstallStatus::NothingSelected);
 
 	EXPECT_FALSE(std::filesystem::exists(EmuFolders::Patches));
-	EXPECT_FALSE(std::filesystem::exists(EmuFolders::GameSettings));
+	EXPECT_TRUE(std::filesystem::is_empty(EmuFolders::GameSettings));
 }
 
 TEST_F(PatchRepoTest, InstallKeepsTheRestOfTheGameSettingsAndUndoesADisable)
@@ -1105,6 +1118,29 @@ TEST_F(PatchRepoTest, InstallKeepsTheRestOfTheGameSettingsAndUndoesADisable)
 	EXPECT_EQ(ini.GetStringList("Patches", "Enable"), (std::vector<std::string>{"Other Patch", "Widescreen 16:9"}));
 	EXPECT_EQ(ini.GetStringList("Patches", "Disable"), (std::vector<std::string>{"No-Interlacing"}));
 	EXPECT_EQ(ini.GetStringList("Cheats", "Enable"), (std::vector<std::string>{"Other Cheat", "New Cheat"}));
+}
+
+TEST_F(PatchRepoTest, NothingIsInstalledWhileTheCardIsOut)
+{
+	const std::string card = m_dir.File("card");
+	EmuFolders::GameSettings = Path::Combine(card, "gamesettings");
+	EmuFolders::Patches = Path::Combine(card, "patches");
+	ASSERT_TRUE(FileSystem::CreateDirectoryPath(EmuFolders::GameSettings.c_str(), true));
+	const auto repo = MakeRepo();
+	const auto install = [&](const char* name) { return repo->Install(InstallRequest({MakeEntry(PatchKind::Patch, name)})); };
+	ASSERT_EQ(install("A").status, PatchInstallStatus::Ok);
+	for (const StorageOut how : TakenOut::Ways())
+	{
+		SCOPED_TRACE(StorageOutName(how));
+		TakenOut out(card, how);
+		const PatchInstallResult result = install("B");
+		EXPECT_EQ(result.status, PatchInstallStatus::WriteFailed);
+		EXPECT_FALSE(result.error.empty());
+		EXPECT_FALSE(out.SomethingWasMade());
+	}
+	EXPECT_EQ(install("C").status, PatchInstallStatus::Ok);
+	EXPECT_EQ(IniList(SettingsPath(), "Patches", "Enable"), (std::vector<std::string>{"A", "C"}));
+	EXPECT_EQ(SectionNames(ReadFile(PatchesPnachPath())), (std::vector<std::string>{"A", "C"}));
 }
 
 TEST_F(PatchRepoTest, InstallUsesTheOlderCrcNamedSettingsFileWhenThatIsTheOnlyOne)

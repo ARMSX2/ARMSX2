@@ -39,20 +39,17 @@ struct LibraryPerGameSettingsOverlay: View {
 struct GameLibraryForegroundPanel<Content: View>: View {
     let maximumWidth: CGFloat
     let maximumHeight: CGFloat
-    let isContentVisible: Bool
     let onDismiss: () -> Void
     private let content: Content
 
     init(
         maximumWidth: CGFloat,
         maximumHeight: CGFloat,
-        isContentVisible: Bool = true,
         onDismiss: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) {
         self.maximumWidth = maximumWidth
         self.maximumHeight = maximumHeight
-        self.isContentVisible = isContentVisible
         self.onDismiss = onDismiss
         self.content = content()
     }
@@ -69,6 +66,7 @@ struct GameLibraryForegroundPanel<Content: View>: View {
                     .onTapGesture(perform: onDismiss)
 
                 content
+                    .contextMenuPanelTextAppearance(text: .white)
                     .frame(width: width, height: height)
                     .clipShape(
                         RoundedRectangle(cornerRadius: 26, style: .continuous)
@@ -81,14 +79,6 @@ struct GameLibraryForegroundPanel<Content: View>: View {
                         .stroke(Color.primary.opacity(0.12), lineWidth: 0.7)
                     }
                     .shadow(color: .black.opacity(0.24), radius: 22, y: 10)
-                    // Keep the controls mounted while previewing. An invisible
-                    // Slider can finish the same touch drag, and the controller
-                    // graph retains its focused row.
-                    .opacity(isContentVisible ? 1 : 0)
-                    .animation(
-                        .easeOut(duration: isContentVisible ? 0.18 : 0.12),
-                        value: isContentVisible
-                    )
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -103,6 +93,7 @@ struct GameInfoPanel: View {
     let game: ISOEntry
     @State private var achievements: [ARMSX2RAStateKey: Any]?
     @State private var achievementsLoaded = false
+    @State private var linkCopied = false
     private let achievementsEnabled =
         (ARMSX2Bridge.retroAchievementsState()[.enabled] as? NSNumber)?.boolValue ?? false
 
@@ -120,7 +111,7 @@ struct GameInfoPanel: View {
                         )
 
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(game.displayName)
+                            Text(game.displayName.keepingDashes)
                                 .font(.headline)
                             Text(game.name)
                                 .font(.caption)
@@ -163,6 +154,16 @@ struct GameInfoPanel: View {
                     }
                 }
 
+                Section {
+                    Button {
+                        UIPasteboard.general.string = ARMSX2DeepLinkHandler.launchURL(forISO: game.name)
+                        linkCopied = true
+                    } label: {
+                        Label(settings.localized(linkCopied ? "Launch Link Copied" : "Copy Launch Link"),
+                              systemImage: linkCopied ? "checkmark" : "doc.on.doc")
+                    }
+                }
+
                 Section(settings.localized("File")) {
                     Text(game.fileURL?.path ?? settings.localized("File path unavailable"))
                         .font(.caption)
@@ -181,6 +182,7 @@ struct GameInfoPanel: View {
                 }
             }
         }
+        .clipShape(.rect(cornerRadius: 26, style: .continuous))
         .glassSurface(clear: false, cornerRadius: 26)
         .task {
             guard achievementsEnabled, let path = game.fileURL?.path else { return }
@@ -221,13 +223,13 @@ struct DiscLinkPicker: View {
     @State private var settings = SettingsStore.shared
 
     let discs: [ISOEntry]
-    let hasLinkedDisc: Bool
+    let linkedPath: String?
     let onSelect: (ISOEntry?) -> Void
 
     var body: some View {
         NavigationStack {
             List {
-                if hasLinkedDisc {
+                if linkedPath != nil {
                     Button(settings.localized("Remove Disc Link"), role: .destructive) {
                         onSelect(nil)
                         dismiss()
@@ -242,9 +244,24 @@ struct DiscLinkPicker: View {
                             onSelect(disc)
                             dismiss()
                         } label: {
-                            Text(disc.name).lineLimit(1)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(disc.displayName)
+                                    if disc.displayName != disc.name {
+                                        Text(disc.name)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer(minLength: 8)
+                                if isLinked(disc) {
+                                    Image(systemName: "checkmark").foregroundStyle(.tint)
+                                }
+                            }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(isLinked(disc) ? .isSelected : [])
                     }
                 }
             }
@@ -257,6 +274,15 @@ struct DiscLinkPicker: View {
                 }
             }
         }
+        .clipShape(.rect(cornerRadius: 26, style: .continuous))
         .glassSurface(clear: false, cornerRadius: 26)
+    }
+
+    /// Linking a playlist stores its first disc.
+    private func isLinked(_ disc: ISOEntry) -> Bool {
+        guard let linkedPath else { return false }
+        let linked = URL(fileURLWithPath: linkedPath).standardizedFileURL
+        return disc.fileURL?.standardizedFileURL == linked
+            || disc.discs.count > 1 && (disc.discs[0] as NSString).lastPathComponent == linked.lastPathComponent
     }
 }

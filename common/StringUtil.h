@@ -37,7 +37,7 @@ namespace StringUtil
 	std::string StdStringFromFormatV(const char* format, std::va_list ap);
 
 	/// Checks if a wildcard matches a search string.
-	bool WildcardMatch(const char* subject, const char* mask, bool case_sensitive = true);
+	bool WildcardMatch(const char* subject, const char* mask, bool case_sensitive = false);
 
 	/// Safe version of strlcpy.
 	std::size_t Strlcpy(char* dst, const char* src, std::size_t size);
@@ -176,19 +176,15 @@ namespace StringUtil
 	template <>
 	inline std::optional<bool> FromChars(const std::string_view str, int base)
 	{
-		if (Strncasecmp("true", str.data(), str.length()) == 0 || Strncasecmp("yes", str.data(), str.length()) == 0 ||
-			Strncasecmp("on", str.data(), str.length()) == 0 || Strncasecmp("1", str.data(), str.length()) == 0 ||
-			Strncasecmp("enabled", str.data(), str.length()) == 0 || Strncasecmp("1", str.data(), str.length()) == 0)
-		{
-			return true;
-		}
+		const auto is = [str](const std::string_view word) {
+			return (str.length() == word.length() && Strncasecmp(str.data(), word.data(), word.length()) == 0);
+		};
 
-		if (Strncasecmp("false", str.data(), str.length()) == 0 || Strncasecmp("no", str.data(), str.length()) == 0 ||
-			Strncasecmp("off", str.data(), str.length()) == 0 || Strncasecmp("0", str.data(), str.length()) == 0 ||
-			Strncasecmp("disabled", str.data(), str.length()) == 0 || Strncasecmp("0", str.data(), str.length()) == 0)
-		{
+		if (is("true") || is("yes") || is("on") || is("1") || is("enabled"))
+			return true;
+
+		if (is("false") || is("no") || is("off") || is("0") || is("disabled"))
 			return false;
-		}
 
 		return std::nullopt;
 	}
@@ -206,7 +202,7 @@ namespace StringUtil
 	/// StartsWith/EndsWith variants which aren't case sensitive.
 	static inline bool StartsWithNoCase(const std::string_view str, const std::string_view prefix)
 	{
-		return (!str.empty() && Strncasecmp(str.data(), prefix.data(), prefix.length()) == 0);
+		return (str.length() >= prefix.length() && Strncasecmp(str.data(), prefix.data(), prefix.length()) == 0);
 	}
 	static inline bool EndsWithNoCase(const std::string_view str, const std::string_view suffix)
 	{

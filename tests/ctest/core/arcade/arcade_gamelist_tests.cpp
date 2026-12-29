@@ -8,18 +8,23 @@
 #include <gtest/gtest.h>
 
 #include "Arcade/AcGameFile.h"
+#include "AutoTune/AutoTuneApplier.h"
 #include "CDVD/CDVDcommon.h"
 #include "Config.h"
+#include "Elfheader.h"
 #include "GameDatabase.h"
 #include "GameList.h"
 #include "Host.h"
+#include "IopBios.h"
 #include "VMManager.h"
 
+#include "common/ARCADE.h"
 #include "common/FileSystem.h"
 #include "common/MemorySettingsInterface.h"
 #include "common/Path.h"
 
 #include <algorithm>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -89,6 +94,38 @@ TEST(ArcadeGameList, AnAcgameIsAnArcadeEntryWithTheGameIDForSerialAndNoCRC)
 	// The .acgame's own name for the game.
 	EXPECT_EQ(entry.title, "Tekken 4");
 	EXPECT_EQ(entry.compatibility_rating, GameList::CompatibilityRating::Unknown);
+}
+
+// The board starts a program, whose checksum the VM knows. The files of the game are not named after it: a game's
+// settings are looked for under the CRC it has in the list.
+TEST(ArcadeGameList, TheFilesOfARunningGameHaveTheCRCOfItsEntry)
+{
+	// Without a VM nothing clears the checksum again, so a repeated run finds it set.
+	if (VMManager::GetCurrentCRC() == 0)
+	{
+		ELF_HEADER header = {};
+		std::memcpy(header.e_ident, "\177ELF", 4);
+		header.e_type = 2;
+		header.e_machine = 8;
+		const std::string program = Path::Combine(testing::TempDir(), "arcade_boot_program.elf");
+		// A file of nothing but the header is not taken for a program.
+		WriteFile(program, std::string(reinterpret_cast<const char*>(&header), sizeof(header)) + std::string(12, '\0'));
+
+		const bool host_fs = EmuConfig.HostFs;
+		EmuConfig.HostFs = true;
+		Hle_SetHostRoot(program.c_str());
+		VMManager::Internal::ELFLoadingOnCPUThread("host:arcade_boot_program.elf");
+		Hle_ClearHostRoot();
+		EmuConfig.HostFs = host_fs;
+		FileSystem::DeleteFilePath(program.c_str());
+	}
+	const u32 program_crc = VMManager::GetCurrentCRC();
+	ASSERT_NE(program_crc, 0u);
+
+	Arcade::s_session = true;
+	EXPECT_EQ(AutoTune::RunningGameFileCRC(), 0u);
+	Arcade::s_session = false;
+	EXPECT_EQ(AutoTune::RunningGameFileCRC(), program_crc) << "a program without a disc has no other checksum";
 }
 
 TEST(ArcadeGameList, WithoutANameTheGameDatabaseNamesIt)

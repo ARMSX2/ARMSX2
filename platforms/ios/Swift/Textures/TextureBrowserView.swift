@@ -23,7 +23,7 @@ struct TextureBrowserView: View {
     @State private var settings = SettingsStore.shared
     @State private var sort = TextureSort.game
     @State private var filter: TextureFilter
-    @State private var query = ""
+    @State private var query: String
     @State private var creator: String?
     @State private var shuffles = false
     @State private var seed: UInt64 = 0
@@ -31,10 +31,11 @@ struct TextureBrowserView: View {
     @State private var openPack: TextureCatalogPack?
     @State private var showsSearchKeyboard = false
 
-    init(model: TextureCatalogModel, controllerInput: MenuControllerInputRouter?) {
+    init(model: TextureCatalogModel, controllerInput: MenuControllerInputRouter?, search: String? = nil) {
         self.model = model
         self.controllerInput = controllerInput
-        _filter = State(initialValue: model.context == nil ? .all : .mine)
+        _filter = State(initialValue: model.context == nil || search != nil ? .all : .mine)
+        _query = State(initialValue: search ?? "")
     }
 
     private var usesController: Bool { controllerInput?.isControllerNavigationEnabled == true }
@@ -46,8 +47,13 @@ struct TextureBrowserView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     header(shown.group)
-                    if shown.items.isEmpty {
-                        Text(settings.localized("No packs match."))
+                    if model.packs == nil && !model.failed {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 40)
+                    } else if shown.items.isEmpty {
+                        Text(settings.localized(model.failed
+                            ? "Could not reach the texture catalogue. Check your connection and try again." : "No packs match."))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
                             .padding(.top, 40)
@@ -91,6 +97,12 @@ struct TextureBrowserView: View {
             preferredInitialFocusLabel: shown.items.first?.id ?? "texture-browser.filter",
             declaredTargetOrder: headerTargets(inCreator: shown.group != nil, toolbar: true) + shown.items.map(\.id)
         )
+        .task {
+            guard model.packs == nil else { return }
+            await model.refreshInstalled()
+            await model.load()
+            if let title = model.title, query == model.context, items.items.isEmpty { query = title }
+        }
         // Closing mid-install would hide the only place that shows the install and can cancel it.
         .interactiveDismissDisabled(model.active != nil)
         .modifier(PageSizedOnPad())
@@ -118,6 +130,7 @@ struct TextureBrowserView: View {
             listChanged()
         }
         .onChange(of: shuffles) { if shuffles { seed = .random(in: 0...UInt64.max) } }
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -174,6 +187,13 @@ struct TextureBrowserView: View {
         Text(counts)
             .font(.caption)
             .foregroundStyle(.secondary)
+        if !model.hidden.isEmpty {
+            Button(settings.localized("Show Hidden Packs")) { model.showHidden() }
+                .font(.caption)
+                .controllerAccessibilityActionTarget(id: "texture-browser.hidden", label: settings.localized("Show Hidden Packs")) {
+                    model.showHidden()
+                }
+        }
         if let group {
             creatorHeader(group)
         }
@@ -199,7 +219,7 @@ struct TextureBrowserView: View {
             Button {
                 creator = nil
             } label: {
-                Label(settings.localized("All Creators"), systemImage: "chevron.left")
+                Label(settings.localized("All Creators"), systemImage: "chevron.backward")
             }
             .controllerAccessibilityActionTarget(id: "texture-browser.creators", label: settings.localized("All Creators")) {
                 creator = nil
@@ -306,6 +326,10 @@ struct TextureBrowserView: View {
         if let socials = pack.lead?.socials {
             Button { openURL(socials) } label: { Label(settings.localized("Socials ↗"), systemImage: "person.2") }
         }
+        Button { openURL(ReportSheet.contact) } label: {
+            Label(settings.localized("Report This Pack"), systemImage: "exclamationmark.bubble")
+        }
+        Button { model.hide(pack) } label: { Label(settings.localized("Hide This Pack"), systemImage: "eye.slash") }
     }
 
     private func creatorCell(_ group: TextureCreatorGroup, width: CGFloat) -> some View {
@@ -369,7 +393,8 @@ struct TextureBrowserView: View {
     /// What the grid shows, and the creator it is narrowed to, if any.
     private var items: (items: [Item], group: TextureCreatorGroup?) {
         let filtered = (model.packs ?? []).filter { pack in
-            guard TextureCatalog.matches(pack, query: query) else { return false }
+            guard TextureCatalog.matches(pack, query: query),
+                  filter == .installed || !model.hidden.contains(pack.id) else { return false }
             switch filter {
             case .all: return true
             case .mine: return model.isMine(pack)
@@ -395,7 +420,8 @@ struct TextureBrowserView: View {
     private func headerTargets(inCreator: Bool, toolbar: Bool) -> [String] {
         (toolbar ? ["texture-browser.done", "texture-browser.sort"] : [])
             + (usesController ? ["texture-browser.search"] : []) + ["texture-browser.filter"]
-            + (filter == .all ? ["texture-browser.shuffle"] : []) + (inCreator ? ["texture-browser.creators"] : [])
+            + (filter == .all ? ["texture-browser.shuffle"] : []) + (model.hidden.isEmpty ? [] : ["texture-browser.hidden"])
+            + (inCreator ? ["texture-browser.creators"] : [])
     }
 
     /// Down and Up move by a whole row; Up from the top row goes back to the controls above the grid.

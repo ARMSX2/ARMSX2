@@ -20,7 +20,8 @@ import java.net.URL
  * Every call blocks: use them off the main thread.
  */
 internal object RemotePlayLobby {
-    private const val BASE = "https://remote-play.armsx2mail.workers.dev/v1/armsx2/lobbies"
+    private const val HOST = "remote-play.armsx2mail.workers.dev"
+    private const val BASE = "https://$HOST/v1/armsx2/lobbies"
 
     // As the service draws them: no 0/O, 1/I/L, since a code is read aloud and typed on a pad.
     private const val ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -50,6 +51,9 @@ internal object RemotePlayLobby {
 
     /** "K7M2QX" -> "K7M-2QX", easier to read out. */
     fun display(code: String): String = code.substring(0, 3) + "-" + code.substring(3)
+
+    /** The page a friend on a computer plays from, with the code already in it. */
+    fun page(code: String): String = "https://$HOST/${display(code)}"
 
     /** The host opens a lobby with its offer; null when the service cannot be reached. */
     fun open(offer: String): Lobby? {

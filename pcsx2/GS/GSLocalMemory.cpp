@@ -7,29 +7,8 @@
 #include "GS/GSPng.h"
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 #include <unordered_set>
-
-template <typename Fn>
-static void foreachBlock(const GSOffset& off, GSLocalMemory* mem, const GSVector4i& r, u8* dst, int dstpitch, int bpp, Fn&& fn)
-{
-	pxAssert(off.isBlockAligned(r));
-	GSOffset::BNHelper bn = off.bnMulti(r.left, r.top);
-	int right = r.right >> off.blockShiftX();
-	int bottom = r.bottom >> off.blockShiftY();
-
-	int offset = dstpitch << off.blockShiftY();
-	int xAdd = (1 << off.blockShiftX()) * (bpp / 8);
-
-	for (; bn.blkY() < bottom; bn.nextBlockY(), dst += offset)
-	{
-		for (int x = 0; bn.blkX() < right; bn.nextBlockX(), x += xAdd)
-		{
-			const u8* src = mem->BlockPtr(bn.value());
-			u8* read_dst = dst + x;
-			fn(read_dst, src);
-		}
-	}
-}
 
 //
 
@@ -65,6 +44,13 @@ GSLocalMemory::GSLocalMemory()
 
 	memset(m_vm8, 0, m_vmsize);
 
+	// Every GS memory shares the format table, and a second one can be made while other threads read it.
+	static std::once_flag s_format_table_once;
+	std::call_once(s_format_table_once, [this] { BuildFormatTable(); });
+}
+
+void GSLocalMemory::BuildFormatTable()
+{
 	MULTI_ISA_SELECT(GSLocalMemoryPopulateFunctions)(*this);
 
 	for (psm_t& psm : m_psm)
@@ -75,11 +61,8 @@ GSLocalMemory::GSLocalMemory()
 		psm.wp = &GSLocalMemory::WritePixel32;
 		psm.wpa = &GSLocalMemory::WritePixel32;
 		psm.rt = &GSLocalMemory::ReadTexel32;
-		psm.rta = &GSLocalMemory::ReadTexel32;
-		psm.wfa = &GSLocalMemory::WritePixel32;
 		psm.bpp = psm.trbpp = 32;
 		psm.pal = 0;
-		psm.cs = GSVector2i(8, 2);
 		psm.bs = GSVector2i(8, 8);
 		psm.pgs = GSVector2i(64, 32);
 		psm.msk = 0xff;
@@ -164,25 +147,6 @@ GSLocalMemory::GSLocalMemory()
 	m_psm[PSMZ16].rt = &GSLocalMemory::ReadTexel16Z;
 	m_psm[PSMZ16S].rt = &GSLocalMemory::ReadTexel16SZ;
 
-	m_psm[PSMCT24].rta = &GSLocalMemory::ReadTexel24;
-	m_psm[PSMCT16].rta = &GSLocalMemory::ReadTexel16;
-	m_psm[PSMCT16S].rta = &GSLocalMemory::ReadTexel16;
-	m_psm[PSMT8].rta = &GSLocalMemory::ReadTexel8;
-	m_psm[PSMT4].rta = &GSLocalMemory::ReadTexel4;
-	m_psm[PSMT8H].rta = &GSLocalMemory::ReadTexel8H;
-	m_psm[PSMT4HL].rta = &GSLocalMemory::ReadTexel4HL;
-	m_psm[PSMT4HH].rta = &GSLocalMemory::ReadTexel4HH;
-	m_psm[PSMZ24].rta = &GSLocalMemory::ReadTexel24;
-	m_psm[PSMZ16].rta = &GSLocalMemory::ReadTexel16;
-	m_psm[PSMZ16S].rta = &GSLocalMemory::ReadTexel16;
-
-	m_psm[PSMCT24].wfa = &GSLocalMemory::WritePixel24;
-	m_psm[PSMCT16].wfa = &GSLocalMemory::WriteFrame16;
-	m_psm[PSMCT16S].wfa = &GSLocalMemory::WriteFrame16;
-	m_psm[PSMZ24].wfa = &GSLocalMemory::WritePixel24;
-	m_psm[PSMZ16].wfa = &GSLocalMemory::WriteFrame16;
-	m_psm[PSMZ16S].wfa = &GSLocalMemory::WriteFrame16;
-
 	m_psm[PSGPU24].bpp = 16;
 	m_psm[PSMCT16].bpp = m_psm[PSMCT16S].bpp = 16;
 	m_psm[PSMT8].bpp = 8;
@@ -206,12 +170,6 @@ GSLocalMemory::GSLocalMemory()
 	m_psm[PSMCT24].fmt = m_psm[PSMZ24].fmt = PSM_FMT_24;
 	m_psm[PSMCT16].fmt = m_psm[PSMZ16].fmt = PSM_FMT_16;
 	m_psm[PSMCT16S].fmt = m_psm[PSMZ16S].fmt = PSM_FMT_16;
-
-	m_psm[PSGPU24].cs = GSVector2i(16, 2);
-	m_psm[PSMCT16].cs = m_psm[PSMCT16S].bs = GSVector2i(16, 2);
-	m_psm[PSMT8].cs = GSVector2i(16, 4);
-	m_psm[PSMT4].cs = GSVector2i(32, 4);
-	m_psm[PSMZ16].cs = m_psm[PSMZ16S].bs = GSVector2i(16, 2);
 
 	m_psm[PSGPU24].bs = GSVector2i(16, 8);
 	m_psm[PSMCT16].bs = m_psm[PSMCT16S].bs = GSVector2i(16, 8);
@@ -253,8 +211,6 @@ GSLocalMemory::~GSLocalMemory()
 	if (m_vm8)
 		GSFreeWrappedMemory(m_vm8, m_vmsize, 4);
 
-	for (auto& i : m_pomap)
-		_aligned_free(i.second);
 	for (auto& i : m_po4map)
 		_aligned_free(i.second);
 
@@ -262,59 +218,6 @@ GSLocalMemory::~GSLocalMemory()
 	{
 		delete[] i.second;
 	}
-}
-
-GSPixelOffset* GSLocalMemory::GetPixelOffset(const GIFRegFRAME& FRAME, const GIFRegZBUF& ZBUF)
-{
-	u32 fbp = FRAME.Block();
-	u32 zbp = ZBUF.Block();
-	u32 fpsm = FRAME.PSM;
-	u32 zpsm = ZBUF.PSM;
-	u32 bw = FRAME.FBW;
-
-	pxAssert(m_psm[fpsm].trbpp > 8 || m_psm[zpsm].trbpp > 8);
-
-	// "(psm & 0x0f) ^ ((psm & 0xf0) >> 2)" creates 4 bit unique identifiers for render target formats (only)
-
-	u32 fpsm_hash = (fpsm & 0x0f) ^ ((fpsm & 0x30) >> 2);
-	u32 zpsm_hash = (zpsm & 0x0f) ^ ((zpsm & 0x30) >> 2);
-
-	u32 hash = (FRAME.FBP << 0) | (ZBUF.ZBP << 9) | (bw << 18) | (fpsm_hash << 24) | (zpsm_hash << 28);
-
-	auto it = m_pomap.find(hash);
-
-	if (it != m_pomap.end())
-	{
-		return it->second;
-	}
-
-	GSPixelOffset* off = (GSPixelOffset*)_aligned_malloc(sizeof(GSPixelOffset), VECTOR_ALIGNMENT);
-
-	off->hash = hash;
-	off->fbp = fbp;
-	off->zbp = zbp;
-	off->fpsm = fpsm;
-	off->zpsm = zpsm;
-	off->bw = bw;
-
-	int fs = m_psm[fpsm].bpp >> 5;
-	int zs = m_psm[zpsm].bpp >> 5;
-
-	for (int i = 0; i < 2048; i++)
-	{
-		off->row[i].x = (int)m_psm[fpsm].info.pa(0, i, fbp, bw) << fs;
-		off->row[i].y = (int)m_psm[zpsm].info.pa(0, i, zbp, bw) << zs;
-	}
-
-	for (int i = 0; i < 2048; i++)
-	{
-		off->col[i].x = (m_psm[fpsm].info.pa(i, 0, 0, 32) - m_psm[fpsm].info.pa(0, 0, 0, 32)) << fs;
-		off->col[i].y = (m_psm[zpsm].info.pa(i, 0, 0, 32) - m_psm[zpsm].info.pa(0, 0, 0, 32)) << zs;
-	}
-
-	m_pomap[hash] = off;
-
-	return off;
 }
 
 GSPixelOffset4* GSLocalMemory::GetPixelOffset4(const GIFRegFRAME& FRAME, const GIFRegZBUF& ZBUF)
@@ -645,6 +548,8 @@ void GSLocalMemory::Move(const GIFRegBITBLTBUF& BITBLTBUF, const GIFRegTRXPOS& T
 	const int dbw = BITBLTBUF.DBW;
 	const GSOffset spo = GetOffset(sbp, sbw, BITBLTBUF.SPSM);
 	const GSOffset dpo = GetOffset(dbp, dbw, BITBLTBUF.DPSM);
+	BeforeAccess(spo, GSVector4i(TRXPOS.SSAX, TRXPOS.SSAY, TRXPOS.SSAX + w, TRXPOS.SSAY + h));
+	BeforeAccess(dpo, GSVector4i(TRXPOS.DSAX, TRXPOS.DSAY, TRXPOS.DSAX + w, TRXPOS.DSAY + h));
 
 	// The chunked walk. Source values and destination addresses are gathered for
 	// up to 128 pixels before any store happens, which is what makes in-chunk
@@ -784,6 +689,68 @@ void GSLocalMemory::MarkAllPagesWritten()
 	s_total_mark_all_events.fetch_add(1, std::memory_order_relaxed);
 }
 
+// (old & mask) | fill, for a fill with no bits under the mask: one bit select (BIF) instead of an AND and an ORR, which
+// is a quarter of the masked fill's loop. In assembly because the compiler, seeing that the fill has no bits under the
+// mask, turns a BSL intrinsic back into the AND and the ORR.
+static __fi GSVector4i KeepMaskedBits(const GSVector4i& old, const GSVector4i& mask, const GSVector4i& fill)
+{
+#if (defined(__clang__) || defined(__GNUC__)) && defined(__aarch64__)
+	int32x4_t v = old.v4s;
+	__asm__("bif %0.16b, %1.16b, %2.16b" : "+w"(v) : "w"(fill.v4s), "w"(mask.v4s));
+	return GSVector4i(v);
+#else
+	return (old & mask) | fill;
+#endif
+}
+
+bool GSLocalMemory::FillPage(u32 page, u32 word, u32 bits)
+{
+	if (PageHolds(page, word, bits))
+		return false;
+
+	word &= bits;
+	const GSVector4i fill(static_cast<int>(word));
+	GSVector4i* ptr = reinterpret_cast<GSVector4i*>(m_vm8 + page * GS_PAGE_SIZE);
+	GSVector4i* const end = ptr + GS_PAGE_SIZE / sizeof(GSVector4i);
+	if (bits == 0xFFFFFFFFu)
+	{
+		while (ptr != end)
+			*(ptr++) = fill;
+	}
+	else
+	{
+		const GSVector4i mask(static_cast<int>(~bits));
+#if defined(__clang__)
+#pragma clang loop unroll_count(4)
+#endif
+		while (ptr != end)
+		{
+			*ptr = KeepMaskedBits(*ptr, mask, fill);
+			ptr++;
+		}
+	}
+
+	// What an earlier fill left in the bits this one keeps is still there.
+	PageFill& known = m_page_fill[page];
+	const u32 kept = (known.stamp == m_page_stamp[page]) ? (known.bits & ~bits) : 0;
+	MarkPageRangeWritten(page, 1);
+	known = {m_page_stamp[page], (known.word & kept) | word, kept | bits};
+	return true;
+}
+
+bool GSLocalMemory::PagesHold(const GSOffset& off, const GSVector4i& r, u32 word, u32 bits) const
+{
+	if (!HasPageSet(r))
+		return false;
+
+	bool holds = true;
+	off.pageLooperForRect(r).loopPagesWithBreak([&](u32 page) {
+		holds = PageHolds(page, word, bits);
+		return holds;
+	});
+	return holds;
+}
+
 void GSLocalMemory::MarkAllHashDirty()
 {
 	std::fill(std::begin(m_hash_dirty), std::end(m_hash_dirty), ~u64(0));
@@ -792,6 +759,7 @@ void GSLocalMemory::MarkAllHashDirty()
 void GSLocalMemory::ReadTexture(const GSOffset& off, const GSVector4i& r, u8* dst, int dstpitch, const GIFRegTEXA& TEXA)
 {
 	const psm_t& psm = m_psm[off.psm()];
+	BeforeAccess(off, r);
 
 	readTexel rt = psm.rt;
 	readTexture rtx = psm.rtx;
@@ -885,6 +853,7 @@ void GSLocalMemory::SaveBMP(const std::string& fn, u32 bp, u32 bw, u32 psm, int 
 	TEX0.PSM = psm;
 
 	readPixel rp = m_psm[psm].rp;
+	BeforeAccess(bp, bw, psm, GSVector4i(x, y, x + w, y + h));
 
 	u8* p = (u8*)bits;
 

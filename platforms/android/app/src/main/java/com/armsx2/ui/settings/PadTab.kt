@@ -777,6 +777,20 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                     idPrefix = "pad-profile-delete",
                 )
             }
+            val replaceRequested = remember { mutableStateOf<String?>(null) }
+            fun save(name: String) {
+                if (ControllerMappings.saveProfile(name, editPlayer.intValue, liveEditSerial())) newName.value = ""
+            }
+            fun saveOrAsk(name: String) {
+                if (ControllerMappings.isProfileNameTaken(name)) replaceRequested.value = name.trim() else save(name)
+            }
+            replaceRequested.value?.let { name ->
+                com.armsx2.ui.common.ReplaceProfileOverlay(
+                    name, "pad-profile-replace",
+                    onConfirm = { replaceRequested.value = null; save(name) },
+                    onDismiss = { replaceRequested.value = null },
+                )
+            }
             // listProfiles() reads the portable inputprofiles/ folder, so it rides an IO
             // hop rather than landing in composition. Re-runs when a profile is
             // added/removed (padProfileTick).
@@ -851,9 +865,7 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                 com.armsx2.ui.ps2.Ps2Collected(
                     ps2Profiles,
                     com.armsx2.ui.ps2.Ps2Node.Action("pad-profile-save", saveAs) {
-                        com.armsx2.ui.ps2.Ps2Ui.controller.type(placeholder) { typed ->
-                            if (typed.isNotBlank()) ControllerMappings.saveProfile(typed.trim(), editPlayer.intValue, liveEditSerial())
-                        }
+                        com.armsx2.ui.ps2.Ps2Ui.controller.type(placeholder) { typed -> saveOrAsk(typed) }
                     },
                 )
             } else             Row(
@@ -876,18 +888,14 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                     ),
                     modifier = Modifier.weight(1f),
                 )
-                val save: () -> Unit = {
-                    if (ControllerMappings.saveProfile(newName.value, editPlayer.intValue, liveEditSerial()))
-                        newName.value = ""
-                }
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(Colors.pasx2_blue)
-                        .clickable(enabled = newName.value.isNotBlank()) { save() }
+                        .clickable(enabled = newName.value.isNotBlank()) { saveOrAsk(newName.value) }
                         .controllerFocusable(
                             controllerId = "pad-profile-save",
-                            onConfirm = save,
+                            onConfirm = { saveOrAsk(newName.value) },
                         )
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                 ) {
@@ -933,6 +941,22 @@ fun PadTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
                     onChange = { TouchControls.setVisibilityMode(it) },
                 )
             }
+            SettingsDivider()
+            // The running game goes by what tells it from others (setDirections), which without a serial is not its name.
+            val running = editSerial != null && editSerial == com.armsx2.ui.InGameOverlay.runningGameKey()
+            val directions = remember(editSerial) {
+                mutableIntStateOf(if (running) TouchControls.directions.intValue else TouchControls.directionsFor(editSerial))
+            }
+            SegmentedRow(
+                label = str("touch.directions.label"),
+                options = listOf(str("touch.directions.layout"), str("touch.directions.dpad"), str("touch.directions.stick")),
+                selectedIndex = directions.intValue,
+                description = str("touch.directions.description"),
+                onChange = {
+                    directions.intValue = it
+                    if (running) TouchControls.setDirections(it) else TouchControls.setDirectionsFor(editSerial, it)
+                },
+            )
             SettingsDivider()
             // Touch as Player 2: one person on a controller, another on the screen. Asked for by
             // players who share a device; Player 1 is the controller's, so nothing else changes.

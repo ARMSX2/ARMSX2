@@ -8,20 +8,14 @@ extension GameLibraryControllerCoordinator {
         for kind: GameLibraryControllerAlertKind
     ) -> String {
         switch kind {
-        case .automaticCustomSkin:
-            return settings.localized(
-                pendingAutomaticCustomSkinLaunch?.purpose == .library
-                    ? "Per-Game Custom Skin"
-                    : "Set New Per-Game Custom Skin?"
-            )
         case .restart:
-            return settings.localized("Restart game?")
+            return settings.localized("Close Running Game?")
         case .stop:
             return settings.localized("Stop Emulation?")
         case .deleteGameData:
-            return settings.localized("Delete Game Data?")
+            return settings.localized(format: "Delete the data of %@?", pendingDeleteDataGame?.displayName ?? "")
         case .deleteGame:
-            return settings.localized("Delete Game?")
+            return settings.localized(format: "Delete %@?", pendingDeleteGame?.displayName ?? "")
         case .gameAction:
             return settings.localized(gameActionTitle.isEmpty ? "Game Action" : gameActionTitle)
         case .coverResult:
@@ -37,23 +31,17 @@ extension GameLibraryControllerCoordinator {
         for kind: GameLibraryControllerAlertKind
     ) -> String {
         switch kind {
-        case .automaticCustomSkin:
-            return settings.localized(
-                pendingAutomaticCustomSkinLaunch?.purpose == .library
-                    ? "Choose the skin and optional linked controller layout for this game."
-                    : "Apply the recommended skin and controller layout before launching?"
-            )
         case .restart:
-            let target = pendingGameName.isEmpty
-                ? "Boot BIOS"
-                : (pendingGameName as NSString).lastPathComponent
-            return "\(settings.localized("VM is currently running."))\n\(settings.localized("Shut down and start")) \(settings.localized(target))?"
+            return session.replaceRunningQuestion(startsWith: pendingGameName.isEmpty ? nil : pendingGameName)
         case .stop:
             return settings.localized("This will shut down the running game. All unsaved progress will be lost.")
         case .deleteGameData:
-            return settings.localized("This clears save states, PNACH files, per-game settings, compatibility overrides, and generated cache for this game. Memory card contents are not deleted.")
+            return settings.localized("Its save states, cheats, settings and cache go. Saves on memory cards stay.")
         case .deleteGame:
-            return settings.localized("Delete the selected game file? You can also remove its generated game data at the same time.")
+            let question = settings.localized("You can also delete its data: save states, cheats, settings and cache. Saves on memory cards stay.")
+            // A playlist takes its discs with it.
+            guard let discs = pendingDeleteGame?.discs, discs.count > 1 else { return question }
+            return ([question, ""] + discs).joined(separator: "\n")
         case .gameAction:
             return gameActionMessage ?? ""
         case .coverResult:
@@ -67,122 +55,14 @@ extension GameLibraryControllerCoordinator {
         }
     }
 
-    func controllerAlertPreviewImageURL(
-        for kind: GameLibraryControllerAlertKind
-    ) -> URL? {
-        guard kind == .automaticCustomSkin,
-              let proposal = pendingAutomaticCustomSkinLaunch?.proposal else {
-            return nil
-        }
-        return AutomaticCustomSkinManager.shared.previewURL(for: proposal)
-    }
-
-    func controllerAlertPreviewSkinDescriptor(
-        for kind: GameLibraryControllerAlertKind
-    ) -> VPadSkinDescriptor? {
-        guard kind == .automaticCustomSkin,
-              let proposal = pendingAutomaticCustomSkinLaunch?.proposal else {
-            return nil
-        }
-        return VPadSkinLibraryStore.shared.descriptor(id: proposal.skinID)
-    }
-
-    func controllerAlertPreviewAccessibilityLabel(
-        for kind: GameLibraryControllerAlertKind
-    ) -> String? {
-        guard kind == .automaticCustomSkin,
-              let proposal = pendingAutomaticCustomSkinLaunch?.proposal else {
-            return nil
-        }
-        return "\(settings.localized("Preview")): \(proposal.skinName)"
-    }
-
-    func controllerAlertDetails(
-        for kind: GameLibraryControllerAlertKind
-    ) -> [ControllerNavigationAlertDetail] {
-        guard kind == .automaticCustomSkin,
-              let pending = pendingAutomaticCustomSkinLaunch else {
-            return []
-        }
-        var details: [ControllerNavigationAlertDetail] = [
-            .init(
-                id: "skin",
-                label: settings.localized("Skin"),
-                value: pending.proposal.skinName,
-                onPrevious: { [self] in
-                    selectAutomaticCustomSkin(offset: -1)
-                },
-                onNext: { [self] in
-                    selectAutomaticCustomSkin(offset: 1)
-                },
-                onActivate: { [self] in
-                    selectAutomaticCustomSkin(offset: 1)
-                }
-            ),
-            .init(
-                id: "game",
-                label: settings.localized("Game"),
-                value: pending.game.displayName
-            ),
-            .init(
-                id: "setCustomLayout",
-                label: settings.localized("Set custom layout"),
-                value: pending.setCustomLayout
-                    ? settings.localized("On")
-                    : settings.localized("Off"),
-                isOn: pending.setCustomLayout,
-                onPrevious: { [self] in
-                    setAutomaticCustomLayout(false)
-                },
-                onNext: { [self] in
-                    setAutomaticCustomLayout(true)
-                },
-                onActivate: { [self] in
-                    toggleAutomaticCustomLayout()
-                }
-            ),
-        ]
-        if pending.purpose == .gameLaunch {
-            details.append(.init(
-                id: "doNotShowAgain",
-                label: settings.localized("Do not show this again"),
-                value: pending.doNotShowAgain
-                    ? settings.localized("On")
-                    : settings.localized("Off"),
-                isOn: pending.doNotShowAgain,
-                onPrevious: { [self] in
-                    setAutomaticCustomSkinPromptSuppressed(false)
-                },
-                onNext: { [self] in
-                    setAutomaticCustomSkinPromptSuppressed(true)
-                },
-                onActivate: { [self] in
-                    toggleAutomaticCustomSkinPromptSuppressed()
-                }
-            ))
-        }
-        return details
-    }
-
     func controllerAlertActions(
         for kind: GameLibraryControllerAlertKind
     ) -> [ControllerNavigationAlertAction] {
         switch kind {
-        case .automaticCustomSkin:
-            if pendingAutomaticCustomSkinLaunch?.purpose == .library {
-                return [
-                    .init(id: "apply", title: settings.localized("Apply")),
-                    .init(id: "cancel", title: settings.localized("Cancel")),
-                ]
-            }
-            return [
-                .init(id: "apply", title: settings.localized("OK")),
-                .init(id: "cancelLaunch", title: settings.localized("Cancel and Launch")),
-            ]
         case .restart:
             return [
                 .init(id: "cancel", title: settings.localized("Cancel")),
-                .init(id: "restart", title: settings.localized("Restart"), isDestructive: true),
+                .init(id: "restart", title: settings.localized("Close and Start"), isDestructive: true),
             ]
         case .stop:
             return [
@@ -197,12 +77,12 @@ extension GameLibraryControllerCoordinator {
         case .deleteGame:
             return [
                 .init(id: "cancel", title: settings.localized("Cancel")),
-                .init(id: "deleteROM", title: settings.localized("Delete ROM"), isDestructive: true),
-                .init(id: "deleteAll", title: settings.localized("Delete ROM + Game Data"), isDestructive: true),
+                .init(id: "deleteROM", title: settings.localized("Delete Game"), isDestructive: true),
+                .init(id: "deleteAll", title: settings.localized("Delete Game and Data"), isDestructive: true),
             ]
         case .replaceFiles:
             return [
-                .init(id: "cancel", title: settings.localized("Cancel")),
+                .init(id: "cancel", title: settings.localized("Keep Existing")),
                 .init(id: "replace", title: settings.localized("Replace"), isDestructive: true),
             ]
         case .gameAction, .coverResult, .backgroundError:
@@ -214,75 +94,11 @@ extension GameLibraryControllerCoordinator {
         _ command: MenuControllerCommand,
         kind: GameLibraryControllerAlertKind
     ) {
-        let interactiveDetailCount = controllerAlertDetails(for: kind)
-            .filter(\.isInteractive)
-            .count
         let actionCount = controllerAlertActions(for: kind).count
-        let selectionCount = interactiveDetailCount + actionCount
         switch command {
-        case .up, .upLeft, .upRight:
-            let next: Int
-            if controllerAlertSelectedIndex >= interactiveDetailCount {
-                next = max(0, interactiveDetailCount - 1)
-            } else {
-                next = max(0, controllerAlertSelectedIndex - 1)
-            }
-            guard next != controllerAlertSelectedIndex else {
-                controllerInput?.playFeedback(.boundary)
-                return
-            }
-            controllerAlertSelectedIndex = next
-            controllerInput?.playFeedback(.move(command))
-        case .down, .downLeft, .downRight:
-            let next: Int
-            if controllerAlertSelectedIndex < interactiveDetailCount - 1 {
-                next = controllerAlertSelectedIndex + 1
-            } else if controllerAlertSelectedIndex < interactiveDetailCount,
-                      actionCount > 0 {
-                next = interactiveDetailCount
-            } else {
-                next = controllerAlertSelectedIndex
-            }
-            guard next != controllerAlertSelectedIndex else {
-                controllerInput?.playFeedback(.boundary)
-                return
-            }
-            controllerAlertSelectedIndex = next
-            controllerInput?.playFeedback(.move(command))
-        case .left:
-            if kind == .automaticCustomSkin,
-               controllerAlertSelectedIndex < interactiveDetailCount {
-                adjustAutomaticCustomSkinControl(
-                    at: controllerAlertSelectedIndex,
-                    incrementing: false
-                )
-                controllerInput?.playFeedback(.move(command))
-                return
-            }
-            let next = max(
-                interactiveDetailCount,
-                controllerAlertSelectedIndex - 1
-            )
-            guard next != controllerAlertSelectedIndex else {
-                controllerInput?.playFeedback(.boundary)
-                return
-            }
-            controllerAlertSelectedIndex = next
-            controllerInput?.playFeedback(.move(command))
-        case .right:
-            if kind == .automaticCustomSkin,
-               controllerAlertSelectedIndex < interactiveDetailCount {
-                adjustAutomaticCustomSkinControl(
-                    at: controllerAlertSelectedIndex,
-                    incrementing: true
-                )
-                controllerInput?.playFeedback(.move(command))
-                return
-            }
-            let next = min(
-                selectionCount - 1,
-                controllerAlertSelectedIndex + 1
-            )
+        case .up, .upLeft, .upRight, .left, .down, .downLeft, .downRight, .right:
+            let step = [.up, .upLeft, .upRight, .left].contains(command) ? -1 : 1
+            let next = min(max(0, controllerAlertSelectedIndex + step), actionCount - 1)
             guard next != controllerAlertSelectedIndex else {
                 controllerInput?.playFeedback(.boundary)
                 return
@@ -290,28 +106,11 @@ extension GameLibraryControllerCoordinator {
             controllerAlertSelectedIndex = next
             controllerInput?.playFeedback(.move(command))
         case .activate:
-            if kind == .automaticCustomSkin,
-               controllerAlertSelectedIndex < interactiveDetailCount {
-                activateAutomaticCustomSkinControl(
-                    at: controllerAlertSelectedIndex
-                )
-            } else {
-                performControllerAlertAction(
-                    controllerAlertSelectedIndex - interactiveDetailCount,
-                    for: kind
-                )
-            }
+            performControllerAlertAction(controllerAlertSelectedIndex, for: kind)
             controllerInput?.playFeedback(.activate)
         case .back:
-            if kind == .automaticCustomSkin {
-                // The generic controller feedback is deferred until after the
-                // focus transaction. This chooser clears its pending launch
-                // state immediately, so play Return before dismissing it.
-                cancelAutomaticCustomSkinLaunch(playsReturnSound: true)
-            } else {
-                dismissControllerAlert(kind)
-                controllerInput?.playFeedback(.back)
-            }
+            dismissControllerAlert(kind)
+            controllerInput?.playFeedback(.back)
         case .toggleFavorite, .showContextMenu:
             controllerInput?.playFeedback(.boundary)
         case .previousTab, .nextTab:
@@ -319,78 +118,11 @@ extension GameLibraryControllerCoordinator {
         }
     }
 
-    private func adjustAutomaticCustomSkinControl(
-        at index: Int,
-        incrementing: Bool
-    ) {
-        switch index {
-        case 0:
-            selectAutomaticCustomSkin(offset: incrementing ? 1 : -1)
-        case 1:
-            setAutomaticCustomLayout(incrementing)
-        case 2:
-            setAutomaticCustomSkinPromptSuppressed(incrementing)
-        default:
-            break
-        }
-    }
-
-    private func activateAutomaticCustomSkinControl(at index: Int) {
-        switch index {
-        case 0:
-            selectAutomaticCustomSkin(offset: 1)
-        case 1:
-            toggleAutomaticCustomLayout()
-        case 2:
-            toggleAutomaticCustomSkinPromptSuppressed()
-        default:
-            break
-        }
-    }
-
-    private func selectAutomaticCustomSkin(offset: Int) {
-        guard var pending = pendingAutomaticCustomSkinLaunch,
-              pending.proposals.count > 1 else { return }
-        let count = pending.proposals.count
-        pending.selectedProposalIndex = (
-            pending.selectedProposalIndex + offset + count
-        ) % count
-        pendingAutomaticCustomSkinLaunch = pending
-    }
-
-    private func setAutomaticCustomLayout(_ enabled: Bool) {
-        guard var pending = pendingAutomaticCustomSkinLaunch,
-              pending.setCustomLayout != enabled else { return }
-        pending.setCustomLayout = enabled
-        pendingAutomaticCustomSkinLaunch = pending
-    }
-
-    private func toggleAutomaticCustomLayout() {
-        guard var pending = pendingAutomaticCustomSkinLaunch else { return }
-        pending.setCustomLayout.toggle()
-        pendingAutomaticCustomSkinLaunch = pending
-    }
-
-    private func setAutomaticCustomSkinPromptSuppressed(_ suppressed: Bool) {
-        guard var pending = pendingAutomaticCustomSkinLaunch,
-              pending.doNotShowAgain != suppressed else { return }
-        pending.doNotShowAgain = suppressed
-        pendingAutomaticCustomSkinLaunch = pending
-    }
-
-    private func toggleAutomaticCustomSkinPromptSuppressed() {
-        guard var pending = pendingAutomaticCustomSkinLaunch else { return }
-        pending.doNotShowAgain.toggle()
-        pendingAutomaticCustomSkinLaunch = pending
-    }
-
     func performControllerAlertAction(
         _ index: Int,
         for kind: GameLibraryControllerAlertKind
     ) {
         switch kind {
-        case .automaticCustomSkin:
-            completeAutomaticCustomSkinLaunch(apply: index == 0)
         case .restart:
             guard index == 1 else {
                 dismissControllerAlert(kind)
@@ -441,12 +173,8 @@ extension GameLibraryControllerCoordinator {
         case .coverResult:
             coverStore.showCoverAlert = false
         case .replaceFiles:
-            if index == 1 {
-                importGames(
-                    pendingGameImportURLs,
-                    allowReplacingExistingFiles: true
-                )
-            }
+            let urls = pendingGameImportURLs.filter { index == 1 || !existingGameImportFileNames.contains($0.lastPathComponent) }
+            if !urls.isEmpty { importGames(urls, allowReplacingExistingFiles: index == 1) }
             showGameReplacementAlert = false
             clearPendingGameImport()
         case .backgroundError:
@@ -458,8 +186,6 @@ extension GameLibraryControllerCoordinator {
         _ kind: GameLibraryControllerAlertKind
     ) {
         switch kind {
-        case .automaticCustomSkin:
-            cancelAutomaticCustomSkinLaunch()
         case .restart:
             showRestartAlert = false
             pendingGameplayLaunchTransition = nil
@@ -510,6 +236,10 @@ extension GameLibraryControllerCoordinator {
             discLinkTarget = nil
         } else if compressGamesTarget != nil {
             compressGamesTarget = nil
+        } else if savesTarget != nil {
+            savesTarget = nil
+        } else if library.arrangement.styledFolder != nil {
+            library.arrangement.styledFolder = nil
         } else if cheatsManagerTarget != nil {
             cheatsManagerTarget = nil
         } else if showRestartAlert {
@@ -529,6 +259,8 @@ extension GameLibraryControllerCoordinator {
             coverStore.showCoverAlert = false
         } else if showCoverTemplateEditor {
             showCoverTemplateEditor = false
+        } else if showsSearchField {
+            showsSearchField = false
         } else if showGameReplacementAlert {
             showGameReplacementAlert = false
             clearPendingGameImport()

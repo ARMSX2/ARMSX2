@@ -42,7 +42,7 @@ bool HTTPDownloaderThreaded::StartRequest(HTTPDownloader::Request* request)
 	req->transfer = std::make_shared<Transfer>();
 	req->transfer->type = req->type;
 	req->transfer->url = req->url;
-	req->transfer->post_data = std::move(req->post_data);
+	req->transfer->post_data = req->post_data;
 	req->transfer->user_agent = m_user_agent;
 	req->transfer->timeout = m_timeout;
 

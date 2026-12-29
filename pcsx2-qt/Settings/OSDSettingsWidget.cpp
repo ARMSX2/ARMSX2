@@ -203,6 +203,7 @@ void OSDSettingsWidget::saveOsdFontPathSetting(const QString& path)
 
 	if (SettingsInterface* sif = dialog()->getSettingsInterface())
 	{
+		QtHost::RereadGameSettings(sif);
 		if (trimmed_path.isEmpty())
 			sif->DeleteValue("EmuCore/GS", "OsdFontPath");
 		else

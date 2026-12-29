@@ -24,8 +24,13 @@ struct VirtualControllerView: View {
     /// The scale of a layout sized for its area, which keeps skins and touch areas inside a portrait deck.
     /// Sticks get it through their layout scale, the L3/R3 badge from here.
     var fitScale: CGFloat? = nil
-
-    @State private var v2Layout: SkinManifestRuntimeLayout? = nil
+    /// Runs a shortcut button. Nil leaves those buttons out.
+    var onShortcut: ((PadShortcut) -> Void)? = nil
+    var onPauseMenu: (() -> Void)? = nil
+    var preloadedV2Layout: SkinManifestRuntimeLayout? = nil
+    var usesParentV2Layout: Bool = false
+    /// Where the deck starts when a skin also covers the game above it. Extra buttons keep to the deck.
+    var deckTop: CGFloat = 0
 
     private var activeTouchActionSession: VirtualPadTouchActionSession {
         touchActionSession ?? ownedTouchActionSession
@@ -43,12 +48,21 @@ struct VirtualControllerView: View {
 
     private var v2AssetsDirectory: URL? {
         let descriptor = effectiveSkinDescriptor
-        guard descriptor.source == .imported, descriptor.manifestVersion == 2 else { return nil }
-        return skinLibrary.importedAssetsDirectory(for: descriptor)
+        guard descriptor.manifestVersion == 2 else { return nil }
+        return skinLibrary.assetsDirectory(for: descriptor)
     }
 
-    private var v2CacheKey: String {
-        "\(effectiveSkinDescriptor.id)|\(isLandscape ? "l" : "p")|\(largeLayout ? "L" : "c")"
+    private var resolvedV2Layout: SkinManifestRuntimeLayout? {
+        if usesParentV2Layout {
+            return preloadedV2Layout
+        }
+        return SkinManifestRuntimeLayout.cached(
+            for: effectiveSkinDescriptor,
+            isLandscape: isLandscape,
+            device: largeLayout ? .ipad : .iphone,
+            screenClass: SkinManifestRuntimeLayout.currentScreenClass(),
+            skinLibrary: skinLibrary
+        )
     }
 
     private func v2ControllerOverlay(layout: SkinManifestRuntimeLayout, assetsDirectory: URL, descriptor: VPadSkinDescriptor, w: CGFloat, h: CGFloat) -> some View {
@@ -63,6 +77,7 @@ struct VirtualControllerView: View {
             legacyThumbsticks: dynamicSettings.legacyThumbsticks,
             swipeCamera: dynamicSettings.swipeCamera,
             inputSessionGeneration: inputSessionGeneration,
+            onPauseMenu: onPauseMenu,
             inputZones: dynamicInputZones(w: w, h: h, usesLayoutZones: false)
         )
     }
@@ -73,11 +88,12 @@ struct VirtualControllerView: View {
             let skin = descriptor.virtualPadSkin
             let usesFullSkin = ControllerAsset.gameplayFullSkinImage(descriptor: descriptor, isLandscape: isLandscape) != nil
             let v2Assets = v2AssetsDirectory
+            let activeV2 = resolvedV2Layout
 
             ZStack {
                 if isLandscape {
                     Group {
-                        if let v2 = v2Layout, let assets = v2Assets {
+                        if let v2 = activeV2, let assets = v2Assets {
                             v2ControllerOverlay(layout: v2, assetsDirectory: assets, descriptor: descriptor, w: geo.size.width, h: geo.size.height)
                         } else {
                             landscapeLayout(w: geo.size.width, h: geo.size.height)
@@ -89,7 +105,7 @@ struct VirtualControllerView: View {
                     .environment(\.padUsesFullSkin, usesFullSkin)
                 } else {
                     Group {
-                        if let v2 = v2Layout, let assets = v2Assets {
+                        if let v2 = activeV2, let assets = v2Assets {
                             v2ControllerOverlay(layout: v2, assetsDirectory: assets, descriptor: descriptor, w: geo.size.width, h: geo.size.height)
                         } else {
                             portraitLayout(w: geo.size.width, h: geo.size.height)
@@ -100,7 +116,23 @@ struct VirtualControllerView: View {
                     .environment(\.padSkinDescriptor, descriptor)
                     .environment(\.padUsesFullSkin, usesFullSkin)
                 }
-
+                let deckHeight = geo.size.height - deckTop
+                Group {
+                    if let onShortcut {
+                        ForEach(PadShortcut.allCases.filter { isVisible($0.id) }) { shortcut in
+                            let p = pos(shortcut.id, landscape: isLandscape)
+                            PadShortcutButton(shortcut: shortcut, position: p, run: onShortcut)
+                                .position(x: p.x * geo.size.width, y: deckTop + p.y * deckHeight)
+                        }
+                    }
+                    ForEach(layoutSnapshot.customButtons.filter { isVisible($0.id) }) { button in
+                        let p = pos(button.id, landscape: isLandscape)
+                        PadCustomButtonView(button: button, position: p)
+                            .position(x: p.x * geo.size.width, y: deckTop + p.y * deckHeight)
+                    }
+                }
+                .environment(\.padOpacity, Double(settings.controller.padOpacity))
+                .environment(\.padSkinDescriptor, descriptor)
             }
         }
         // A DualShock does not mirror in Arabic or Kurdish, and layouts and touch areas are in left-to-right points.
@@ -156,16 +188,9 @@ struct VirtualControllerView: View {
         .onDisappear {
             stopAuxiliaryInputs()
         }
-        .task(id: v2CacheKey) {
-            v2Layout = SkinManifestRuntimeLayout.make(
-                for: effectiveSkinDescriptor,
-                isLandscape: isLandscape,
-                device: largeLayout ? .ipad : .iphone,
-                screenClass: SkinManifestRuntimeLayout.currentScreenClass()
-            )
-        }
         // A fold moves the pad to the other screen and its touches never end.
         .onChange(of: largeLayout) { resetDynamicInputs() }
+        .onChange(of: layoutSnapshot) { EmulatorBridge.shared.releaseHeldButtons() }
 
     }
 
@@ -179,6 +204,11 @@ struct VirtualControllerView: View {
 
     private func isVisible(_ id: String) -> Bool {
         layoutSnapshot.isControlVisible(id)
+    }
+
+    /// A button that stays pressed needs its own taps, so its cluster gives up the shared surface.
+    private func sharesTouches(_ cluster: String) -> Bool {
+        PadLayoutStore.clusterMembers[cluster]?.allSatisfy { isVisible($0) && !layoutSnapshot.tapToHold.contains($0) } ?? false
     }
 
     /// The widest circle around `center` that stays below a fitted portrait deck's top edge, which borders the game.
@@ -200,7 +230,7 @@ struct VirtualControllerView: View {
         perButton: Bool = false
     ) -> some View {
         let p = perButton ? perButtonPos(id, landscape: landscape, w: areaW, h: areaH) : pos(id, landscape: landscape)
-        PadBtn(label: label, w: w, h: h, btn: btn, visibleScaleX: p.scaleX, visibleScaleY: p.scaleY, hitScaleX: p.hitScaleX, hitScaleY: p.hitScaleY)
+        PadBtn(label: label, w: w, h: h, btn: btn, visibleScaleX: p.scaleX, visibleScaleY: p.scaleY, hitScaleX: p.hitScaleX, hitScaleY: p.hitScaleY, holds: layoutSnapshot.tapToHold.contains(id))
             .position(x: p.x * areaW, y: p.y * areaH)
             .opacity(p.opacity)
     }
@@ -210,7 +240,7 @@ struct VirtualControllerView: View {
     @ViewBuilder
     private func placedDPad(landscape: Bool, areaW: CGFloat, areaH: CGFloat) -> some View {
         let dpadW = VirtualPadButtonOffset.dpadButtonWidth(isLandscape: landscape)
-        if settings.controller.dpadDiagonalsEnabled && isVisible("up") && isVisible("down") && isVisible("left") && isVisible("right") {
+        if settings.controller.dpadDiagonalsEnabled && sharesTouches("dpad") {
             placedCompositeDPad(landscape: landscape, areaW: areaW, areaH: areaH)
         } else {
             if isVisible("up") {
@@ -334,7 +364,7 @@ struct VirtualControllerView: View {
         areaH: CGFloat
     ) -> some View {
         let p = perButtonPos(id, landscape: landscape, w: areaW, h: areaH)
-        PSBtn(sym: sym, clr: clr, sz: sz, btn: btn, visibleScaleX: p.scaleX, visibleScaleY: p.scaleY, hitScaleX: p.hitScaleX, hitScaleY: p.hitScaleY)
+        PSBtn(sym: sym, clr: clr, sz: sz, btn: btn, visibleScaleX: p.scaleX, visibleScaleY: p.scaleY, hitScaleX: p.hitScaleX, hitScaleY: p.hitScaleY, holds: layoutSnapshot.tapToHold.contains(id))
             .position(x: p.x * areaW, y: p.y * areaH)
             .opacity(p.opacity)
     }
@@ -547,12 +577,12 @@ struct VirtualControllerView: View {
         swipeInput.onCameraMotion = nil
         gyroscopeInput.onCameraMotion = nil
         activeTouchActionSession.reset()
-        EmulatorBridge.shared.resetVirtualPadAnalogInput()
+        EmulatorBridge.shared.resetVirtualPadInput()
     }
 
     private func resetDynamicInputs() {
         activeTouchActionSession.reset()
-        EmulatorBridge.shared.resetVirtualPadAnalogInput()
+        EmulatorBridge.shared.resetVirtualPadInput()
         inputSessionGeneration &+= 1
     }
 
@@ -582,7 +612,7 @@ struct VirtualControllerView: View {
 
             // The combo surface needs all four face buttons visible; otherwise each button stands alone.
             if settings.controller.faceComboZonesEnabled,
-               isVisible("triangle") && isVisible("cross") && isVisible("square") && isVisible("circle") {
+               sharesTouches("action") {
                 placedCompositeFaceButtons(landscape: true, areaW: w, areaH: h)
             } else {
                 let actionSz = VirtualPadButtonOffset.actionButtonSize
@@ -682,7 +712,7 @@ struct VirtualControllerView: View {
 
                 // The combo surface needs all four face buttons visible; otherwise each button stands alone.
                 if settings.controller.faceComboZonesEnabled,
-                   isVisible("triangle") && isVisible("cross") && isVisible("square") && isVisible("circle") {
+                   sharesTouches("action") {
                     placedCompositeFaceButtons(landscape: false, areaW: cW, areaH: cH)
                 } else {
                     let actionSz = VirtualPadButtonOffset.actionButtonSize

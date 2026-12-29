@@ -21,6 +21,7 @@
 
 #include <cstring>
 #include <memory>
+#include <set>
 #include <vector>
 
 namespace GSHWDrawHarness
@@ -90,7 +91,7 @@ namespace GSHWDrawHarness
 		void Send(GSState& gs, const GIFRegPRIM& prim)
 		{
 			Queue(gs, prim);
-			gs.FlushPrim();
+			gs.FlushPrim(GS_INVALID);
 		}
 
 		/// Leaves the draw in the vertex buffer, as a GIF packet does: the next draw flushes it.
@@ -197,6 +198,68 @@ namespace GSHWDrawHarness
 		u8 m_date_copy = 0;
 	};
 
+	/// A texture that takes itself off the device's list of live ones when it is deleted.
+	class LiveTexture final : public GSTexture
+	{
+	public:
+		LiveTexture(Usage usage, int width, int height, int levels, Format format, std::set<const GSTexture*>& live)
+			: m_live(live)
+		{
+			m_usage = usage;
+			m_size = GSVector2i(width, height);
+			m_mipmap_levels = levels;
+			m_format = format;
+			m_live.insert(this);
+		}
+		~LiveTexture() override { m_live.erase(this); }
+
+		void* GetNativeHandle() const override { return nullptr; }
+		void Unmap() override {}
+		void GenerateMipmap() override {}
+#ifdef PCSX2_DEVBUILD
+		void SetDebugName(std::string_view) override {}
+#endif
+
+	protected:
+		bool DoUpdate(const GSVector4i&, const void*, int, int) override { return true; }
+		bool DoMap(GSMap&, const GSVector4i*, int) override { return false; }
+
+	private:
+		std::set<const GSTexture*>& m_live;
+	};
+
+	/// Keeps, for every draw it is handed, its textures and whether they were still alive then. For a draw that was
+	/// held back (GSConfig.CoalesceRenderPasses) that is when it is let go.
+	class LiveTextureDevice final : public CaptureDevice
+	{
+	public:
+		struct Drawn
+		{
+			const GSTexture* tex;
+			const GSTexture* pal;
+			bool tex_alive;
+			bool pal_alive;
+		};
+		std::vector<Drawn> drawn;
+
+		void DoRenderHW(GSHWDrawConfig& config) override
+		{
+			drawn.push_back({config.tex, config.pal, m_live.contains(config.tex), m_live.contains(config.pal)});
+			CaptureDevice::DoRenderHW(config);
+		}
+
+		bool IsLive(const GSTexture* tex) const { return m_live.contains(tex); }
+
+	protected:
+		GSTexture* CreateSurface(GSTexture::Usage usage, int width, int height, int levels, GSTexture::Format format) override
+		{
+			return new LiveTexture(usage, width, height, levels, format, m_live);
+		}
+
+	private:
+		std::set<const GSTexture*> m_live;
+	};
+
 	class Renderer final : public GSRendererHW
 	{
 	};
@@ -270,7 +333,7 @@ namespace GSHWDrawHarness
 
 		/// A 640x448 frame at `fbp` with no depth test, no alpha test and no blending, and one
 		/// vertex colour for the batch.
-		static void Environment(Packet& p, u32 fbp, u32 frame_psm)
+		static void Environment(Packet& p, u32 fbp, u32 frame_psm, u32 fbmask = 0)
 		{
 			GIFReg r = {};
 
@@ -286,6 +349,7 @@ namespace GSHWDrawHarness
 			r.FRAME.FBP = fbp;
 			r.FRAME.FBW = 10;
 			r.FRAME.PSM = frame_psm;
+			r.FRAME.FBMSK = fbmask;
 			p.Reg(GIF_A_D_REG_FRAME_1, r);
 
 			r.U64 = 0;

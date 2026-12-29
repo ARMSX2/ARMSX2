@@ -107,8 +107,7 @@ fun TouchControlsOverlay() {
     // known). Placed before the early-returns below so it fires regardless of
     // overlay visibility; keyed on the serial so it only re-applies on a change.
     // Prefer the launch-time serial (MainActivityRuntime.currentGame is set in launchGame BEFORE
-    // the VM starts) so the per-game profile applies from the first frame, not only
-    // after the pause overlay opens (which is what populated InGameOverlay.currentSerial).
+    // the VM starts) so the per-game profile applies from the first frame.
     // Re-key on eState so it re-applies on the STOPPED->RUNNING transition.
     val gameSerial = MainActivityRuntime.currentGame.value?.serial?.takeIf { it.isNotEmpty() }
         ?: InGameOverlay.currentSerial.value
@@ -225,7 +224,10 @@ fun TouchControlsOverlay() {
         LaunchedEffect(widthPx, heightPx, density.density) {
             OverlayDims.last = OverlayDims.Dims(widthPx, heightPx, density.density)
         }
-        val layout = TouchControls.activeLayout.value
+        val saved = TouchControls.activeLayout.value
+        val directions = TouchControls.directions.intValue
+        // The editor shows the layout itself, with both direction controls.
+        val layout = if (edit) saved else remember(saved, directions) { TouchControls.withDirections(saved, directions) }
         val tight = tightShoulderFactors()
         // Buttons the single UnifiedTouchLayer currently holds down (face + shoulder +
         // menu digital buttons). The covered widgets read this to paint their pressed
@@ -582,6 +584,7 @@ fun RemotePlayTouchControls() {
     LaunchedEffect(isPortrait) {
         // The global profile and skin, as outside a game.
         TouchControls.applyActiveProfileForOrientation()
+        TouchControls.loadDirections()
         ControllerSkinStore.applyForSerial(context, null)
     }
 
@@ -594,7 +597,9 @@ fun RemotePlayTouchControls() {
         LaunchedEffect(widthPx, heightPx, density.density) {
             OverlayDims.last = OverlayDims.Dims(widthPx, heightPx, density.density)
         }
-        val full = TouchControls.activeLayout.value
+        val saved = TouchControls.activeLayout.value
+        val directions = TouchControls.directions.intValue
+        val full = remember(saved, directions) { TouchControls.withDirections(saved, directions) }
         val layout = remember(full) { TouchLayout(full.buttons.filter { isRemotePlayKind(it.id.kind) }) }
         val tight = tightShoulderFactors()
         var unifiedPressed by remember { mutableStateOf<Set<TouchButtonId>>(emptySet()) }
@@ -3046,6 +3051,8 @@ private fun PanelSizeButton(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun ProfilePicker(onDismiss: () -> Unit) {
+    // Shows a file put into the folder while the app runs.
+    LaunchedEffect(Unit) { TouchControls.takeInFolder() }
     val deleteRequested = remember { mutableStateOf<String?>(null) }
     deleteRequested.value?.let { name ->
         com.armsx2.ui.common.ConfirmOverlay(
@@ -3058,6 +3065,18 @@ private fun ProfilePicker(onDismiss: () -> Unit) {
         )
     }
     var newName by remember { mutableStateOf("") }
+    val replaceRequested = remember { mutableStateOf<String?>(null) }
+    fun save(name: String) {
+        TouchControls.saveAsNewProfile(name)
+        newName = ""
+    }
+    replaceRequested.value?.let { name ->
+        com.armsx2.ui.common.ReplaceProfileOverlay(
+            name, "touch-profile-replace",
+            onConfirm = { replaceRequested.value = null; save(name) },
+            onDismiss = { replaceRequested.value = null },
+        )
+    }
     Box(
         Modifier
             .fillMaxSize()
@@ -3155,8 +3174,8 @@ private fun ProfilePicker(onDismiss: () -> Unit) {
                         .clip(RoundedCornerShape(6.dp))
                         .background(Colors.pasx2_blue)
                         .clickable(enabled = newName.isNotBlank()) {
-                            TouchControls.saveAsNewProfile(newName)
-                            newName = ""
+                            if (TouchControls.isProfileNameTaken(newName)) replaceRequested.value = newName.trim()
+                            else save(newName)
                         }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {

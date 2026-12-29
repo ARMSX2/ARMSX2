@@ -372,9 +372,7 @@ namespace
 			});
 	}
 
-	// PatchRepo::Install edited the game's settings file on disk. The settings interface this page
-	// holds open has its own copy of that file, and the next save would write the copy back over the
-	// names the install just added, so read it again and rebuild the lists the page shows.
+	// PatchRepo::Install edited the game's settings file on disk: read it again and rebuild the lists the page shows.
 	void ReloadEditedGameSettings()
 	{
 		if (!s_game_settings_interface || !s_game_settings_entry)
@@ -382,7 +380,7 @@ namespace
 
 		const GameList::Entry& entry = *s_game_settings_entry;
 		auto lock = Host::GetSettingsLock();
-		s_game_settings_interface->Load();
+		ReloadGameSettings();
 		PopulatePatchesAndCheatsList((entry.type != GameList::EntryType::ELF) ? std::string_view(entry.serial) : std::string_view(), entry.crc);
 	}
 
@@ -478,9 +476,8 @@ namespace
 		Host::RunOnCPUThread(
 			[repo, ticket, cheats_page, request = std::move(request), indices = std::move(indices)]() mutable {
 				Catalog::PatchInstallResult result = repo->Install(request);
-				// Install() queues the running game's patch reload on this thread. OnInstallDone() reads the same patch
-				// archive, which only one thread at a time may do, and says that the game has reloaded. So it is posted
-				// from a task queued behind the reload, not from here.
+				// Install() queues the running game's patch reload on this thread. OnInstallDone() says that the game has
+				// reloaded, so it is posted from a task queued behind the reload, not from here.
 				Host::RunOnCPUThread([ticket, cheats_page, indices = std::move(indices), result = std::move(result)]() mutable {
 					MTGS::RunOnGSThread([ticket, cheats_page, indices = std::move(indices), result = std::move(result)]() mutable {
 						OnInstallDone(ticket, cheats_page, std::move(indices), std::move(result));

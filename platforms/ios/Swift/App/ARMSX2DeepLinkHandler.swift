@@ -24,7 +24,7 @@ enum ARMSX2DeepLinkHandler {
             return true
         }
 
-        showMessage("Unsupported ARMSX2 link: \(url.absoluteString)")
+        showMessage(SettingsStore.shared.localized(format: "This link does not work in ARMSX2: %@", url.absoluteString))
         NSLog("[ARMSX2 iOS DeepLink] unsupported url=%@", url.absoluteString)
         return true
     }
@@ -83,7 +83,7 @@ enum ARMSX2DeepLinkHandler {
 
     private static func exportLibrary(from url: URL) {
         guard let callback = queryValue(["callback", "callback_url", "return", "return_url", "x-success"], in: url) else {
-            showMessage("Library export requested, but no callback URL was provided.")
+            showMessage(SettingsStore.shared.localized("The game list could not be sent."))
             NSLog("[ARMSX2 iOS DeepLink] library export missing callback url=%@", url.absoluteString)
             return
         }
@@ -93,14 +93,14 @@ enum ARMSX2DeepLinkHandler {
         NSLog("[ARMSX2 iOS DeepLink] library export awaiting confirmation")
     }
 
-    static func performLibraryExport(callback: String) {
-        let payload = libraryPayload()
+    static func performLibraryExport(callback: String) async {
+        let payload = await libraryPayload()
         let gameCount = payload["gameCount"] as? Int ?? 0
         do {
             let data = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
             let encoded = base64URLEncoded(data)
             guard let callbackURL = callbackURL(base: callback, payload: encoded) else {
-                showMessage("The library callback URL was invalid.")
+                showMessage(SettingsStore.shared.localized("The game list could not be sent."))
                 NSLog("[ARMSX2 iOS DeepLink] library export callback invalid")
                 return
             }
@@ -109,22 +109,26 @@ enum ARMSX2DeepLinkHandler {
                 NSLog("[ARMSX2 iOS DeepLink] library export games=%ld callback open result=%ld", gameCount, didOpen ? 1 : 0)
                 if !didOpen {
                     Task { @MainActor in
-                        showMessage("The library callback could not be opened.")
+                        showMessage(SettingsStore.shared.localized("The game list could not be sent."))
                     }
                 }
             }
         } catch {
-            showMessage("Library export failed: \(error.localizedDescription)")
+            showMessage(SettingsStore.shared.localized("The game list could not be sent.") + "\n" + error.localizedDescription)
             NSLog("[ARMSX2 iOS DeepLink] library export failed: %@", error.localizedDescription)
         }
     }
 
-    private static func libraryPayload() -> [String: Any] {
-        let games: [[String: Any]] = listedGames()
+    private static func libraryPayload() async -> [String: Any] {
+        // An external drive can sleep, so its folders are never read on the main thread.
+        let listed = await Task.detached(priority: .userInitiated) { listedGames() }.value
+        let games: [[String: Any]] = listed
             .filter { !$0.name.lowercased().hasSuffix(".elf") }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             .map { game in
-                let metadata = ARMSX2Bridge.gameMetadata(forISO: game.bootName)
+                let read = ARMSX2Bridge.gameMetadata(forISO: game.bootName)
+                let libraryKey = ISOEntry.libraryKey(game.bootName, isExternal: game.bootName == game.path)
+                let metadata = read[.crc] == nil ? GameLibrarySnapshot.shared.cachedMetadata(for: libraryKey) ?? read : read
                 let title = metadata[.title] ?? metadata[.fileTitle] ?? URL(fileURLWithPath: game.name).deletingPathExtension().lastPathComponent
                 let fileURL = URL(fileURLWithPath: game.path)
 
@@ -150,7 +154,7 @@ enum ARMSX2DeepLinkHandler {
         ]
     }
 
-    private static func listedGames() -> [(name: String, bootName: String, path: String)] {
+    private nonisolated static func listedGames() -> [(name: String, bootName: String, path: String, discs: [String])] {
         var seen = Set<String>()
         return ARMSX2Bridge.availableISOEntries().compactMap { entry in
             // First entry per name wins: the iso folder, then Documents, then external folders.
@@ -159,7 +163,7 @@ enum ARMSX2DeepLinkHandler {
                 return nil
             }
             let external = (entry[.external] as? NSNumber)?.boolValue == true
-            return (name: name, bootName: external ? path : name, path: path)
+            return (name: name, bootName: external ? path : name, path: path, discs: entry[.discs] as? [String] ?? [])
         }
     }
 
@@ -172,23 +176,28 @@ enum ARMSX2DeepLinkHandler {
 
     private static func launchGame(from url: URL) {
         guard let game = queryValue(["game", "iso", "file", "name"], in: url) else {
-            showMessage("ARMSX2 launch link is missing a game filename.")
+            showMessage(SettingsStore.shared.localized("The link does not say which game to start."))
             NSLog("[ARMSX2 iOS DeepLink] launch missing game url=%@", url.absoluteString)
             return
         }
 
-        guard let bootName = bootName(forListedName: game) else {
-            showMessage("ARMSX2 could not find \(game).")
-            NSLog("[ARMSX2 iOS DeepLink] launch missing game=%@", game)
-            return
-        }
+        Task {
+            let found = await Task.detached(priority: .userInitiated) { bootName(forListedName: game) }.value
+            guard let bootName = found else {
+                showMessage(SettingsStore.shared.localized(format: "%@ is not in your library.", game))
+                NSLog("[ARMSX2 iOS DeepLink] launch missing game=%@", game)
+                return
+            }
 
-        NSLog("[ARMSX2 iOS DeepLink] launching game=%@ boot=%@", game, bootName)
-        GameSession.shared.bootGame(isoName: bootName)
+            NSLog("[ARMSX2 iOS DeepLink] launching game=%@ boot=%@", game, bootName)
+            GameSession.shared.bootGame(isoName: bootName)
+        }
     }
 
-    private static func bootName(forListedName name: String) -> String? {
-        listedGames().first { $0.name == name }?.bootName
+    private nonisolated static func bootName(forListedName name: String) -> String? {
+        let games = listedGames()
+        // The link can be older than the playlist that lists its disc.
+        return (games.first { $0.name == name } ?? games.first { $0.discs.contains { $0.hasSuffix("/" + name) } })?.bootName
     }
 
     private static func callbackURL(base: String, payload: String) -> URL? {
@@ -231,14 +240,34 @@ enum ARMSX2DeepLinkHandler {
 }
 
 @objc class DeepLinkBridge: NSObject {
-    @objc @discardableResult
-    static func handle(_ url: URL) -> Bool {
+    @objc static func handle(_ urls: [URL]) {
         Task { @MainActor in
-            if DiscordPresence.shared.handles(url) { return }
-            if !ARMSX2DeepLinkHandler.handle(url) {
-                FileImportHandler.shared.handleURL(url)
-            }
+            let files = urls.filter { !DiscordPresence.shared.handles($0) && !ARMSX2DeepLinkHandler.handle($0) }
+            if !files.isEmpty { FileImportHandler.shared.openFiles(files) }
         }
-        return true
+    }
+
+    /// Holding the app icon offers the game played last, as long as it is there.
+    @MainActor @objc static func updateLastGameShortcut() {
+        let game = SettingsStore._lastGameConfig.load()
+        UIApplication.shared.shortcutItems = game.isEmpty || !ARMSX2Bridge.canResolveISO(game) ? [] : [
+            UIApplicationShortcutItem(
+                type: "last-game",
+                localizedTitle: SettingsStore.shared.localized("Continue"),
+                localizedSubtitle: GameDisplayNameStore.shared.displayName(for: game),
+                icon: UIApplicationShortcutIcon(type: .play),
+                userInfo: ["game": game as NSString]
+            )
+        ]
+    }
+
+    @MainActor @objc static func open(_ shortcut: UIApplicationShortcutItem) {
+        guard let game = shortcut.userInfo?["game"] as? String else { return }
+        let session = GameSession.shared
+        if session.runningGameName != game {
+            session.bootGame(isoName: game, continuesAtOnce: true)
+        } else if AppState.shared.currentScreen == .menu {
+            session.returnToGame()
+        }
     }
 }

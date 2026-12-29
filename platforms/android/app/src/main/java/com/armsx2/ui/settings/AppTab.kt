@@ -1112,9 +1112,10 @@ private fun LibraryBarColourRows() {
     }
 }
 
-/** Clear cached, regenerable data: compiled shader/pipeline caches (Vulkan + GL) and
- *  the cover-art image cache. All of it rebuilds automatically, so this only frees space
- *  and forces a clean rebuild — handy after a driver change or if a cache looks corrupt. */
+/** Clear cached, regenerable data: compiled shader/pipeline caches (Vulkan + GL), compiled
+ *  VU programs and the cover-art image cache. All of it rebuilds automatically, so this only
+ *  frees space and forces a clean rebuild — handy after a driver change or if a cache looks
+ *  corrupt. */
 @Composable
 private fun ClearCacheRow() {
     val context = LocalContext.current
@@ -1538,29 +1539,21 @@ private fun BackupActionRow(
     }
 }
 
-/** Delete shader/pipeline caches (assetCopyRoot/cache) + the OS cache dir (Coil image
- *  cache, temp files). Returns a human-readable summary for the row + a toast. */
+/** Clears the caches and returns the line for the row and the toast. */
 private fun clearAppCaches(context: android.content.Context): String {
-    var removed = 0
-    var bytes = 0L
-    fun wipe(dir: File?) {
-        val entries = dir?.listFiles() ?: return
-        for (f in entries) {
-            val size = if (f.isFile) f.length() else 0L
-            val ok = if (f.isDirectory) f.deleteRecursively() else runCatching { f.delete() }.getOrDefault(false)
-            if (ok) { removed++; bytes += size }
-        }
-    }
-    // Compiled shader / pipeline caches live under the app-private asset-copy root.
-    wipe(File(MainActivityRuntime.assetCopyRoot(context), "cache"))
-    // Coil cover-art cache + any transient files in the OS-managed cache dir.
-    wipe(context.cacheDir)
-    val summary = if (removed > 0) {
-        val mb = bytes / (1024.0 * 1024.0)
-        if (mb >= 0.1) I18n.get("app.clearCache.done").replace("%s", String.format("%.1f MB", mb))
+    val cache = File(MainActivityRuntime.assetCopyRoot(context), "cache")
+    val before = com.armsx2.AppCaches.bytesIn(cache)
+    runCatching { kr.co.iefriends.pcsx2.NativeApp.clearShaderCache() }
+    val shaders = before - com.armsx2.AppCaches.bytesIn(cache)
+    val bytes = shaders + com.armsx2.AppCaches.clear(cache, context.cacheDir) + clearCovers(context)
+    if (bytes <= 0L) return I18n.get("app.clearCache.empty")
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 0.1) I18n.get("app.clearCache.done").replace("%s", String.format("%.1f MB", mb))
         else I18n.get("app.clearCache.doneSmall")
-    } else {
-        I18n.get("app.clearCache.empty")
-    }
-    return summary
 }
+
+/** Empties the image loader's cache of downloaded covers (Pasx2Application), which it holds open. Returns its size. */
+@OptIn(coil.annotation.ExperimentalCoilApi::class)
+private fun clearCovers(context: android.content.Context): Long = runCatching {
+    coil.Coil.imageLoader(context).diskCache?.run { size.also { clear() } }
+}.getOrNull() ?: 0L

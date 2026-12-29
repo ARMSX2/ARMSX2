@@ -19,6 +19,9 @@
 //
 // A colour target read as the draw's texture at the block of the draw's depth buffer, in another
 // width: the depth lookup deletes it, and the draw's source keeps the texture it reads.
+//
+// A colour and a depth target at the same block, and a memory clear over them: the clear removes the colour target
+// and with it the older depth target, and the textures made from either go too.
 
 #include "gs_hw_draw_harness.h"
 #include "GS/Renderers/HW/GSTextureCache.h"
@@ -157,6 +160,52 @@ namespace
 			prim.FST = 1;
 			p.Send(*m_gs, prim);
 		}
+
+		/// A 640x448 colour target and an older depth target at one block, with a texture made from the depth target,
+		/// and a 32-bit clear over both that starts `before` blocks ahead of them. `inside_only` is the form for a clear
+		/// that keeps the target at its own first block.
+		void ClearOverColourAndDepth(u32 before, bool inside_only)
+		{
+			GSConfig.UpscaleMultiplier = 1.0f;
+			BringUp();
+
+			constexpr u32 block = 0x1000;
+			GIFRegTEX0 tex0 = {};
+			tex0.TBP0 = block;
+			tex0.TBW = 10;
+			tex0.PSM = PSMCT32;
+			tex0.TW = 10;
+			tex0.TH = 9;
+			const GSVector2i size(640, 448);
+			const GSVector4i rect(0, 0, 640, 448);
+			GSTextureCache::Target* const colour = g_texture_cache->CreateTarget(tex0, size, size, 1.0f, GSTextureCache::RenderTarget, true,
+				0, false, false, false);
+			tex0.PSM = PSMZ32;
+			GSTextureCache::Target* const depth = g_texture_cache->CreateTarget(tex0, size, size, 1.0f, GSTextureCache::DepthStencil, true,
+				0, false, false, false);
+			ASSERT_NE(colour, nullptr);
+			ASSERT_NE(depth, nullptr);
+			ASSERT_EQ(g_texture_cache->GetDst(GSTextureCache::RenderTarget).size(), 1u);
+			ASSERT_EQ(g_texture_cache->GetDst(GSTextureCache::DepthStencil).size(), 1u);
+			depth->m_last_draw = 1;
+			colour->m_last_draw = 2;
+
+			GIFRegFRAME frame = {};
+			frame.FBP = 0x180;
+			frame.FBW = 10;
+			const GSTextureCache::Source* const src = g_texture_cache->LookupDepthSource(true, tex0, GIFRegTEXA{}, GIFRegCLAMP{}, rect,
+				false, false, frame);
+			ASSERT_NE(src, nullptr);
+			ASSERT_EQ(src->m_from_target, depth);
+			ASSERT_EQ(g_texture_cache->GetSources().size(), 1u);
+
+			g_texture_cache->InvalidateContainedTargets(block - before, GSLocalMemory::GetUnwrappedEndBlockAddress(block, 10, PSMCT32, rect),
+				PSMCT32, 10, 0, inside_only);
+
+			EXPECT_TRUE(g_texture_cache->GetDst(GSTextureCache::RenderTarget).empty());
+			EXPECT_TRUE(g_texture_cache->GetDst(GSTextureCache::DepthStencil).empty());
+			EXPECT_TRUE(g_texture_cache->GetSources().empty()) << "a texture of the removed depth target is still in the cache";
+		}
 	};
 
 	TEST_F(GSSharedAddressTarget, SixteenBitColourOverThirtyTwoBitDepthDrawsToALiveTarget)
@@ -239,5 +288,15 @@ namespace
 			EXPECT_NE(rt->m_TEX0.TBP0, 0x2000u) << "the colour target at the depth block was not deleted";
 		EXPECT_EQ(Device().m_bound_tex, texture);
 		EXPECT_TRUE(Device().m_tex_held);
+	}
+
+	TEST_F(GSSharedAddressTarget, AMemoryClearAtTheirBlockRemovesTheTexturesOfTheDepthTargetToo)
+	{
+		ClearOverColourAndDepth(0, false);
+	}
+
+	TEST_F(GSSharedAddressTarget, AMemoryClearFromBeforeTheirBlockRemovesTheTexturesOfTheDepthTargetToo)
+	{
+		ClearOverColourAndDepth(10 * GS_BLOCKS_PER_PAGE, true);
 	}
 } // namespace

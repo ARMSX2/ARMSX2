@@ -5,6 +5,7 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import androidx.compose.runtime.mutableStateOf
+import com.armsx2.input.AxisMapping
 import kotlin.math.abs
 
 /**
@@ -50,10 +51,27 @@ object PadInput {
             !event.isFromSource(InputDevice.SOURCE_GAMEPAD) &&
             !event.isFromSource(InputDevice.SOURCE_DPAD)
         ) return
-        justActivated = false
-        // Past the deadzone only: a resting stick reports small values all the time.
-        if (AXES.any { abs(event.getAxisValue(it)) > 0.5f }) activate()
+        onAxes(AxisMapping.axes(event.deviceId).leftStick, event::getAxisValue)
     }
+
+    /** [onMotion] for a pad whose axes are at [value] and whose left stick is on [leftStick]. */
+    internal fun onAxes(leftStick: Pair<Int, Int>, value: (Int) -> Float) {
+        justActivated = false
+        // Past the deadzone only: a resting stick reports small values all the time. The left stick
+        // counts from where it moves the selection, so that it never moves one that is not shown.
+        val (x, y) = leftStick
+        if (stickPushed(value(x), value(y)) || AXES.any { abs(value(it)) > 0.5f }) activate()
+    }
+
+    /** The way the left stick at [x], [y] moves a selection, as dx to dy: along the axis it is pushed
+     *  furthest on, 0 to 0 when it is not pushed. */
+    fun stickDirection(x: Float, y: Float): Pair<Int, Int> = when {
+        !stickPushed(x, y) -> 0 to 0
+        abs(x) >= abs(y) -> (if (x > 0f) 1 else -1) to 0
+        else -> 0 to (if (y > 0f) 1 else -1)
+    }
+
+    private fun stickPushed(x: Float, y: Float) = abs(x) >= STICK_PUSHED || abs(y) >= STICK_PUSHED
 
     fun onTouch(event: MotionEvent) {
         if (event.actionMasked == MotionEvent.ACTION_DOWN && active.value) active.value = false
@@ -64,6 +82,9 @@ object PadInput {
         active.value = true
         justActivated = true
     }
+
+    /** How far the left stick has to be pushed to move a selection. */
+    private const val STICK_PUSHED = 0.20f
 
     private val AXES = intArrayOf(
         MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y,

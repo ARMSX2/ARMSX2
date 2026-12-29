@@ -46,8 +46,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iterator>
+#include <vector>
 
 #ifndef _WIN32
 #include <sys/mman.h>
@@ -425,6 +428,107 @@ protected:
 
 	static u32 Pixel(u32 r, u32 g, u32 b, u32 a) { return r | (g << 8) | (b << 16) | (a << 24); }
 
+	// A span that writes only depth, FBW = 1, into the page at kDepthPage.
+	static constexpr int kDepthPage = 256;
+	static constexpr int kPageWords = 2048;
+
+	struct DepthSpan
+	{
+		u32 psm; // PSMZ32, PSMZ24 or PSMZ16
+		int ztst; // ZTST_ALWAYS, ZTST_GEQUAL or ZTST_GREATER
+		GS_PRIM_CLASS prim;
+		double z, dz; // the depth at `left` and its step per pixel
+		int left, pixels;
+	};
+
+	static u32* DepthPage() { return s_mem->vm32() + kDepthPage * kPageWords; }
+
+	static u32& DepthWord(int x)
+	{
+		return s_mem->vm32()[GSLocalMemory::m_psm[PSMZ24].info.pa(x, 0, kDepthPage * 32, 1)];
+	}
+
+	// Draws the span over what the page holds, by the C++ pair or the generated one.
+	// The selector and the masks are the ones GetScanlineGlobalData sets for such a draw.
+	static bool RunDepth(const DepthSpan& span, bool jit)
+	{
+		const int fmt = GSLocalMemory::m_psm[span.psm].fmt;
+		const u32 z_max = 0xffffffffu >> (fmt * 8);
+		const double highest = std::max(span.z, span.z + span.dz * (span.pixels - 1));
+
+		GSScanlineSelector sel;
+		sel.key = 0;
+		sel.fpsm = 3;
+		sel.zpsm = fmt;
+		sel.ztst = span.ztst;
+		sel.atst = ATST_ALWAYS;
+		sel.tfx = TFX_NONE;
+		sel.ababcd = 0xff;
+		sel.prim = span.prim;
+		sel.zwrite = 1;
+		sel.ztest = span.ztst != ZTST_ALWAYS;
+		sel.zequal = span.dz == 0.0;
+		sel.zclamp = highest > z_max;
+		sel.notest = sel.prim == GS_SPRITE_CLASS && !sel.ztest && (span.left & 3) == 0 && (span.pixels & 3) == 0;
+
+		SetupPrimPtr setup = &isa_native::GSDrawScanline::CSetupPrim;
+		DrawScanlinePtr draw = static_cast<DrawScanlinePtr>(&isa_native::GSDrawScanline::CDrawScanline);
+
+		if (jit)
+		{
+			// The code is used once, so the next span takes the same two slots.
+			const size_t used = s_code_used;
+			setup = CompileSetup(sel);
+			draw = CompileScanline(sel);
+			s_code_used = used;
+
+			if (!setup || !draw)
+				return false;
+		}
+
+		GIFRegFRAME frame;
+		frame.U64 = 0;
+		frame.FBW = 1;
+		frame.PSM = PSMCT32;
+
+		GIFRegZBUF zbuf;
+		zbuf.U64 = 0;
+		zbuf.ZBP = kDepthPage;
+		zbuf.PSM = span.psm;
+
+		const GSPixelOffset4* offsets = s_mem->GetPixelOffset4(frame, zbuf);
+
+		alignas(32) GSScanlineGlobalData global{};
+		alignas(32) GSScanlineLocalData local = {};
+
+		global.sel = sel;
+		global.vm = s_mem->vm8();
+		global.fzbr = offsets->row;
+		global.fzbc = offsets->col;
+		global.fm = GSVector4i(static_cast<int>(0xffffffffu));
+		global.zm = GSVector4i(static_cast<int>(~z_max));
+
+		local.gd = &global;
+
+		// A sprite's depth is an integer in t.w, held to the format by the vertex conversion.
+		GSVertexSW vertex[3];
+		u16 index[3] = {0, 1, 2};
+		for (GSVertexSW& v : vertex)
+		{
+			v = GSVertexSW::zero();
+			v.t.U32[3] = std::min(static_cast<u32>(span.z), z_max);
+		}
+
+		GSVertexSW dscan = GSVertexSW::zero();
+		dscan.p.F64[1] = span.dz;
+		setup(vertex, index, dscan, local);
+
+		GSVertexSW scan = GSVertexSW::zero();
+		scan.p.F64[1] = span.z;
+		draw(span.pixels, span.left, 0, scan, local);
+		return true;
+	}
+
 	static GSScanlineSelector s_sel[2];
 	static SetupPrimPtr s_setup[2];
 	static DrawScanlinePtr s_draw[2];
@@ -681,6 +785,99 @@ TEST_F(SwScanlineCPathTest, TheTwoPhasesOfAStepSumToTheBlockStep)
 				EXPECT_EQ(((rb0 >> 16) + (rb1 >> 16)) & 0xffff, BlockStep(span.db)) << "blue";
 				EXPECT_EQ((ga0 + ga1) & 0xffff, BlockStep(span.dg)) << "green";
 				EXPECT_EQ(((ga0 >> 16) + (ga1 >> 16)) & 0xffff, BlockStep(span.da)) << "alpha";
+			}
+		}
+	}
+}
+
+// A 24-bit depth buffer leaves the top byte of each word to other data, such as a
+// PSMT8H texture. The depth is held to 24 bits; the word it is stored in is not, so
+// that byte survives whether the pixel passes the test or not.
+TEST_F(SwScanlineCPathTest, A24BitDepthWriteKeepsTheByteAboveIt)
+{
+	// The first pixel's depth is over 24 bits. The second and the fourth fail the test,
+	// and each shares a store with the pixel before it, which passes.
+	const DepthSpan span = {PSMZ24, ZTST_GEQUAL, GS_TRIANGLE_CLASS, 0x1000010, -0x100, 0, 4};
+
+	for (const bool jit : {false, true})
+	{
+		SCOPED_TRACE(jit ? "generated" : "C++");
+
+		DepthWord(0) = 0x12000100;
+		DepthWord(1) = 0x12fffff0;
+		DepthWord(2) = 0x7f000200;
+		DepthWord(3) = 0x01ffffff;
+		ASSERT_TRUE(RunDepth(span, jit));
+
+		EXPECT_EQ(DepthWord(0), 0x12ffffffu) << "passes, held to 24 bits";
+		EXPECT_EQ(DepthWord(1), 0x12fffff0u) << "fails";
+		EXPECT_EQ(DepthWord(2), 0x7ffffe10u) << "passes";
+		EXPECT_EQ(DepthWord(3), 0x01ffffffu) << "fails";
+	}
+}
+
+TEST_F(SwScanlineCPathTest, A24BitSpriteDepthWriteKeepsTheByteAboveIt)
+{
+	const DepthSpan span = {PSMZ24, ZTST_GREATER, GS_SPRITE_CLASS, 0xffffffff, 0, 0, 2};
+
+	for (const bool jit : {false, true})
+	{
+		SCOPED_TRACE(jit ? "generated" : "C++");
+
+		DepthWord(0) = 0x12000100;
+		DepthWord(1) = 0x12ffffff;
+		ASSERT_TRUE(RunDepth(span, jit));
+
+		EXPECT_EQ(DepthWord(0), 0x12ffffffu) << "passes, held to 24 bits";
+		EXPECT_EQ(DepthWord(1), 0x12ffffffu) << "fails";
+	}
+}
+
+// Every depth format and test, with depths on both sides of each format's limit,
+// over words that hold every kind of top byte.
+TEST_F(SwScanlineCPathTest, TheTwoPathsAgreeOnDepth)
+{
+	static constexpr u32 kTops[] = {0x00, 0x01, 0x12, 0x7f, 0x80, 0xff};
+	static constexpr u32 kDepths[] = {0x000000, 0xffffff, 0xffff10, 0x000080, 0x00ffff};
+
+	const auto fill = [] {
+		for (int i = 0; i < kPageWords; i++)
+			DepthPage()[i] = (kTops[i % std::size(kTops)] << 24) | kDepths[i % std::size(kDepths)];
+	};
+
+	const auto check = [&fill](const DepthSpan& span) {
+		fill();
+		ASSERT_TRUE(RunDepth(span, false));
+		const std::vector<u32> cpp(DepthPage(), DepthPage() + kPageWords);
+
+		fill();
+		ASSERT_TRUE(RunDepth(span, true));
+
+		for (int i = 0; i < kPageWords; i++)
+		{
+			ASSERT_EQ(cpp[i], DepthPage()[i])
+				<< std::hex << "psm " << span.psm << " ztst " << span.ztst << " prim " << span.prim << " z "
+				<< static_cast<u64>(span.z) << std::dec << " step " << span.dz << " left " << span.left
+				<< " pixels " << span.pixels << " word " << i;
+		}
+	};
+
+	for (const u32 psm : {PSMZ32, PSMZ24, PSMZ16})
+	{
+		for (const int ztst : {ZTST_ALWAYS, ZTST_GEQUAL, ZTST_GREATER})
+		{
+			for (const double z : {4096.0, 65535.0 + 16.0, 16777215.0 - 8.0, 16777215.0 + 16.0, 2147483648.0, 4294963200.0})
+			{
+				for (int left = 0; left < 4; left++)
+				{
+					for (const double dz : {0.0, 1.0, -3.0, -256.0})
+						check({psm, ztst, GS_TRIANGLE_CLASS, z, dz, left, 12});
+
+					check({psm, ztst, GS_SPRITE_CLASS, z, 0.0, left, 12});
+
+					if (HasFatalFailure())
+						return;
+				}
 			}
 		}
 	}

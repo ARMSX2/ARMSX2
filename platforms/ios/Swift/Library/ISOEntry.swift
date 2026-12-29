@@ -35,6 +35,11 @@ enum RegionFlag {
     }
 }
 
+extension String {
+    /// A line of a wrapped title doesn't start with its dash.
+    var keepingDashes: String { replacingOccurrences(of: " - ", with: "\u{00A0}- ") }
+}
+
 struct ISOEntry: Identifiable, Equatable, Sendable {
     var id: String { bootPath ?? fileURL?.path ?? name }
     let name: String
@@ -48,6 +53,8 @@ struct ISOEntry: Identifiable, Equatable, Sendable {
     var isExternal: Bool = false
     var sourceName: String? = nil
     let hasOwnSettings: Bool
+    /// Boot names. A playlist has several, any other game its own.
+    let discs: [String]
     let displayName: String
     let sizeLabel: String
     let regionFlag: String?
@@ -65,7 +72,8 @@ struct ISOEntry: Identifiable, Equatable, Sendable {
         isExternal: Bool = false,
         sourceName: String? = nil,
         hasOwnSettings: Bool = false,
-        displayNameOverride: String? = nil
+        discs: [String] = [],
+        displayName: String
     ) {
         self.name = name
         self.fileURL = fileURL
@@ -78,16 +86,8 @@ struct ISOEntry: Identifiable, Equatable, Sendable {
         self.isExternal = isExternal
         self.sourceName = sourceName
         self.hasOwnSettings = hasOwnSettings
-        let fallbackDisplayName = URL(fileURLWithPath: name)
-            .deletingPathExtension()
-            .lastPathComponent
-        let override = displayNameOverride?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        if let override, !override.isEmpty {
-            displayName = override
-        } else {
-            displayName = fallbackDisplayName
-        }
+        self.discs = discs
+        self.displayName = displayName
 
         let gigabytes = Double(size) / 1_073_741_824
         if gigabytes >= 1 {
@@ -109,7 +109,7 @@ struct ISOEntry: Identifiable, Equatable, Sendable {
             name,
             fileURL?.path,
         ]
-        let identifiers: [String] = identifierCandidates.compactMap { $0 }
+        let identifiers: [String] = identifierCandidates.compactMap { $0 } + discs
         normalizedIdentifiers = identifiers.reduce(into: Set<String>()) {
             result, identifier in
             result.formUnion(Self.normalizedIdentifierKeys(for: identifier))
@@ -128,15 +128,55 @@ struct ISOEntry: Identifiable, Equatable, Sendable {
         CoverGameInfo(name: name, fileURL: fileURL, metadata: metadata, hasCover: coverURL != nil)
     }
 
+    static func libraryKey(_ bootName: String, isExternal: Bool) -> String {
+        (isExternal ? "external:" : "local:") + bootName
+    }
+
+    /// The folder of the app has an ID in its path that changes with every update.
+    static func libraryKey(forPath path: String, documents: String) -> String {
+        let id = "[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}"
+        let inside = path.replacingOccurrences(of: id, with: "", options: .regularExpression)
+        let prefix = documents.replacingOccurrences(of: id, with: "", options: .regularExpression) + "/"
+        guard inside.hasPrefix(prefix) else { return libraryKey(path, isExternal: true) }
+        let name = String(inside.dropFirst(prefix.count))
+        return libraryKey(name.hasPrefix("iso/") ? String(name.dropFirst(4)) : name, isExternal: false)
+    }
+
+    /// Japanese, Korean or Chinese.
+    static func isEastAsian(_ title: String) -> Bool {
+        title.unicodeScalars.contains { $0.value >= 0x3040 }
+    }
+
+    /// The database's name for a disc. An East Asian one is shown only to those who read it, others get the English one.
+    static func databaseName(_ metadata: [ARMSX2GameLibraryKey: String], fileName: String, homeRegion: String?) -> String? {
+        let native = metadata[.title] ?? ""
+        let title = isEastAsian(native) && metadata[.region] != homeRegion ? metadata[.englishTitle] ?? "" : native
+        guard !title.isEmpty else { return nil }
+        let name = (fileName as NSString).lastPathComponent
+        // A playlist is all the discs.
+        if name.lowercased().hasSuffix(".m3u") {
+            return title.replacingOccurrences(of: "(?i) ?\\[disc [0-9][^\\]]*\\]", with: "", options: .regularExpression)
+        }
+        // Most, but not all, discs of a set have their number in the database.
+        let disc = "(?i)(?<![a-z])(dis[ck]|ディスク|디스크)[ _-]?[0-9]+"
+        guard title.range(of: disc, options: .regularExpression) == nil,
+              let number = name.range(of: disc, options: .regularExpression) else { return title }
+        return "\(title) (Disc \(name[number].filter(\.isNumber)))"
+    }
+
+    /// Every word has to be in the name, the file name, the disc's own title or its serial.
+    func matches(_ text: String) -> Bool {
+        let names = [displayName, name, metadata[.title], metadata[.englishTitle], metadata[.serial]].compactMap(\.self).joined(separator: "\n")
+        return text.split(whereSeparator: \.isWhitespace).allSatisfy { names.localizedStandardContains($0) }
+    }
+
     static func normalizedIdentifierKeys(
         for value: String
     ) -> Set<String> {
         let normalized = (value.removingPercentEncoding ?? value)
             .replacingOccurrences(of: "\\", with: "/")
             .lowercased()
-        guard !normalized.isEmpty else { return [] }
-        let fileName = (normalized as NSString).lastPathComponent
-        return fileName.isEmpty ? [normalized] : [normalized, fileName]
+        return normalized.isEmpty ? [] : [normalized]
     }
 }
 

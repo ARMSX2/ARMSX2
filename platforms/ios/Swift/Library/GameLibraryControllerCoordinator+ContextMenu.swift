@@ -35,6 +35,11 @@ extension GameLibraryControllerCoordinator {
                     systemImage: "info.circle"
                 ),
                 GameLibraryControllerMenuItem(
+                    action: .toggleFavorite,
+                    title: settings.localized(game.isFavorite ? "Remove from Favourites" : "Add to Favourites"),
+                    systemImage: game.isFavorite ? "star.slash" : "star"
+                ),
+                GameLibraryControllerMenuItem(
                     action: .perGameSettings,
                     title: settings.localized("Per-Game Settings"),
                     systemImage: "slider.horizontal.3"
@@ -67,6 +72,16 @@ extension GameLibraryControllerCoordinator {
                         systemImage: "rectangle.stack.badge.plus"
                     ),
                     GameLibraryControllerMenuItem(
+                        action: .texturePacks,
+                        title: settings.localized("Texture Packs"),
+                        systemImage: "square.grid.2x2"
+                    ),
+                    GameLibraryControllerMenuItem(
+                        action: .ps2Saves,
+                        title: settings.localized("PS2 Saves"),
+                        systemImage: "memorychip"
+                    ),
+                    GameLibraryControllerMenuItem(
                         action: .covers,
                         title: settings.localized("Covers"),
                         systemImage: "photo.stack",
@@ -78,11 +93,6 @@ extension GameLibraryControllerCoordinator {
                         systemImage: "externaldrive",
                         showsDisclosure: true
                     ),
-                    GameLibraryControllerMenuItem(
-                        action: .copyLaunchLink,
-                        title: settings.localized("Copy Launch Link"),
-                        systemImage: "doc.on.doc"
-                    ),
                 ]
             )
             items.append(
@@ -92,15 +102,28 @@ extension GameLibraryControllerCoordinator {
                     systemImage: "pencil"
                 )
             )
+            items.append(
+                GameLibraryControllerMenuItem(
+                    action: .editLibrary,
+                    title: settings.localized("Edit Library"),
+                    systemImage: "rectangle.3.group"
+                )
+            )
             return items
 
         case .covers:
-            var items: [GameLibraryControllerMenuItem] = []
+            var items = [
+                GameLibraryControllerMenuItem(
+                    action: .back,
+                    title: settings.localized("Back"),
+                    systemImage: "chevron.backward"
+                ),
+            ]
             if !coverStore.isDownloadingCovers {
                 items.append(
                     GameLibraryControllerMenuItem(
                         action: .downloadCover,
-                        title: settings.localized("Download Cover"),
+                        title: settings.localized(game.coverURL == nil ? "Download Cover" : "Replace Cover"),
                         systemImage: "icloud.and.arrow.down"
                     )
                 )
@@ -133,6 +156,11 @@ extension GameLibraryControllerCoordinator {
 
         case .gameData:
             var items = [
+                GameLibraryControllerMenuItem(
+                    action: .back,
+                    title: settings.localized("Back"),
+                    systemImage: "chevron.backward"
+                ),
                 GameLibraryControllerMenuItem(
                     action: .clearGameCache,
                     title: settings.localized("Clear Game Cache"),
@@ -169,6 +197,7 @@ extension GameLibraryControllerCoordinator {
     }
 
     func handleGameContextMenuLongPress(for game: ISOEntry) {
+        guard !library.arrangement.isEditing, library.arrangement.newFolder == nil else { return }
         // Claim the stationary hold before RootView's empty-space recognizer
         // can interpret it as an L2/R2 theme shortcut.
         sharedMenuControllerInput?.suppressTouchThemePresetShortcut()
@@ -234,7 +263,12 @@ extension GameLibraryControllerCoordinator {
         controllerNavigationActive = false
         controllerContextMenuState.section = .root
         controllerContextMenuState.selectedAction = nil
-        renameTarget = game
+        if controllerInput?.typesOnPad == true {
+            renameTarget = game
+        } else {
+            renameDraft = GameDisplayNameStore.shared.givenName(for: game.bootName) ?? game.displayName
+            touchRenameTarget = game
+        }
 
         // Replace the context surface instead of stacking a keyboard above it.
         // Keeping the capture continuous also prevents the selection press
@@ -374,7 +408,7 @@ extension GameLibraryControllerCoordinator {
             controllerContextMenuState.section == .covers ? .covers : .gameData
         controllerContextMenuState.section = .root
         controllerContextMenuState.selectedAction = parentAction
-        controllerInput?.playFeedback(.back)
+        (controllerInput ?? sharedMenuControllerInput)?.playFeedback(.back)
     }
 
     private func selectFirstControllerContextMenuItem(
@@ -383,7 +417,7 @@ extension GameLibraryControllerCoordinator {
     ) {
         controllerContextMenuState.selectedAction = controllerContextMenuItems(
             for: game
-        ).first?.action
+        ).first { $0.action != .back }?.action
         if playsFeedback {
             controllerInput?.playFeedback(.move(.down))
         }
@@ -394,6 +428,9 @@ extension GameLibraryControllerCoordinator {
         for game: ISOEntry
     ) {
         switch action {
+        case .back:
+            navigateBackFromControllerContextMenu()
+
         case .playOrStop:
             deferControllerContextMenuSelection(action, for: game)
 
@@ -407,7 +444,7 @@ extension GameLibraryControllerCoordinator {
             selectInitialControllerContextMenuItemIfNeeded(for: game)
             controllerInput?.playFeedback(.submenu)
 
-        case .gameInfo:
+        case .gameInfo, .toggleFavorite:
             deferControllerContextMenuSelection(action, for: game)
 
         case .perGameSettings:
@@ -425,10 +462,7 @@ extension GameLibraryControllerCoordinator {
         case .discPath:
             deferControllerContextMenuSelection(action, for: game)
 
-        case .cheatsAndPatches:
-            deferControllerContextMenuSelection(action, for: game)
-
-        case .copyLaunchLink:
+        case .cheatsAndPatches, .texturePacks, .ps2Saves:
             deferControllerContextMenuSelection(action, for: game)
 
         case .downloadCover:
@@ -455,7 +489,7 @@ extension GameLibraryControllerCoordinator {
         case .deleteGame:
             deferControllerContextMenuSelection(action, for: game)
 
-        case .rename:
+        case .rename, .editLibrary:
             deferControllerContextMenuSelection(action, for: game)
         }
     }
@@ -507,6 +541,8 @@ extension GameLibraryControllerCoordinator {
         case .gameInfo:
             gameInfoTarget = game
             controllerInput?.playFeedback(.destination)
+        case .toggleFavorite:
+            _ = toggleFavorite(game)
         case .perGameSettings:
             prepareGameSettings(for: game)
             gameSettingsStartsInShaders = false
@@ -533,9 +569,14 @@ extension GameLibraryControllerCoordinator {
             cheatsManagerTarget = game
             MenuAudioPackManager.shared.playEvent(.uiToast)
             controllerInput?.playFeedback(.destination)
-        case .copyLaunchLink:
-            copyLaunchLink(game)
-            controllerInput?.playFeedback(.activate)
+        case .ps2Saves:
+            savesTarget = game
+            MenuAudioPackManager.shared.playEvent(.uiToast)
+            controllerInput?.playFeedback(.destination)
+        case .texturePacks:
+            texturePacks = TextureCatalogModel(serial: game.metadata[.serial] ?? "", title: game.metadata[.title] ?? game.displayName)
+            MenuAudioPackManager.shared.playEvent(.uiToast)
+            controllerInput?.playFeedback(.destination)
         case .downloadCover:
             library.downloadCover(for: game)
             controllerInput?.playFeedback(.activate)
@@ -565,7 +606,10 @@ extension GameLibraryControllerCoordinator {
         case .rename:
             beginRenaming(game)
             controllerInput?.playFeedback(.destination)
-        case .covers, .gameData:
+        case .editLibrary:
+            library.arrangement.beginEditing(showingViewOptions: controllerInput != nil)
+            controllerInput?.playFeedback(.destination)
+        case .covers, .gameData, .back:
             break
         }
 

@@ -346,7 +346,7 @@ private:
 
 	bool m_display_created = false;
 	bool m_status_volume_muted = false;
-	bool m_status_volume_slider_applied = false;
+	bool m_status_volume_slider_moved = false; // by the player, and the volume is not stored yet
 	bool m_display_is_exclusive_fullscreen = false;
 	bool m_relative_mouse_mode = false;
 	bool m_hide_mouse_cursor = false;

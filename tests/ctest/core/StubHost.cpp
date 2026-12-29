@@ -12,15 +12,25 @@
 #include "pcsx2/IopThread/OwnerAsserts.h"
 #include "StubHostTasks.h"
 #include "pcsx2/VMManager.h"
+#include "common/MemorySettingsInterface.h"
 #include "common/ProgressCallback.h"
 
 #include <atomic>
+#include <map>
 #include <mutex>
 #include <utility>
 #include <vector>
 
+static std::atomic_int s_base_setting_commits{0};
+
+int StubHost::TakeBaseSettingCommits()
+{
+	return s_base_setting_commits.exchange(0);
+}
+
 void Host::CommitBaseSettingChanges()
 {
+	s_base_setting_commits++;
 }
 
 void Host::LoadSettings(SettingsInterface& si, std::unique_lock<std::mutex>& lock)
@@ -31,9 +41,17 @@ void Host::CheckForSettingsChanges(const Pcsx2Config& old_config)
 {
 }
 
+bool StubHost::resets_settings = false;
+
 bool Host::RequestResetSettings(bool folders, bool core, bool controllers, bool hotkeys, bool ui)
 {
-	return false;
+	if (!StubHost::resets_settings)
+		return false;
+
+	SettingsInterface& base = StubHost::BaseSettings();
+	auto lock = Host::GetSettingsLock();
+	VMManager::SetDefaultSettings(base, folders, core, controllers, hotkeys, ui);
+	return true;
 }
 
 void Host::SetDefaultUISettings(SettingsInterface& si)
@@ -117,13 +135,11 @@ void Host::SetMouseLock(bool state)
 {
 }
 
-thread_local bool StubHost::allow_surfaceless_window = false;
+thread_local std::optional<WindowInfo> StubHost::render_window;
 
 std::optional<WindowInfo> Host::AcquireRenderWindow(bool recreate_window)
 {
-	if (StubHost::allow_surfaceless_window)
-		return WindowInfo{};
-	return std::nullopt;
+	return StubHost::render_window;
 }
 
 void Host::ReleaseRenderWindow()
@@ -175,6 +191,10 @@ void Host::OnSaveStateLoaded(const std::string_view filename, bool was_successfu
 {
 }
 
+void Host::OnSaveStateSaving(const std::string_view filename)
+{
+}
+
 void Host::OnSaveStateSaved(const std::string_view filename)
 {
 }
@@ -183,6 +203,12 @@ void Host::OnSaveStateSaved(const std::string_view filename)
 // runs a CPU thread, so a task nobody takes is simply never run.
 static std::mutex s_cpu_thread_tasks_mutex;
 static std::vector<StubHost::CpuThreadTask> s_cpu_thread_tasks;
+static std::atomic<bool> s_run_cpu_thread_tasks_at_once{false};
+
+void StubHost::SetRunCpuThreadTasksAtOnce(bool at_once)
+{
+	s_run_cpu_thread_tasks_at_once = at_once;
+}
 
 std::vector<StubHost::CpuThreadTask> StubHost::TakeCpuThreadTasks()
 {
@@ -193,6 +219,12 @@ std::vector<StubHost::CpuThreadTask> StubHost::TakeCpuThreadTasks()
 void Host::RunOnCPUThread(std::function<void()> function, bool block /* = false */)
 {
 	BLOCKING_HOST_CALL_ASSERT(block);
+	if (s_run_cpu_thread_tasks_at_once)
+	{
+		function();
+		return;
+	}
+
 	std::lock_guard lock(s_cpu_thread_tasks_mutex);
 	s_cpu_thread_tasks.push_back({std::move(function), block});
 }
@@ -242,37 +274,84 @@ void Host::PumpMessagesOnCPUThread()
 {
 }
 
+SettingsInterface& StubHost::BaseSettings()
+{
+	static MemorySettingsInterface s_base;
+	if (!Host::Internal::GetBaseSettingsLayer())
+		Host::Internal::SetBaseSettingsLayer(&s_base);
+	return *Host::Internal::GetBaseSettingsLayer();
+}
+
+static std::mutex s_translations_mutex;
+static std::map<std::pair<std::string, std::string>, std::string> s_translations;
+
+void StubHost::SetTranslation(const std::string_view context, const std::string_view msg, const std::string_view translation)
+{
+	{
+		std::lock_guard lock(s_translations_mutex);
+		s_translations.insert_or_assign({std::string(context), std::string(msg)}, std::string(translation));
+	}
+	Host::ClearTranslationCache();
+}
+
+static std::function<void()> s_translation_hook;
+
+void StubHost::ClearTranslations()
+{
+	{
+		std::lock_guard lock(s_translations_mutex);
+		s_translations.clear();
+		s_translation_hook = {};
+	}
+	Host::ClearTranslationCache();
+}
+
+void StubHost::SetTranslationHook(std::function<void()> hook)
+{
+	{
+		std::lock_guard lock(s_translations_mutex);
+		s_translation_hook = std::move(hook);
+	}
+	Host::ClearTranslationCache();
+}
+
 s32 Host::Internal::GetTranslatedStringImpl(
 	const std::string_view context, const std::string_view msg, char* tbuf, size_t tbuf_space)
 {
-	if (msg.size() > tbuf_space)
+	std::unique_lock lock(s_translations_mutex);
+	if (s_translation_hook)
+	{
+		const std::function<void()> hook = s_translation_hook;
+		lock.unlock();
+		hook();
+		lock.lock();
+	}
+	const auto it = s_translations.find({std::string(context), std::string(msg)});
+	const std::string_view text = (it != s_translations.end()) ? std::string_view(it->second) : msg;
+	if (text.size() > tbuf_space)
 		return -1;
-	else if (msg.empty())
+	else if (text.empty())
 		return 0;
 
-	std::memcpy(tbuf, msg.data(), msg.size());
-	return static_cast<s32>(msg.size());
+	std::memcpy(tbuf, text.data(), text.size());
+	return static_cast<s32>(text.size());
 }
 
 std::string Host::TranslatePluralToString(const char* context, const char* msg, const char* disambiguation, int count)
 {
-	TinyString count_str = TinyString::from_format("{}", count);
+	return Host::Internal::FormatPluralString(msg, count);
+}
 
-	std::string ret(msg);
-	for (;;)
-	{
-		std::string::size_type pos = ret.find("%n");
-		if (pos == std::string::npos)
-			break;
+static std::atomic_int s_login_requests{0};
 
-		ret.replace(pos, pos + 2, count_str.view());
-	}
-
-	return ret;
+int StubHost::TakeLoginRequests()
+{
+	return s_login_requests.exchange(0);
 }
 
 void Host::OnAchievementsLoginRequested(Achievements::LoginRequestReason reason)
 {
+	s_login_requests++;
 }
 
 void Host::OnAchievementsLoginSuccess(const char* username, u32 points, u32 sc_points, u32 unread_messages)
@@ -315,9 +394,11 @@ int Host::LocaleSensitiveCompare(std::string_view lhs, std::string_view rhs)
 	return lhs.size() > rhs.size() ? 1 : lhs.size() < rhs.size() ? -1 : 0;
 }
 
+bool StubHost::has_keyboard = false;
+
 std::optional<u32> InputManager::ConvertHostKeyboardStringToCode(const std::string_view str)
 {
-	return std::nullopt;
+	return StubHost::has_keyboard ? std::optional<u32>(1) : std::nullopt;
 }
 
 std::optional<std::string> InputManager::ConvertHostKeyboardCodeToString(u32 code)

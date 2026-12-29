@@ -228,6 +228,12 @@ namespace Threading
 
 		/// Checks if there's any work in the queue
 		bool CheckForWork();
+		/// For the worker thread, out of work: whether some was added since it last checked. Changes nothing.
+		bool HasNewWork() const { return (m_state.load(std::memory_order_acquire) & (STATE_FLAG_WAITING_EMPTY - 1)) != 0; }
+		/// For the worker thread: whether another thread sleeps until the queue is empty.
+		bool IsEmptyAwaited() const { return (m_state.load(std::memory_order_acquire) & STATE_FLAG_WAITING_EMPTY) != 0; }
+		/// For the only thread that adds work: whether the worker has done all of it.
+		bool IsWorkerWaiting() const { return m_state.load(std::memory_order_acquire) < 0; }
 		/// Wait for work to be added to the queue. Returns how long after NotifyOfWork released it the thread ran again,
 		/// in GetCPUTicks() units, when it slept; 0 when it did not.
 		u64 WaitForWork();

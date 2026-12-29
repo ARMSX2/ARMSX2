@@ -12,9 +12,10 @@ Rows outside every section show "(top level)". The `sections` column of
 app/src/main/java/com/armsx2/ui/settingshub/SettingsSearchIndex.kt comes from this: a search
 jump opens the listed sections so the destination row is composed before it is selected.
 
-Call sites whose label or section title is computed (helper functions with parameters, dynamic
-titles like GameDbSection's count suffix) print their raw expression and need hand mapping —
-resolve them through the helper's call sites when updating the index.
+Call sites whose label or section title is computed (helper functions with parameters, the loop
+over MANUAL_FIXES in FixesTab, dynamic titles like GameDbSection's count suffix) print their raw
+expression and need hand mapping — resolve them through the helper's call sites, or the table,
+when updating the index.
 """
 import re
 import sys

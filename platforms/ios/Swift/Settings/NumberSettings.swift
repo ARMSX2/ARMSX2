@@ -125,6 +125,10 @@ extension NumberSetting {
         detents: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1],
         default: 0, icon: "circle.lefthalf.filled")
 
+    static let backgroundTiltStrength = NumberSetting(
+        "Tilt Strength", in: 0.1...1, format: .unitPercent,
+        detents: [0.1, 0.25, 0.5, 0.75, 1], default: 0.5)
+
     static let padOpacity = NumberSetting(
         "Opacity", in: 0.1...1, format: .unitPercent,
         detents: [0.1, 0.25, 0.4, 0.6, 0.8, 1], default: 0.6)
@@ -132,6 +136,22 @@ extension NumberSetting {
     static let analogStickSize = NumberSetting(
         "Analog Stick Size", in: 0.8...1.6, format: .unitPercent,
         detents: [0.8, 0.9, 1, 1.2, 1.4, 1.6], default: 1)
+
+    static let rapidFireCount = NumberSetting(
+        "Number of Presses", in: PadRapidFire.countRange, style: .stepper, default: 3)
+    private static let rapidFireDetents = [17, 33, 50, 66, 100, 150, 250, 500, 1000]
+    static let rapidFirePress = NumberSetting(
+        "Press Length", in: PadRapidFire.timeRange, format: .milliseconds, detents: rapidFireDetents, default: 33)
+    static let rapidFireGap = NumberSetting(
+        "Pause Between Presses", in: PadRapidFire.timeRange, format: .milliseconds, detents: rapidFireDetents, default: 66)
+    static let rapidFireShortestGap = NumberSetting(
+        "Shortest Pause", in: PadRapidFire.timeRange, format: .milliseconds, detents: rapidFireDetents, default: 66)
+    static let rapidFireLongestGap = NumberSetting(
+        "Longest Pause", in: PadRapidFire.timeRange, format: .milliseconds, detents: rapidFireDetents, default: 132)
+
+    static let macroStepLength = NumberSetting(
+        "Step Length", in: PadMacro.stepRange, format: .milliseconds,
+        detents: [33, 50, 66, 100, 150, 250, 500, 1000, 2000, 5000, 10_000], default: 100)
 
     static let phoneRumbleStrength = NumberSetting(
         "Phone Rumble Strength", in: 0...1, format: .unitPercent,

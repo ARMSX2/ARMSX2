@@ -1,5 +1,6 @@
 package com.armsx2.config
 
+import androidx.compose.runtime.mutableIntStateOf
 import com.armsx2.runtime.MainActivityRuntime
 import org.json.JSONObject
 import androidx.core.content.edit
@@ -246,13 +247,13 @@ object ConfigStore {
             remove(SETUP_AUTO_TUNE)
             remove(SETUP_DRIVER)
         }
-        writeBackupMirror()
+        written()
     }
 
     fun saveGlobal(s: Settings) {
         if (!canEdit(KEY_GLOBAL, SettingsScope.Global)) return
         MainActivityRuntime.prefs.edit { putString(KEY_GLOBAL, s.toGlobalJson().toString()) }
-        writeBackupMirror()
+        written()
     }
 
     /**
@@ -396,7 +397,7 @@ object ConfigStore {
     fun clearOverrides(serial: String) {
         if (!canEdit(keyForGame(serial), SettingsScope.Game)) return
         MainActivityRuntime.prefs.edit { remove(keyForGame(serial)) }
-        writeBackupMirror()
+        written()
     }
 
     /** Every game's own settings, by the key each is stored under. */
@@ -421,7 +422,7 @@ object ConfigStore {
             }
             if (global != null) putString(KEY_GLOBAL, global.toGlobalJson().toString())
         }
-        writeBackupMirror()
+        written()
     }
 
     /**
@@ -628,6 +629,17 @@ object ConfigStore {
         } finally {
             temp.delete()
         }
+    }
+
+    /** Goes up with every write to the stored settings. A write can leave the [Settings] that a screen shows equal and
+     *  still change what the screen says about them, so whatever is worked out from the store and kept is kept for one
+     *  value of this. Compose state: a composable that reads it runs again. */
+    internal val writes = mutableIntStateOf(0)
+
+    @Synchronized
+    private fun written() {
+        writes.intValue++
+        writeBackupMirror()
     }
 
     /** Write the in-folder settings mirror (global + every per-game blob). Cheap; called

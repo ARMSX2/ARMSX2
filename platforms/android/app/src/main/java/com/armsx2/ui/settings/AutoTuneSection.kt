@@ -13,7 +13,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -28,8 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.armsx2.config.AutoTuneStore
-import com.armsx2.config.ConfigStore
-import com.armsx2.config.Settings
 import com.armsx2.config.SettingsScope
 import com.armsx2.i18n.I18n
 import com.armsx2.i18n.str
@@ -50,11 +47,11 @@ import kotlinx.coroutines.withContext
  * Only in per-game scope, like [GameDbSection]: with no game there is nothing recorded.
  */
 @Composable
-internal fun AutoTuneSection(state: MutableState<Settings>) {
+internal fun AutoTuneSection() {
     val settingsKey = InGameOverlay.currentSerial.value?.takeIf { it.isNotBlank() } ?: return
     if (InGameOverlay.settingsScope.value != SettingsScope.Game) return
 
-    // Bumped after a reset: the record lives in a file, not in `state`, so it has to be read again.
+    // Bumped after a reset: the record lives in a file, not in the settings, so it has to be read again.
     var version by remember(settingsKey) { mutableIntStateOf(0) }
     val lines by produceState(initialValue = emptyList<String>(), settingsKey, version) {
         value = withContext(Dispatchers.IO) { AutoTuneStore.describe(settingsKey) }
@@ -106,12 +103,8 @@ internal fun AutoTuneSection(state: MutableState<Settings>) {
                 confirming = false
                 scope.launch {
                     val outcome = AutoTuneStore.reset(settingsKey)
-                    // What the screens show is the stored settings again, without the values auto-tune put there.
-                    val shown = withContext(Dispatchers.IO) { ConfigStore.resolveForDisplay(settingsKey) }
-                    if (InGameOverlay.editingGame && InGameOverlay.currentSerial.value == settingsKey) {
-                        state.value = shown
-                        InGameOverlay.settingsState.value = shown
-                    }
+                    // The core and the game's file have been put back already.
+                    InGameOverlay.showStored(settingsKey)
                     version++
                     val text = when {
                         outcome == null || !outcome.hadRecord -> I18n.get("autotune.reset.nothing")

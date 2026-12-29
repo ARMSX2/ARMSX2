@@ -46,11 +46,18 @@ class ApiException(
             )
 
     /**
+     * The server has every part of a file and could not put the file together (409 `complete_failed`).
+     * It gives that answer for any trouble in its storage, so asking again may do; if it does not, the
+     * parts themselves may be bad and have to be sent again.
+     */
+    val notAssembled: Boolean get() = status == 409 && code == "complete_failed"
+
+    /**
      * True if trying again within the next minute or two is worth it. The daily byte budget is spent
      * for hours (`budget_exhausted`, Retry-After 3600), so waiting out a few seconds of backoff
      * only delays the answer; that failure goes straight to "waiting to retry".
      */
-    val worthBackoff: Boolean get() = retryable && code != "budget_exhausted" && retryAfterSeconds <= MAX_BACKOFF_WAIT_SECONDS
+    val worthBackoff: Boolean get() = (retryable || notAssembled) && code != "budget_exhausted" && retryAfterSeconds <= MAX_BACKOFF_WAIT_SECONDS
 
     /** What went wrong, for the screens, without the server's or the exception's own wording. */
     val reason: UploadReason
@@ -58,7 +65,7 @@ class ApiException(
             tokenRejected -> UploadReason.TOKEN
             status == 0 -> UploadReason.NETWORK
             status == 429 || code == "budget_exhausted" -> UploadReason.BUSY
-            retryable -> UploadReason.SERVER
+            retryable || notAssembled -> UploadReason.SERVER
             else -> UploadReason.REFUSED
         }
 
@@ -185,7 +192,6 @@ class HttpReportApi(private val baseUrl: String = REPORT_SERVER) : ReportApi {
                     id = json.getString("id"),
                     code = json.optString("code").ifEmpty { ReportCode.format(json.getString("id")) },
                     token = json.getString("token"),
-                    expires = json.getLong("expires"),
                     partSize = json.getInt("partSize"),
                 ),
                 uploads,

@@ -21,6 +21,7 @@
 #include "rapidjson/document.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <cstdint>
@@ -290,7 +291,7 @@ namespace DriverPacks
 	bool IsMalisx2Arch(unsigned arch_major, KbaseFrontend frontend)
 	{
 		const bool job_manager = arch_major == 7 || arch_major == 9;
-		const bool command_stream = arch_major == 10 || arch_major == 11;
+		const bool command_stream = arch_major >= 10 && arch_major <= 13;
 		switch (frontend)
 		{
 			case KbaseFrontend::JobManager:
@@ -303,15 +304,26 @@ namespace DriverPacks
 		return job_manager || command_stream;
 	}
 
-	bool IsMalisx2ProductId(u16 product_id, KbaseFrontend frontend)
+	/// The arch major of a product id, or 0 for an arch 12 or 13 part that malisx2 does not know. It takes those from a table,
+	/// which has arch minor 8 with product major 0 only. Arm's kernel driver has the names Mali-G620 and Mali-G625 for product
+	/// major 1 too.
+	static unsigned KbaseArchFromProductId(u16 product_id)
 	{
-		return IsMalisx2Arch(product_id >> 12, frontend);
+		const unsigned arch_major = product_id >> 12;
+		return ((arch_major == 12 || arch_major == 13) && (product_id & 0x0f0f) != 0x0800) ? 0 : arch_major;
 	}
 
-	bool IsMalisx2GpuInfo(std::string_view gpuinfo, KbaseFrontend frontend)
+	bool IsMalisx2ProductId(u16 product_id, KbaseFrontend frontend)
+	{
+		return IsMalisx2Arch(KbaseArchFromProductId(product_id), frontend);
+	}
+
+	/// The arch major of the GPU a `gpuinfo` line describes: from the product id, else from the leading
+	/// name if it is one of malisx2's parts. 0 when neither says.
+	static unsigned KbaseArchFromGpuInfo(std::string_view gpuinfo)
 	{
 		if (const std::optional<u16> product_id = KbaseProductIdFromGpuInfo(gpuinfo))
-			return IsMalisx2ProductId(*product_id, frontend);
+			return KbaseArchFromProductId(*product_id);
 
 		size_t start = 0;
 		while (start < gpuinfo.size() && std::isspace(static_cast<unsigned char>(gpuinfo[start])))
@@ -320,19 +332,27 @@ namespace DriverPacks
 		while (end < gpuinfo.size() && !std::isspace(static_cast<unsigned char>(gpuinfo[end])))
 			end++;
 		const std::string name = Lowercase(gpuinfo.substr(start, end - start));
-		// kbase's names for the parts of the four arches; anything else (Midgard's T-series, the
-		// G71/G72, the fifth-generation G720/G620) is not malisx2's.
+		// kbase's names for the parts of malisx2's arches; anything else (Midgard's T-series, the
+		// G71/G72, the G1) is not malisx2's. Nor is a G620 or G625 without a product id, which would
+		// tell the one that malisx2 knows from the other.
 		static constexpr std::pair<const char*, unsigned> names[] = {
 			{"mali-g31", 7}, {"mali-g51", 7}, {"mali-g52", 7}, {"mali-g76", 7},
 			{"mali-g57", 9}, {"mali-g68", 9}, {"mali-g77", 9}, {"mali-g78", 9}, {"mali-g78ae", 9},
 			{"mali-g310", 10}, {"mali-g510", 10}, {"mali-g610", 10}, {"mali-g710", 10},
-			{"mali-g615", 11}, {"mali-g715", 11}, {"mali-g715-immortalis", 11}};
+			{"mali-g615", 11}, {"mali-g715", 11}, {"mali-g715-immortalis", 11},
+			{"mali-g720", 12}, {"mali-g720-immortalis", 12},
+			{"mali-g725", 13}, {"mali-g925-immortalis", 13}};
 		for (const auto& [known, arch] : names)
 		{
 			if (name == known)
-				return IsMalisx2Arch(arch, frontend);
+				return arch;
 		}
-		return false;
+		return 0;
+	}
+
+	bool IsMalisx2GpuInfo(std::string_view gpuinfo, KbaseFrontend frontend)
+	{
+		return IsMalisx2Arch(KbaseArchFromGpuInfo(gpuinfo), frontend);
 	}
 
 	KbaseFrontend KbaseFrontendFromSysfs(const std::string& sysfs_root)
@@ -365,6 +385,11 @@ namespace DriverPacks
 			std::fclose(fp);
 			return data;
 		}
+
+		std::optional<std::string> ReadKbaseGpuInfo(const std::string& sysfs_root)
+		{
+			return ReadSmallFile((fs::path(sysfs_root) / "class" / "misc" / "mali0" / "device" / "gpuinfo").string());
+		}
 	} // namespace
 
 	bool IsSupportedKbaseMaliGpu(const std::string& sysfs_root, const std::string& dev_root)
@@ -372,8 +397,41 @@ namespace DriverPacks
 		std::error_code ec;
 		if (!fs::exists(fs::path(dev_root) / "mali0", ec))
 			return false;
-		const std::optional<std::string> gpuinfo = ReadSmallFile((fs::path(sysfs_root) / "class" / "misc" / "mali0" / "device" / "gpuinfo").string());
+		const std::optional<std::string> gpuinfo = ReadKbaseGpuInfo(sysfs_root);
 		return gpuinfo.has_value() && IsMalisx2GpuInfo(*gpuinfo, KbaseFrontendFromSysfs(sysfs_root));
+	}
+
+	/// The first malisx2 release to use on a GPU of this arch. The first one for Linux, 0.5.0, drives arches 7 to 11.
+	static const char* FirstMalisx2ForArch(unsigned arch_major)
+	{
+		switch (arch_major)
+		{
+			case 12: // 0.5.1 to 0.7.3 drive it too, but let the GPU write past the end of an image's CRC table.
+				return "0.8.0";
+			case 13: // Up to 0.7.3 it finds no GPU there.
+				return "0.8.0";
+			default:
+				return "";
+		}
+	}
+
+	std::string FirstMalisx2ForGpu(const std::string& sysfs_root)
+	{
+		return FirstMalisx2ForArch(KbaseArchFromGpuInfo(ReadKbaseGpuInfo(sysfs_root).value_or(std::string())));
+	}
+
+	bool IsPackTooOldForGpu(GpuFamily family, std::string_view version, const std::string& sysfs_root)
+	{
+		if (family != GpuFamily::MaliKbase)
+			return false;
+		if (version.starts_with('v'))
+			version.remove_prefix(1);
+		const auto number = [](const std::string& text) {
+			std::array<int, 3> parts = {};
+			std::sscanf(text.c_str(), "%d.%d.%d", &parts[0], &parts[1], &parts[2]);
+			return parts;
+		};
+		return number(std::string(version)) < number(FirstMalisx2ForGpu(sysfs_root));
 	}
 
 	const char* GpuFamilyKey(GpuFamily family)
@@ -1006,6 +1064,8 @@ namespace DriverPacks
 					return false;
 				for (RemoteDriver& d : parsed)
 				{
+					if (IsPackTooOldForGpu(d.gpu, d.tag, m_config.sysfs_root))
+						continue;
 					const bool duplicate = std::any_of(listing.drivers.begin(), listing.drivers.end(), [&](const RemoteDriver& have) { return have.id == d.id; });
 					if (!duplicate)
 						listing.drivers.push_back(std::move(d));
@@ -1559,6 +1619,15 @@ namespace DriverPacks
 									 GpuFamilyDescription(installed->gpu)) :
 			                     fmt::format("DriverPacks: driver pack '{}' is selected but it is for a {}, and this machine has none; using the system driver.",
 									 pack_id, GpuFamilyDescription(installed->gpu));
+			Console.WarningFmt("{}", result.message);
+			return RecordApply(result);
+		}
+		if (IsPackTooOldForGpu(installed->gpu, installed->build_tag, sysfs_root))
+		{
+			result.outcome = ApplyOutcome::PackTooOld;
+			result.needed_release = FirstMalisx2ForGpu(sysfs_root);
+			result.message = fmt::format("DriverPacks: driver pack '{}' is selected but this machine's Mali GPU needs malisx2 {} or later; using the system driver.",
+				pack_id, result.needed_release);
 			Console.WarningFmt("{}", result.message);
 			return RecordApply(result);
 		}

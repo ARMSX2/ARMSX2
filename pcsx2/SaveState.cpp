@@ -27,9 +27,11 @@
 #include "SIO/Sio2.h"
 #include "SPU2/spu2.h"
 #include "SaveState.h"
+#include "Sif.h"
 #include "DEV9/ACJV.h"
 #include "DEV9/ACRAM.h"
 #include "DEV9/ACSRAM.h"
+#include "DEV9/DEV9.h"
 #include "common/ARCADE.h"
 #include "SaveStateLegacy.h"
 #include "StateWrapper.h"
@@ -40,6 +42,7 @@
 
 #include "common/Error.h"
 #include "common/FileSystem.h"
+#include "common/Image.h"
 #include "common/Path.h"
 #include "common/ScopedGuard.h"
 #include "common/StringUtil.h"
@@ -57,6 +60,7 @@
 using namespace R5900;
 
 static tlbs s_tlb_backup[std::size(tlb)];
+static bool s_partly_loaded = false;
 
 static void PreLoadPrep()
 {
@@ -65,8 +69,13 @@ static void PreLoadPrep()
 		vu1Thread.WaitVU();
 	MTGS::WaitGS(false);
 
-	// backup current TLBs, since we're going to overwrite them all
-	std::memcpy(s_tlb_backup, tlb, sizeof(s_tlb_backup));
+	// The hard disk would write into the loaded memory otherwise.
+	DEV9reset();
+
+	// backup current TLBs, since we're going to overwrite them all. After a load that failed part way, the TLBs are the
+	// ones of that state, and the ones that are mapped are still in the backup.
+	if (!s_partly_loaded)
+		std::memcpy(s_tlb_backup, tlb, sizeof(s_tlb_backup));
 
 	// clear protected pages, since we don't want to fault loading EE memory
 	mmap_ResetBlockTracking();
@@ -74,7 +83,7 @@ static void PreLoadPrep()
 	VMManager::Internal::ClearCPUExecutionCaches();
 }
 
-static void PostLoadPrep()
+static void PostLoadPrep(bool legacy)
 {
 	resetCache();
 //	WriteCP0Status(cpuRegs.CP0.n.Status.val);
@@ -86,12 +95,21 @@ static void PostLoadPrep()
 
 	ResetVSyncRate();
 
+	// Not every AetherSX2 format holds what tells a transfer that waits from one that has begun.
+	if (legacy)
+		dmacReset();
+	else
+		dmacStateLoaded();
+	sif1UpdateStall();
+
 	// The recent VI writes behind the VU branch hazard are not in the state.
 	std::memset(VU0.VIWrites, 0, sizeof(VU0.VIWrites));
 	std::memset(VU1.VIWrites, 0, sizeof(VU1.VIWrites));
 
 	// The state brought its own EE cycle counter and IOP slice books.
 	IopThread::ResyncClocks();
+
+	vu1StateLoaded(); // starts VU1, so all that VU1 has must be loaded
 
 	if (VMManager::Internal::HasBootedELF())
 		R5900SymbolImporter.OnElfLoadedInMemory();
@@ -103,6 +121,7 @@ static void PostLoadPrep()
 SaveStateBase::SaveStateBase(VmStateBuffer& memblock)
 	: m_memory(memblock)
 	, m_version(g_SaveVersion)
+	, m_vu1_thread(THREAD_VU1)
 {
 }
 
@@ -182,10 +201,6 @@ bool SaveStateBase::FreezeBios()
 
 bool SaveStateBase::FreezeInternals(Error* error)
 {
-	// Print this until the MTVU problem in gifPathFreeze is taken care of (rama)
-	if (THREAD_VU1)
-		Console.Warning("MTVU speedhack is enabled, saved states may not be stable");
-
 	if (!vmFreeze())
 		return false;
 
@@ -378,6 +393,23 @@ static constexpr SysState_Component SPU2_{ "SPU2", SPU2freeze };
 static constexpr SysState_Component SPU2VoiceBlocks_{ "SPU2 voice blocks", SPU2freezeVoiceBlocks };
 static constexpr SysState_Component GS{ "GS", SysState_MTGSFreeze };
 
+// Whether what was read of an entry is what was saved. A read that meets damage part way returns the bytes before it, like
+// one that meets the end, and the checksum is only compared once the end is reached. The read after it fails for both.
+static bool EntryIsIntact(zip_file_t* zf)
+{
+	u8 next;
+	return zip_fread(zf, &next, sizeof(next)) >= 0;
+}
+
+// Reads an entry of any size. Returns nothing if it is damaged.
+static std::optional<std::vector<u8>> ReadWholeEntry(zip_file_t* zf)
+{
+	std::optional<std::vector<u8>> data(ReadBinaryFileInZip(zf));
+	if (data.has_value() && !EntryIsIntact(zf))
+		data.reset();
+	return data;
+}
+
 // `entry_size`, when non-zero, sizes the read from the state file's entry
 // rather than from the component. That is what a legacy block needs: it is
 // whatever size its era wrote, and the component's own version check is what
@@ -407,7 +439,7 @@ static bool SysState_ComponentFreezeIn(zip_file_t* zf, SysState_Component comp, 
 		data = std::make_unique<u8[]>(fP.size);
 		fP.data = data.get();
 
-		if (zip_fread(zf, data.get(), fP.size) != static_cast<zip_int64_t>(fP.size))
+		if (zip_fread(zf, data.get(), fP.size) != static_cast<zip_int64_t>(fP.size) || !EntryIsIntact(zf))
 		{
 			Console.Error(fmt::format("* {}: Failed to decompress save data", comp.name));
 			return false;
@@ -457,7 +489,7 @@ static bool SysState_ComponentFreezeInNew(zip_file_t* zf, const char* name, bool
 	std::vector<u8> data;
 	if (zf)
 	{
-		std::optional<std::vector<u8>> optdata(ReadBinaryFileInZip(zf));
+		std::optional<std::vector<u8>> optdata(ReadWholeEntry(zf));
 		if (optdata.has_value())
 			data = std::move(optdata.value());
 	}
@@ -535,17 +567,28 @@ protected:
 	virtual u32 GetDataSize() const = 0;
 };
 
-bool MemorySavestateEntry::FreezeIn(zip_file_t* zf) const
+// Reads a block of memory. An entry that ends early is loaded as far as it goes. One that is damaged is an error.
+static bool ReadMemoryEntry(zip_file_t* zf, const char* filename, u8* data, u32 size)
 {
-	const u32 expectedSize = GetDataSize();
-	const s64 bytesRead = zip_fread(zf, GetDataPtr(), expectedSize);
-	if (bytesRead != static_cast<s64>(expectedSize))
+	const s64 bytes_read = zip_fread(zf, data, size);
+	if (bytes_read < 0 || !EntryIsIntact(zf))
+	{
+		Console.Error("* %s: Failed to decompress save data", filename);
+		return false;
+	}
+
+	if (bytes_read != static_cast<s64>(size))
 	{
 		Console.WriteLn(Color_Yellow, " '%s' is incomplete (expected 0x%x bytes, loading only 0x%x bytes)",
-			GetFilename(), expectedSize, static_cast<u32>(bytesRead));
+			filename, size, static_cast<u32>(bytes_read));
 	}
 
 	return true;
+}
+
+bool MemorySavestateEntry::FreezeIn(zip_file_t* zf) const
+{
+	return ReadMemoryEntry(zf, GetFilename(), GetDataPtr(), GetDataSize());
 }
 
 bool MemorySavestateEntry::FreezeOut(SaveStateBase& writer) const
@@ -611,13 +654,7 @@ public:
 			Reset();
 			return true;
 		}
-		const s64 bytes_read = zip_fread(zf, data, size);
-		if (bytes_read != static_cast<s64>(size))
-		{
-			Console.WriteLn(Color_Yellow, " '%s' is incomplete (expected 0x%x bytes, loading only 0x%x bytes)",
-				GetFilename(), size, static_cast<u32>(bytes_read));
-		}
-		return true;
+		return ReadMemoryEntry(zf, GetFilename(), data, size);
 	}
 
 	bool FreezeOut(SaveStateBase& writer) const override
@@ -752,7 +789,7 @@ public:
 	// size that the mapper checks for itself.
 	bool FreezeInLegacy(zip_file_t* zf, u32 /*size*/) const override
 	{
-		const std::optional<std::vector<u8>> data(ReadBinaryFileInZip(zf));
+		const std::optional<std::vector<u8>> data(ReadWholeEntry(zf));
 		if (!data.has_value())
 			return false;
 
@@ -827,7 +864,7 @@ class SaveStateEntry_Achievements final : public BaseSavestateEntry
 
 		std::optional<std::vector<u8>> data;
 		if (zf)
-			data = ReadBinaryFileInZip(zf);
+			data = ReadWholeEntry(zf);
 
 		if (data.has_value())
 			Achievements::LoadState(data.value());
@@ -878,8 +915,24 @@ static const std::unique_ptr<BaseSavestateEntry> SavestateEntries[] = {
 	std::unique_ptr<BaseSavestateEntry>(new SaveStateEntry_Achievements),
 };
 
+bool SaveState_IsPartlyLoaded()
+{
+	return s_partly_loaded;
+}
+
+void SaveState_OnMachineReset()
+{
+	s_partly_loaded = false;
+}
+
 std::unique_ptr<ArchiveEntryList> SaveState_DownloadState(Error* error)
 {
+	if (s_partly_loaded)
+	{
+		Error::SetString(error, TRANSLATE_STR("SaveState", "The last save state did not load completely, so the game has to be reset first."));
+		return nullptr;
+	}
+
 	std::unique_ptr<ArchiveEntryList> destlist = std::make_unique<ArchiveEntryList>();
 	destlist->GetBuffer().resize(1024 * 1024 * 64);
 
@@ -1019,76 +1072,16 @@ static bool SaveState_ReadScreenshot(zip_t* zf, u32* out_width, u32* out_height,
 	if (!zff)
 		return false;
 
-	png_structp png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
-	if (!png_ptr)
+	const std::optional<std::vector<u8>> png(ReadBinaryFileInZip(zff.get()));
+	RGBA8Image image;
+	if (!png.has_value() || !image.LoadFromBuffer(EntryFilename_Screenshot, png->data(), png->size()) || !image.IsValid())
 		return false;
 
-	png_infop info_ptr = png_create_info_struct(png_ptr);
-	if (!info_ptr)
-	{
-		png_destroy_read_struct(&png_ptr, nullptr, nullptr);
-		return false;
-	}
-
-	ScopedGuard cleanup([&png_ptr, &info_ptr]() {
-		png_destroy_read_struct(&png_ptr, &info_ptr, nullptr);
-	});
-
-	if (setjmp(png_jmpbuf(png_ptr)))
-		return false;
-
-	png_set_read_fn(png_ptr, zff.get(), [](png_structp png_ptr, png_bytep data_ptr, png_size_t size) {
-		zip_fread(static_cast<zip_file_t*>(png_get_io_ptr(png_ptr)), data_ptr, size);
-	});
-
-	png_read_info(png_ptr, info_ptr);
-
-	png_uint_32 width = 0;
-	png_uint_32 height = 0;
-	int bitDepth = 0;
-	int colorType = -1;
-	if (png_get_IHDR(png_ptr, info_ptr, &width, &height, &bitDepth, &colorType, nullptr, nullptr, nullptr) != 1 ||
-		width == 0 || height == 0)
-	{
-		return false;
-	}
-
-	const png_uint_32 bytesPerRow = png_get_rowbytes(png_ptr, info_ptr);
-	std::vector<u8> rowData(bytesPerRow);
-
-	*out_width = width;
-	*out_height = height;
-	out_pixels->resize(width * height);
-
-	for (u32 y = 0; y < height; y++)
-	{
-		png_read_row(png_ptr, static_cast<png_bytep>(rowData.data()), nullptr);
-
-		const u8* row_ptr = rowData.data();
-		u32* out_ptr = &out_pixels->at(y * width);
-		if (colorType == PNG_COLOR_TYPE_RGB)
-		{
-			for (u32 x = 0; x < width; x++)
-			{
-				u32 pixel = static_cast<u32>(*(row_ptr)++);
-				pixel |= static_cast<u32>(*(row_ptr)++) << 8;
-				pixel |= static_cast<u32>(*(row_ptr)++) << 16;
-				pixel |= static_cast<u32>(*(row_ptr)++) << 24;
-				*(out_ptr++) = pixel | 0xFF000000u; // make opaque
-			}
-		}
-		else if (colorType == PNG_COLOR_TYPE_RGBA)
-		{
-			for (u32 x = 0; x < width; x++)
-			{
-				u32 pixel;
-				std::memcpy(&pixel, row_ptr, sizeof(u32));
-				row_ptr += sizeof(u32);
-				*(out_ptr++) = pixel | 0xFF000000u; // make opaque
-			}
-		}
-	}
-
+	*out_width = image.GetWidth();
+	*out_height = image.GetHeight();
+	out_pixels->assign(image.GetPixels(), image.GetPixels() + static_cast<size_t>(image.GetWidth()) * image.GetHeight());
+	for (u32& pixel : *out_pixels)
+		pixel |= 0xFF000000u; // make opaque
 	return true;
 }
 
@@ -1307,6 +1300,26 @@ bool SaveState_ReadScreenshot(const std::string& filename, u32* out_width, u32* 
 	return SaveState_ReadScreenshot(zf.get(), out_width, out_height, out_pixels);
 }
 
+bool SaveState_IsIntact(const std::string& filename)
+{
+	auto zf = zip_open_managed(filename.c_str(), ZIP_RDONLY, nullptr);
+	if (!zf || zip_name_locate(zf.get(), EntryFilename_StateVersion, 0) < 0)
+		return false;
+
+	std::vector<u8> buffer(256 * 1024);
+	for (zip_int64_t index = 0; index < zip_get_num_entries(zf.get(), 0); index++)
+	{
+		auto zff = zip_fopen_index_managed(zf.get(), index, 0);
+		zip_int64_t bytes = -1;
+		while (zff && (bytes = zip_fread(zff.get(), buffer.data(), buffer.size())) > 0)
+			;
+		// The checksum is compared at the end of the entry, by the read that finds nothing more.
+		if (bytes != 0)
+			return false;
+	}
+	return true;
+}
+
 static bool CheckVersion(const std::string& filename, zip_t* zf, u32* out_savever, Error* error)
 {
 	u32 savever;
@@ -1365,21 +1378,23 @@ static zip_int64_t CheckFileExistsInState(zip_t* zf, const char* name, bool requ
 	return index;
 }
 
-static bool LoadInternalStructuresState(zip_t* zf, s64 index, u32 savever, Error* error)
+static bool ReadInternalStructures(zip_t* zf, s64 index, std::vector<u8>* buffer)
 {
 	zip_stat_t zst;
 	if (zip_stat_index(zf, index, 0, &zst) != 0 || zst.size > std::numeric_limits<int>::max())
 		return false;
 
-	// Load all the internal data
 	auto zff = zip_fopen_index_managed(zf, index, 0);
 	if (!zff)
 		return false;
 
-	std::vector<u8> buffer(zst.size);
-	if (zip_fread(zff.get(), buffer.data(), buffer.size()) != static_cast<zip_int64_t>(buffer.size()))
-		return false;
+	buffer->resize(zst.size);
+	return zip_fread(zff.get(), buffer->data(), buffer->size()) == static_cast<zip_int64_t>(buffer->size()) &&
+		   EntryIsIntact(zff.get());
+}
 
+static bool LoadInternalStructuresState(const std::vector<u8>& buffer, u32 savever, Error* error)
+{
 	memLoadingState state(buffer);
 	state.SetVersion(savever);
 
@@ -1581,24 +1596,17 @@ bool SaveState_UnzipFromBuffer(const void* data, size_t size, Error* error)
 	return res;
 }
 
-static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, Error* error)
+static bool SaveState_UnzipFromZip(zip_t* zf, const std::string& filename, Error* error)
 {
-	// Wrap in the same interface the file path uses.
-	struct ZipRef
-	{
-		zip_t* p;
-		zip_t* get() const { return p; }
-	} zf{zf_raw};
-
 	// look for version and screenshot information in the zip stream:
 	u32 savever = 0;
-	if (!CheckVersion(filename, zf.get(), &savever, error))
+	if (!CheckVersion(filename, zf, &savever, error))
 		return false;
 
 	const bool legacy = SaveStateLegacy::IsSupportedVersion(savever);
 
 	// check that all parts are included
-	const s64 internal_index = CheckFileExistsInState(zf.get(), EntryFilename_InternalStructures, true);
+	const s64 internal_index = CheckFileExistsInState(zf, EntryFilename_InternalStructures, true);
 	s64 entryIndices[std::size(SavestateEntries)];
 
 	// Log any parts and pieces that are missing, and then generate an exception.
@@ -1609,7 +1617,7 @@ static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, E
 		// required to be there, since it would be discarded either way.
 		const bool skipped = legacy && !SavestateEntries[i]->SupportsLegacy();
 		const bool required = SavestateEntries[i]->IsRequired() && !skipped;
-		entryIndices[i] = CheckFileExistsInState(zf.get(), SavestateEntries[i]->GetFilename(), required);
+		entryIndices[i] = CheckFileExistsInState(zf, SavestateEntries[i]->GetFilename(), required);
 		if (entryIndices[i] < 0 && required)
 		{
 			allPresent = false;
@@ -1627,9 +1635,9 @@ static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, E
 	// from the flag in the internal structures, but by then the VM has to be reset.
 	if (!legacy)
 	{
-		const zip_int64_t ee_index = zip_name_locate(zf.get(), "eeMemory.bin", 0);
+		const zip_int64_t ee_index = zip_name_locate(zf, "eeMemory.bin", 0);
 		zip_stat_t zst = {};
-		if (ee_index >= 0 && zip_stat_index(zf.get(), ee_index, 0, &zst) == 0 && (zst.valid & ZIP_STAT_SIZE) &&
+		if (ee_index >= 0 && zip_stat_index(zf, ee_index, 0, &zst) == 0 && (zst.valid & ZIP_STAT_SIZE) &&
 			zst.size != Ps2MemSize::ExposedRam &&
 			(zst.size == Ps2MemSize::MainRam || zst.size == Ps2MemSize::TotalRam))
 		{
@@ -1639,13 +1647,22 @@ static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, E
 		}
 	}
 
+	// Read before anything is overwritten too, so damaged registers leave the running game alone.
+	std::vector<u8> internals;
+	if (!ReadInternalStructures(zf, internal_index, &internals))
+	{
+		Error::SetString(error, "Save state corruption in internal structures.");
+		return false;
+	}
+
 	// Held from before the state starts overwriting anything until after PostLoadPrep has moved the
 	// IOP thread's clocks to the loaded ones.
 	IopThread::VmHold iop_hold;
 
 	PreLoadPrep();
 
-	if (!LoadInternalStructuresState(zf.get(), internal_index, savever, error))
+	s_partly_loaded = true;
+	if (!LoadInternalStructuresState(internals, savever, error))
 	{
 		// The error is optional (VMManager::LoadStateFromSlot's defaults to none).
 		if (!error || !error->IsValid())
@@ -1672,7 +1689,7 @@ static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, E
 			continue;
 		}
 
-		auto zff = zip_fopen_index_managed(zf.get(), entryIndices[i], 0);
+		auto zff = zip_fopen_index_managed(zf, entryIndices[i], 0);
 		bool okay = false;
 		if (zff && !legacy)
 		{
@@ -1683,7 +1700,7 @@ static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, E
 			// Legacy blocks are whatever size their era wrote, so they are read
 			// against the entry's own size rather than the component's.
 			zip_stat_t zst = {};
-			if (zip_stat_index(zf.get(), entryIndices[i], 0, &zst) == 0 && zst.size <= std::numeric_limits<u32>::max())
+			if (zip_stat_index(zf, entryIndices[i], 0, &zst) == 0 && zst.size <= std::numeric_limits<u32>::max())
 				okay = SavestateEntries[i]->FreezeInLegacy(zff.get(), static_cast<u32>(zst.size));
 		}
 
@@ -1696,7 +1713,8 @@ static bool SaveState_UnzipFromZip(zip_t* zf_raw, const std::string& filename, E
 		}
 	}
 
-	PostLoadPrep();
+	PostLoadPrep(legacy);
+	s_partly_loaded = false;
 
 	if (legacy)
 	{

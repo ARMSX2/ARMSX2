@@ -52,5 +52,6 @@ struct ShaderPresetSaveSheet: View {
                 }
             }
         }
+        .contextMenuPanelTextAppearance(text: .white)
     }
 }

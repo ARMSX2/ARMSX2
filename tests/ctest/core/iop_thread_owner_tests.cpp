@@ -309,6 +309,7 @@ namespace
 		{"SetOutputVolume", [] { SPU2::SetOutputVolume(50); }, false},
 		{"SetOutputMuted", [] { (void)SPU2::SetOutputMuted(true); }, false},
 		{"DEV9CheckChanges", [] { DEV9CheckChanges(EmuConfig); }, false},
+		{"DEV9reset", [] { DEV9reset(); }, false},
 		{"CheckForConfigChanges", [] { USB::CheckForConfigChanges(EmuConfig); }, false},
 		{"FileMcd_Reopen", [] { FileMcd_Reopen(std::string()); }, false},
 		{"FileMcd_Swap", [] { FileMcd_Swap(); }, false},

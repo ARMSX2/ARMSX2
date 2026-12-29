@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "common/Error.h"
 #include "common/Pcsx2Types.h"
 
 #include <jni.h>
@@ -24,6 +25,8 @@ namespace KotlinBridge
 
 	void OnVMStarting();
 	void OnVMStarted();
+	void OnStateLoaded(JNIEnv* env);
+	Error::Type LastBootFileError();
 	void OnVMPaused();
 	void OnVMResumed();
 	void OnVMDestroyed();

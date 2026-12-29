@@ -231,7 +231,9 @@ namespace gif_test_hooks
 
 struct Gif_Path_MTVU
 {
-	u32 fakePackets; // Fake packets pending to be sent to MTGS
+	// Programs of the VU1 thread that the GS thread has not been told about, each waiting for path 1 to get the GIF. A
+	// finished one has its packet in gsPackQueue and a post on semaXGkick.
+	u32 fakePackets;
 	GS_Packet fakePacket;
 	// Set a size based on MTGS but keep a factor 2 to avoid too waste to much
 	// memory overhead. Note the struct is instantied 3 times (for each gif
@@ -291,6 +293,7 @@ struct Gif_Path
 			}
 			return;
 		}
+		DropPendingPackets();
 		mtvu.Reset();
 		curSize = 0;
 		curOffset = 0;
@@ -302,7 +305,17 @@ struct Gif_Path
 	bool isMTVU() const { return !idx && THREAD_VU1; }
 	s32 getReadAmount() { return readAmount.load(std::memory_order_acquire) + gsPack.readAmount; }
 	bool hasDataRemaining() const { return curOffset < curSize; }
-	bool isDone() const { return isMTVU() ? !mtvu.fakePackets : (!hasDataRemaining() && (state == GIF_PATH_IDLE || state == GIF_PATH_WAIT)); }
+	// Programs pending from the VU1 thread are sent even after the thread is switched off.
+	bool isDone() const
+	{
+		return !mtvu.fakePackets && (isMTVU() || (!hasDataRemaining() && (state == GIF_PATH_IDLE || state == GIF_PATH_WAIT)));
+	}
+
+	// The packets of pending programs are in the buffer, but gsPackQueue, which lists them, is not part of a save state.
+	// A state holds them as the readAmount bytes before gsPack.offset. VU1 and the GS thread must be idle for all three.
+	void GatherPendingPackets(); // Before a save: moves them together at the front of the buffer
+	void RestorePendingPackets(u32 queuedSize); // After a load: lists them again
+	void DropPendingPackets();
 
 	// Waits until the GS thread has read this path down to at most `mark` unread bytes (readAmount, without
 	// gsPack.readAmount).
@@ -531,14 +544,18 @@ struct Gif_Path
 		}
 		for (;;)
 		{ // needed to be processed by pcsx2...
-			if (curOffset + 16 > curSize)
-				break;
-			gifTag.setTag(&buffer[curOffset], 1);
+			// A tag is under way already when the VU1 thread was switched on part way through an A+D list.
+			if (!gifTag.isValid)
+			{
+				if (curOffset + 16 > curSize)
+					break;
+				gifTag.setTag(&buffer[curOffset], 1);
 
-			if (!gifTag.hasAD && curOffset + 16 + gifTag.len > curSize)
-				break;
-			TraceAcceptedTag();
-			incTag(curOffset, gsPack.size, 16); // Tag Size
+				if (!gifTag.hasAD && curOffset + 16 + gifTag.len > curSize)
+					break;
+				TraceAcceptedTag();
+				incTag(curOffset, gsPack.size, 16); // Tag Size
+			}
 
 			if (gifTag.hasAD)
 			{ // Only can be true if GIF_FLG_PACKED
@@ -557,9 +574,8 @@ struct Gif_Path
 			}
 			else
 				incTag(curOffset, gsPack.size, gifTag.len); // Data length
+			gifTag.isValid = false;
 			if (curOffset >= curSize)
-				break;
-			if (gifTag.tag.EOP)
 				break;
 		}
 		pxAssert(curOffset == curSize);
@@ -835,6 +851,11 @@ struct Gif_Unit
 		ret |= (p3 && stat.P3Q) << 2;
 		return ret;
 	}
+
+	// Path 1 goes from VU1 on the EE thread to VU1 on its own thread: at the settings change, or at the load of a state
+	// saved without the thread. Call it on the EE thread while the VU1 thread has no program, since from here the two share
+	// path 1. The GS thread may still be reading packets queued earlier.
+	void MovePath1ToVu1Thread();
 
 	// Send processed GS Primitive(s) to the MTGS thread
 	// Note: Only does so if current path fully completed all

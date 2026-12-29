@@ -391,8 +391,8 @@ fun SaveStatePickerScreen(mode: SaveMode, onBack: () -> Unit) {
 @Composable
 internal fun AutoOptions(modifier: Modifier = Modifier, advanced: Boolean = false) {
     val prefs = MainActivityRuntime.prefs
-    var autoSave by remember { mutableStateOf(prefs.getBoolean("autoSaveOnExit", false)) }
-    var autoLoad by remember { mutableStateOf(prefs.getBoolean("autoLoadOnBoot", false)) }
+    var autoSave by remember { mutableStateOf(com.armsx2.runtime.AutoSaveOnExit.global()) }
+    var autoLoad by remember { mutableStateOf(com.armsx2.runtime.AutoLoadOnBoot.global()) }
     var interval by remember {
         mutableIntStateOf(prefs.getInt(MainActivityRuntime.KEY_AUTOSAVE_INTERVAL_MIN, 0))
     }
@@ -403,7 +403,7 @@ internal fun AutoOptions(modifier: Modifier = Modifier, advanced: Boolean = fals
     if (!advanced) {
         ToggleRow("save.opt.autoSave", str("pause.saveExit"), autoSave) { value ->
             autoSave = value
-            prefs.edit().putBoolean("autoSaveOnExit", value).apply()
+            com.armsx2.runtime.AutoSaveOnExit.setGlobal(value)
         }
         return
     }
@@ -412,7 +412,7 @@ internal fun AutoOptions(modifier: Modifier = Modifier, advanced: Boolean = fals
             Text(str("savestate.auto.scope"), style = MaterialTheme.typography.titleSmall)
             ToggleRow("save.opt.autoLoad", str("savestate.autoLoadOnBoot"), autoLoad) { value ->
                 autoLoad = value
-                prefs.edit().putBoolean("autoLoadOnBoot", value).apply()
+                com.armsx2.runtime.AutoLoadOnBoot.setGlobal(value)
             }
             Spacer(Modifier.height(6.dp))
             // Writes the SAME autosave slot the two toggles above use, so a crash and a

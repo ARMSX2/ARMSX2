@@ -25,9 +25,16 @@ public:
 		User = 3,
 		Win32 = 4,
 		HResult = 5,
+		FileUnavailable,
+		PermissionDenied,
+		EmptyFile,
+		UnknownFileSize,
+		UnrecognizedFormat,
+		ReadFailed,
 	};
 
 	__fi Type GetType() const { return m_type; }
+	__fi int GetErrno() const { return m_type == Type::Errno ? m_errno : 0; }
 	__fi bool IsValid() const { return (m_type != Type::None); }
 	__fi const std::string& GetDescription() const { return m_description; }
 
@@ -71,7 +78,7 @@ public:
 	static void SetErrno(Error* errptr, std::string_view prefix, int err);
 	static void SetSocket(Error* errptr, int err);
 	static void SetSocket(Error* errptr, std::string_view prefix, int err);
-	static void SetString(Error* errptr, std::string description);
+	static void SetString(Error* errptr, std::string description, Type type = Type::User);
 	static void SetStringView(Error* errptr, std::string_view description);
 
 #ifdef _WIN32
@@ -101,5 +108,6 @@ public:
 
 private:
 	Type m_type = Type::None;
+	int m_errno = 0;
 	std::string m_description;
 };

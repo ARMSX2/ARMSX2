@@ -244,6 +244,9 @@ VULKAN_DEVICE_ENTRY_POINT(vkReleaseFullScreenExclusiveModeEXT, false)
 VULKAN_DEVICE_ENTRY_POINT(vkGetCalibratedTimestampsKHR, false)
 VULKAN_DEVICE_ENTRY_POINT(vkGetCalibratedTimestampsEXT, false)
 
+// VK_EXT_host_query_reset
+VULKAN_DEVICE_ENTRY_POINT(vkResetQueryPoolEXT, false)
+
 // VK_KHR_push_descriptor
 VULKAN_DEVICE_ENTRY_POINT(vkCmdPushDescriptorSetKHR, false)
 

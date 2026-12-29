@@ -793,13 +793,20 @@ namespace IopThread
 		WakeIfParked(WakeSite::SpinEntry);
 
 		bool queued = false;
+		Threading::SpinTimer spin;
 		u64 iterations = 0;
 		for (;;)
 		{
 			SpinHint();
+			spin.Check();
 			iterations++;
 			if (m_i2e.MayHaveItems())
+			{
+				// What the EE runs for the IOP meanwhile is work, not waiting.
+				Threading::AddSpinTime(spin.End());
 				DrainI2E();
+				spin = {};
+			}
 			if (m_e2i.TryPush(stamp, kind, arg))
 			{
 				queued = true;
@@ -813,6 +820,7 @@ namespace IopThread
 			}
 		}
 		m_ee.spinning.store(false, std::memory_order_relaxed);
+		Threading::AddSpinTime(spin.End());
 		m_e2i_full_iterations.Add(iterations);
 		return queued;
 	}
@@ -852,6 +860,7 @@ namespace IopThread
 		// hold after its current slice, and this loop serves its queue and CallOnEE functions meanwhile.
 		const bool may_sleep = (kind == HoldKind::Lifecycle);
 		const auto begin = std::chrono::steady_clock::now();
+		Threading::SpinTimer spin;
 		bool sleeping = false;
 		u64 iterations = 0;
 		for (;;)
@@ -859,18 +868,25 @@ namespace IopThread
 			if (sleeping)
 			{
 				m_hold_sleeps.Add();
+				spin.Yielding();
 				std::this_thread::sleep_for(kPollSleep);
 			}
 			else
 			{
 				SpinHint();
+				spin.Check();
 			}
 			iterations++;
 			// Pairs with the release store in TryHold(): the IOP's state is visible from here.
 			if (m_iop.held_gen.load(std::memory_order_acquire) == gen)
 				break;
 			if (m_i2e.MayHaveItems())
+			{
+				// What the EE runs for the IOP meanwhile is work, not waiting.
+				Threading::AddSpinTime(spin.End());
 				DrainI2E();
+				spin = {};
+			}
 			if (sleeping)
 			{
 				if (iterations % kSleepingWakeInterval == 0)
@@ -884,6 +900,7 @@ namespace IopThread
 			}
 		}
 		m_ee.spinning.store(false, std::memory_order_relaxed);
+		Threading::AddSpinTime(spin.End());
 		m_hold_spin_iterations.Add(iterations);
 		m_hold_pending = false;
 		if (kind == HoldKind::Emulation)
@@ -925,6 +942,7 @@ namespace IopThread
 		m_e2i_spill.clear();
 		m_i2e.Reset();
 		m_e2i_kicks.TakeAll();
+		m_rules.ResetClocks();
 		m_ee_wm_local = ee_cycle;
 		m_iop_pos = iop_pos;
 		m_last_seen_iop_pos = iop_pos;

@@ -74,7 +74,7 @@
 // made; a library loaded otherwise since the last refresh is not named.
 // Otherwise the pc line gives the
 // region (EE recompiler, IOP recompiler, VIF0 unpack recompiler, VIF1 unpack
-// recompiler, microVU0, microVU1, VIF unpack functions, GS software renderer)
+// recompiler, microVU0, microVU1, GS software renderer)
 // with the pc's offset into it, for a recompiler the part in parentheses
 // (shared code: the dispatchers and stubs made at reset; blocks; cold side
 // exits, EE only; constant pool), the offset into the whole code area, and the

@@ -287,6 +287,8 @@ void DebugAnalysisSettingsWidget::saveSymbolSources()
 	if (!sif)
 		return;
 
+	QtHost::RereadGameSettings(sif);
+
 	// Clean up old configuration entries.
 	int old_count = sif->GetIntValue("Debugger/Analysis/SymbolSources", "Count");
 	for (int i = 0; i < old_count; i++)
@@ -303,7 +305,11 @@ void DebugAnalysisSettingsWidget::saveSymbolSources()
 			symbol_sources_to_save++;
 
 	if (symbol_sources_to_save == 0)
+	{
+		QtHost::SaveGameSettings(sif, true);
+		g_emu_thread->reloadGameSettings();
 		return;
+	}
 
 	// Make new configuration entries.
 	sif->SetIntValue("Debugger/Analysis/SymbolSources", "Count", symbol_sources_to_save);
@@ -432,6 +438,8 @@ void DebugAnalysisSettingsWidget::saveSymbolFiles()
 	if (!sif)
 		return;
 
+	QtHost::RereadGameSettings(sif);
+
 	// Clean up old configuration entries.
 	int old_count = sif->GetIntValue("Debugger/Analysis/ExtraSymbolFiles", "Count");
 	for (int i = 0; i < old_count; i++)
@@ -443,7 +451,11 @@ void DebugAnalysisSettingsWidget::saveSymbolFiles()
 	sif->RemoveSection("Debugger/Analysis/ExtraSymbolFiles");
 
 	if (m_symbol_file_model->rowCount() == 0)
+	{
+		QtHost::SaveGameSettings(sif, true);
+		g_emu_thread->reloadGameSettings();
 		return;
+	}
 
 	// Make new configuration entries.
 	sif->SetIntValue("Debugger/Analysis/ExtraSymbolFiles", "Count", m_symbol_file_model->rowCount());
@@ -478,6 +490,7 @@ void DebugAnalysisSettingsWidget::saveFunctionScanRange()
 	QString start_address = m_ui.addressRangeStart->text();
 	QString end_address = m_ui.addressRangeEnd->text();
 
+	QtHost::RereadGameSettings(sif);
 	sif->SetStringValue("Debugger/Analysis", "FunctionScanStartAddress", start_address.toStdString().c_str());
 	sif->SetStringValue("Debugger/Analysis", "FunctionScanEndAddress", end_address.toStdString().c_str());
 

@@ -148,8 +148,9 @@ object ShaderRepo {
      *  re-downloadable pack. */
     const val USER_PRESET_DIR = "My Presets"
 
-    fun userPresetDir(context: Context): File =
-        File(shadersRoot(context), USER_PRESET_DIR).apply { mkdirs() }
+    fun userPresetDir(context: Context): File = userPresetDir(shadersRoot(context))
+
+    internal fun userPresetDir(root: File): File = File(root, USER_PRESET_DIR).apply { mkdirs() }
 
     /** Enumerate installed packs. Any directory under `shaders/` counts —
      *  both our downloads and hand-dropped packs — so the list matches what

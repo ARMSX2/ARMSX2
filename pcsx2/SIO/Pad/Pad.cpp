@@ -26,6 +26,7 @@
 
 #include "fmt/format.h"
 
+#include <mutex>
 #include <vector>
 
 //Map of actively pressed keys so that chords work
@@ -66,6 +67,10 @@ namespace Pad
 	static std::array<std::array<MacroButton, NUM_MACRO_BUTTONS_PER_CONTROLLER>, NUM_CONTROLLER_PORTS> s_macro_buttons;
 	static std::array<std::unique_ptr<PadBase>, NUM_CONTROLLER_PORTS> s_controllers;
 
+	// Held to put a pad into s_controllers or take one out, and while SetControllerState is inside one, because
+	// Android's input comes in on the UI thread. A pointer from GetPad is not covered.
+	static std::mutex s_controllers_mutex;
+
 	bool mtapPort0LastState;
 	bool mtapPort1LastState;
 } // namespace Pad
@@ -77,6 +82,7 @@ bool Pad::Initialize()
 
 void Pad::Shutdown()
 {
+	std::lock_guard lock(s_controllers_mutex);
 	for (auto& port : s_controllers)
 		port.reset();
 }
@@ -374,7 +380,10 @@ void Pad::CopyConfiguration(SettingsInterface* dest_si, const SettingsInterface&
 		if (copy_pad_bindings)
 		{
 			for (const InputBindingInfo& bi : info->bindings)
-				dest_si->CopyStringListValue(src_si, section.c_str(), bi.name);
+			{
+				if (bi.name) // a NeGcon and a Jogcon have places without one
+					dest_si->CopyStringListValue(src_si, section.c_str(), bi.name);
+			}
 
 			for (u32 i = 0; i < NUM_MACRO_BUTTONS_PER_CONTROLLER; i++)
 			{
@@ -493,6 +502,49 @@ bool Pad::MapController(SettingsInterface& si, u32 controller,
 	return (num_mappings > 0);
 }
 
+bool Pad::MapControllerWithPauseMenu(SettingsInterface& si, u32 controller, InputManager::GenericInputBindingMapping mapping)
+{
+	const auto button = [&mapping](GenericInputBinding name) {
+		const auto it = std::find_if(mapping.begin(), mapping.end(), [name](const auto& binding) { return binding.first == name; });
+		return (it != mapping.end()) ? it->second : std::string();
+	};
+
+	// On a DualShock 3 this is the axis that says how hard Triangle is pressed, and a finger leaves it in steps. The menu
+	// opens when the combination is let go, which only the button says.
+	std::string triangle = button(GenericInputBinding::Triangle);
+	if (const size_t axis = triangle.find("/FullJoyAxis"); axis != std::string::npos)
+		triangle.replace(axis, std::string::npos, "/FaceNorth");
+
+	const std::vector<std::pair<std::string, std::string>> hotkeys = si.GetKeyValueList("Hotkeys");
+	const auto another_hotkey_has = [&hotkeys, &triangle](const std::string& held) {
+		const std::string_view buttons[] = {held, triangle};
+		return std::any_of(hotkeys.begin(), hotkeys.end(), [&buttons](const auto& hotkey) {
+			const std::vector<std::string_view> bound = InputManager::SplitChord(hotkey.second);
+			return hotkey.first != "OpenPauseMenu" && std::is_permutation(bound.begin(), bound.end(), std::begin(buttons), std::end(buttons));
+		});
+	};
+
+	std::vector<std::string> pause_menu;
+	for (const std::string& held : {button(GenericInputBinding::System), button(GenericInputBinding::Select)})
+	{
+		if (!held.empty() && !triangle.empty() && !another_hotkey_has(held))
+			pause_menu.push_back(fmt::format("{} & {}", held, triangle));
+	}
+
+	std::erase_if(mapping, [](const auto& binding) { return binding.first == GenericInputBinding::System; });
+	if (!MapController(si, controller, mapping))
+		return false;
+
+	// The first one is shown as the button that opens the menu.
+	for (std::string& bound : si.GetStringList("Hotkeys", "OpenPauseMenu"))
+	{
+		if (std::find(pause_menu.begin(), pause_menu.end(), bound) == pause_menu.end())
+			pause_menu.push_back(std::move(bound));
+	}
+	si.SetStringList("Hotkeys", "OpenPauseMenu", pause_menu);
+	return true;
+}
+
 std::vector<std::string> Pad::GetInputProfileNames()
 {
 	FileSystem::FindResultsArray results;
@@ -516,28 +568,31 @@ std::string Pad::GetConfigSection(u32 pad_index)
 // Create a new pad instance, update the smart pointer for this pad slot, and return a dumb pointer to the new pad.
 PadBase* Pad::CreatePad(u8 unifiedSlot, ControllerType controllerType, size_t ejectTicks)
 {
+	std::unique_ptr<PadBase> pad;
 	switch (controllerType)
 	{
 		case ControllerType::DualShock2:
-			s_controllers[unifiedSlot] = std::make_unique<PadDualshock2>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadDualshock2>(unifiedSlot, ejectTicks);
 			break;
 		case ControllerType::Guitar:
-			s_controllers[unifiedSlot] = std::make_unique<PadGuitar>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadGuitar>(unifiedSlot, ejectTicks);
 			break;
 		case ControllerType::Jogcon:
-			s_controllers[unifiedSlot] = std::make_unique<PadJogcon>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadJogcon>(unifiedSlot, ejectTicks);
 			break;
 		case ControllerType::Negcon:
-			s_controllers[unifiedSlot] = std::make_unique<PadNegcon>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadNegcon>(unifiedSlot, ejectTicks);
 			break;
 		case ControllerType::Popn:
-			s_controllers[unifiedSlot] = std::make_unique<PadPopn>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadPopn>(unifiedSlot, ejectTicks);
 			break;
 		default:
-			s_controllers[unifiedSlot] = std::make_unique<PadNotConnected>(unifiedSlot, ejectTicks);
+			pad = std::make_unique<PadNotConnected>(unifiedSlot, ejectTicks);
 			break;
 	}
 
+	std::lock_guard lock(s_controllers_mutex);
+	s_controllers[unifiedSlot] = std::move(pad);
 	return s_controllers[unifiedSlot].get();
 }
 
@@ -562,6 +617,8 @@ void Pad::SetControllerState(u32 controller, u32 bind, float value)
 {
 	if (controller >= NUM_CONTROLLER_PORTS)
 		return;
+
+	std::lock_guard lock(s_controllers_mutex);
 
 	// Input can arrive before the pads are constructed (no VM yet) — e.g. the Android
 	// gyroscope overlay emits a neutral release the moment it first composes in the

@@ -2,18 +2,13 @@ package com.armsx2.ui.settings
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import com.armsx2.EmuState
 import com.armsx2.config.ConfigStore
 import com.armsx2.config.GameDbFields
 import com.armsx2.config.GameDbOverrides
 import com.armsx2.config.Settings
 import com.armsx2.config.SettingsScope
 import com.armsx2.i18n.str
-import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.InGameOverlay
 import com.armsx2.ui.ps2.LocalPs2Collector
 import com.armsx2.ui.ps2.Ps2Collected
@@ -31,16 +26,16 @@ internal fun GameDbSection(state: MutableState<Settings>, editable: Boolean = tr
     }
 
     val s = state.value
-    // Bumped after every switch: the switched-off list and the claims live in the store, not in
-    // `s`, so a change here that leaves `s` alone still has to recompute them.
-    var version by remember(serial) { mutableIntStateOf(0) }
-    val global = remember(serial, s, version) { ConfigStore.loadGlobal() }
+    // The switched-off list and the claims live in the store, not in `s`, so a change that leaves
+    // `s` alone still has to recompute them.
+    val writes = ConfigStore.writes.intValue
+    val global = remember(serial, s, writes) { ConfigStore.loadGlobal() }
     // Whether an entry applies is decided on what is stored. `s` is what the screens show, which
     // has the database's values in it, and several of those are what makes hardware fixes look
     // set by hand.
-    val stored = remember(serial, s, version) { ConfigStore.resolveForGame(serial) }
-    val off = remember(serial, s, version) { GameDbOverrides.switchedOff(serial) }
-    val claimedBySetting = remember(serial, s, version) {
+    val stored = remember(serial, s, writes) { ConfigStore.resolveForGame(serial) }
+    val off = remember(serial, s, writes) { GameDbOverrides.switchedOff(serial) }
+    val claimedBySetting = remember(serial, s, writes) {
         GameDbOverrides.keysClaimedBySettings(serial, stored, global)
     }
     val manualHardwareFixes = remember(stored) { stored.anyUserHackEnabled() }
@@ -107,8 +102,7 @@ internal fun GameDbSection(state: MutableState<Settings>, editable: Boolean = tr
                                     } else {
                                         GameDbOverrides.setSwitchedOff(serial, entry.name, true)
                                     }
-                                    commit(serial, state, pacingOnly = entry.name == "dynamicPacing")
-                                    version++
+                                    InGameOverlay.applyStored(serial, pacingOnly = entry.name == "dynamicPacing")
                                 },
                             )
                         }
@@ -118,31 +112,6 @@ internal fun GameDbSection(state: MutableState<Settings>, editable: Boolean = tr
         }
     }
     SettingsDivider()
-}
-
-/**
- * Put a switch into effect. The switch changes this game's stored settings directly rather than
- * through InGameOverlay.saveSettings, whose pinning would put straight back a per-game value that
- * a switch just released.
- */
-private fun commit(serial: String, state: MutableState<Settings>, pacingOnly: Boolean) {
-    val resolved = ConfigStore.resolveForGame(serial)
-    // The screens show what the game runs; the game's file and the core get what is stored.
-    val shown = ConfigStore.resolveForDisplay(serial)
-    state.value = shown
-    InGameOverlay.settingsState.value = shown
-    val running = MainActivityRuntime.nativeReady.value &&
-        MainActivityRuntime.eState.value != EmuState.STOPPED &&
-        MainActivityRuntime.currentGame.value?.settingsKey == serial
-    runCatching {
-        if (running) {
-            resolved.applyToRunningGame(serial, pacingOnly)
-        } else {
-            // Rewrites the file only if the game has one. Otherwise the next boot writes it
-            // (MainActivityRuntime stages it from this game's stored settings).
-            resolved.writeGameSettingsIni(ConfigStore.loadGlobal(), serial)
-        }
-    }
 }
 
 @Composable

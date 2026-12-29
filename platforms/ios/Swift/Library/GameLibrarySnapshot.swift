@@ -9,13 +9,17 @@ final class GameLibrarySnapshot {
         let metadata: [String: String]
         let modificationDate: Date?
         let size: UInt64
+
+        var byKey: [ARMSX2GameLibraryKey: String] {
+            Dictionary(uniqueKeysWithValues: metadata.map { (ARMSX2GameLibraryKey(rawValue: $0.key), $0.value) })
+        }
     }
 
     static let shared = GameLibrarySnapshot()
 
     private var entriesByID: [String: ISOEntry] = [:]
     private var orderedEntries: [ISOEntry] = []
-    // Per-game metadata keyed by entry id, checked against the ISO's modification time
+    // Per-game metadata keyed by libraryKey, checked against the ISO's modification time
     // (or size), so a reload reuses serial/CRC/region instead of reopening every ISO.
     // Persisted to disk so a cold launch does not rescan the whole library.
     private var metadataCache: [String: CachedGameMetadata] = [:]
@@ -47,7 +51,14 @@ final class GameLibrarySnapshot {
                         [String: CachedGameMetadata].self,
                         from: data
                       ) else { return [:] }
-                return decoded
+                // The keys were full paths before.
+                let documents = (ARMSX2Bridge.documentsDirectory() as NSString).standardizingPath
+                return Dictionary(
+                    decoded.map { key, value in
+                        (key.hasPrefix("/") ? ISOEntry.libraryKey(forPath: key, documents: documents) : key, value)
+                    },
+                    uniquingKeysWith: { first, _ in first }
+                )
             }
         }
         guard let metadataCacheLoadTask else { return }
@@ -106,19 +117,27 @@ final class GameLibrarySnapshot {
         lastLibraryRefresh = Date()
     }
 
-    func storeMetadata(_ metadata: [ARMSX2GameLibraryKey: String], modificationDate: Date?, size: UInt64, for id: String) {
+    /// Written at once, so what a long scan has read outlasts a start of a game or a quit.
+    func storeMetadata(_ metadata: [ARMSX2GameLibraryKey: String], modificationDate: Date?, size: UInt64, for key: String) {
         let stored = Dictionary(uniqueKeysWithValues: metadata.map { ($0.key.rawValue, $0.value) })
-        metadataCache[id] = CachedGameMetadata(metadata: stored, modificationDate: modificationDate, size: size)
+        metadataCache[key] = CachedGameMetadata(metadata: stored, modificationDate: modificationDate, size: size)
         metadataCacheDirty = true
+        persistMetadataCache()
     }
 
     func metadataSnapshot() -> [String: CachedGameMetadata] {
         metadataCache
     }
 
+    /// For a game the bridge can't read now, because another one holds the disc reader.
+    func cachedMetadata(for libraryKey: String) -> [ARMSX2GameLibraryKey: String]? {
+        metadataCache[libraryKey]?.byKey
+    }
+
     /// Drops metadata for games no longer in the library so deleted files do not linger.
-    func purgeMetadata(keeping ids: Set<String>) {
-        let removedKeys = metadataCache.keys.filter { !ids.contains($0) }
+    /// External games stay: their drive may only be unplugged.
+    func purgeMetadata(keeping keys: Set<String>) {
+        let removedKeys = metadataCache.keys.filter { !keys.contains($0) && !$0.hasPrefix("external:") }
         guard !removedKeys.isEmpty else { return }
         for key in removedKeys {
             metadataCache.removeValue(forKey: key)
@@ -157,7 +176,7 @@ struct GameLibraryScannedRecord: Sendable {
     let favorite: Bool
     let hasOwnSettings: Bool
     let metadata: [ARMSX2GameLibraryKey: String]
-    let shouldStoreMetadata: Bool
+    let discs: [String]
 
     var id: String { path }
 }
@@ -168,7 +187,7 @@ enum GameLibraryBackgroundScanner {
         allowFullMetadata: Bool,
         existingMetadata: [String: [ARMSX2GameLibraryKey: String]],
         cachedMetadata: [String: GameLibrarySnapshot.CachedGameMetadata]
-    ) -> [GameLibraryScannedRecord] {
+    ) async -> [GameLibraryScannedRecord] {
         let fileManager = FileManager.default
         let rawEntries = ARMSX2Bridge.availableISOEntries()
         var result: [GameLibraryScannedRecord] = []
@@ -184,45 +203,42 @@ enum GameLibraryBackgroundScanner {
                 ?? (rawEntry[.external] as? Bool ?? false)
             let source = rawEntry[.source] as? String
             let bootName = external ? path : name
-            let attributes = try? fileManager.attributesOfItem(atPath: path)
+            // A playlist goes by its first disc, which can arrive after it.
+            let discs = rawEntry[.discs] as? [String] ?? [path]
+            let attributes = try? fileManager.attributesOfItem(atPath: discs.first ?? path)
             let size = attributes?[.size] as? UInt64 ?? 0
             let modificationDate = attributes?[.modificationDate] as? Date
-            let entryID = path
+            let libraryKey = ISOEntry.libraryKey(bootName, isExternal: external)
 
-            let metadata: [ARMSX2GameLibraryKey: String]
-            let shouldStoreMetadata: Bool
-            if forceMetadataRefresh && allowFullMetadata {
-                metadata = ARMSX2Bridge.gameMetadata(forISO: bootName)
-                shouldStoreMetadata = true
-            } else if !allowFullMetadata {
-                if let existing = existingMetadata[entryID] {
-                    metadata = existing
-                } else if let cached = validatedMetadata(
-                    cachedMetadata[entryID],
-                    modificationDate: modificationDate,
-                    size: size,
-                    requiresSettingsIdentity: true
-                ) {
-                    metadata = cached
-                } else {
-                    metadata = [
-                        .fileTitle: (name as NSString).deletingPathExtension
-                    ]
-                }
-                shouldStoreMetadata = false
-            } else if let cached = validatedMetadata(
-                cachedMetadata[entryID],
+            let cached = validatedMetadata(
+                cachedMetadata[libraryKey],
                 modificationDate: modificationDate,
-                size: size,
-                requiresSettingsIdentity: true
-            ) {
-                metadata = cached
-                shouldStoreMetadata = false
-            } else {
+                size: size
+            )
+
+            var metadata: [ARMSX2GameLibraryKey: String]
+            if allowFullMetadata, forceMetadataRefresh || cached == nil {
                 // ISO metadata parsing can open every image in a large library,
                 // so it stays off the main actor.
                 metadata = ARMSX2Bridge.gameMetadata(forISO: bootName)
-                shouldStoreMetadata = true
+                // Without a CRC key the disc could not be read, or a game had the disc reader.
+                if metadata[.crc] != nil {
+                    await GameLibrarySnapshot.shared.storeMetadata(
+                        metadata,
+                        modificationDate: modificationDate,
+                        size: size,
+                        for: libraryKey
+                    )
+                }
+            } else if !allowFullMetadata, let existing = existingMetadata[path] {
+                metadata = existing
+            } else {
+                metadata = cached ?? [
+                    .fileTitle: (name as NSString).deletingPathExtension
+                ]
+            }
+            if let title = metadata[.title], ISOEntry.isEastAsian(title), let serial = metadata[.serial] {
+                metadata[.englishTitle] = ARMSX2Bridge.englishTitle(forSerial: serial)
             }
 
             result.append(
@@ -238,7 +254,7 @@ enum GameLibraryBackgroundScanner {
                         forSerial: metadata[.serial] ?? "", crc: metadata[.crc] ?? ""
                     ),
                     metadata: metadata,
-                    shouldStoreMetadata: shouldStoreMetadata
+                    discs: discs.map(ARMSX2Bridge.libraryName(forPath:))
                 )
             )
         }
@@ -248,18 +264,13 @@ enum GameLibraryBackgroundScanner {
     private static func validatedMetadata(
         _ cached: GameLibrarySnapshot.CachedGameMetadata?,
         modificationDate: Date?,
-        size: UInt64,
-        requiresSettingsIdentity: Bool
+        size: UInt64
     ) -> [ARMSX2GameLibraryKey: String]? {
-        guard let cached else { return nil }
         // Older cache entries could hold only fileTitle, which made Per-Game Settings
         // reopen the full image for the CRC on every presentation. Refresh them
-        // once in the detached library scan instead.
-        if requiresSettingsIdentity,
-           PadLayoutGameIdentity.normalizedCRC(cached.metadata[ARMSX2GameLibraryKey.crc.rawValue]).isEmpty {
-            return nil
-        }
-        let metadata = Dictionary(uniqueKeysWithValues: cached.metadata.map { (ARMSX2GameLibraryKey(rawValue: $0.key), $0.value) })
+        // once in the detached library scan instead. A disc without a CRC has an empty one.
+        guard let cached, cached.metadata[ARMSX2GameLibraryKey.crc.rawValue] != nil else { return nil }
+        let metadata = cached.byKey
         if let modificationDate,
            let cachedDate = cached.modificationDate,
            modificationDate == cachedDate {

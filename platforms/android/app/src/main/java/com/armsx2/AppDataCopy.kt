@@ -113,7 +113,7 @@ internal object AppDataCopy {
     }
 
     /** A checked copy of the file or folder card, in [to] and where the card list will not show it
-     *  if the app dies first: the list takes every folder in memcards, but only .ps2 files. */
+     *  if the app dies first: the list takes every folder in memcards, but no .part file. */
     private fun copyToTemp(to: File, item: Pending, checkActive: () -> Unit): File {
         checkActive()
         val parent = item.target.parentFile!!
@@ -163,7 +163,7 @@ internal object AppDataCopy {
 
     /** A card native created at boot and nothing has formatted: all 0xFF
      *  (FileMemoryCard::Create). Copying it over a card with saves would only hide them. */
-    private fun isBlankCard(file: File): Boolean {
+    internal fun isBlankCard(file: File): Boolean {
         if (file.length() == 0L) return false
         val buffer = ByteArray(128 * 1024)
         file.inputStream().use { input ->

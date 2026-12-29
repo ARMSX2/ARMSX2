@@ -6,7 +6,10 @@ import UIKit
 
 extension View {
     func gameplayLaunchChrome(visible: Bool) -> some View {
-        opacity(visible ? 1 : 0)
+#if ARMSX2_PS2_MODE
+        let visible = visible && !PS2Mode.shared.isOverGame
+#endif
+        return opacity(visible ? 1 : 0)
             .allowsHitTesting(visible)
             .accessibilityHidden(!visible)
             .animation(.easeOut(duration: 0.30), value: visible)
@@ -100,8 +103,21 @@ struct EmulationOnlyGameView: View {
     @State private var dynamicSettings = SettingsStore.shared.dynamicThumbsticks
     @State private var touchActionSession = VirtualPadTouchActionSession()
 
-    @ViewBuilder
     var body: some View {
+        presentation
+            .task { await SaveStateAutoSave.shared.runClock { true } }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                SaveStateAutoSave.shared.appLeaves { ARMSX2Bridge.setVMPaused(true) }
+            }
+            // No pause menu here, so the game goes on by itself.
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                SaveStateAutoSave.shared.appReturns()
+                ARMSX2Bridge.setVMPaused(false)
+            }
+    }
+
+    @ViewBuilder
+    private var presentation: some View {
         if session.emulationOnlyPresentation == .minimal {
             PhoneGameSurface()
                 .ignoresSafeArea()
@@ -134,51 +150,89 @@ struct EmulationOnlyGameView: View {
 
             Group {
                 if session.emulationOnlyPresentation.showsVirtualControls && !isLandscape {
-                    VStack(spacing: 0) {
-                        let deckHeight = screen.height - geometry.safeAreaInsets.top
-                        let fold = geometry.activeFold(book: false)
-                        let (gameHeight, pad, _) = portraitGameSplit(
-                            width: geometry.size.width,
-                            deckHeight: deckHeight,
-                            bottomInset: geometry.safeAreaInsets.bottom,
-                            fold: fold,
-                            layout: padLayout,
-                            skin: session.emulationOnlyPresentation.padSkinDescriptor,
-                            analogStickScale: settings.controller.analogStickScale
-                        )
-                        accessibleMetalSurface
-                            .frame(height: gameHeight)
-                            .clipped()
-                            .overlay { dynamicCrosshairOverlay }
-                        if let fold {
-                            Color.black.frame(height: fold.height)
-                        }
+                    let deckHeight = screen.height - geometry.safeAreaInsets.top
+                    let fold = geometry.activeFold(book: false)
+                    let (gameHeight, pad, _) = portraitGameSplit(
+                        width: geometry.size.width,
+                        deckHeight: deckHeight,
+                        bottomInset: geometry.safeAreaInsets.bottom,
+                        fold: fold,
+                        layout: padLayout,
+                        skin: session.emulationOnlyPresentation.padSkinDescriptor,
+                        analogStickScale: settings.controller.analogStickScale
+                    )
+                    let activeV2 = activeV2Layout(isLandscape: false, screen: screen)
+                    let portraitCanvasSize = CGSize(width: geometry.size.width, height: deckHeight)
+                    let screenRect = pad != nil ? activeV2?.resolvedScreenRect(in: portraitCanvasSize, fitsDeck: false) : nil
 
-                        ZStack {
-                            Color.black
-                            if let pad { retainedVirtualControls(pad, isLandscape: false, screen: screen) }
+                    Group {
+                        if let screenRect, let pad {
+                            ZStack {
+                                Color.black
+                                accessibleMetalSurface
+                                    .overlay { dynamicCrosshairOverlay }
+                                    .frame(width: screenRect.width, height: screenRect.height)
+                                    .clipped()
+                                    .position(x: screenRect.midX, y: screenRect.midY)
+                                retainedVirtualControls(pad, isLandscape: false, screen: screen, preloadedV2Layout: activeV2, deckTop: gameHeight)
+                                    .frame(width: geometry.size.width, height: deckHeight)
+                            }
+                            .frame(width: geometry.size.width, height: deckHeight)
+                        } else {
+                            VStack(spacing: 0) {
+                                accessibleMetalSurface
+                                    .frame(height: gameHeight)
+                                    .clipped()
+                                    .overlay { dynamicCrosshairOverlay }
+                                if let fold {
+                                    Color.black.frame(height: fold.height)
+                                }
+
+                                ZStack {
+                                    Color.black
+                                    if let pad { retainedVirtualControls(pad, isLandscape: false, screen: screen, preloadedV2Layout: activeV2) }
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     .ignoresSafeArea(.container, edges: .bottom)
                     // Same top safe-area strip as the full game screen, same reason.
                     .background(Color.black.ignoresSafeArea())
                 } else {
                     let padInsets = landscapePadInsets(geometry, screen: screen)
+                    let pad = session.emulationOnlyPresentation.showsVirtualControls ? landscapePad(
+                        geometry,
+                        screen: screen,
+                        layout: padLayout,
+                        skin: session.emulationOnlyPresentation.padSkinDescriptor,
+                        analogStickScale: settings.controller.analogStickScale
+                    ) : nil
+                    let canvasSize = CGSize(width: max(0, screen.width - padInsets.leading - padInsets.trailing), height: screen.height)
+                    let activeV2 = activeV2Layout(isLandscape: true, screen: screen)
+                    let screenRect = pad != nil ? activeV2?.resolvedScreenRect(in: canvasSize, fitsDeck: false) : nil
+
                     ZStack {
-                        accessibleMetalSurface
-                        if session.emulationOnlyPresentation.showsVirtualControls {
-                            let pad = landscapePad(
-                                geometry,
-                                screen: screen,
-                                layout: padLayout,
-                                skin: session.emulationOnlyPresentation.padSkinDescriptor,
-                                analogStickScale: settings.controller.analogStickScale
-                            )
-                            retainedVirtualControls(pad, isLandscape: true, screen: screen)
-                                .padding(padInsets)
+                        if let screenRect, let pad {
+                            Color.black
+                            ZStack {
+                                accessibleMetalSurface
+                                    .overlay { dynamicCrosshairOverlay }
+                                    .frame(width: screenRect.width, height: screenRect.height)
+                                    .clipped()
+                                    .position(x: screenRect.midX, y: screenRect.midY)
+                                retainedVirtualControls(pad, isLandscape: true, screen: screen, preloadedV2Layout: activeV2)
+                            }
+                            .frame(width: canvasSize.width, height: canvasSize.height)
+                            .padding(padInsets)
+                        } else {
+                            accessibleMetalSurface
+                            if let pad {
+                                retainedVirtualControls(pad, isLandscape: true, screen: screen, preloadedV2Layout: activeV2)
+                                    .padding(padInsets)
+                            }
+                            dynamicCrosshairOverlay
                         }
-                        dynamicCrosshairOverlay
                     }
                     .ignoresSafeArea()
                 }
@@ -198,14 +252,29 @@ struct EmulationOnlyGameView: View {
         session.emulationOnlyPresentation.padLayoutSnapshot ?? PadLayoutStore.shared.snapshot()
     }
 
-    private func retainedVirtualControls(_ pad: PadPlacement, isLandscape: Bool, screen: CGSize) -> some View {
+    private func activeV2Layout(isLandscape: Bool, screen: CGSize) -> SkinManifestRuntimeLayout? {
+        session.emulationOnlyPresentation.padSkinDescriptor.flatMap {
+            SkinManifestRuntimeLayout.cached(
+                for: $0,
+                isLandscape: isLandscape,
+                device: usesLargeLayout(windowSize: screen) ? .ipad : .iphone,
+                screenClass: SkinManifestRuntimeLayout.currentScreenClass()
+            )
+        }
+    }
+
+    private func retainedVirtualControls(_ pad: PadPlacement, isLandscape: Bool, screen: CGSize, preloadedV2Layout: SkinManifestRuntimeLayout?, deckTop: CGFloat = 0) -> some View {
         VirtualControllerView(
             isLandscape: isLandscape,
             layoutSnapshot: pad.layout,
             skinDescriptor: session.emulationOnlyPresentation.padSkinDescriptor,
             touchActionSession: touchActionSession,
             largeLayout: usesLargeLayout(windowSize: screen),
-            fitScale: pad.scale
+            fitScale: pad.scale,
+            onPauseMenu: nil,
+            preloadedV2Layout: preloadedV2Layout,
+            usesParentV2Layout: true,
+            deckTop: deckTop
         )
         .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
     }
@@ -236,7 +305,7 @@ struct EmulationOnlyGameView: View {
 
     private func releasePresentation() {
         if case .menu = appState.currentScreen {
-            appState.hideStatusBar = settings.appearance.hideMenuStatusBar
+            appState.applyMenuStatusBar()
             appState.hideHomeIndicator = false
         }
         UIApplication.shared.isIdleTimerDisabled = false

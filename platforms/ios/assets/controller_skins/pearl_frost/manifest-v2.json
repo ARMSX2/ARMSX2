@@ -1,0 +1,1551 @@
+{
+ "formatVersion": 2,
+ "name": "Pearl Frost",
+ "identifier": "com.armsx2.skin.pearlfrost",
+ "author": "ARMSX2",
+ "version": "3.0.0",
+ "gameTypeIdentifier": "com.armsx2.game.ps2",
+ "debug": false,
+ "representations": {
+  "iphone": {
+   "edgeToEdge": {
+    "portrait": {
+     "mappingSize": {
+      "width": 440,
+      "height": 894
+     },
+     "translucent": false,
+     "screen": {
+      "x": 20,
+      "y": 20,
+      "width": 400,
+      "height": 300
+     },
+     "assets": {
+      "resizable": "assets/back-iphone-portrait-9b0438e9.webp"
+     },
+     "controls": [
+      {
+       "id": "l2",
+       "frame": {
+        "x": 78,
+        "y": 344,
+        "width": 114,
+        "height": 54
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 8,
+        "left": 0,
+        "right": 0
+       },
+       "zIndex": 11,
+       "kind": "button",
+       "inputs": [
+        "l2"
+       ],
+       "asset": {
+        "normal": "assets/l2-n-d24366a9.webp",
+        "pressed": "assets/l2-p-24d25c64.webp"
+       }
+      },
+      {
+       "id": "r2",
+       "frame": {
+        "x": 248,
+        "y": 344,
+        "width": 114,
+        "height": 54
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 8,
+        "left": 0,
+        "right": 0
+       },
+       "zIndex": 11,
+       "kind": "button",
+       "inputs": [
+        "r2"
+       ],
+       "asset": {
+        "normal": "assets/r2-n-99e11403.webp",
+        "pressed": "assets/r2-p-55033b4b.webp"
+       }
+      },
+      {
+       "id": "l1",
+       "frame": {
+        "x": 2,
+        "y": 344,
+        "width": 98,
+        "height": 54
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 8,
+        "left": 0,
+        "right": 0
+       },
+       "zIndex": 12,
+       "kind": "button",
+       "inputs": [
+        "l1"
+       ],
+       "asset": {
+        "normal": "assets/l1-n-7107f9c6.webp",
+        "pressed": "assets/l1-p-d0775ed5.webp"
+       }
+      },
+      {
+       "id": "r1",
+       "frame": {
+        "x": 340,
+        "y": 344,
+        "width": 98,
+        "height": 54
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 8,
+        "left": 0,
+        "right": 0
+       },
+       "zIndex": 12,
+       "kind": "button",
+       "inputs": [
+        "r1"
+       ],
+       "asset": {
+        "normal": "assets/r1-n-77e873c2.webp",
+        "pressed": "assets/r1-p-4afca622.webp"
+       }
+      },
+      {
+       "id": "leftStick",
+       "frame": {
+        "x": 60,
+        "y": 626,
+        "width": 116,
+        "height": 116
+       },
+       "extendedEdges": {
+        "top": 6,
+        "bottom": 6,
+        "left": 6,
+        "right": 6
+       },
+       "zIndex": 16,
+       "kind": "thumbstick",
+       "inputs": {
+        "up": "leftAnalogUp",
+        "down": "leftAnalogDown",
+        "left": "leftAnalogLeft",
+        "right": "leftAnalogRight"
+       },
+       "asset": {
+        "normal": "assets/stick-base-3737d0ba.webp"
+       },
+       "thumbstick": {
+        "name": "assets/stick-cap-a8c5f040.webp",
+        "width": 104,
+        "height": 104
+       }
+      },
+      {
+       "id": "rightStick",
+       "frame": {
+        "x": 264,
+        "y": 626,
+        "width": 116,
+        "height": 116
+       },
+       "extendedEdges": {
+        "top": 6,
+        "bottom": 6,
+        "left": 6,
+        "right": 6
+       },
+       "zIndex": 16,
+       "kind": "thumbstick",
+       "inputs": {
+        "up": "rightAnalogUp",
+        "down": "rightAnalogDown",
+        "left": "rightAnalogLeft",
+        "right": "rightAnalogRight"
+       },
+       "asset": {
+        "normal": "assets/stick-base-3737d0ba.webp"
+       },
+       "thumbstick": {
+        "name": "assets/stick-cap-a8c5f040.webp",
+        "width": 104,
+        "height": 104
+       }
+      },
+      {
+       "id": "select",
+       "frame": {
+        "x": 136,
+        "y": 778,
+        "width": 44,
+        "height": 44
+       },
+       "extendedEdges": {
+        "top": 5,
+        "bottom": 5,
+        "left": 5,
+        "right": 5
+       },
+       "zIndex": 18,
+       "kind": "button",
+       "inputs": [
+        "select"
+       ],
+       "asset": {
+        "normal": "assets/select-n-a79a54f1.webp",
+        "pressed": "assets/select-p-ace38e70.webp"
+       }
+      },
+      {
+       "id": "menu",
+       "frame": {
+        "x": 198,
+        "y": 778,
+        "width": 44,
+        "height": 44
+       },
+       "extendedEdges": {
+        "top": 5,
+        "bottom": 5,
+        "left": 5,
+        "right": 5
+       },
+       "zIndex": 18,
+       "kind": "function",
+       "action": "pauseResume",
+       "asset": {
+        "normal": "assets/menu-n-3b9aab2d.webp",
+        "pressed": "assets/menu-p-56ba3e3d.webp"
+       }
+      },
+      {
+       "id": "start",
+       "frame": {
+        "x": 260,
+        "y": 778,
+        "width": 44,
+        "height": 44
+       },
+       "extendedEdges": {
+        "top": 5,
+        "bottom": 5,
+        "left": 5,
+        "right": 5
+       },
+       "zIndex": 18,
+       "kind": "button",
+       "inputs": [
+        "start"
+       ],
+       "asset": {
+        "normal": "assets/start-n-4f98bd6d.webp",
+        "pressed": "assets/start-p-6fba6b96.webp"
+       }
+      },
+      {
+       "id": "dpad",
+       "kind": "dpad",
+       "frame": {
+        "x": 44.99,
+        "y": 428.99,
+        "width": 142.02,
+        "height": 142.02
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 0,
+        "left": 0,
+        "right": 0
+       },
+       "inputs": {
+        "up": "up",
+        "down": "down",
+        "left": "left",
+        "right": "right"
+       },
+       "directionAssets": {
+        "up": {
+         "normal": "assets/up-n-246a812b.webp",
+         "pressed": "assets/up-p-afb1eeda.webp"
+        },
+        "down": {
+         "normal": "assets/down-n-33f1040a.webp",
+         "pressed": "assets/down-p-d8e106a8.webp"
+        },
+        "left": {
+         "normal": "assets/left-n-9521715f.webp",
+         "pressed": "assets/left-p-ff654911.webp"
+        },
+        "right": {
+         "normal": "assets/right-n-336440df.webp",
+         "pressed": "assets/right-p-e03f8bc8.webp"
+        }
+       },
+       "zIndex": 20
+      },
+      {
+       "id": "triangle",
+       "frame": {
+        "x": 295,
+        "y": 421,
+        "width": 58,
+        "height": 58
+       },
+       "extendedEdges": {
+        "top": 6.355,
+        "bottom": 6.355,
+        "left": 6.355,
+        "right": 6.355
+       },
+       "zIndex": 20,
+       "kind": "button",
+       "inputs": [
+        "triangle"
+       ],
+       "asset": {
+        "normal": "assets/triangle-n-dcc780c7.webp",
+        "pressed": "assets/triangle-p-819a50a8.webp"
+       }
+      },
+      {
+       "id": "circle",
+       "frame": {
+        "x": 345,
+        "y": 471,
+        "width": 58,
+        "height": 58
+       },
+       "extendedEdges": {
+        "top": 6.355,
+        "bottom": 6.355,
+        "left": 6.355,
+        "right": 6.355
+       },
+       "zIndex": 20,
+       "kind": "button",
+       "inputs": [
+        "circle"
+       ],
+       "asset": {
+        "normal": "assets/circle-n-bf444f2f.webp",
+        "pressed": "assets/circle-p-19381c08.webp"
+       }
+      },
+      {
+       "id": "cross",
+       "frame": {
+        "x": 295,
+        "y": 521,
+        "width": 58,
+        "height": 58
+       },
+       "extendedEdges": {
+        "top": 6.355,
+        "bottom": 6.355,
+        "left": 6.355,
+        "right": 6.355
+       },
+       "zIndex": 20,
+       "kind": "button",
+       "inputs": [
+        "cross"
+       ],
+       "asset": {
+        "normal": "assets/cross-n-1a888eab.webp",
+        "pressed": "assets/cross-p-350ab639.webp"
+       }
+      },
+      {
+       "id": "square",
+       "frame": {
+        "x": 245,
+        "y": 471,
+        "width": 58,
+        "height": 58
+       },
+       "extendedEdges": {
+        "top": 6.355,
+        "bottom": 6.355,
+        "left": 6.355,
+        "right": 6.355
+       },
+       "zIndex": 20,
+       "kind": "button",
+       "inputs": [
+        "square"
+       ],
+       "asset": {
+        "normal": "assets/square-n-dd91a349.webp",
+        "pressed": "assets/square-p-072ffad9.webp"
+       }
+      }
+     ]
+    },
+    "landscape": {
+     "mappingSize": {
+      "width": 956,
+      "height": 440
+     },
+     "translucent": false,
+     "screen": {
+      "x": 236,
+      "y": 19,
+      "width": 484,
+      "height": 363
+     },
+     "assets": {
+      "resizable": "assets/back-iphone-landscape-287ad881.webp"
+     },
+     "controls": [
+      {
+       "id": "l2",
+       "frame": {
+        "x": 68,
+        "y": 2,
+        "width": 120,
+        "height": 46
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 8,
+        "left": 0,
+        "right": 0
+       },
+       "zIndex": 11,
+       "kind": "button",
+       "inputs": [
+        "l2"
+       ],
+       "asset": {
+        "normal": "assets/l2-n-3c1808e3.webp",
+        "pressed": "assets/l2-p-22e5b997.webp"
+       }
+      },
+      {
+       "id": "r2",
+       "frame": {
+        "x": 768,
+        "y": 2,
+        "width": 120,
+        "height": 46
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 8,
+        "left": 0,
+        "right": 0
+       },
+       "zIndex": 11,
+       "kind": "button",
+       "inputs": [
+        "r2"
+       ],
+       "asset": {
+        "normal": "assets/r2-n-3e741044.webp",
+        "pressed": "assets/r2-p-fda47167.webp"
+       }
+      },
+      {
+       "id": "l1",
+       "frame": {
+        "x": 2,
+        "y": 2,
+        "width": 108,
+        "height": 46
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 8,
+        "left": 0,
+        "right": 0
+       },
+       "zIndex": 12,
+       "kind": "button",
+       "inputs": [
+        "l1"
+       ],
+       "asset": {
+        "normal": "assets/l1-n-35de6a7a.webp",
+        "pressed": "assets/l1-p-c461e582.webp"
+       }
+      },
+      {
+       "id": "r1",
+       "frame": {
+        "x": 846,
+        "y": 2,
+        "width": 108,
+        "height": 46
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 8,
+        "left": 0,
+        "right": 0
+       },
+       "zIndex": 12,
+       "kind": "button",
+       "inputs": [
+        "r1"
+       ],
+       "asset": {
+        "normal": "assets/r1-n-e12a76fc.webp",
+        "pressed": "assets/r1-p-e27f8f6d.webp"
+       }
+      },
+      {
+       "id": "leftStick",
+       "frame": {
+        "x": 80,
+        "y": 246,
+        "width": 100,
+        "height": 100
+       },
+       "extendedEdges": {
+        "top": 6,
+        "bottom": 6,
+        "left": 6,
+        "right": 6
+       },
+       "zIndex": 16,
+       "kind": "thumbstick",
+       "inputs": {
+        "up": "leftAnalogUp",
+        "down": "leftAnalogDown",
+        "left": "leftAnalogLeft",
+        "right": "leftAnalogRight"
+       },
+       "asset": {
+        "normal": "assets/stick-base-25d3e510.webp"
+       },
+       "thumbstick": {
+        "name": "assets/stick-cap-188e913c.webp",
+        "width": 95,
+        "height": 95
+       }
+      },
+      {
+       "id": "rightStick",
+       "frame": {
+        "x": 776,
+        "y": 246,
+        "width": 100,
+        "height": 100
+       },
+       "extendedEdges": {
+        "top": 6,
+        "bottom": 6,
+        "left": 6,
+        "right": 6
+       },
+       "zIndex": 16,
+       "kind": "thumbstick",
+       "inputs": {
+        "up": "rightAnalogUp",
+        "down": "rightAnalogDown",
+        "left": "rightAnalogLeft",
+        "right": "rightAnalogRight"
+       },
+       "asset": {
+        "normal": "assets/stick-base-25d3e510.webp"
+       },
+       "thumbstick": {
+        "name": "assets/stick-cap-188e913c.webp",
+        "width": 95,
+        "height": 95
+       }
+      },
+      {
+       "id": "menu",
+       "frame": {
+        "x": 115,
+        "y": 364,
+        "width": 40,
+        "height": 40
+       },
+       "extendedEdges": {
+        "top": 5,
+        "bottom": 5,
+        "left": 5,
+        "right": 5
+       },
+       "zIndex": 18,
+       "kind": "function",
+       "action": "pauseResume",
+       "asset": {
+        "normal": "assets/menu-n-7d2cbe84.webp",
+        "pressed": "assets/menu-p-758cb9c0.webp"
+       }
+      },
+      {
+       "id": "select",
+       "frame": {
+        "x": 776,
+        "y": 364,
+        "width": 40,
+        "height": 40
+       },
+       "extendedEdges": {
+        "top": 5,
+        "bottom": 5,
+        "left": 5,
+        "right": 5
+       },
+       "zIndex": 18,
+       "kind": "button",
+       "inputs": [
+        "select"
+       ],
+       "asset": {
+        "normal": "assets/select-n-e0f2da3d.webp",
+        "pressed": "assets/select-p-0f8aa1c9.webp"
+       }
+      },
+      {
+       "id": "start",
+       "frame": {
+        "x": 826,
+        "y": 364,
+        "width": 40,
+        "height": 40
+       },
+       "extendedEdges": {
+        "top": 5,
+        "bottom": 5,
+        "left": 5,
+        "right": 5
+       },
+       "zIndex": 18,
+       "kind": "button",
+       "inputs": [
+        "start"
+       ],
+       "asset": {
+        "normal": "assets/start-n-4b40e3ae.webp",
+        "pressed": "assets/start-p-65d9d6fe.webp"
+       }
+      },
+      {
+       "id": "dpad",
+       "kind": "dpad",
+       "frame": {
+        "x": 65.99,
+        "y": 83.99,
+        "width": 128.02,
+        "height": 128.02
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 0,
+        "left": 0,
+        "right": 0
+       },
+       "inputs": {
+        "up": "up",
+        "down": "down",
+        "left": "left",
+        "right": "right"
+       },
+       "directionAssets": {
+        "up": {
+         "normal": "assets/up-n-aef0773b.webp",
+         "pressed": "assets/up-p-40d29f22.webp"
+        },
+        "down": {
+         "normal": "assets/down-n-942ff56d.webp",
+         "pressed": "assets/down-p-729795f2.webp"
+        },
+        "left": {
+         "normal": "assets/left-n-7060ea78.webp",
+         "pressed": "assets/left-p-124c8af7.webp"
+        },
+        "right": {
+         "normal": "assets/right-n-27a40a15.webp",
+         "pressed": "assets/right-p-fe238a33.webp"
+        }
+       },
+       "zIndex": 20
+      },
+      {
+       "id": "triangle",
+       "frame": {
+        "x": 802,
+        "y": 79,
+        "width": 48,
+        "height": 48
+       },
+       "extendedEdges": {
+        "top": 7.82,
+        "bottom": 7.82,
+        "left": 7.82,
+        "right": 7.82
+       },
+       "zIndex": 20,
+       "kind": "button",
+       "inputs": [
+        "triangle"
+       ],
+       "asset": {
+        "normal": "assets/triangle-n-91bd3bc7.webp",
+        "pressed": "assets/triangle-p-db4671e7.webp"
+       }
+      },
+      {
+       "id": "circle",
+       "frame": {
+        "x": 847,
+        "y": 124,
+        "width": 48,
+        "height": 48
+       },
+       "extendedEdges": {
+        "top": 7.82,
+        "bottom": 7.82,
+        "left": 7.82,
+        "right": 7.82
+       },
+       "zIndex": 20,
+       "kind": "button",
+       "inputs": [
+        "circle"
+       ],
+       "asset": {
+        "normal": "assets/circle-n-cd176b07.webp",
+        "pressed": "assets/circle-p-ad9102a2.webp"
+       }
+      },
+      {
+       "id": "cross",
+       "frame": {
+        "x": 802,
+        "y": 169,
+        "width": 48,
+        "height": 48
+       },
+       "extendedEdges": {
+        "top": 7.82,
+        "bottom": 7.82,
+        "left": 7.82,
+        "right": 7.82
+       },
+       "zIndex": 20,
+       "kind": "button",
+       "inputs": [
+        "cross"
+       ],
+       "asset": {
+        "normal": "assets/cross-n-7c288e30.webp",
+        "pressed": "assets/cross-p-829ceef9.webp"
+       }
+      },
+      {
+       "id": "square",
+       "frame": {
+        "x": 757,
+        "y": 124,
+        "width": 48,
+        "height": 48
+       },
+       "extendedEdges": {
+        "top": 7.82,
+        "bottom": 7.82,
+        "left": 7.82,
+        "right": 7.82
+       },
+       "zIndex": 20,
+       "kind": "button",
+       "inputs": [
+        "square"
+       ],
+       "asset": {
+        "normal": "assets/square-n-96fb68b0.webp",
+        "pressed": "assets/square-p-13420f6b.webp"
+       }
+      }
+     ]
+    }
+   }
+  },
+  "ipad": {
+   "edgeToEdge": {
+    "portrait": {
+     "mappingSize": {
+      "width": 820,
+      "height": 1156
+     },
+     "translucent": false,
+     "screen": {
+      "x": 44,
+      "y": 30,
+      "width": 732,
+      "height": 549
+     },
+     "assets": {
+      "resizable": "assets/back-ipad-portrait-ad5a09dd.webp"
+     },
+     "controls": [
+      {
+       "id": "l2",
+       "frame": {
+        "x": 126.3,
+        "y": 612,
+        "width": 173.7,
+        "height": 72.9
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 8,
+        "left": 0,
+        "right": 0
+       },
+       "zIndex": 11,
+       "kind": "button",
+       "inputs": [
+        "l2"
+       ],
+       "asset": {
+        "normal": "assets/l2-n-ba6551a0.webp",
+        "pressed": "assets/l2-p-32b7584b.webp"
+       }
+      },
+      {
+       "id": "r2",
+       "frame": {
+        "x": 520,
+        "y": 612,
+        "width": 173.7,
+        "height": 72.9
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 8,
+        "left": 0,
+        "right": 0
+       },
+       "zIndex": 11,
+       "kind": "button",
+       "inputs": [
+        "r2"
+       ],
+       "asset": {
+        "normal": "assets/r2-n-953755aa.webp",
+        "pressed": "assets/r2-p-1352174b.webp"
+       }
+      },
+      {
+       "id": "l1",
+       "frame": {
+        "x": 2,
+        "y": 612,
+        "width": 154,
+        "height": 72.9
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 8,
+        "left": 0,
+        "right": 0
+       },
+       "zIndex": 12,
+       "kind": "button",
+       "inputs": [
+        "l1"
+       ],
+       "asset": {
+        "normal": "assets/l1-n-b2c41c0b.webp",
+        "pressed": "assets/l1-p-591bb26f.webp"
+       }
+      },
+      {
+       "id": "r1",
+       "frame": {
+        "x": 664,
+        "y": 612,
+        "width": 154,
+        "height": 72.9
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 8,
+        "left": 0,
+        "right": 0
+       },
+       "zIndex": 12,
+       "kind": "button",
+       "inputs": [
+        "r1"
+       ],
+       "asset": {
+        "normal": "assets/r1-n-b3005df7.webp",
+        "pressed": "assets/r1-p-7ef9ce60.webp"
+       }
+      },
+      {
+       "id": "leftStick",
+       "frame": {
+        "x": 220,
+        "y": 906,
+        "width": 132,
+        "height": 132
+       },
+       "extendedEdges": {
+        "top": 6,
+        "bottom": 6,
+        "left": 6,
+        "right": 6
+       },
+       "zIndex": 16,
+       "kind": "thumbstick",
+       "inputs": {
+        "up": "leftAnalogUp",
+        "down": "leftAnalogDown",
+        "left": "leftAnalogLeft",
+        "right": "leftAnalogRight"
+       },
+       "asset": {
+        "normal": "assets/stick-base-4735d427.webp"
+       },
+       "thumbstick": {
+        "name": "assets/stick-cap-81b92bda.webp",
+        "width": 116,
+        "height": 116
+       }
+      },
+      {
+       "id": "rightStick",
+       "frame": {
+        "x": 468,
+        "y": 906,
+        "width": 132,
+        "height": 132
+       },
+       "extendedEdges": {
+        "top": 6,
+        "bottom": 6,
+        "left": 6,
+        "right": 6
+       },
+       "zIndex": 16,
+       "kind": "thumbstick",
+       "inputs": {
+        "up": "rightAnalogUp",
+        "down": "rightAnalogDown",
+        "left": "rightAnalogLeft",
+        "right": "rightAnalogRight"
+       },
+       "asset": {
+        "normal": "assets/stick-base-4735d427.webp"
+       },
+       "thumbstick": {
+        "name": "assets/stick-cap-81b92bda.webp",
+        "width": 116,
+        "height": 116
+       }
+      },
+      {
+       "id": "select",
+       "frame": {
+        "x": 309,
+        "y": 1055,
+        "width": 50,
+        "height": 50
+       },
+       "extendedEdges": {
+        "top": 5,
+        "bottom": 5,
+        "left": 5,
+        "right": 5
+       },
+       "zIndex": 18,
+       "kind": "button",
+       "inputs": [
+        "select"
+       ],
+       "asset": {
+        "normal": "assets/select-n-b1e5763a.webp",
+        "pressed": "assets/select-p-7696ca20.webp"
+       }
+      },
+      {
+       "id": "menu",
+       "frame": {
+        "x": 385,
+        "y": 1055,
+        "width": 50,
+        "height": 50
+       },
+       "extendedEdges": {
+        "top": 5,
+        "bottom": 5,
+        "left": 5,
+        "right": 5
+       },
+       "zIndex": 18,
+       "kind": "function",
+       "action": "pauseResume",
+       "asset": {
+        "normal": "assets/menu-n-aa821039.webp",
+        "pressed": "assets/menu-p-0c7c5a11.webp"
+       }
+      },
+      {
+       "id": "start",
+       "frame": {
+        "x": 461,
+        "y": 1055,
+        "width": 50,
+        "height": 50
+       },
+       "extendedEdges": {
+        "top": 5,
+        "bottom": 5,
+        "left": 5,
+        "right": 5
+       },
+       "zIndex": 18,
+       "kind": "button",
+       "inputs": [
+        "start"
+       ],
+       "asset": {
+        "normal": "assets/start-n-46ad32e5.webp",
+        "pressed": "assets/start-p-f71a626a.webp"
+       }
+      },
+      {
+       "id": "dpad",
+       "kind": "dpad",
+       "frame": {
+        "x": 87.99,
+        "y": 717.99,
+        "width": 164.02,
+        "height": 164.02
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 0,
+        "left": 0,
+        "right": 0
+       },
+       "inputs": {
+        "up": "up",
+        "down": "down",
+        "left": "left",
+        "right": "right"
+       },
+       "directionAssets": {
+        "up": {
+         "normal": "assets/up-n-e91001d6.webp",
+         "pressed": "assets/up-p-6685c7b7.webp"
+        },
+        "down": {
+         "normal": "assets/down-n-4293be0e.webp",
+         "pressed": "assets/down-p-f6ce8837.webp"
+        },
+        "left": {
+         "normal": "assets/left-n-a753c86d.webp",
+         "pressed": "assets/left-p-b8273f5e.webp"
+        },
+        "right": {
+         "normal": "assets/right-n-b1da95db.webp",
+         "pressed": "assets/right-p-cc29d73f.webp"
+        }
+       },
+       "zIndex": 20
+      },
+      {
+       "id": "triangle",
+       "frame": {
+        "x": 617,
+        "y": 710,
+        "width": 66,
+        "height": 66
+       },
+       "extendedEdges": {
+        "top": 7.305,
+        "bottom": 7.305,
+        "left": 7.305,
+        "right": 7.305
+       },
+       "zIndex": 20,
+       "kind": "button",
+       "inputs": [
+        "triangle"
+       ],
+       "asset": {
+        "normal": "assets/triangle-n-f659ade3.webp",
+        "pressed": "assets/triangle-p-ff1d457f.webp"
+       }
+      },
+      {
+       "id": "circle",
+       "frame": {
+        "x": 674,
+        "y": 767,
+        "width": 66,
+        "height": 66
+       },
+       "extendedEdges": {
+        "top": 7.305,
+        "bottom": 7.305,
+        "left": 7.305,
+        "right": 7.305
+       },
+       "zIndex": 20,
+       "kind": "button",
+       "inputs": [
+        "circle"
+       ],
+       "asset": {
+        "normal": "assets/circle-n-ff9951e6.webp",
+        "pressed": "assets/circle-p-fef25b00.webp"
+       }
+      },
+      {
+       "id": "cross",
+       "frame": {
+        "x": 617,
+        "y": 824,
+        "width": 66,
+        "height": 66
+       },
+       "extendedEdges": {
+        "top": 7.305,
+        "bottom": 7.305,
+        "left": 7.305,
+        "right": 7.305
+       },
+       "zIndex": 20,
+       "kind": "button",
+       "inputs": [
+        "cross"
+       ],
+       "asset": {
+        "normal": "assets/cross-n-cd6be647.webp",
+        "pressed": "assets/cross-p-dd3dea5e.webp"
+       }
+      },
+      {
+       "id": "square",
+       "frame": {
+        "x": 560,
+        "y": 767,
+        "width": 66,
+        "height": 66
+       },
+       "extendedEdges": {
+        "top": 7.305,
+        "bottom": 7.305,
+        "left": 7.305,
+        "right": 7.305
+       },
+       "zIndex": 20,
+       "kind": "button",
+       "inputs": [
+        "square"
+       ],
+       "asset": {
+        "normal": "assets/square-n-5fe2da30.webp",
+        "pressed": "assets/square-p-cc717f5a.webp"
+       }
+      }
+     ]
+    },
+    "landscape": {
+     "mappingSize": {
+      "width": 1180,
+      "height": 820
+     },
+     "translucent": false,
+     "screen": {
+      "x": 222,
+      "y": 64,
+      "width": 736,
+      "height": 552
+     },
+     "assets": {
+      "resizable": "assets/back-ipad-landscape-36a63807.webp"
+     },
+     "controls": [
+      {
+       "id": "l2",
+       "frame": {
+        "x": 81.4,
+        "y": 2,
+        "width": 148.2,
+        "height": 59.8
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 8,
+        "left": 0,
+        "right": 0
+       },
+       "zIndex": 11,
+       "kind": "button",
+       "inputs": [
+        "l2"
+       ],
+       "asset": {
+        "normal": "assets/l2-n-92759f44.webp",
+        "pressed": "assets/l2-p-e683b2f4.webp"
+       }
+      },
+      {
+       "id": "r2",
+       "frame": {
+        "x": 950.4,
+        "y": 2,
+        "width": 148.2,
+        "height": 59.8
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 8,
+        "left": 0,
+        "right": 0
+       },
+       "zIndex": 11,
+       "kind": "button",
+       "inputs": [
+        "r2"
+       ],
+       "asset": {
+        "normal": "assets/r2-n-6c242b85.webp",
+        "pressed": "assets/r2-p-f9395adf.webp"
+       }
+      },
+      {
+       "id": "l1",
+       "frame": {
+        "x": 2,
+        "y": 2,
+        "width": 134,
+        "height": 59.8
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 8,
+        "left": 0,
+        "right": 0
+       },
+       "zIndex": 12,
+       "kind": "button",
+       "inputs": [
+        "l1"
+       ],
+       "asset": {
+        "normal": "assets/l1-n-81cba801.webp",
+        "pressed": "assets/l1-p-f6bf9bb0.webp"
+       }
+      },
+      {
+       "id": "r1",
+       "frame": {
+        "x": 1044,
+        "y": 2,
+        "width": 134,
+        "height": 59.8
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 8,
+        "left": 0,
+        "right": 0
+       },
+       "zIndex": 12,
+       "kind": "button",
+       "inputs": [
+        "r1"
+       ],
+       "asset": {
+        "normal": "assets/r1-n-39881727.webp",
+        "pressed": "assets/r1-p-453649f7.webp"
+       }
+      },
+      {
+       "id": "leftStick",
+       "frame": {
+        "x": 48,
+        "y": 418,
+        "width": 132,
+        "height": 132
+       },
+       "extendedEdges": {
+        "top": 6,
+        "bottom": 6,
+        "left": 6,
+        "right": 6
+       },
+       "zIndex": 16,
+       "kind": "thumbstick",
+       "inputs": {
+        "up": "leftAnalogUp",
+        "down": "leftAnalogDown",
+        "left": "leftAnalogLeft",
+        "right": "leftAnalogRight"
+       },
+       "asset": {
+        "normal": "assets/stick-base-4735d427.webp"
+       },
+       "thumbstick": {
+        "name": "assets/stick-cap-5e1c9efa.webp",
+        "width": 118,
+        "height": 118
+       }
+      },
+      {
+       "id": "rightStick",
+       "frame": {
+        "x": 1000,
+        "y": 418,
+        "width": 132,
+        "height": 132
+       },
+       "extendedEdges": {
+        "top": 6,
+        "bottom": 6,
+        "left": 6,
+        "right": 6
+       },
+       "zIndex": 16,
+       "kind": "thumbstick",
+       "inputs": {
+        "up": "rightAnalogUp",
+        "down": "rightAnalogDown",
+        "left": "rightAnalogLeft",
+        "right": "rightAnalogRight"
+       },
+       "asset": {
+        "normal": "assets/stick-base-4735d427.webp"
+       },
+       "thumbstick": {
+        "name": "assets/stick-cap-5e1c9efa.webp",
+        "width": 118,
+        "height": 118
+       }
+      },
+      {
+       "id": "menu",
+       "frame": {
+        "x": 89,
+        "y": 609,
+        "width": 50,
+        "height": 50
+       },
+       "extendedEdges": {
+        "top": 5,
+        "bottom": 5,
+        "left": 5,
+        "right": 5
+       },
+       "zIndex": 18,
+       "kind": "function",
+       "action": "pauseResume",
+       "asset": {
+        "normal": "assets/menu-n-aa821039.webp",
+        "pressed": "assets/menu-p-0c7c5a11.webp"
+       }
+      },
+      {
+       "id": "select",
+       "frame": {
+        "x": 1007,
+        "y": 609,
+        "width": 50,
+        "height": 50
+       },
+       "extendedEdges": {
+        "top": 5,
+        "bottom": 5,
+        "left": 5,
+        "right": 5
+       },
+       "zIndex": 18,
+       "kind": "button",
+       "inputs": [
+        "select"
+       ],
+       "asset": {
+        "normal": "assets/select-n-b1e5763a.webp",
+        "pressed": "assets/select-p-7696ca20.webp"
+       }
+      },
+      {
+       "id": "start",
+       "frame": {
+        "x": 1075,
+        "y": 609,
+        "width": 50,
+        "height": 50
+       },
+       "extendedEdges": {
+        "top": 5,
+        "bottom": 5,
+        "left": 5,
+        "right": 5
+       },
+       "zIndex": 18,
+       "kind": "button",
+       "inputs": [
+        "start"
+       ],
+       "asset": {
+        "normal": "assets/start-n-46ad32e5.webp",
+        "pressed": "assets/start-p-f71a626a.webp"
+       }
+      },
+      {
+       "id": "dpad",
+       "kind": "dpad",
+       "frame": {
+        "x": 32.99,
+        "y": 198.99,
+        "width": 162.02,
+        "height": 162.02
+       },
+       "extendedEdges": {
+        "top": 0,
+        "bottom": 0,
+        "left": 0,
+        "right": 0
+       },
+       "inputs": {
+        "up": "up",
+        "down": "down",
+        "left": "left",
+        "right": "right"
+       },
+       "directionAssets": {
+        "up": {
+         "normal": "assets/up-n-ede556f9.webp",
+         "pressed": "assets/up-p-0478278e.webp"
+        },
+        "down": {
+         "normal": "assets/down-n-955f9aa3.webp",
+         "pressed": "assets/down-p-ca794b2a.webp"
+        },
+        "left": {
+         "normal": "assets/left-n-44e6fc46.webp",
+         "pressed": "assets/left-p-d8c9f94f.webp"
+        },
+        "right": {
+         "normal": "assets/right-n-8d36ba3e.webp",
+         "pressed": "assets/right-p-86c04d19.webp"
+        }
+       },
+       "zIndex": 20
+      },
+      {
+       "id": "triangle",
+       "frame": {
+        "x": 1035,
+        "y": 192,
+        "width": 62,
+        "height": 62
+       },
+       "extendedEdges": {
+        "top": 9.305,
+        "bottom": 9.305,
+        "left": 9.305,
+        "right": 9.305
+       },
+       "zIndex": 20,
+       "kind": "button",
+       "inputs": [
+        "triangle"
+       ],
+       "asset": {
+        "normal": "assets/triangle-n-7e2d08be.webp",
+        "pressed": "assets/triangle-p-2280a3fc.webp"
+       }
+      },
+      {
+       "id": "circle",
+       "frame": {
+        "x": 1092,
+        "y": 249,
+        "width": 62,
+        "height": 62
+       },
+       "extendedEdges": {
+        "top": 9.305,
+        "bottom": 9.305,
+        "left": 9.305,
+        "right": 9.305
+       },
+       "zIndex": 20,
+       "kind": "button",
+       "inputs": [
+        "circle"
+       ],
+       "asset": {
+        "normal": "assets/circle-n-ae4fa5b3.webp",
+        "pressed": "assets/circle-p-8a458d8b.webp"
+       }
+      },
+      {
+       "id": "cross",
+       "frame": {
+        "x": 1035,
+        "y": 306,
+        "width": 62,
+        "height": 62
+       },
+       "extendedEdges": {
+        "top": 9.305,
+        "bottom": 9.305,
+        "left": 9.305,
+        "right": 9.305
+       },
+       "zIndex": 20,
+       "kind": "button",
+       "inputs": [
+        "cross"
+       ],
+       "asset": {
+        "normal": "assets/cross-n-cdb6f09b.webp",
+        "pressed": "assets/cross-p-3c52bfd1.webp"
+       }
+      },
+      {
+       "id": "square",
+       "frame": {
+        "x": 978,
+        "y": 249,
+        "width": 62,
+        "height": 62
+       },
+       "extendedEdges": {
+        "top": 9.305,
+        "bottom": 9.305,
+        "left": 9.305,
+        "right": 9.305
+       },
+       "zIndex": 20,
+       "kind": "button",
+       "inputs": [
+        "square"
+       ],
+       "asset": {
+        "normal": "assets/square-n-acdeb61a.webp",
+        "pressed": "assets/square-p-8bef7889.webp"
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+}

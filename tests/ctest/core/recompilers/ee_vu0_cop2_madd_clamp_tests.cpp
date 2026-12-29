@@ -12,7 +12,7 @@
 //
 // arm64 hand-rolls these ops rather than going through mVU, so those rows are
 // retyped in iCOP2-arm64.cpp and were missing. The oracle is the VU0
-// interpreter, which reads every operand through vuDouble(); rows the table
+// interpreter, which reads such a word at its full value; rows the table
 // gives no clamp (MADD, MSUBx/y/z/w) diverge by design and are not asserted.
 
 #include "harness/EeRecTestHarness.h"

@@ -366,8 +366,8 @@ std::optional<VKShaderCache::SPIRVCodeVector> VKShaderCache::CompileShaderToSPV(
 	dyn_shaderc::shaderc_compile_options_set_source_language(options, shaderc_source_language_glsl);
 	dyn_shaderc::shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, 0);
 #ifdef SHADERC_PCSX2_CUSTOM
-	dyn_shaderc::shaderc_compile_options_set_generate_debug_info(options, debug,
-		debug && GSDeviceVK::GetInstance()->GetOptionalExtensions().vk_khr_shader_non_semantic_info);
+	// Plain debug info: glslang puts the non-semantic kind before phi nodes, which spirv-val rejects.
+	dyn_shaderc::shaderc_compile_options_set_generate_debug_info(options, debug, false);
 #else
 	if (debug)
 		dyn_shaderc::shaderc_compile_options_set_generate_debug_info(options);
@@ -405,13 +405,13 @@ std::optional<VKShaderCache::SPIRVCodeVector> VKShaderCache::CompileShaderToSPV(
 	return ret;
 }
 
-void VKShaderCache::WarmShaderCompiler()
+bool VKShaderCache::WarmShaderCompiler()
 {
 	// The first compile of a process loads the compiler and builds glslang's tables of built-ins, once
 	// per stage: 57 ms on the M2 before the first shader's own work. With the shaders the device needs
 	// at startup read from the cache, that would otherwise fall on the first draw that needs a new one.
 	if (!OpenShaderCompiler())
-		return;
+		return false;
 	static constexpr const char* sources[] = {
 		"#version 460 core\nlayout(location = 0) in vec4 a;\nvoid main() { gl_Position = a; }\n",
 		"#version 460 core\nlayout(location = 0) out vec4 o;\nvoid main() { o = vec4(1.0); }\n",
@@ -421,7 +421,7 @@ void VKShaderCache::WarmShaderCompiler()
 	{
 		shaderc_compile_options_t options = dyn_shaderc::shaderc_compile_options_initialize();
 		if (!options)
-			return;
+			return false;
 		dyn_shaderc::shaderc_compile_options_set_source_language(options, shaderc_source_language_glsl);
 		dyn_shaderc::shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, 0);
 		dyn_shaderc::shaderc_compile_options_set_optimization_level(options, shaderc_optimization_level_performance);
@@ -431,6 +431,7 @@ void VKShaderCache::WarmShaderCompiler()
 			dyn_shaderc::shaderc_result_release(result);
 		dyn_shaderc::shaderc_compile_options_release(options);
 	}
+	return true;
 }
 
 
@@ -466,15 +467,7 @@ GSCacheFile::Stamp VKShaderCache::GetSPIRVStamp(bool debug)
 	stamp.Add("compiler", GetShaderCompilerIdentity());
 	stamp.Add("target", "vulkan1.0");
 	stamp.Add("optimization", debug ? "zero" : "performance");
-#ifdef SHADERC_PCSX2_CUSTOM
-	// Debug info is non-semantic only when the device has the extension.
-	stamp.Add("debug_info", debug ? (GSDeviceVK::GetInstance()->GetOptionalExtensions().vk_khr_shader_non_semantic_info ?
-											 "non-semantic" :
-											 "plain") :
-									"none");
-#else
 	stamp.Add("debug_info", debug ? "plain" : "none");
-#endif
 	return stamp;
 }
 

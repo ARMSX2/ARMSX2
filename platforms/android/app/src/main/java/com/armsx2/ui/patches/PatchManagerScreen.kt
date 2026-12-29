@@ -65,6 +65,7 @@ import java.io.File
 @Composable
 fun PatchManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: PatchManagerViewModel = viewModel()) {
     val state = viewModel.state.value
+    val target = patchGame(game)
     // ★ Stop any online scan when this leaves the screen.
     //
     // The scan downloads and regex-scans four multi-megabyte repository trees. Left running it
@@ -75,10 +76,10 @@ fun PatchManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Pa
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { viewModel.cancelOnlineSearch() }
     }
-    var addOpen by remember(game?.uri) { mutableStateOf(false) }
+    var addOpen by remember(target?.uri) { mutableStateOf(false) }
     // Keyed on the game (this screen shares one Activity-scoped VM with the settings tab), and
     // resets the online browser first so a previous game's fetched results don't linger here.
-    LaunchedEffect(game?.uri) { viewModel.openForGame(game) }
+    LaunchedEffect(game?.uri, target?.uri) { viewModel.openForGame(game) }
     LaunchedEffect(com.armsx2.ui.InGameOverlay.settingsScope.value) { viewModel.refresh() }
     // Options on the left, files on the right: the controller keeps to a column and crosses with
     // Left/Right.
@@ -97,7 +98,7 @@ fun PatchManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Pa
                 },
             )
             PatchDisclaimer()
-            OnlineBrowser(state, viewModel, game, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp))
+            OnlineBrowser(state, viewModel, target, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp))
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val compact = maxWidth < 820.dp
                 if (compact) {
@@ -118,7 +119,7 @@ fun PatchManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Pa
             }
         }
     }
-    PatchAddMenu(addOpen, game, state, viewModel) { addOpen = false }
+    PatchAddMenu(addOpen, target, state, viewModel) { addOpen = false }
     if (state.editorPath != null) {
         PnachEditor(state, viewModel)
     }
@@ -257,10 +258,11 @@ private fun PnachEditor(state: PatchManagerUiState, viewModel: PatchManagerViewM
                     val codePlaceholder = str("patches.editor.placeholder")
                     val typeLine = {
                         com.armsx2.ui.home.LibraryKeyboard.open(
-                            "", { line ->
+                            "", placeholder = com.armsx2.i18n.I18n.get("patches.editor.placeholder"), punctuation = true,
+                            onDone = { line ->
                                 if (line.isNotBlank()) viewModel.updateEditorText(
                                     viewModel.state.value.editorText.trimEnd() + "\n" + line)
-                            }, com.armsx2.i18n.I18n.get("patches.editor.placeholder"), punctuation = true,
+                            },
                         )
                     }
                     if (!state.editorLoading) {
@@ -325,6 +327,7 @@ private fun PatchDisclaimer() {
 @Composable
 fun PatchesSettingsTab(game: GameInfo? = null, viewModel: PatchManagerViewModel = viewModel()) {
     val state = viewModel.state.value
+    val target = patchGame(game)
     // ★ Stop any online scan when this leaves the screen.
     //
     // The scan downloads and regex-scans four multi-megabyte repository trees. Left running it
@@ -335,13 +338,13 @@ fun PatchesSettingsTab(game: GameInfo? = null, viewModel: PatchManagerViewModel 
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { viewModel.cancelOnlineSearch() }
     }
-    var addOpen by remember(game?.uri) { mutableStateOf(false) }
+    var addOpen by remember(target?.uri) { mutableStateOf(false) }
     // Keyed on the game, not Unit: the scope switch above hands this tab a different game
     // (the game, or null for Global), and refresh() is what re-reads the tier. Keyed on
     // Unit it read once and then showed the wrong tier's values for the rest of the visit.
     // resetOnlineForGame() first, so a previous game's fetched cheats/patches don't linger in
     // this game's browser (the fetch is manual, so nothing else clears them).
-    LaunchedEffect(game?.uri) { viewModel.openForGame(game) }
+    LaunchedEffect(game?.uri, target?.uri) { viewModel.openForGame(game) }
     LaunchedEffect(com.armsx2.ui.InGameOverlay.settingsScope.value) { viewModel.refresh() }
 
     Column(Modifier.fillMaxWidth()) {
@@ -353,7 +356,7 @@ fun PatchesSettingsTab(game: GameInfo? = null, viewModel: PatchManagerViewModel 
             RoundAction("↻", str("games.card.refresh"), viewModel::refresh, controllerId = "patches.top.refresh")
         }
         PatchDisclaimer()
-        OnlineBrowser(state, viewModel, game, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp))
+        OnlineBrowser(state, viewModel, target, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val compact = maxWidth < 820.dp
             if (compact) {
@@ -374,7 +377,7 @@ fun PatchesSettingsTab(game: GameInfo? = null, viewModel: PatchManagerViewModel 
         }
         HostFilesystemSection(com.armsx2.ui.InGameOverlay.settingsState)
     }
-    PatchAddMenu(addOpen, game, state, viewModel) { addOpen = false }
+    PatchAddMenu(addOpen, target, state, viewModel) { addOpen = false }
     if (state.editorPath != null) PnachEditor(state, viewModel)
     (state.error ?: state.message)?.let { message ->
         androidx.compose.runtime.DisposableEffect(Unit) {
@@ -591,6 +594,8 @@ private fun OnlineEntryRow(entry: PatchRepo.Entry, checked: Boolean, onToggle: (
             Spacer(Modifier.width(6.dp))
             Column(Modifier.weight(1f)) {
                 Text(entry.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (entry.otherVersion)
+                    Text(str("patches.online.otherVersion"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 if (entry.description.isNotBlank()) {
                     Text(entry.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
@@ -796,7 +801,7 @@ private fun PatchFileRow(
     expanded: Boolean,
     cheats: List<PatchRepo.LocalCheat>,
     onExpand: () -> Unit,
-    onToggleCheat: (String) -> Unit,
+    onToggleCheat: (Int) -> Unit,
     onSetAllCheats: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -871,7 +876,7 @@ private fun PatchFileRow(
                                 ) { Text(str("patches.action.allOff")) }
                             }
                         }
-                        cheats.forEach { cheat -> LocalCheatRow(cheat) { onToggleCheat(cheat.name) } }
+                        cheats.forEachIndexed { i, cheat -> LocalCheatRow(i, cheat) { onToggleCheat(i) } }
                     }
                 }
             }
@@ -880,13 +885,13 @@ private fun PatchFileRow(
 }
 
 @Composable
-private fun LocalCheatRow(cheat: PatchRepo.LocalCheat, onToggle: () -> Unit) {
+private fun LocalCheatRow(index: Int, cheat: PatchRepo.LocalCheat, onToggle: () -> Unit) {
     Row(
         // Confirm (A) only — no onLeft/onRight. D-pad Right used to enable the cheat under the
         // cursor, so simply scrolling down a cheat list armed everything you passed. Enabling a
         // patch or cheat must always be a deliberate press.
         Modifier.fillMaxWidth().clickable(onClick = onToggle).controllerFocusable(
-            "patches.cheat.${cheat.name}",
+            "patches.cheat.$index.${cheat.name}",
             onConfirm = onToggle,
         ).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

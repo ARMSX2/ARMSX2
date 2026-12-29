@@ -124,6 +124,15 @@ extern void vif1Interrupt();
 extern void vif1VUFinish();
 extern void vif1Reset();
 
+// A VIF's FIFO holds what the EE stored to it while the VIF waited for its VU or the GIF (FiFo.cpp): this many words.
+extern u32 vifFifoWords(int idx);
+extern void vifFifoClear(int idx);
+// The VIF takes what it can of it, which comes before what a DMA brings. Returns true if the VIF's channel has nothing
+// more to do for now: the VIF still waits, and vif0VUFinish or vif1VUFinish is scheduled to go on, or no DMA is running.
+// If it returns false and the FIFO still holds data, a command with the i bit has stopped the VIF and the channel raises
+// the interrupt.
+extern bool vifFifoGoesFirst(int idx);
+
 typedef int FnType_VifCmdHandler(int pass, const u32 *data);
 typedef FnType_VifCmdHandler* Fnptr_VifCmdHandler;
 

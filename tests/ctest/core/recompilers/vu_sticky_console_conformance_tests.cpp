@@ -697,7 +697,7 @@ TEST(VuStickyConsoleConformance, DISABLED_Arm64Cop2MacroFlushesDenormalResultsTo
 	// the hardware already did it -- so the subject only exists here.
 	const ScopedFpEnv fp_env;
 	// Every operand below is a NORMAL float. Denormal INPUTS are a different
-	// divergence -- the interpreter's vuDouble() flushes them on read and arm64
+	// divergence -- the interpreter takes them as zero and arm64, with FZ off,
 	// does not -- and feeding one here would silently test that instead.
 	constexpr u32 kPosTiny = 0x00800000u; // +2^-126, the smallest normal
 	constexpr u32 kNegTiny = 0x80800000u;

@@ -241,17 +241,17 @@ namespace
 //                             Rebuilt at init and reset.
 //
 //   prog.contentHash        — 128-bit hash of (kMvuCompilerAbiVersion |
-//                             optionsSentinel | VU index | whole microMem image
-//                             as cached on prog.data). Computed by mVUcacheProg
-//                             after data is filled. This is the cross-process
-//                             identity used as the on-disk cache key and the
-//                             in-process contentMap key.
+//                             optionsSentinel | VU index | the whole microMem
+//                             image the program was created for). It is the key
+//                             of the in-process contentMap and of a VU0 program
+//                             in the on-disk cache.
 //
-// contentHash is only *populated* here — it is not yet wired into the search
-// fast path, because under doWholeProgCompare=false (the default) the bytes
-// outside the recorded ranges are stale and short-circuiting on the whole-image
-// hash would over-restrict matches. The contentMap consumes the hash with
-// whole-image semantics.
+// The program search looks through the start PC's own list first and compares
+// only the ranges each program was compiled from. When none matches it computes
+// the hash of micro memory (mVUcomputeProgramHash), looks in the contentMap and,
+// for VU0, in the on-disk cache, and passes the hash to mVUcreateProg if there is
+// no program for that image. mVUcacheProg takes a program out of the contentMap
+// when code compiled into it later came from other bytes than its image.
 //------------------------------------------------------------------
 
 void mVUbuildOptionsSentinel(microVU& mVU)
@@ -463,7 +463,6 @@ void mVUinit(microVU& mVU, uint vuIndex)
 	mVU.vuAotBails[0] = mVU.vuAotBails[1] = 0;
 	mVU.compileRoot  =  0;
 	mVU.compileDepth =  0;
-	mVU.compileFallsThrough = false;
 	mVU.chunk = {};
 	// Untouched pages of the slot array cost nothing.
 	if (vuIndex && !mVU.placeSlotStore)
@@ -924,6 +923,9 @@ static void mVUGenerateWaitMTVU(mV)
 	// quadword, which mVUwaitMTVU reports to the vu-aot tier. The address
 	// (gprT1, x9) is passed to the C function in w0.
 	//
+	// A quadword VU1's thread never touches needs none of that: the thunk
+	// returns at once, with only x8 changed.
+	//
 	// This thunk is reached via BL from inside a compiled VU/COP2 block whose
 	// register allocator is NOT flushed at the seam, so it must be transparent:
 	// preserve everything the AAPCS call to mVUwaitMTVU can clobber that may be
@@ -948,6 +950,12 @@ static void mVUGenerateWaitMTVU(mV)
 	constexpr int kNeonBytes = 29 * 16;                // q0-q28
 	constexpr int kFrame     = kGprBytes + kNeonBytes; // 0x270, 16-byte aligned
 
+	// The shift takes its amount from the low six bits of x9, which are the quadword.
+	a64::Label done;
+	armAsm->Mov(RXSCRATCH, VU0_WINDOW_VU1_THREAD_QWORDS);
+	armAsm->Lsr(RXSCRATCH, RXSCRATCH, gprT1.X());
+	armAsm->Tbz(RXSCRATCH, 0, &done);
+
 	armAsm->Sub(a64::sp, a64::sp, kFrame);
 	// GPRs first (STP x has a ±504 signed offset limit; keep it near sp).
 	for (int i = 0; i < 18; i += 2)
@@ -968,6 +976,7 @@ static void mVUGenerateWaitMTVU(mV)
 	armAsm->Ldr(qmmPQ, a64::MemOperand(a64::sp, kGprBytes + 28 * 16));
 	armAsm->Add(a64::sp, a64::sp, kFrame);
 
+	armAsm->Bind(&done);
 	armAsm->Ret();
 	armEndBlock();
 }
@@ -1188,7 +1197,7 @@ void mVUGenerateModelStubs(mV)
 }
 
 // Resets Rec Data
-void mVUreset(microVU& mVU, bool resetReserve, bool vu1Idle)
+void mVUreset(microVU& mVU)
 {
 	EECycleRate::NoteVuReset(mVU.index);
 
@@ -1223,25 +1232,6 @@ void mVUreset(microVU& mVU, bool resetReserve, bool vu1Idle)
 	// activation point when the user toggled the cache or vu-aot on — settings
 	// changes funnel through ClearCPUExecutionCaches → this reset.
 	mVUProgCache::Init(mVU);
-
-	if (THREAD_VU1 && !vu1Idle)
-	{
-		DevCon.Warning("mVU Reset");
-		// MTVU switched on during gameplay: finish the running VU1 program here.
-		// Only a microVU1 with a dispatcher can be running one. At VM init the
-		// busy bit can be left over from the previous VM (vuMemReset clears it
-		// later, in SysMemory::Reset), and after a CPU thread session ended
-		// microVU1's code memory is zeroes until VU1's own reset, which comes
-		// after VU0's: calling into it was the SIGILL at the region's start.
-		if (VU0.VI[REG_VPU_STAT].UL & 0x100)
-		{
-			if (CpuVU1 != &CpuMicroVU1 || microVU1.startFunct)
-				CpuVU1->Execute(vu1RunCycles);
-			else
-				DevCon.Warning("mVU Reset: VU1 marked busy with no microVU1 dispatcher, not run");
-		}
-		VU0.VI[REG_VPU_STAT].UL &= ~0x100;
-	}
 
 	// Set up the code cache for vixl emission. Capacity deliberately runs
 	// mVUcacheSafeZone past prog.x86end, i.e. to the PHYSICAL end of the rec
@@ -2003,18 +1993,18 @@ _mVUt void mVUcleanUp()
 	if ((mVU.prog.x86ptr < mVU.prog.x86start) || (mVU.prog.x86ptr >= mVU.prog.x86end))
 	{
 		Console.WriteLn(vuIndex ? Color_Orange : Color_Magenta, "microVU%d: Program cache limit reached.", mVU.index);
-		mVUreset(mVU, false);
+		mVUreset(mVU);
 	}
 	else if (mVU.placeSlotsUsed >= mVUplaceSlotResetAt)
 	{
 		Console.WriteLn(Color_Orange, "microVU%d: Placement slot limit reached.", mVU.index);
-		mVUreset(mVU, false);
+		mVUreset(mVU);
 	}
 	else if (mVU.progBytes >= mVUprogBytesResetAt)
 	{
 		Console.WriteLn(vuIndex ? Color_Orange : Color_Magenta, "microVU%d: Program memory limit reached (%d programs).",
 			mVU.index, mVU.prog.total);
-		mVUreset(mVU, false);
+		mVUreset(mVU);
 	}
 	else
 		mVU.prog.x86exitAt = mVU.prog.x86end;
@@ -2284,7 +2274,7 @@ void recMicroVU1::Shutdown()
 
 void recMicroVU0::Reset()
 {
-	mVUreset(microVU0, true);
+	mVUreset(microVU0);
 }
 
 void recMicroVU0::Step()
@@ -2295,7 +2285,7 @@ void recMicroVU1::Reset()
 {
 	vu1Thread.WaitVU();
 	vu1Thread.Get_MTVUChanges();
-	mVUreset(microVU1, true);
+	mVUreset(microVU1);
 }
 
 void recMicroVU0::SetStartPC(u32 startPC)

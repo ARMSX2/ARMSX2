@@ -9,7 +9,7 @@
 // derivation and the pacer plumbing are all Eden's. What differs is structural:
 //
 //  * Eden's methods take a `Frame*` out of PresentManager's pool. PCSX2 has no such pool, so the
-//    three fields they read (image, storage view, extent) arrive as explicit parameters instead.
+//    fields they read (image, storage view, extent, index) arrive as explicit parameters instead.
 //  * Eden records through a `Scheduler`. We hold GSDeviceVK and record into its current command
 //    buffer directly.
 //  * Eden's debug image dump — `DumpDebugImages` plus the WritePortablePixmap / WriteGrayscalePgm
@@ -21,7 +21,6 @@
 
 #pragma once
 
-#include <array>
 #include <optional>
 
 #include "FrameGenPacer.h"
@@ -66,8 +65,12 @@ public:
 
     /// Writes interpolated frame `generation` into `image`. Only valid while
     /// GeneratedFrameCount() is non-zero, and for `generation` below it.
+    ///
+    /// `target` is the caller's frame slot, below LSFG_MAX_TARGETS. Every slot has descriptor sets of
+    /// its own for each generation, which are written when it brings another image than last time. So
+    /// a slot keeps its images, and comes again only when the GPU is done with it.
     void GenerateInto(const Device& device, vk::CommandBuffer cmdbuf, VkImage image,
-                      VkImageView storage_view, size_t generation);
+                      VkImageView storage_view, size_t generation, u32 target);
 
 private:
     void Rebuild(const Device& device, VkExtent2D extent, VkFormat format, f32 flow_scale,
@@ -77,7 +80,6 @@ private:
     }
     void Release();
     void WaitForIdle();
-    [[nodiscard]] u32 TargetIndex(VkImageView view);
 
     MemoryAllocator& memory_allocator;
     GSDeviceVK* gs_device;
@@ -91,12 +93,6 @@ private:
     bool warned_no_lsfg4{};
     FrameGenPacer pacer;
     FrameGenPlan plan{};
-    /// PORT: stands in for Eden's `Frame::index`. LsfgGenerate keys its descriptor sets by target
-    /// slot and only rewrites them when the view in that slot changes, so a destination image
-    /// needs a *stable* index — Eden gets one from its frame pool, we recover it by remembering
-    /// which view we handed to which slot.
-    std::array<VkImageView, LSFG_MAX_TARGETS> targets{};
-    size_t target_count{};
     VkExtent2D peak_guest_extent{};
     VkExtent2D built_extent{};
     VkFormat built_format{VK_FORMAT_UNDEFINED};

@@ -74,6 +74,7 @@ extension MenuControllerInputRouter {
             liveProfiles.contains($0.key)
         }
         pressedButtons = pressedButtons.filter { liveProfiles.contains($0.key) }
+        macroPressOrders = macroPressOrders.filter { liveProfiles.contains($0.key) }
         emulationMacroLatches = emulationMacroLatches.filter {
             liveProfiles.contains($0.key)
         }
@@ -101,6 +102,8 @@ extension MenuControllerInputRouter {
     }
 
     private func installExtendedProfile(_ gamepad: GCExtendedGamepad) {
+        // A button already down when the controller connects was there before Start too.
+        macroPressOrders[ObjectIdentifier(gamepad), default: .init()].update(from: gamepad)
         gamepad.valueChangedHandler = { [weak self] gamepad, element in
             MainActor.assumeIsolated {
                 self?.handleExtendedInput(gamepad, element: element)
@@ -119,7 +122,8 @@ extension MenuControllerInputRouter {
     /// Over a menu, the Undo macro undoes a save-state action instead of what its last button does.
     /// Any binding works, so it can sit on one side of the pad.
     private func completesUndoChord(_ gamepad: GCExtendedGamepad) -> Bool {
-        let held = SettingsStore.shared.controller.controllerMacroUndoSaveState.isPressed(on: gamepad)
+        let held = macroPressOrders[ObjectIdentifier(gamepad), default: .init()]
+            .completes(SettingsStore.shared.controller.controllerMacroUndoSaveState)
         defer { undoChordHeld = held }
         guard held, !undoChordHeld, saveStateUndoPending, frontmostManualNavigationCapture == nil else { return false }
         saveStateUndoRequest &+= 1
@@ -130,8 +134,10 @@ extension MenuControllerInputRouter {
         _ gamepad: GCExtendedGamepad,
         element: GCControllerElement
     ) {
-        if consumeLaunchInputIfNeeded(element) { return }
         let profileID = ObjectIdentifier(gamepad)
+        // In the menus too: a button held since then was there before Start.
+        macroPressOrders[profileID, default: .init()].update(from: gamepad)
+        if consumeLaunchInputIfNeeded(element) { return }
 
         // Gameplay macros are sampled from every profile callback, so a custom shoulder, trigger,
         // face-button, stick-click or direction binding is recognized on the same physical edge.

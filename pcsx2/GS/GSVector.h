@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <type_traits>
 
 enum Align_Mode
 {
@@ -42,6 +43,10 @@ public:
 	constexpr GSVector2T(T x): x(x), y(x)
 	{
 	}
+
+	/// A vector of whole numbers is not made from a fraction: a size times or divided by a scale of 1.5 would use 1.
+	template <typename U> requires(std::is_integral_v<T> && std::is_floating_point_v<U>)
+	GSVector2T(U) = delete;
 
 	constexpr GSVector2T(T x, T y): x(x), y(y)
 	{

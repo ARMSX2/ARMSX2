@@ -668,6 +668,7 @@ def test_save_slots(setup, emu):
     check("save", emu.tell("save", 0), "true")
     check("the file", os.path.exists(path), True)
     check("load", emu.tell("load", 0), "true")
+    emu.wait_event("onStateLoaded")
     frames = int(emu.tell("frames"))
     wait_for("the game to go on", lambda: int(emu.tell("frames")) > frames + 10)
     emu.stop()

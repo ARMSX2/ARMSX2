@@ -21,6 +21,9 @@
 //    in modes 2 and 3 sets it. Row/column lanes write the register and leave
 //    the row; a protected lane writes nothing and in mode 3 sets its row. MASK
 //    applies only with the m bit. The column for write cycles past 3 is C3.
+//
+// A second sweep, on both VIFs, is about where the vectors land: an unpack that
+// reaches the end of VU data memory goes on at its start.
 
 #include "harness/RecompilerTestEnvironment.h"
 
@@ -282,11 +285,22 @@ protected:
 		std::memcpy(&m_vif1_regs, &vif1Regs, sizeof(VIFregisters));
 		m_mem1 = std::make_unique<u8[]>(VU1_MEMSIZE);
 		std::memcpy(m_mem1.get(), VU1.Mem, VU1_MEMSIZE);
+		m_vif0_cycles = g_vif0Cycles;
+		m_vif0 = vif0;
+		std::memcpy(&m_vif0_regs, &vif0Regs, sizeof(VIFregisters));
+		m_vu_mem[0] = VU0.Mem;
+		m_vu_mem[1] = VU1.Mem;
 	}
 
 	void TearDown() override
 	{
 		vu1Thread.WaitVU();
+		VU0.Mem = m_vu_mem[0];
+		VU1.Mem = m_vu_mem[1];
+		g_vif0Cycles = m_vif0_cycles;
+		vif0 = m_vif0;
+		std::memcpy(&vif0Regs, &m_vif0_regs, sizeof(VIFregisters));
+		resetNewVif(0);
 		g_vif_test_c_unpack = false;
 		EmuConfig.Speedhacks.vuThread = m_vu_thread;
 		EmuConfig.Cpu.Recompiler.EnableVU1 = m_rec_vu1;
@@ -349,6 +363,10 @@ protected:
 	vifStruct m_vif1{};
 	VIFregisters m_vif1_regs{};
 	std::unique_ptr<u8[]> m_mem1;
+	u32 m_vif0_cycles = 0;
+	vifStruct m_vif0{};
+	VIFregisters m_vif0_regs{};
+	u8* m_vu_mem[2] = {};
 };
 
 TEST_F(VifUnpackSweep, SplitMaximumPayload)
@@ -434,6 +452,64 @@ TEST_F(VifUnpackSweep, EveryPathMatchesTheRules)
 	}
 	std::printf("@VIFSWEEP@ %u cases, %u runs, %u differ from the oracle\n", cases, runs, failures);
 	EXPECT_EQ(failures, 0u);
+}
+
+// NUM 0 writes 256 vectors, and with CL larger than WL they lie up to CL quadwords
+// apart. VU data memory is at the front of a larger buffer here, so that a write past
+// its end shows. Each shape starts where its last vector still fits, one quadword
+// later, and near the end of the memory.
+TEST_F(VifUnpackSweep, LongUnpacksWrapAtTheEndOfVuMemory)
+{
+	static constexpr u32 kBufferQws = 0x4000;
+	static constexpr u32 kCycles[][2] = {{1, 1}, {2, 1}, {4, 1}, {3, 2}, {8, 5}, {32, 1}};
+	alignas(16) static std::array<Quad, kBufferQws> got;
+	std::array<Quad, kBufferQws> want;
+	for (const u32 idx : {0u, 1u})
+	for (const auto& cyc : kCycles)
+	for (const u32 num : {255u, 256u})
+	{
+		const u32 mem_qws = idx ? 0x400 : 0x100;
+		const u32 reach = num + ((num - 1) / cyc[1]) * (cyc[0] - cyc[1]);
+		const u32 last_fit = (reach <= mem_qws) ? mem_qws - reach : 0;
+		for (const u32 start : {last_fit, last_fit + 1, mem_qws - 5})
+		{
+			std::vector<u32> words = {StCycl(cyc[0], cyc[1]), StMod(0), 0, 0x6C000000u | ((num & 0xff) << 16) | start};
+			want.fill({kSentinel, kSentinel, kSentinel, kSentinel});
+			for (u32 k = 0; k < num; k++)
+			{
+				const Quad v = {k, k ^ 0x100u, k ^ 0x200u, k ^ 0x300u};
+				words.insert(words.end(), v.begin(), v.end());
+				want[(start + (k / cyc[1]) * cyc[0] + k % cyc[1]) % mem_qws] = v;
+			}
+			for (const bool c_unpack : {false, true})
+			for (const bool mtvu : {false, true})
+			{
+				if (mtvu && (!idx || c_unpack))
+					continue;
+				vu1Thread.WaitVU();
+				EmuConfig.Cpu.Recompiler.EnableVU1 = true;
+				EmuConfig.Speedhacks.vuThread = mtvu;
+				vu1Thread.Reset();
+				idx ? vif1Reset() : vif0Reset();
+				got.fill({kSentinel, kSentinel, kSentinel, kSentinel});
+				vuRegs[idx].Mem = reinterpret_cast<u8*>(got.data());
+				g_vif_test_c_unpack = c_unpack;
+				const int size = static_cast<int>(words.size());
+				const bool ok = idx ? VIF1transfer(words.data(), size, true) : VIF0transfer(words.data(), size, true);
+				vu1Thread.WaitVU();
+				g_vif_test_c_unpack = false;
+				vuRegs[idx].Mem = m_vu_mem[idx];
+				SCOPED_TRACE(testing::Message() << "VIF" << idx << " CL/WL " << cyc[0] << "/" << cyc[1] << " NUM " << num << " at quadword "
+												<< start << (c_unpack ? ", C unpacker" : ", dynarec") << (mtvu ? ", MTVU on" : ""));
+				EXPECT_TRUE(ok);
+				u32 outside = 0, inside = 0;
+				for (u32 q = 0; q < kBufferQws; q++)
+					(q < mem_qws ? inside : outside) += got[q] != want[q];
+				EXPECT_EQ(outside, 0u) << "quadwords written past the end of VU memory";
+				EXPECT_EQ(inside, 0u) << "quadwords of VU memory that are not what the unpack writes";
+			}
+		}
+	}
 }
 
 } // namespace

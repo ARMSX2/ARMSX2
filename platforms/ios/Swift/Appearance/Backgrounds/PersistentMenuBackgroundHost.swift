@@ -180,6 +180,12 @@ final class PersistentMenuBackgroundHost: ObservableObject {
 struct PersistentMenuBackgroundLayer: View {
     @ObservedObject var host: PersistentMenuBackgroundHost
 
+    /// How far the background moves to each side, in points.
+    private var tilt: CGFloat {
+        let appearance = SettingsStore.shared.appearance
+        return appearance.backgroundTilts ? 40 * appearance.backgroundTiltStrength : 0
+    }
+
     @ViewBuilder
     var body: some View {
         if host.shouldMountRenderer {
@@ -189,7 +195,8 @@ struct PersistentMenuBackgroundLayer: View {
                         size: geometry.size,
                         sessionStart: host.sessionStart,
                         snapshotHost: host,
-                        isPresentationActive: host.shouldShowRenderer
+                        isPresentationActive: host.shouldShowRenderer,
+                        tilt: tilt
                     )
 
                     if let snapshot = host.inactiveSnapshot {
@@ -201,6 +208,7 @@ struct PersistentMenuBackgroundLayer: View {
                                 height: geometry.size.height
                             )
                             .clipped()
+                            .scaleEffect(tiltScale(geometry.size, tilt))
                             .opacity(host.inactiveSnapshotOpacity)
                     }
                 }
@@ -215,6 +223,9 @@ struct PersistentMenuBackgroundLayer: View {
     }
 }
 
+/// Large enough to keep the edges off the screen.
+private func tiltScale(_ size: CGSize, _ tilt: CGFloat) -> CGFloat { 1 + 2 * tilt / max(1, min(size.width, size.height)) }
+
 /// Gives the persistent menu background its own UIKit subtree. Capturing this
 /// view therefore records only the background—not Games/BIOS/Settings chrome—
 /// before iOS suspends Metal, video, and display-link rendering.
@@ -223,6 +234,7 @@ private struct SnapshottingBackgroundRenderer: UIViewControllerRepresentable {
     let sessionStart: Date
     let snapshotHost: PersistentMenuBackgroundHost
     let isPresentationActive: Bool
+    let tilt: CGFloat
 
     func makeUIViewController(
         context: Context
@@ -245,6 +257,7 @@ private struct SnapshottingBackgroundRenderer: UIViewControllerRepresentable {
             snapshotHost: snapshotHost,
             isPresentationActive: isPresentationActive
         )
+        controller.setTilt(tilt, size: size)
     }
 
     static func dismantleUIViewController(
@@ -333,6 +346,23 @@ private final class BackgroundSnapshotHostingController: UIViewController {
             sessionStart: sessionStart,
             isPresentationActive: isPresentationActive
         )
+    }
+
+    /// iOS moves the view, and stops for Reduce Motion and Low Power Mode.
+    func setTilt(_ tilt: CGFloat, size: CGSize) {
+        loadViewIfNeeded()
+        guard let view = backgroundController?.view else { return }
+        let scale = tiltScale(size, tilt)
+        guard view.transform.a != scale else { return }
+        view.transform = CGAffineTransform(scaleX: scale, y: scale)
+        view.motionEffects.forEach(view.removeMotionEffect)
+        guard tilt > 0 else { return }
+        for (path, axis) in [("center.x", UIInterpolatingMotionEffect.EffectType.tiltAlongHorizontalAxis), ("center.y", .tiltAlongVerticalAxis)] {
+            let effect = UIInterpolatingMotionEffect(keyPath: path, type: axis)
+            effect.minimumRelativeValue = tilt
+            effect.maximumRelativeValue = -tilt
+            view.addMotionEffect(effect)
+        }
     }
 
     func teardown() {

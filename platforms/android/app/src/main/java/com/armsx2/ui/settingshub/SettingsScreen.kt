@@ -1,6 +1,7 @@
 package com.armsx2.ui.settingshub
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.ui.platform.LocalConfiguration
@@ -44,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.armsx2.GameInfo
 import com.armsx2.i18n.str
@@ -106,8 +108,7 @@ fun SettingsScreen(
     val initialNativeSerial = remember(initialCategory, game?.uri) {
         if (inGameHub) {
             com.armsx2.ui.InGameOverlay.currentSerial.value?.takeIf(String::isNotBlank)
-                ?: runCatching { kr.co.iefriends.pcsx2.NativeApp.getPauseGameSerial() }.getOrNull()
-                    ?.substringBefore(" (")?.trim()?.takeIf(String::isNotBlank)
+                ?: com.armsx2.ui.InGameOverlay.runningGameKey()
         } else null
     }
     val serialContext = scopeContext?.settingsKey ?: initialNativeSerial
@@ -361,9 +362,19 @@ fun SettingsScreen(
 @Composable
 private fun BoxScope.SettingsScrollTopButton(scroll: ScrollState) {
     val scope = rememberCoroutineScope()
+    // Search and controller navigation bring the selected row to the bottom edge.
+    // Keep its switch clear until the user scrolls by touch.
+    val selected = com.armsx2.ui.settings.SettingsControllerNav.currentSelectedId()
+    var allowButton by remember(scroll, selected) { mutableStateOf(selected == null) }
+    LaunchedEffect(scroll, selected) {
+        if (!allowButton) {
+            scroll.interactionSource.interactions.first { it is DragInteraction.Start }
+            allowButton = true
+        }
+    }
     // ~1.5 screenfuls down before it shows, so short pages never get a floating button.
     val show by remember { derivedStateOf { scroll.value > 1500 } }
-    if (show) {
+    if (show && allowButton) {
         Box(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 22.dp)) {
             RoundAction(
                 glyph = "↑",

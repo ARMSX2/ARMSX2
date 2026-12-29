@@ -30,7 +30,6 @@ struct AppearanceSettingsView: View {
     @State private var frameRates = UIFrameRateSettings.shared
     @State private var themeGallery = ThemeGalleryStore.shared
     @State private var dynamicPreferences = SettingsStore.shared.appearance.dynamicAppearancePreferences
-    @State private var showsGallery = false
     @State private var presentedControllerColour: PresentedControllerColour?
     @Environment(\.controllerAccessibilityNavigationActive)
     private var controllerNavigationActive
@@ -41,11 +40,6 @@ struct AppearanceSettingsView: View {
         SettingsForm(order: Self.mainOrder) {
             SettingsGroup("Theme") {
                 themePresetRow
-                SettingsButton("Theme Gallery", id: "settings.appearance.theme-gallery",
-                               icon: "square.grid.2x2", line: "Try themes with a live preview",
-                               info: "Browse the built-in themes with a live preview before you apply one.") {
-                    showsGallery = true
-                }
                 AppearanceColourSections(part: .accent, presentedControllerColour: $presentedControllerColour)
                 SettingsToggle("Dark Settings", id: "settings.appearance.dark-settings-rows",
                                isOn: Bindable(settings.appearance).darkSettingsRows,
@@ -60,8 +54,6 @@ struct AppearanceSettingsView: View {
             }
 
             SettingsGroup("More") {
-                SettingsLink(.appearanceBackground, id: "settings.appearance.background-options",
-                             line: "Pictures, fit, quality, particles")
                 SettingsLink(.appearanceThemes, id: "settings.appearance.my-themes",
                              line: "Save, share, import")
                 SettingsLink(.appearanceColours, id: "settings.appearance.colours")
@@ -80,13 +72,12 @@ struct AppearanceSettingsView: View {
                 ConfirmedSettingsResetButton(
                     settings.localized("Reset Appearance to Defaults"),
                     confirmationTitle: settings.localized("Reset Appearance?"),
-                    confirmationMessage: settings.localized("This restores the stock background, theme, colours, focus effects, and interface presentation. Saved themes are kept."),
-                    completionMessage: settings.localized("Defaults Restored")
+                    confirmationMessage: settings.localized("The background, theme, colours and menu look go back to how they came. Saved themes stay."),
+                    completionMessage: settings.localized("Defaults Restored"),
+                    controllerTargetID: "settings.appearance.reset"
                 ) {
                     resetAppearance()
                 }
-                .uiCriticalForegroundStyle()
-                .settingsRow("settings.appearance.reset")
             }
         }
         .background {
@@ -104,10 +95,6 @@ struct AppearanceSettingsView: View {
         }
         .navigationTitle(settings.localized("Appearance"))
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showsGallery) {
-            ThemeGalleryView(controllerInput: controllerInput)
-                .presentationDetents([.large])
-        }
         .appearanceCustomColourSheet($presentedControllerColour)
         .onAppear {
             dynamicPreferences = settings.appearance.dynamicAppearancePreferences
@@ -121,42 +108,13 @@ struct AppearanceSettingsView: View {
     }
 
     private var themePresetRow: some View {
-        HStack(spacing: 8) {
-            Picker(selection: themeSelectionBinding) {
-                ForEach(themeSelections) { selection in
-                    Text(settings.localized(themeGallery.title(for: selection)))
-                        .tag(selection)
-                }
-            } label: {
-                Text(settings.localized("Theme Presets"))
-            }
-            .pickerStyle(.menu)
-            .settingsMenuTint()
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            SettingsValueStepButtons(
-                previousAccessibilityLabel: settings.localized("Previous Theme"),
-                nextAccessibilityLabel: settings.localized("Next Theme"),
-                canSelectPrevious: canSelectPreviousTheme,
-                canSelectNext: canSelectNextTheme,
-                selectPrevious: { moveTheme(by: -1) },
-                selectNext: { moveTheme(by: 1) }
-            )
-        }
-        .controllerAccessibilityOptionsPickerTarget(
-            id: nil,
-            label: settings.localized("Theme Presets"),
+        AppearanceStepPickerRow(
+            title: settings.localized("Theme Presets"), id: "settings.appearance.ui-theme-preset",
             selection: themeSelectionBinding,
-            options: themeSelections.map {
+            options: themeGallery.orderedSelections.map {
                 (id: $0, title: settings.localized(themeGallery.title(for: $0)))
             }
         )
-        .settingsRow("settings.appearance.ui-theme-preset")
-    }
-
-    private var themeSelections: [AppearanceThemeSelection] {
-        themeGallery.orderedSelections
     }
 
     private var themeSelectionBinding: Binding<AppearanceThemeSelection> {
@@ -174,35 +132,6 @@ struct AppearanceSettingsView: View {
         )
     }
 
-    private var selectedThemeIndex: Int? {
-        themeSelections.firstIndex(of: themeSelectionBinding.wrappedValue)
-    }
-
-    private var canSelectPreviousTheme: Bool {
-        guard let selectedThemeIndex else { return false }
-        return selectedThemeIndex > themeSelections.startIndex
-    }
-
-    private var canSelectNextTheme: Bool {
-        guard let selectedThemeIndex else { return false }
-        return selectedThemeIndex
-            < themeSelections.index(
-                before: themeSelections.endIndex
-            )
-    }
-
-    private func moveTheme(by offset: Int) {
-        guard let selectedThemeIndex else { return }
-        let themes = themeSelections
-        let nextIndex = min(
-            max(selectedThemeIndex + offset, themes.startIndex),
-            themes.index(before: themes.endIndex)
-        )
-        guard nextIndex != selectedThemeIndex else { return }
-        themeSelectionBinding.wrappedValue = themes[nextIndex]
-        UISelectionFeedbackGenerator().selectionChanged()
-    }
-
     private func resetAppearance() {
         settings.resetAppearanceDefaults()
         settings.appearance.markAppearanceUserModified()
@@ -214,15 +143,15 @@ struct AppearanceSettingsView: View {
 extension AppearanceSettingsView {
     static let mainOrder = [
         "settings.appearance.ui-theme-preset",
-        "settings.appearance.theme-gallery",
         "settings.appearance.accent-colour",
         "settings.appearance.accent-colour.custom",
         "settings.appearance.dark-settings-rows",
         "settings.appearance.primary-background",
         "settings.appearance.dynamic-background",
         "settings.appearance.background-style",
-        "settings.appearance.background-dim",
+        "settings.appearance.colours-effects",
         "settings.appearance.background-options",
+        "settings.appearance.background-dim",
         "settings.appearance.my-themes",
         "settings.appearance.colours",
         "settings.appearance.glass",
@@ -236,6 +165,8 @@ extension AppearanceSettingsView {
         "settings.appearance.portrait-fit-mode",
         "settings.appearance.landscape-fit-mode",
         "settings.appearance.mute-video",
+        "settings.appearance.background-tilt",
+        "settings.appearance.background-tilt-strength",
         "settings.appearance.show-in-bios",
         "settings.appearance.show-in-settings",
         "settings.appearance.original-full-quality-live-wallpapers",
@@ -244,7 +175,6 @@ extension AppearanceSettingsView {
         "settings.appearance.dynamic-face-button-resolution",
         "settings.appearance.dynamic-face-button-amount",
         "settings.appearance.dynamic-particle-amount",
-        "settings.appearance.colours-effects",
     ]
 
     static let themesOrder = [

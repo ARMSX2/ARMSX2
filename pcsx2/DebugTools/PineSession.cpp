@@ -48,7 +48,6 @@ namespace PineDebug
 		unsigned s_deferred = 0;
 		bool s_local_debugger = false;
 		uint64_t s_generation = 0;
-		bool s_hardcore = false;
 
 #ifdef ENABLE_PINE_DEBUGGER
 		using namespace std::chrono_literals;
@@ -271,7 +270,7 @@ namespace PineDebug
 			if (s_policy_cleanup || s_discarding || s_job || (s_controller && !s_controller->released))
 				return true;
 #endif
-			return s_hardcore;
+			return Achievements::IsHardcoreModeActive();
 		}
 
 #ifdef ENABLE_PINE_DEBUGGER
@@ -716,7 +715,7 @@ namespace PineDebug
 	bool CanAuthenticate()
 	{
 		std::lock_guard lock(s_mutex);
-		if (!s_listening || s_hardcore || s_policy_cleanup)
+		if (!s_listening || Achievements::IsHardcoreModeActive() || s_policy_cleanup)
 			return false;
 		const auto now = Clock::now();
 		CheckTime(now);
@@ -742,7 +741,7 @@ namespace PineDebug
 		if (!id)
 			return {};
 		std::unique_lock lock(s_mutex);
-		if (!s_listening || s_hardcore || s_policy_cleanup ||
+		if (!s_listening || Achievements::IsHardcoreModeActive() || s_policy_cleanup ||
 			(s_peers.size() >= StandardConnections + ControlConnections && !s_peers.contains(peer)))
 			return {};
 		CheckTime(Clock::now());
@@ -860,7 +859,6 @@ namespace PineDebug
 			s_directory = EmuFolders::Settings;
 #endif
 		s_listening = true;
-		s_hardcore = Achievements::IsHardcoreModeActive();
 	}
 
 	void Shutdown()
@@ -877,20 +875,17 @@ namespace PineDebug
 
 	void RevokeForPolicy()
 	{
-		std::lock_guard lock(s_mutex);
-		s_hardcore = true;
 #ifdef ENABLE_PINE_DEBUGGER
+		std::lock_guard lock(s_mutex);
 		Fence();
 #endif
 	}
 
 	void CheckPolicy()
 	{
-		const bool hardcore = Achievements::IsHardcoreModeActive();
-		std::unique_lock lock(s_mutex);
-		s_hardcore = hardcore;
 #ifdef ENABLE_PINE_DEBUGGER
-		if (s_controller && (hardcore || (s_controller->credentials.disposable && !IsolatedStorage())))
+		std::unique_lock lock(s_mutex);
+		if (s_controller && (Achievements::IsHardcoreModeActive() || (s_controller->credentials.disposable && !IsolatedStorage())))
 			Fence();
 		if (!s_policy_cleanup)
 			return;

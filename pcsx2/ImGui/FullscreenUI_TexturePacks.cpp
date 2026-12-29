@@ -920,12 +920,11 @@ namespace
 					s_install.last_message.clear();
 					ShowInstallNotice(FSUI_STR("Texture Pack Installed"),
 						fmt::format(FSUI_FSTR("{}. The textures are used the next time the game starts."), finished->pack_name), 8.0f);
-					// The install may have switched on this game's own setting in its file: the copy the game's
-					// settings page holds open must not save the old value back.
+					// The install may have switched on this game's own setting in its file.
 					if (!finished->game_settings_path.empty() && s_game_settings_interface &&
 						s_game_settings_interface->GetFileName() == finished->game_settings_path)
 					{
-						s_game_settings_interface->Load();
+						ReloadGameSettings();
 					}
 					break;
 

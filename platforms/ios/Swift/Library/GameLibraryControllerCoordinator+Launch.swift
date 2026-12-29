@@ -19,7 +19,7 @@ extension GameLibraryControllerCoordinator {
         // A touch long-press shares the card's gesture arena. Once the unified
         // context surface owns this game, ignore the Button release from that same
         // press instead of launching underneath the menu.
-        guard controllerContextMenuState.gameID != game.id else { return }
+        guard controllerContextMenuState.gameID != game.id, !library.arrangement.isEditing else { return }
         MenuAudioPackManager.shared.suppressPendingGenericActivation()
         if library.isRunning(game) {
             session.returnToGame()
@@ -217,6 +217,11 @@ extension GameLibraryControllerCoordinator {
         }
     }
 
+    func openBIOSImporter() {
+        MenuAudioPackManager.shared.playEvent(.contextMenu)
+        BIOSLibraryState.shared.wantsImport = true
+    }
+
     func openGameImporter() {
         MenuAudioPackManager.shared.playEvent(.contextMenu)
         showGameImporter = true
@@ -406,14 +411,16 @@ extension GameLibraryControllerCoordinator {
     }
 
     func importGames(_ urls: [URL], allowReplacingExistingFiles: Bool) {
-        let importedGames = library.importGames(
-            urls,
-            allowReplacingExistingFiles: allowReplacingExistingFiles
-        )
-        if !importedGames.isEmpty,
-           controllerInput != nil,
-           !usesLandscapeCoverFlow {
-            libraryScrollRestoreState.requestTopRestore()
+        Task {
+            let importedGames = await library.importGames(
+                urls,
+                allowReplacingExistingFiles: allowReplacingExistingFiles
+            )
+            if !importedGames.isEmpty,
+               controllerInput != nil,
+               !usesLandscapeCoverFlow {
+                libraryScrollRestoreState.requestTopRestore()
+            }
         }
     }
 
@@ -457,9 +464,9 @@ extension GameLibraryControllerCoordinator {
         if controllerNowRunningFocusState.selectedAction != nil {
             controllerNowRunningFocusState.selectedAction = nil
             controllerNavigationActive = true
-            controllerSelectedGameID = library.games.first(where: {
-                $0.bootName == runningGameName
-            })?.id ?? library.games.first?.id
+            controllerSelectedGameID = library.arrangement.items.first(where: {
+                $0.game?.bootName == runningGameName
+            })?.id ?? library.arrangement.items.first?.id
         }
 
         nowRunningRemovalResetTask?.cancel()
@@ -533,10 +540,10 @@ extension GameLibraryControllerCoordinator {
         }
         if controllerInput != nil {
             favoriteScrollSequence &+= 1
-            let firstGameID = library.games.first?.id ?? game.id
+            let firstGameID = library.arrangement.items.first(where: { $0.game != nil })?.id ?? game.id
             favoriteScrollRequest = GameLibraryFavoriteScrollRequest(
                 sequence: favoriteScrollSequence,
-                destination: updatedValue
+                destination: updatedValue && library.arrangement.sortsByName
                     ? .firstGame(firstGameID)
                     : .game(game.id)
             )
@@ -546,15 +553,6 @@ extension GameLibraryControllerCoordinator {
             UISelectionFeedbackGenerator().selectionChanged()
         }
         return updatedValue
-    }
-
-    func copyLaunchLink(_ game: ISOEntry) {
-        let link = ARMSX2DeepLinkHandler.launchURL(forISO: game.name)
-        UIPasteboard.general.string = link
-        presentMenuPanel { [self] in
-            gameActionTitle = "Launch Link Copied"
-            gameActionMessage = link
-        }
     }
 
     func clearGameCache(_ game: ISOEntry) {

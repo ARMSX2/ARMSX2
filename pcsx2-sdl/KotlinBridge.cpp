@@ -42,6 +42,7 @@ namespace
 	/// Why the last boot failed, and its VMBootResult. Empty and 0 if it did not.
 	std::string s_boot_error;
 	int s_boot_result = 0;
+	Error::Type s_boot_file_error = Error::Type::None;
 
 	/// What other threads reported while VMManager::Initialize ran, which is where the GS thread says why the
 	/// device did not open. The CPU thread's own failures are in Initialize's Error, and what it reports besides
@@ -98,6 +99,7 @@ namespace
 			else
 			{
 				s_boot_error = s_reports.empty() ? error.GetDescription() : std::move(s_reports);
+				s_boot_file_error = error.GetType();
 				s_boot_result = static_cast<int>(result);
 				Console.ErrorFmt("The game did not start (result {}): {}", s_boot_result, s_boot_error);
 			}
@@ -109,6 +111,12 @@ namespace
 		return result == VMBootResult::StartupSuccess;
 	}
 } // namespace
+
+Error::Type KotlinBridge::LastBootFileError()
+{
+	std::lock_guard lock(s_mutex);
+	return s_boot_file_error;
+}
 
 void KotlinBridge::OnVMEnded()
 {
@@ -174,6 +182,7 @@ JNIEXPORT jboolean JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIE
 		params.arcade_sram = std::exchange(s_arcade_sram, {});
 		s_boot_error.clear();
 		s_boot_result = 0;
+		s_boot_file_error = Error::Type::None;
 	}
 
 	bool booted = false;
@@ -190,8 +199,7 @@ JNIEXPORT jboolean JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIE
 JNIEXPORT void JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_shutdown(JNIEnv*, jclass)
 {
 	Host::RunOnCPUThread([]() {
-		if (VMManager::HasValidVM())
-			VMManager::SetState(VMState::Stopping);
+		Host::RequestVMShutdown(true, false, false);
 	});
 
 	std::unique_lock lock(s_mutex);

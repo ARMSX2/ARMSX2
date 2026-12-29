@@ -431,12 +431,13 @@ void VifUnpackNEON_Dynarec::CompileRoutine()
 
 static u16 dVifComputeLength(uint cl, uint wl, u8 num, bool isFill)
 {
-	uint length = (num > 0) ? (num * 16) : 4096; // 0 = 256
+	const uint vectors = (num > 0) ? num : 256; // 0 = 256
+	uint length = vectors * 16;
 
 	if (!isFill)
 	{
 		uint skipSize = (cl - wl) * 16;
-		uint blocks = (num + (wl - 1)) / wl; //Need to round up num's to calculate skip size correctly.
+		uint blocks = (vectors + (wl - 1)) / wl; //Need to round up num's to calculate skip size correctly.
 		length += (blocks - 1) * skipSize;
 	}
 

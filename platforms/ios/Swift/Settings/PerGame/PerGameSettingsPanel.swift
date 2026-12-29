@@ -58,7 +58,6 @@ struct PerGameSettingsPanel: View {
     @State private var shaderPresetRequest: ShaderPresetBrowserRequest?
     @State private var showCheatsManager = false
     @State private var saveFeedbackVisible = false
-    @State private var shaderWorkspaceCategoryID = "shaders"
 
     private let livePreviewDismissRequest: UInt64
 
@@ -297,10 +296,11 @@ struct PerGameSettingsPanel: View {
         .fullScreenCover(isPresented: $showCheatsManager) {
             CheatsPatchesManagerView(
                 isoName: game.bootName,
-                gameTitle: game.name,
+                gameTitle: game.displayName,
                 launchContext: draft.savesToRunningGame ? .inGame : .library,
                 controllerInput: controllerInput
             )
+            .glassSurface(clear: false, cornerRadius: 26)
             .appStatusBarHidden()
         }
     }
@@ -380,19 +380,8 @@ struct PerGameSettingsPanel: View {
             controllerInput: controllerInput,
             savesToRunningGame: draft.savesToRunningGame,
             onLivePreviewChange: requestShaderLivePreview,
-            selectedCategoryID: $shaderWorkspaceCategoryID,
-            detailPresented: shaderWorkspaceDetailPresented,
             reportedControllerTargetOrder:
                 $controller.shaderWorkspaceControllerTargetOrder
-        )
-    }
-
-    private var shaderWorkspaceDetailPresented: Binding<Bool> {
-        Binding(
-            get: { controller.selectedControllerDetail != nil },
-            set: { presented in
-                controller.selectedControllerDetail = presented ? .graphics : nil
-            }
         )
     }
 
@@ -432,10 +421,10 @@ struct PerGameSettingsPanel: View {
             Image(systemName: "slider.horizontal.3")
                 .font(.system(size: 18))
                 .foregroundStyle(accentColour)
-            Text(settings.localized(panelTitleKey))
+            Text(settings.localized(isForAllGames ? "Game Controller" : panelTitleKey))
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(panelTextColour)
-            Text(draft.displayName)
+            Text(isForAllGames ? settings.localized("For All Games") : draft.displayName)
                 .font(.caption)
                 .foregroundStyle(panelSecondaryTextColour)
                 .lineLimit(1)
@@ -449,18 +438,18 @@ struct PerGameSettingsPanel: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
-        .padding(.bottom, 3)
+        .padding(.bottom, 5)
     }
 
     private var perGameDetailBackButton: some View {
         Button {
             navigateBack(playsSemanticAudio: true)
         } label: {
-            Label(settings.localized("Back"), systemImage: "chevron.left")
+            Label(settings.localized("Back"), systemImage: "chevron.backward")
                 .font(.callout.weight(.semibold))
                 .padding(.horizontal, 10)
                 .frame(minHeight: 34)
-                .contentShape(Capsule())
+                .contentShape(Capsule().inset(by: -5))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(settings.localized("Back"))
@@ -475,6 +464,11 @@ struct PerGameSettingsPanel: View {
 
     private var panelTitleKey: String {
         initiallySelectsShaders ? "Shaders" : "Per-Game Settings"
+    }
+
+    /// The Game Controller page is the same one as in Settings, so there is nothing to save for this game.
+    private var isForAllGames: Bool {
+        controller.openCategory == .gameController && !draft.hasPendingChanges && !saveFeedbackVisible
     }
 
     @ViewBuilder
@@ -515,31 +509,33 @@ struct PerGameSettingsPanel: View {
                 label: closeLabel
             ) { attemptCancel() }
 
-            Button {
-                save()
-            } label: {
-                Text(
-                    settings.localized(
-                        saveFeedbackVisible ? "Saved" : "Save"
+            if !isForAllGames {
+                Button {
+                    save()
+                } label: {
+                    Text(
+                        settings.localized(
+                            saveFeedbackVisible ? "Saved" : "Save"
+                        )
+                    )
+                }
+                .buttonStyle(
+                    SaveButtonStyle(
+                        compact: compact,
+                        confirmsSave: saveFeedbackVisible
                     )
                 )
-            }
-            .buttonStyle(
-                SaveButtonStyle(
-                    compact: compact,
-                    confirmsSave: saveFeedbackVisible
+                .frame(maxWidth: .infinity)
+                .controllerAccessibilityActionTarget(
+                    id: PerGameSettingsControllerCoordinator.saveControllerTargetID,
+                    label: settings.localized("Save"),
+                    action: { save() }
                 )
-            )
-            .frame(maxWidth: .infinity)
-            .controllerAccessibilityActionTarget(
-                id: PerGameSettingsControllerCoordinator.saveControllerTargetID,
-                label: settings.localized("Save"),
-                action: { save() }
-            )
-            // Keep the controller probe inside the disabled environment. Save
-            // unregisters from the active graph immediately after the saved
-            // fingerprint catches up with the edited state.
-            .disabled(!draft.hasGameSettingsIdentity || !draft.hasPendingChanges)
+                // Keep the controller probe inside the disabled environment. Save
+                // unregisters from the active graph immediately after the saved
+                // fingerprint catches up with the edited state.
+                .disabled(!draft.hasGameSettingsIdentity || !draft.hasPendingChanges)
+            }
         }
         .padding(.horizontal, compact ? 16 : 20)
         .padding(.top, compact ? 6 : 10)

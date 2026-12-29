@@ -492,12 +492,20 @@ fun RemotePlayHostPanel(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * What the host sends a friend for an online invite: the code for the app, and the page for a friend
+ * on a computer.
+ */
+internal fun lobbyShareText(code: String): String =
+    I18n.get("remoteplay.invite.lobbyShare").format(RemotePlayLobby.display(code)) +
+        "\n\n" + I18n.get("remoteplay.invite.computer") + " " + RemotePlayLobby.page(code)
+
 /** An online invite through the lobby service: one short code, and the friend's side connects by itself. */
 @Composable
 private fun LobbyInvitePanel(code: String, cancel: () -> Unit) {
     val context = LocalContext.current
     val shown = RemotePlayLobby.display(code)
-    val share = { shareText(context, I18n.get("remoteplay.invite.lobbyShare").format(shown)) }
+    val share = { shareText(context, lobbyShareText(code)) }
     val copy = { copyText(context, shown) }
 
     Text(str("remoteplay.invite.lobbyCode"), style = MaterialTheme.typography.bodySmall)

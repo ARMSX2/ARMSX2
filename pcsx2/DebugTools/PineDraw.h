@@ -89,7 +89,7 @@ namespace PineDraw
 	void Field(u64 draw, u64 frame, u64 transfer, u32 field = 0);
 	void Frame(GSTexture* texture, u32 field = 0);
 	void RejectFrame();
-	void Local(std::string_view name, const GSLocalMemory& mem, u32 bp, u32 bw, u32 psm,
+	void Local(std::string_view name, GSLocalMemory& mem, u32 bp, u32 bw, u32 psm,
 		int w, int h, int x = 0, int y = 0);
 	void Transfer(GSState& gs);
 	void Texture(std::string_view name, GSTexture* texture);

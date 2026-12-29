@@ -436,6 +436,66 @@ TEST_F(Vu1ChunkPack, AResetBringsBodiesBackFromRam)
 	EXPECT_EQ(mVUProgCache::GetStats(1).packsLoaded, 0u);
 }
 
+// An add gets the PS2's adder because of the constant a limit in another block
+// loads (VuPackedAdd.h). The body with the add does not hold that block when it
+// was compiled before, so the constant has to be among the words the body is
+// kept by: in the next session a program with another constant compiles the
+// add again, and the first program does not.
+TEST_F(Vu1ChunkPack, APackedAddIsKeptByTheLimitOfTheNextBlock)
+{
+	constexpr u32 kAdd = 8, kNext = 16; // pairs
+	const auto routine = [](u32 limit) -> std::vector<VuOp> {
+		const auto loadI = [](u32 word) { return IBit(VuOp{word, VNOP_U()}); };
+		const auto upper = [](u32 op) { return P(kLowerNop, op); };
+		// A way into the next block: `op` on 2^23 and -1e-6.
+		const auto way = [&](std::vector<VuOp>& p, u32 op) {
+			p.push_back(loadI(0x4B000000u));
+			p.push_back(upper(VMAXi_U(mask::xyzw, vf::vf10, vf::vf0)));
+			p.push_back(loadI(0xB58637BDu));
+			p.push_back(upper(VMINIi_U(mask::xyzw, vf::vf11, vf::vf0)));
+			p.push_back(upper(op));
+			p.push_back(L(VB_L(static_cast<s16>(kNext - p.size() - 1))));
+			p.push_back(Nop());
+			p.push_back(Nop());
+		};
+		std::vector<VuOp> p;
+		way(p, VMUL_U(mask::xyzw, vf::vf7, vf::vf10, vf::vf11));
+		way(p, VADD_U(mask::xyzw, vf::vf7, vf::vf10, vf::vf11));
+		// (more flag writers than microVU's flag analysis looks past)
+		for (int i = 0; i < 6; i++)
+			p.push_back(upper(VMUL_U(mask::xyzw, vf::vf12, vf::vf3, vf::vf3)));
+		p.push_back(loadI(limit));
+		p.push_back(upper(VMINIi_U(mask::xyzw, vf::vf8, vf::vf7)));
+		p.push_back(EBitNopPair());
+		p.push_back(Nop());
+		return p;
+	};
+	// Runs the other way in twice, so that the way with the add starts in the
+	// state a program's end leaves, as that did, and finds the next block there.
+	// Returns the add's word and how many blocks its run compiled.
+	const auto runAdd = [&](u32 seed, u32 limit, u64& compiles) {
+		OneRun run(seed, kHome, routine(limit), kHome);
+		run.Again();
+		run.h.SetStartPc(kHome + kAdd * 8);
+		const u64 before = mVUPersist::GetBlockCompileCount(1);
+		run.Again();
+		compiles = mVUPersist::GetBlockCompileCount(1) - before;
+		return run.h.GetVfBitsJit(7, 'x');
+	};
+	constexpr u32 kPacks = 0x4B0000FFu, kPlain = 0x437F0000u;
+
+	u64 compiles = 0;
+	OpenPack();
+	EXPECT_EQ(runAdd(1, kPacks, compiles), 0x4B000000u);
+	EXPECT_EQ(compiles, 1u) << "the add's body holds the next block";
+	EndSession();
+	BeginSession();
+	EXPECT_EQ(runAdd(2, kPlain, compiles), 0x4AFFFFFFu) << "the other program's add was used";
+	EXPECT_EQ(compiles, 1u);
+	EXPECT_EQ(runAdd(3, kPacks, compiles), 0x4B000000u);
+	EXPECT_EQ(compiles, 0u) << "a body in the pack was compiled again";
+}
+
 namespace
 {
 // What the log said while a LogCapture was alive, development lines included.

@@ -932,11 +932,10 @@ static __fi void _vuMINIw(VURegs* VU) { applyMinMaxBroadcast<fp_min>(VU, VU->VF[
 // The OP ops are ordinary four-lane FMACs whose operands are rotated:
 //
 //     fsRot = (Fs.y, Fs.z, Fs.x, Fs.w)
-//     ftRot = (Ft.z, Ft.x, Ft.y, +0.0)
+//     ftRot = (Ft.z, Ft.x, Ft.y, I)
 //
-// Lane w's second multiplicand is a hard +0, not Ft.w, so the product there is
-// a zero carrying Fs.w's sign and nothing of Ft: a negative Fs.w raises MAC S
-// on w, and a negative Ft.w moves nothing.
+// Lane w's second multiplicand is the I register, not Ft.w. In micro mode it is
+// the I that MULi on the same pair would read.
 struct VuOpOperands
 {
 	u32 fs[4], ft[4];
@@ -945,7 +944,7 @@ struct VuOpOperands
 static __fi VuOpOperands _vuOpRotate(const VURegs* VU)
 {
 	return {{VU->VF[_Fs_].i.y, VU->VF[_Fs_].i.z, VU->VF[_Fs_].i.x, VU->VF[_Fs_].i.w},
-		{VU->VF[_Ft_].i.z, VU->VF[_Ft_].i.x, VU->VF[_Ft_].i.y, 0}};
+		{VU->VF[_Ft_].i.z, VU->VF[_Ft_].i.x, VU->VF[_Ft_].i.y, VU->VI[REG_I].UL}};
 }
 
 static __fi void _vuOPMULA(VURegs* VU)
@@ -2491,7 +2490,7 @@ VUREGS_FDFSFTz(MINIz, 0);
 VUREGS_FDFSFTw(MINIw, 0);
 
 // Which source lane feeds each dest lane, following _vuOpRotate. Lane w reads
-// no Ft lane at all.
+// I rather than an Ft lane.
 static __ri u8 _vuOpFsRead(u8 xyzw) { return ((xyzw & 0xC) >> 1) | ((xyzw & 0x2) << 2) | (xyzw & 0x1); }
 static __ri u8 _vuOpFtRead(u8 xyzw) { return ((xyzw & 0x8) >> 2) | ((xyzw & 0x6) << 1); }
 
@@ -2505,7 +2504,7 @@ static __ri void _vuRegsOPMULA(const VURegs* VU, _VURegsNum* VUregsn)
 	VUregsn->VFread1 = _Ft_;
 	VUregsn->VFr1xyzw= _vuOpFtRead(_XYZW);
 	VUregsn->VIwrite = 1<<REG_ACC_FLAG;
-	VUregsn->VIread  = GET_VF0_FLAG(_Fs_)|GET_VF0_FLAG(_Ft_)|(1<<REG_ACC_FLAG);
+	VUregsn->VIread  = GET_VF0_FLAG(_Fs_)|GET_VF0_FLAG(_Ft_)|(1<<REG_ACC_FLAG)|(_W ? (1<<REG_I) : 0);
 }
 
 static __ri void _vuRegsOPMSUB(const VURegs* VU, _VURegsNum* VUregsn)
@@ -2518,7 +2517,7 @@ static __ri void _vuRegsOPMSUB(const VURegs* VU, _VURegsNum* VUregsn)
 	VUregsn->VFread1 = _Ft_;
 	VUregsn->VFr1xyzw= _vuOpFtRead(_XYZW);
 	VUregsn->VIwrite = 0;
-	VUregsn->VIread  = GET_VF0_FLAG(_Fs_)|GET_VF0_FLAG(_Ft_)|(1<<REG_ACC_FLAG);
+	VUregsn->VIread  = GET_VF0_FLAG(_Fs_)|GET_VF0_FLAG(_Ft_)|(1<<REG_ACC_FLAG)|(_W ? (1<<REG_I) : 0);
 }
 
 static __ri void _vuRegsNOP(const VURegs* VU, _VURegsNum* VUregsn)

@@ -39,7 +39,6 @@ class GamePatchSettingsWidget : public SettingsWidget
 
 public:
 	GamePatchSettingsWidget(SettingsWindow* settings_dialog, QWidget* parent);
-	void disableAllPatches();
 	~GamePatchSettingsWidget();
 
 private Q_SLOTS:

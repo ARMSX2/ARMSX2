@@ -11,7 +11,8 @@
  * version, the GPU's identity and core layout, the vendor's Mali release where
  * the kernel module names say it, and whether each kernel call a CSF driver
  * depends on works from this process (SELinux ioctl filtering and vendor
- * kernel changes show up here).
+ * kernel changes show up here). On a job-manager kernel those calls are not
+ * tried, and the report says so.
  *
  * No GPU work is submitted: queues are created and torn down but never
  * kicked, so the probe cannot hang the GPU. Its kbase contexts are freed by
@@ -48,8 +49,12 @@ int mali_kbase_probe(char *json, size_t cap);
  * number with EPERM. */
 #define KB_UK_CSF_MAJOR 1
 #define KB_UK_JM_MAJOR 11
-/* The CSF interface version the malisx2 driver is written against. */
+/* The CSF interface versions the malisx2 driver takes: it proposes 1.20 and
+ * goes on if the kernel answers 1.18 or more. */
 #define KB_UK_DRIVER_MINOR 20
+#define KB_UK_DRIVER_MIN_MINOR 18
+/* The first version with the 112-byte CS_QUEUE_GROUP_CREATE. */
+#define KB_UK_GROUP_CREATE_112_MINOR 19
 
 struct kb_version_check {
    uint16_t major;
@@ -64,6 +69,19 @@ struct kb_get_gpuprops {
    uint64_t buffer;
    uint32_t size;
    uint32_t flags;
+};
+
+union kb_mem_alloc {
+   struct {
+      uint64_t va_pages;
+      uint64_t commit_pages;
+      uint64_t extension;
+      uint64_t flags;
+   } in;
+   struct {
+      uint64_t flags;
+      uint64_t gpu_va;
+   } out;
 };
 
 union kb_mem_alloc_ex {
@@ -150,7 +168,7 @@ struct kb_cs_queue_terminate {
    uint64_t buffer_gpu_addr;
 };
 
-/* The UK >= 1.19 form. */
+/* The UK >= 1.19 form. The older ones are its first 40 and 32 bytes. */
 union kb_cs_queue_group_create {
    struct {
       uint64_t tiler_mask;
@@ -178,7 +196,7 @@ struct kb_cs_queue_group_term {
    uint8_t padding[7];
 };
 
-/* The UK >= 1.14 form. */
+/* The UK >= 1.14 form. The older one ends before buf_desc_va. */
 union kb_cs_tiler_heap_init {
    struct {
       uint32_t chunk_size;
@@ -215,6 +233,7 @@ union kb_get_cpu_gpu_timeinfo {
 
 _Static_assert(sizeof(struct kb_version_check) == 4, "version_check");
 _Static_assert(sizeof(struct kb_get_gpuprops) == 16, "get_gpuprops");
+_Static_assert(sizeof(union kb_mem_alloc) == 32, "mem_alloc");
 _Static_assert(sizeof(union kb_mem_alloc_ex) == 64, "mem_alloc_ex");
 _Static_assert(sizeof(struct kb_mem_jit_init) == 24, "mem_jit_init");
 _Static_assert(offsetof(struct kb_mem_jit_init, phys_pages) == 16, "jit phys_pages");
@@ -228,6 +247,7 @@ _Static_assert(sizeof(union kb_get_cpu_gpu_timeinfo) == 32, "timeinfo");
 #define KB_IOCTL_VERSION_CHECK_JM  _IOWR(KB_TYPE, 0, struct kb_version_check)
 #define KB_IOCTL_SET_FLAGS         _IOW(KB_TYPE, 1, struct kb_set_flags)
 #define KB_IOCTL_GET_GPUPROPS      _IOW(KB_TYPE, 3, struct kb_get_gpuprops)
+#define KB_IOCTL_MEM_ALLOC         _IOWR(KB_TYPE, 5, union kb_mem_alloc)
 #define KB_IOCTL_MEM_FREE          _IOW(KB_TYPE, 7, struct kb_mem_free)
 #define KB_IOCTL_MEM_JIT_INIT      _IOW(KB_TYPE, 14, struct kb_mem_jit_init)
 #define KB_IOCTL_CS_QUEUE_REGISTER _IOW(KB_TYPE, 36, struct kb_cs_queue_register)
@@ -242,6 +262,22 @@ _Static_assert(sizeof(union kb_get_cpu_gpu_timeinfo) == 32, "timeinfo");
 #define KB_IOCTL_VERSION_CHECK_CSF _IOWR(KB_TYPE, 52, struct kb_version_check)
 #define KB_IOCTL_CS_QUEUE_GROUP_CREATE _IOWR(KB_TYPE, 58, union kb_cs_queue_group_create)
 #define KB_IOCTL_MEM_ALLOC_EX      _IOWR(KB_TYPE, 59, union kb_mem_alloc_ex)
+
+/* The older forms: a request's number holds its size, so a kernel that has
+ * only a shorter form answers the longer one with ENOTTY. MediaTek's r32p1
+ * kernels answer UK 1.18 and have MEM_ALLOC but no MEM_ALLOC_EX, and the
+ * _1_6 and _1_13 forms. */
+#define KB_IOCTL_CS_QUEUE_GROUP_CREATE_1_18 \
+   _IOC(_IOC_READ | _IOC_WRITE, KB_TYPE, 58, offsetof(union kb_cs_queue_group_create, in.padding))
+#define KB_IOCTL_CS_QUEUE_GROUP_CREATE_1_6 \
+   _IOC(_IOC_READ | _IOC_WRITE, KB_TYPE, 42, offsetof(union kb_cs_queue_group_create, in.dvs_buf))
+#define KB_IOCTL_CS_TILER_HEAP_INIT_1_13 \
+   _IOC(_IOC_READ | _IOC_WRITE, KB_TYPE, 48, offsetof(union kb_cs_tiler_heap_init, in.buf_desc_va))
+
+_Static_assert(KB_IOCTL_MEM_ALLOC == 0xc0208005, "MEM_ALLOC");
+_Static_assert(KB_IOCTL_CS_QUEUE_GROUP_CREATE_1_18 == 0xc028803a, "GROUP_CREATE_1_18");
+_Static_assert(KB_IOCTL_CS_QUEUE_GROUP_CREATE_1_6 == 0xc020802a, "GROUP_CREATE_1_6");
+_Static_assert(KB_IOCTL_CS_TILER_HEAP_INIT_1_13 == 0xc0108030, "TILER_HEAP_INIT_1_13");
 
 #define KB_PAGE_SIZE 4096u
 
@@ -367,9 +403,14 @@ struct step {
    double ms;
 };
 
+#define MAX_OLDER_CALLS 3
+
 struct probe {
    struct step steps[MAX_STEPS];
    unsigned nsteps;
+   /* The older forms of calls that worked where the kernel lacks the newer. */
+   const char *older_calls[MAX_OLDER_CALLS];
+   unsigned nolder_calls;
    struct timespec t0;
 };
 
@@ -454,6 +495,17 @@ kioctl(int fd, unsigned long req, void *arg)
       r = ioctl(fd, req, arg);
    } while (r < 0 && errno == EINTR);
    return r < 0 ? errno : 0;
+}
+
+static void
+used_older_call(struct probe *p, const char *name)
+{
+   for (unsigned i = 0; i < p->nolder_calls; i++) {
+      if (strcmp(p->older_calls[i], name) == 0)
+         return;
+   }
+   if (p->nolder_calls < MAX_OLDER_CALLS)
+      p->older_calls[p->nolder_calls++] = name;
 }
 
 struct gpu_props {
@@ -614,10 +666,10 @@ struct bo {
    size_t size;
 };
 
-/* MEM_ALLOC_EX, then the mmap that turns a SAME_VA cookie into an
- * address. */
+/* MEM_ALLOC_EX, or MEM_ALLOC on a kernel without it, then the mmap that
+ * turns a SAME_VA cookie into an address. */
 static int
-alloc_bo(int fd, uint64_t flags, size_t size, struct bo *bo, const char **what)
+alloc_bo(struct probe *p, int fd, uint64_t flags, size_t size, struct bo *bo, const char **what)
 {
    memset(bo, 0, sizeof(*bo));
    /* The kernel overwrites the input half of the union with its answer. */
@@ -627,29 +679,44 @@ alloc_bo(int fd, uint64_t flags, size_t size, struct bo *bo, const char **what)
    a.in.va_pages = pages;
    a.in.commit_pages = pages;
    a.in.flags = flags;
+   uint64_t gpu_va = 0;
+   *what = "MEM_ALLOC_EX";
    int e = kioctl(fd, KB_IOCTL_MEM_ALLOC_EX, &a);
-   if (e) {
-      *what = "MEM_ALLOC_EX";
-      return e;
+   if (!e) {
+      gpu_va = a.out.gpu_va;
+   } else if (e == ENOTTY) {
+      union kb_mem_alloc old;
+      memset(&old, 0, sizeof(old));
+      old.in.va_pages = pages;
+      old.in.commit_pages = pages;
+      old.in.flags = flags;
+      *what = "MEM_ALLOC";
+      e = kioctl(fd, KB_IOCTL_MEM_ALLOC, &old);
+      if (!e) {
+         gpu_va = old.out.gpu_va;
+         used_older_call(p, "MEM_ALLOC");
+      }
    }
+   if (e)
+      return e;
    bo->size = (size_t)pages * KB_PAGE_SIZE;
-   bo->va = a.out.gpu_va;
+   bo->va = gpu_va;
    if (flags & KB_MEM_SAME_VA) {
       int prot = PROT_NONE;
       if (flags & KB_MEM_PROT_CPU_RD)
          prot |= PROT_READ;
       if (flags & KB_MEM_PROT_CPU_WR)
          prot |= PROT_WRITE;
-      void *p = mmap(NULL, bo->size, prot, MAP_SHARED, fd, (off_t)a.out.gpu_va);
-      if (p == MAP_FAILED) {
+      void *cpu = mmap(NULL, bo->size, prot, MAP_SHARED, fd, (off_t)gpu_va);
+      if (cpu == MAP_FAILED) {
          int err = errno;
-         struct kb_mem_free f = {.gpu_addr = a.out.gpu_va};
+         struct kb_mem_free f = {.gpu_addr = gpu_va};
          kioctl(fd, KB_IOCTL_MEM_FREE, &f);
          *what = "mmap";
          return err;
       }
-      bo->cpu = p;
-      bo->va = (uint64_t)(uintptr_t)p;
+      bo->cpu = cpu;
+      bo->va = (uint64_t)(uintptr_t)cpu;
    }
    return 0;
 }
@@ -667,14 +734,15 @@ free_bo(int fd, struct bo *bo)
 }
 
 /* An allocation of one page with the given flags; SAME_VA ones are
- * written and read back through the CPU mapping. */
-static void
+ * written and read back through the CPU mapping. Returns the kernel's errno,
+ * or 0 if it gave the memory. */
+static int
 check_alloc(struct probe *p, int fd, const char *name, uint64_t flags)
 {
    step_begin(p);
    struct bo bo;
    const char *what = NULL;
-   int e = alloc_bo(fd, flags, KB_PAGE_SIZE, &bo, &what);
+   int e = alloc_bo(p, fd, flags, KB_PAGE_SIZE, &bo, &what);
    if (!e && bo.cpu) {
       volatile uint32_t *w = bo.cpu;
       w[0] = 0x4d414c49u;
@@ -682,16 +750,40 @@ check_alloc(struct probe *p, int fd, const char *name, uint64_t flags)
       if (w[0] != 0x4d414c49u || w[1023] != 0x50524f42u) {
          free_bo(fd, &bo);
          step_end(p, name, -1, "CPU mapping does not read back what was written");
-         return;
+         return 0;
       }
    }
    if (!e)
       free_bo(fd, &bo);
-   step_end(p, name, e, what);
+   step_end(p, name, e, e ? what : NULL);
+   return e;
 }
 
-static void
-csf_checks(struct probe *p, int fd, struct csf_info *ci)
+/* CS_QUEUE_GROUP_CREATE in the form the driver uses: the version says which
+ * of the two newer ones the kernel has, and a 1.18 kernel that does not know
+ * the 1.18 form is asked in the one before it. */
+static int
+create_group(struct probe *p, int fd, unsigned uk_minor, union kb_cs_queue_group_create *gc,
+             const char **what)
+{
+   if (uk_minor >= KB_UK_GROUP_CREATE_112_MINOR) {
+      *what = "CS_QUEUE_GROUP_CREATE";
+      return kioctl(fd, KB_IOCTL_CS_QUEUE_GROUP_CREATE, gc);
+   }
+   *what = "CS_QUEUE_GROUP_CREATE_1_18";
+   int e = kioctl(fd, KB_IOCTL_CS_QUEUE_GROUP_CREATE_1_18, gc);
+   if (e == ENOTTY) {
+      *what = "CS_QUEUE_GROUP_CREATE_1_6";
+      e = kioctl(fd, KB_IOCTL_CS_QUEUE_GROUP_CREATE_1_6, gc);
+   }
+   if (!e)
+      used_older_call(p, *what);
+   return e;
+}
+
+/* False if the calls were left out because the kernel refused the flags. */
+static int
+csf_checks(struct probe *p, int fd, unsigned uk_minor, struct csf_info *ci)
 {
    int e;
 
@@ -708,7 +800,7 @@ csf_checks(struct probe *p, int fd, struct csf_info *ci)
       };
       for (unsigned i = 0; i < sizeof(rest) / sizeof(rest[0]); i++)
          step_skip(p, rest[i], "driver_set_flags");
-      return;
+      return 0;
    }
 
    /* The firmware's global interface: first the counts, then the arrays. */
@@ -767,21 +859,24 @@ csf_checks(struct probe *p, int fd, struct csf_info *ci)
    step_end(p, "mem_jit_init", jit_err, NULL);
 
    /* The memory groups the malisx2 driver uses: 0, 6 for most memory and
-    * 9 for thread-local storage. A kernel whose memory group manager does
-    * not know a group refuses the allocation. */
+    * 9 for thread-local storage. A kernel may have no memory in a group
+    * (Google's Tensor kernels answer ENOMEM for 6 and 9); the driver uses
+    * group 0 there, and so do the checks below. */
    const uint64_t same_va = KB_MEM_PROT_ALL | KB_MEM_SAME_VA | KB_MEM_COHERENT_LOCAL;
    check_alloc(p, fd, "alloc_group0", same_va | KB_MEM_GROUP_ID(0));
-   check_alloc(p, fd, "alloc_group6", same_va | KB_MEM_GROUP_ID(6));
+   const uint64_t main_group =
+      check_alloc(p, fd, "alloc_group6", same_va | KB_MEM_GROUP_ID(6)) == ENOMEM
+         ? KB_MEM_GROUP_ID(0) : KB_MEM_GROUP_ID(6);
    check_alloc(p, fd, "alloc_tls_group9",
                KB_MEM_PROT_GPU_RD | KB_MEM_PROT_GPU_WR | KB_MEM_GROUP_ID(9));
    /* Shader code: not SAME_VA, so it lands in the executable zone. */
    check_alloc(p, fd, "alloc_exec",
                KB_MEM_PROT_CPU_RD | KB_MEM_PROT_CPU_WR | KB_MEM_PROT_GPU_RD |
-                  KB_MEM_PROT_GPU_EX | KB_MEM_GROUP_ID(6));
+                  KB_MEM_PROT_GPU_EX | main_group);
    /* Sync objects the firmware waits on. */
    check_alloc(p, fd, "alloc_csf_event",
                KB_MEM_PROT_ALL | KB_MEM_SAME_VA | KB_MEM_COHERENT_SYSTEM |
-                  KB_MEM_CSF_EVENT | KB_MEM_GROUP_ID(6));
+                  KB_MEM_CSF_EVENT | main_group);
 
    /* A queue group with three streams, as the driver creates, and one
     * queue registered and bound to it. Nothing is kicked. */
@@ -796,8 +891,9 @@ csf_checks(struct probe *p, int fd, struct csf_info *ci)
    gc.in.tiler_max = 1;
    gc.in.fragment_max = 64;
    gc.in.compute_max = 64;
-   int group_err = kioctl(fd, KB_IOCTL_CS_QUEUE_GROUP_CREATE, &gc);
-   step_end(p, "queue_group_create", group_err, NULL);
+   const char *group_what = NULL;
+   int group_err = create_group(p, fd, uk_minor, &gc, &group_what);
+   step_end(p, "queue_group_create", group_err, group_err ? group_what : NULL);
 
    if (group_err) {
       step_skip(p, "queue_register_bind", "queue_group_create");
@@ -805,7 +901,7 @@ csf_checks(struct probe *p, int fd, struct csf_info *ci)
       step_begin(p);
       struct bo ring;
       const char *what = NULL;
-      e = alloc_bo(fd, same_va | KB_MEM_GROUP_ID(6), KB_PAGE_SIZE, &ring, &what);
+      e = alloc_bo(p, fd, same_va | main_group, KB_PAGE_SIZE, &ring, &what);
       if (!e) {
          struct kb_cs_queue_register qr = {
             .buffer_gpu_addr = ring.va,
@@ -851,7 +947,7 @@ csf_checks(struct probe *p, int fd, struct csf_info *ci)
       step_begin(p);
       struct bo desc;
       const char *what = NULL;
-      e = alloc_bo(fd, same_va | KB_MEM_GROUP_ID(6), KB_PAGE_SIZE, &desc, &what);
+      e = alloc_bo(p, fd, same_va | main_group, KB_PAGE_SIZE, &desc, &what);
       if (!e) {
          memset(desc.cpu, 0, desc.size);
          union kb_cs_tiler_heap_init hi;
@@ -864,6 +960,12 @@ csf_checks(struct probe *p, int fd, struct csf_info *ci)
          hi.in.buf_desc_va = desc.va;
          e = kioctl(fd, KB_IOCTL_CS_TILER_HEAP_INIT, &hi);
          what = "CS_TILER_HEAP_INIT";
+         if (e == ENOTTY && uk_minor == KB_UK_DRIVER_MIN_MINOR) {
+            e = kioctl(fd, KB_IOCTL_CS_TILER_HEAP_INIT_1_13, &hi);
+            what = "CS_TILER_HEAP_INIT_1_13";
+            if (!e)
+               used_older_call(p, what);
+         }
          if (!e) {
             struct kb_cs_tiler_heap_term ht = {.gpu_heap_va = hi.out.gpu_heap_va};
             kioctl(fd, KB_IOCTL_CS_TILER_HEAP_TERM, &ht);
@@ -879,6 +981,7 @@ csf_checks(struct probe *p, int fd, struct csf_info *ci)
    t.in.request_flags = KB_TIMEINFO_MONOTONIC | KB_TIMEINFO_TIMESTAMP;
    e = kioctl(fd, KB_IOCTL_GET_CPU_GPU_TIMEINFO, &t);
    step_end(p, "cpu_gpu_timeinfo", e, NULL);
+   return 1;
 }
 
 static void
@@ -950,6 +1053,7 @@ mali_kbase_probe(char *json, size_t cap)
    int uk_valid = 0;
    struct kb_version_check drv = {0};
    int drv_valid = 0;
+   const char *driver_calls = "not checked: the kernel gave no version";
 
    /* First context: learn the flavour and the kernel's own UK version by
     * proposing a minor above any kernel's (the kernel answers the lower
@@ -1003,9 +1107,13 @@ mali_kbase_probe(char *json, size_t cap)
       step_skip(&p, "get_gpuprops", "open");
    }
 
-   /* Second context, CSF only: the handshake the malisx2 driver makes
-    * (UK 1.20) and the kernel calls it depends on. */
+   if (frontend && strcmp(frontend, "jm") == 0)
+      driver_calls = "not checked: job-manager kernel";
+
+   /* Second context, CSF only: the handshake the malisx2 driver makes and
+    * the kernel calls it depends on. */
    if (frontend && strcmp(frontend, "csf") == 0) {
+      driver_calls = "not checked: driver_handshake failed";
       step_begin(&p);
       int fd2 = open(node, O_RDWR | O_CLOEXEC);
       int e = fd2 < 0 ? errno : 0;
@@ -1015,10 +1123,11 @@ mali_kbase_probe(char *json, size_t cap)
          e = kioctl(fd2, KB_IOCTL_VERSION_CHECK_CSF, &drv);
          if (!e)
             drv_valid = 1;
-         if (!e && (drv.major != KB_UK_CSF_MAJOR || drv.minor != KB_UK_DRIVER_MINOR)) {
-            char msg[64];
-            snprintf(msg, sizeof(msg), "kernel answered UK %u.%u, the driver needs 1.%u",
-                     drv.major, drv.minor, KB_UK_DRIVER_MINOR);
+         if (!e && (drv.major != KB_UK_CSF_MAJOR || drv.minor < KB_UK_DRIVER_MIN_MINOR ||
+                    drv.minor > KB_UK_DRIVER_MINOR)) {
+            char msg[96];
+            snprintf(msg, sizeof(msg), "kernel answered UK %u.%u, the driver needs 1.%u to 1.%u",
+                     drv.major, drv.minor, KB_UK_DRIVER_MIN_MINOR, KB_UK_DRIVER_MINOR);
             step_end(&p, "driver_handshake", -1, msg);
             e = -1;
          } else {
@@ -1027,8 +1136,11 @@ mali_kbase_probe(char *json, size_t cap)
       } else {
          step_end(&p, "driver_handshake", e, "reopen");
       }
-      if (e == 0)
-         csf_checks(&p, fd2, &ci);
+      if (e == 0) {
+         driver_calls = csf_checks(&p, fd2, drv.minor, &ci)
+                           ? "checked"
+                           : "not checked: driver_set_flags failed";
+      }
       if (fd2 >= 0)
          close(fd2);
    }
@@ -1053,6 +1165,17 @@ mali_kbase_probe(char *json, size_t cap)
               drv.minor);
    else
       out_lit(&o, ",\"uk_driver_handshake\":null");
+   /* Whether the calls the malisx2 driver makes were tried ("steps" has how
+    * each went), and which of them worked only in an older form. */
+   out_lit(&o, ",\"driver_calls\":");
+   out_str(&o, driver_calls);
+   out_lit(&o, ",\"older_calls\":[");
+   for (unsigned i = 0; i < p.nolder_calls; i++) {
+      if (i)
+         out_lit(&o, ",");
+      out_str(&o, p.older_calls[i]);
+   }
+   out_lit(&o, "]");
    out_fmt(&o, ",\"page_size\":%ld", sysconf(_SC_PAGESIZE));
 
    out_lit(&o, ",\"gpu\":");

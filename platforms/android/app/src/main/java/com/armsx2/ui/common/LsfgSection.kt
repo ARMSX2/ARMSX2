@@ -40,8 +40,8 @@ import kr.co.iefriends.pcsx2.NativeApp
 import java.io.File
 
 /**
- * LSFG frame-generation rows: a master toggle, a multiplier, the shader family, the motion-detail
- * slider, and the Lossless.dll picker.
+ * LSFG frame-generation rows: a master toggle, a multiplier, the model with its Performance Mode,
+ * adaptive pacing, half precision, the motion-detail slider, and the Lossless.dll picker.
  *
  * Presentation only — the caller wires [onChange] to its OWN settings tier, exactly like
  * [ShaderChainSection]. That is what lets one definition serve both the All Settings
@@ -92,8 +92,7 @@ private fun LsfgReason.message(): String = when (this) {
 }
 
 /** Where an imported Lossless.dll lives. Copied out of the SAF pick rather than referenced
- *  by content:// URI because the native side opens it as an ordinary file — pe-parse takes
- *  a path, not a file descriptor. */
+ *  by content:// URI because the native side opens it as an ordinary file, by its path. */
 private fun lsfgDllTarget(context: Context): File =
     File(File(context.filesDir, "lsfg").apply { mkdirs() }, "Lossless.dll")
 
@@ -264,12 +263,15 @@ fun LsfgSection(
             onChange(enabled, multiplier, path, performance, flowScale, hz, fp16)
         }
 
-        SettingsDivider()
-        ToggleRow(
-            label = str("perf.lsfg.performance.label"),
-            value = performance,
-            description = str("perf.lsfg.performance.description"),
-        ) { on -> onChange(enabled, multiplier, path, on, flowScale, targetRate, fp16) }
+        // LSFG 3.1 has only its light shaders, so there is nothing to choose.
+        if (model == 1) {
+            SettingsDivider()
+            ToggleRow(
+                label = str("perf.lsfg.performance.label"),
+                value = performance,
+                description = str("perf.lsfg.performance.description"),
+            ) { on -> onChange(enabled, multiplier, path, on, flowScale, targetRate, fp16) }
+        }
 
         SettingsDivider()
         ToggleRow(
@@ -279,9 +281,7 @@ fun LsfgSection(
         ) { on -> onChange(enabled, multiplier, path, performance, flowScale, targetRate, on) }
 
         SettingsDivider()
-        // A percentage, not the divisor the library takes — the native side inverts it. Presented
-        // this way round because "less detail" has to mean "cheaper" on the slider, and passing
-        // the raw divisor through would put the cheap end at the top.
+        // A percentage of the image's size, so "less detail" is also "cheaper" on the slider.
         IntSliderRow(
             label = str("perf.lsfg.flowScale.label"),
             value = flowScale.coerceIn(25, 100),
@@ -442,11 +442,7 @@ private fun LsfgRequirementsDialog(onDismiss: () -> Unit, onAccept: () -> Unit) 
 }
 
 /**
- * The in-game pause menu's frame-generation card.
- *
- * Exists so [com.armsx2.ui.emulation.EmulationMenuScreen] can call one thing and name nothing
- * else — with the SectionCard built here, the shared file no longer carries the section title's
- * string key. The play stub renders nothing, so the card is simply not in that menu.
+ * The in-game pause menu's frame-generation card: [LsfgSection] in a SectionCard with the title.
  */
 @Composable
 fun LsfgEmulationCard(

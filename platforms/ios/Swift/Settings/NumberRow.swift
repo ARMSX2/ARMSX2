@@ -86,9 +86,7 @@ extension View {
 
 /// Every numeric setting in the app.
 ///
-/// Colours are semantic on purpose. The global Form is light or dark and the per-game panel and
-/// background editor both force dark, so .primary and .secondary land correctly in all three and
-/// OverlayTheme never has to be reached for.
+/// The number has the text colour of the page: the accent colour gets lost on clear glass.
 struct NumberRow: View {
     enum Style {
         case slider
@@ -107,6 +105,7 @@ struct NumberRow: View {
     private let style: Style
     private let accessory: NumberRowAccessory?
     private let hint: String?
+    private let defaultValue: Double?
     private let settings: SettingsStore
     private var helpInfo: String?
 
@@ -116,6 +115,7 @@ struct NumberRow: View {
     @Environment(\.controllerAccessibilityInheritedTargetID)
     private var inheritedControllerTargetID
     @Environment(\.settingsRowDetails) private var details
+    @Environment(\.uiContentTextColour) private var textColour
     // A disabled Text does not dim on its own, so the skipdraw and texture offset fields have been
     // sitting there fully tinted and boxed while doing nothing at all.
     @Environment(\.isEnabled) private var isEnabled
@@ -197,6 +197,7 @@ struct NumberRow: View {
         self.format = format
         self.style = style
         self.hint = hint
+        self.defaultValue = defaultValue
         self.settings = settings
         self.accessory = accessory ?? defaultValue.map { fallback in
             NumberRowAccessory(
@@ -246,6 +247,10 @@ struct NumberRow: View {
                 onIncrement: { controllerAdjust(by: 1) },
                 onDecrement: { controllerAdjust(by: -1) }
             )
+#if ARMSX2_PS2_MODE
+            .ps2Row(nil, localizedTitle, value: displayText, options: ps2Options, ps2Kind)
+            .ps2Details(details.line, details.info ?? helpInfo)
+#endif
             .onChange(of: store.wrappedValue) { _, _ in
                 guard isDragging else { return }
                 activity.update(localizedTitle, displayText, true)
@@ -287,71 +292,84 @@ struct NumberRow: View {
 
     private var header: some View {
         HStack(spacing: rowStyle.horizontalSpacing) {
-            VStack(alignment: .leading, spacing: 2) {
-                label
-                if let line = details.line { SettingsRowLine(line) }
+            SettingsRowStack(spacing: rowStyle.horizontalSpacing) {
+                HStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        label
+                        if let line = details.line { SettingsRowLine(line) }
+                    }
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: rowStyle.horizontalSpacing) {
+                    // Inboard of the number and kept in the layout when hidden, or the value jumps
+                    // as the reset arrow comes and goes while you drag past the default.
+                    if let accessory {
+                        accessoryButton(accessory)
+                            .opacity(accessory.isVisible ? 1 : 0)
+                            .disabled(!accessory.isVisible)
+                            .accessibilityHidden(!accessory.isVisible)
+                            .accessibilitySortPriority(0)
+                    }
+                    readout
+                        .accessibilitySortPriority(1)
+                }
             }
-            Spacer(minLength: rowStyle.horizontalSpacing)
             SettingsInfoButton(title: title, text: details.info ?? helpInfo)
-            // Inboard of the number, so the number stays the last thing in every row and lines
-            // up with the track's upper bound underneath. Kept in the layout when hidden, or the
-            // value jumps as the reset arrow comes and goes while you drag past the default.
-            if let accessory {
-                accessoryButton(accessory)
-                    .opacity(accessory.isVisible ? 1 : 0)
-                    .disabled(!accessory.isVisible)
-                    .accessibilityHidden(!accessory.isVisible)
-                    .accessibilitySortPriority(0)
-            }
-            readout
-                .accessibilitySortPriority(1)
         }
         .font(rowStyle.titleFont)
     }
 
-    @ViewBuilder
     private var label: some View {
-        if let icon {
-            Label(localizedTitle, systemImage: icon)
-        } else {
-            Text(localizedTitle)
+        Group {
+            if let icon {
+                Label(localizedTitle, systemImage: icon)
+            } else {
+                Text(localizedTitle)
+            }
         }
+        .opacity(isEnabled ? 1 : 0.5)
     }
 
     @ViewBuilder
     private var track: some View {
         if range.lowerBound < range.upperBound {
+            // The slider's own element says the name twice and reads the raw number.
             slider
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(localizedTitle)
                 .accessibilityValue(displayText)
                 .modifier(OptionalHint(text: hint.map { settings.localized($0) }))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: controllerAdjust(by: 1)
+                    case .decrement: controllerAdjust(by: -1)
+                    @unknown default: break
+                    }
+                }
         }
     }
 
-    @ViewBuilder
     private var slider: some View {
-        if usesDetents {
-            // Bound to the position in the list rather than the value, so the stops are evenly
-            // spaced. That is what puts 60 in the middle of 30/45/60/90/120 instead of at 43%,
-            // and it keeps the tick marks few enough to mean something.
-            Slider(value: detentIndex,
-                   in: 0...Double(detents.count - 1),
-                   step: 1,
-                   label: { Text(localizedTitle) },
-                   minimumValueLabel: { bound(detents.first ?? range.lowerBound) },
-                   maximumValueLabel: { bound(detents.last ?? range.upperBound) },
+        // No step, so iOS draws no tick marks. The bindings snap instead.
+        HStack(spacing: 8) {
+            bound(usesDetents ? detents[0] : range.lowerBound)
+            Slider(value: usesDetents ? detentIndex : snappingValue,
+                   in: usesDetents ? 0...Double(detents.count - 1) : range,
                    onEditingChanged: dragChanged)
-        } else {
-            // No step, so iOS draws no tick marks. At a hundred plus steps they degenerate into a
-            // grey bar under the track that reads as a second, broken progress bar. Snapping
-            // happens in the binding instead.
-            Slider(value: snappingValue,
-                   in: range,
-                   label: { Text(localizedTitle) },
-                   minimumValueLabel: { bound(range.lowerBound) },
-                   maximumValueLabel: { bound(range.upperBound) },
-                   onEditingChanged: dragChanged)
+                .background {
+                    if let defaultPosition { SliderDefaultMark(position: defaultPosition) }
+                }
+            bound(usesDetents ? detents[detents.count - 1] : range.upperBound)
         }
+    }
+
+    /// Where the default sits on the track, from 0 to 1.
+    private var defaultPosition: Double? {
+        guard let defaultValue, range.contains(defaultValue) else { return nil }
+        guard usesDetents else {
+            return (defaultValue - range.lowerBound) / (range.upperBound - range.lowerBound)
+        }
+        return detents.firstIndex(of: defaultValue).map { Double($0) / Double(detents.count - 1) }
     }
 
     /// Digits only. The unit is in the readout right above, in the same column, and repeating it
@@ -361,7 +379,8 @@ struct NumberRow: View {
         if format.labelsBounds {
             Text(format.digits(value, locale: settings.numberLocale))
                 .font(rowStyle.boundsFont)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(textColour)
+                .opacity(SettingsCardBackground.quietText)
                 .lineLimit(1)
                 .accessibilityHidden(true)
         }
@@ -400,13 +419,10 @@ struct NumberRow: View {
                     }
                 }
         } else if rowStyle.allowsTypedEntry && format.isTypeable {
-            // Grey reads, tinted types, tinted in a box is a row where the number is the whole
-            // control. The track already says the row is interactive; only the colour says the
-            // number is. A box here would say it too, and would push the digits ten points off the
-            // column every other value in the app lines up on.
             Text(displayText)
                 .font(rowStyle.valueFont)
-                .foregroundStyle(isEnabled ? Color.accentColor : Color.secondary)
+                .foregroundStyle(textColour)
+                .opacity(isEnabled ? 1 : 0.5)
                 .frame(minWidth: rowStyle.readoutMinWidth, alignment: .trailing)
                 .padding(.horizontal, style == .field ? 10 : 0)
                 .padding(.vertical, style == .field ? 5 : 0)
@@ -428,7 +444,8 @@ struct NumberRow: View {
             // Same box, so a row you cannot type into still lines its number up with one you can.
             Text(displayText)
                 .font(rowStyle.valueFont)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(textColour)
+                .opacity(SettingsCardBackground.quietText)
                 .frame(minWidth: rowStyle.readoutMinWidth,
                        minHeight: rowStyle.readoutMinHeight,
                        alignment: .trailing)
@@ -444,7 +461,7 @@ struct NumberRow: View {
             Image(systemName: accessory.systemImage)
                 .font(.caption.weight(.semibold))
                 .frame(width: 28, height: 28)
-                .contentShape(Rectangle())
+                .contentShape(Rectangle().inset(by: -rowStyle.readoutHitInset))
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.secondary)
@@ -643,6 +660,39 @@ struct NumberRow: View {
         return value
     }
 
+#if ARMSX2_PS2_MODE
+    /// PS2 Mode moves along the same stops, or the same range in the steps a controller takes here.
+    private func ps2Kind(_ controller: PS2Controller) -> PS2Node.Kind {
+        let format = format, settings = settings
+        guard usesDetents else {
+            let step = effectiveStep ?? max(self.format.displayStep, (range.upperBound - range.lowerBound) / 20)
+            let value = snappingValue
+            return .setting(.range(range, step: step, get: { value.wrappedValue }, set: { value.wrappedValue = $0 },
+                                   format: { format.text($0, settings: settings) }))
+        }
+        let stops = detents, index = detentIndex
+        return .setting(.range(0...Double(stops.count - 1), step: 1, get: { index.wrappedValue }, set: {
+            // A typed value between two stops stays until the cursor moves.
+            if $0 != index.wrappedValue { index.wrappedValue = $0 }
+        }, format: { format.text(stops[min(max(Int($0), 0), stops.count - 1)], settings: settings) }))
+    }
+
+    private func ps2Options(_ controller: PS2Controller) -> [PS2Option] {
+        var options: [PS2Option] = []
+        if rowStyle.allowsTypedEntry, format.isTypeable {
+            options.append(.typedValue(localizedTitle, format.digits(clamped(store.wrappedValue), locale: editingLocale), controller) {
+                guard let value = format.parse($0) else { return }
+                store.wrappedValue = clamped(value)
+            })
+        }
+        if let accessory, accessory.isVisible {
+            options.append(PS2Option(title: settings.localized(accessory.label)
+                .replacingOccurrences(of: "%@", with: localizedTitle), action: { accessory.action() }))
+        }
+        return options
+    }
+#endif
+
     private var localizedTitle: String { settings.localized(title) }
 
     private var displayText: String { format.text(clamped(store.wrappedValue), settings: settings) }
@@ -732,6 +782,27 @@ private struct OptionalHint: ViewModifier {
             content.accessibilityHint(text)
         } else {
             content
+        }
+    }
+}
+
+/// A dot under the slider at the default value.
+private struct SliderDefaultMark: View {
+    let position: Double
+    @Environment(\.uiContentTextColour) private var textColour
+
+    var body: some View {
+        GeometryReader { proxy in
+            // UISlider knows how far its knob stays from the ends.
+            let slider = UISlider()
+            let bounds = CGRect(origin: .zero, size: proxy.size)
+            let knob = slider.thumbRect(forBounds: bounds, trackRect: slider.trackRect(forBounds: bounds), value: Float(position))
+            HStack(spacing: 0) {
+                Color.clear.frame(width: max(knob.midX - 2, 0))
+                Circle().fill(textColour).frame(width: 4, height: 4)
+            }
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .offset(y: 4)
         }
     }
 }

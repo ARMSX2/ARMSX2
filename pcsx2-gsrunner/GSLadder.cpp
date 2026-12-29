@@ -129,6 +129,8 @@ namespace GSLadder
 			r->InvalidateLocalMem(bb, GSVector4i(static_cast<int>(rc.x), static_cast<int>(rc.y),
 										 static_cast<int>(rc.x + w), static_cast<int>(rc.y + h)));
 
+			r->m_mem.BeforeAccess(rc.bp, rc.bw, rc.psm, GSVector4i(static_cast<int>(rc.x), static_cast<int>(rc.y),
+															 static_cast<int>(rc.x + w), static_cast<int>(rc.y + h)));
 			const u32* vm = r->m_mem.vm32();
 			s_pixels.resize(d.offset + d.bytes);
 			u32* dst = reinterpret_cast<u32*>(s_pixels.data() + d.offset);

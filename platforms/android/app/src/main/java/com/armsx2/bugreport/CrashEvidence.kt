@@ -50,15 +50,30 @@ object CrashEvidence {
     fun preserve(context: Context, dataRoot: File, marker: CrashMarker.Marker, record: ExitRecord?, closedBySystem: Boolean): Preserved? {
         val dir = File(ReportCollector.bundleRoot(context), "$FOLDER_PREFIX${marker.armedAt}")
         if (!dir.mkdirs() && !dir.isDirectory) return null
-        File(dir, MARKER_FILE).writeText(marker.toJson().put(CLOSED_BY_SYSTEM, closedBySystem).toString())
+        return preserveIn(dir, dataRoot, marker, record, closedBySystem)
+    }
+
+    /** [preserve], once the crash has its folder [dir]. [move] takes the log from its place to the one in the folder. */
+    internal fun preserveIn(
+        dir: File, dataRoot: File, marker: CrashMarker.Marker, record: ExitRecord?, closedBySystem: Boolean,
+        move: (from: File, to: File) -> Unit = ::moveLog,
+    ): Preserved {
+        val markerFile = File(dir, MARKER_FILE)
+        // An earlier launch that was cut short has been here: the crashed run's log is already in the
+        // folder, and logs/emulog.txt is that launch's own.
+        val logTaken = markerFile.isFile
+        // The marker says that the log is taken, so it gets its name after that. It is written before: when that
+        // fails, as with the storage full, the log stays in logs/, where [LogBackup] makes it the backup.
+        val partial = File(markerFile.path + ".partial")
+        partial.writeText(marker.toJson().put(CLOSED_BY_SYSTEM, closedBySystem).toString())
         val emulog = File(dataRoot, "logs/emulog.txt")
-        if (emulog.isFile) {
-            val raw = File(dir, RAW_EMULOG)
-            if (!emulog.renameTo(raw)) {
-                runCatching { emulog.copyTo(raw, overwrite = true) }
-            }
-        }
+        if (!logTaken && emulog.isFile) move(emulog, File(dir, RAW_EMULOG))
+        partial.renameTo(markerFile)
         return Preserved(dir, marker, record, closedBySystem)
+    }
+
+    private fun moveLog(from: File, to: File) {
+        if (!from.renameTo(to)) runCatching { from.copyTo(to, overwrite = true) }
     }
 
     /** Reads back what [preserve] wrote to a crash folder: the marker, and whether Android ended the process. */
@@ -95,12 +110,7 @@ object CrashEvidence {
             // A launch cut short after the raw log was turned into the .gz leaves only the .gz.
             if (!raw.isFile && done.length() > 0) return@piece
             if (!raw.isFile) throw IOException("the previous run left no emulog.txt")
-            // Written under another name and renamed, so a kill halfway never leaves a short .gz that looks whole.
-            val partial = File(dir, ReportFiles.EMULOG + ".partial")
-            raw.inputStream().use { input ->
-                scrubber.copyText(input, raw.length(), GZIPOutputStream(partial.outputStream().buffered()))
-            }
-            if (!partial.renameTo(done)) throw IOException("could not finish the emulator log")
+            LogBackup.writeScrubbedGz(scrubber, raw, done)
             raw.delete()
         }
         // The log of the run before the crashed one, if there is one. It is taken into the folder now

@@ -8,8 +8,8 @@ import SwiftUI
 /// panels, child screens and confirmations stay its own. Two columns when the card is wide
 /// enough, one otherwise, with Resume pinned in the panel footer so it never hides rows.
 struct QuickMenuView: View {
-    @State private var showStopConfirmation = false
     @State private var stopConfirmationAnchor: StopConfirmationAnchor?
+    @State var screenshotStatus: String?
     @Environment(\.menuControllerInputRouter) private var controllerInput
     @Environment(\.overlayFoldSplit) private var foldSplit
     @Environment(\.layoutDirection) private var layoutDirection
@@ -35,6 +35,8 @@ struct QuickMenuView: View {
     let capture: PauseCaptureState?
     /// Resume was refused while the capture ran.
     var captureFinishing = false
+
+    @Binding var showStopConfirmation: Bool
 
     let onCycleOSD: () -> Void
     let onOpen: (QuickMenuDestination) -> Void
@@ -99,7 +101,7 @@ struct QuickMenuView: View {
 
                 if showStopConfirmation {
                     StopGameConfirmation(
-                        gameTitle: GameListView.cleanGameFileName(gameTitle ?? ""),
+                        gameTitle: gameTitle ?? "",
                         anchor: stopConfirmationAnchor,
                         selectedIndex: 0,
                         stopFeedback: .silent,
@@ -219,6 +221,7 @@ struct QuickMenuView: View {
         case .cheats: ControllerTargetID.cheats
         case .retroAchievements: ControllerTargetID.retroAchievements
         case .padLayout: ControllerTargetID.editPadLayout
+        case .macroStudio: ControllerTargetID.macroStudio
         case .resetROM: ControllerTargetID.resetROM
         case .clearCache: ControllerTargetID.clearCache
         case .changeDisc: ControllerTargetID.changeDisc
@@ -271,7 +274,7 @@ struct QuickMenuView: View {
             showStopConfirmation = true
         } else if label == ControllerTargetID.resume || matches("Resume") {
             onResume()
-        } else if matches("OSD") {
+        } else if matches("Performance Overlay") {
             onCycleOSD()
         } else if matches("Virtual Pad") {
             padVisible.toggle()
@@ -291,6 +294,8 @@ struct QuickMenuView: View {
             onOpen(.controllerSkin)
         } else if matches("Edit Virtual Pad Layout") {
             onOpen(.padLayout)
+        } else if matches("Macro Studio") {
+            onOpen(.macroStudio)
         } else if matches("Save / Load States") {
             onOpen(.saveStates)
         } else if matches("Change Disc") {
@@ -301,6 +306,8 @@ struct QuickMenuView: View {
             onOpen(.retroAchievements)
         } else if matches("Cheats & Patches") {
             onOpen(.cheats)
+        } else if matches("Save Screenshot") {
+            saveScreenshot()
         } else if matches("Report a Problem") {
             onOpen(.reportProblem)
         } else if matches("Graphics Capture") {
@@ -311,7 +318,7 @@ struct QuickMenuView: View {
             onCapture(.keep)
         } else if matches("Share") {
             onCapture(.share)
-        } else if matches("Reset ROM") {
+        } else if matches("Restart Game") {
             onOpen(.resetROM)
         } else if matches("Clear Current Game Cache") {
             onOpen(.clearCache)
@@ -389,6 +396,7 @@ struct QuickMenuView: View {
                     quickMenuRightStickTarget
                     cardsContent(twoColumns: twoColumns)
                 }
+                .scrollIndicatorsFlash(onAppear: true)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
@@ -585,7 +593,7 @@ struct QuickMenuView: View {
     @ViewBuilder private var quickActionsRows: some View {
         OverlayActionRow(
             controllerNavigationID: ControllerTargetID.osd,
-            label: settings.localized("OSD"),
+            label: settings.localized("Performance Overlay"),
             systemImage: "speedometer",
             trailingValue: settings.localized(settings.osdPreset.label),
             action: onCycleOSD
@@ -603,6 +611,7 @@ struct QuickMenuView: View {
         if virtualPadHiddenByController {
             Text(settings.localized("Hidden while controller is connected"))
                 .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(
                     settings.appearance.controllerQuickMenuTextAppearance.secondaryColor
                         ?? OverlayTheme.textSecondary
@@ -674,6 +683,15 @@ struct QuickMenuView: View {
                 onOpen(.padLayout)
             }
         }
+        if vmMenuAvailable {
+            OverlayActionRow(
+                controllerNavigationID: ControllerTargetID.macroStudio,
+                label: settings.localized("Macro Studio"),
+                systemImage: "record.circle"
+            ) {
+                onOpen(.macroStudio)
+            }
+        }
     }
 
     @ViewBuilder private var gameToolsRows: some View {
@@ -734,6 +752,7 @@ struct QuickMenuView: View {
                 onOpen(.shaders)
             }
         }
+        screenshotRow
         reportProblemRow
         graphicsCaptureRows
     }
@@ -742,7 +761,7 @@ struct QuickMenuView: View {
         if vmMenuAvailable {
             OverlayActionRow(
                 controllerNavigationID: ControllerTargetID.resetROM,
-                label: settings.localized("Reset ROM"),
+                label: settings.localized("Restart Game"),
                 systemImage: "arrow.counterclockwise.circle",
                 isDestructive: true
             ) {

@@ -53,6 +53,7 @@ namespace KotlinUI
 	void OnDeviceDisconnected(std::string_view identifier);
 	void OnVMPaused();
 	void OnVMResumed();
+	void OnStateLoaded();
 	void OnGameChanged(const std::string& title, const std::string& elf_override, const std::string& disc_path,
 		const std::string& disc_serial, u32 disc_crc, u32 current_crc);
 

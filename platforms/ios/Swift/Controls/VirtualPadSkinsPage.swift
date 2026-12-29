@@ -28,9 +28,9 @@ struct VirtualPadSkinsPage: View {
     private var order: [String] {
         ["settings.virtual-pad.auto-download", "settings.virtual-pad.import-skin",
          "settings.virtual-pad.browse-skins"]
-            + skinLibrary.importedDescriptors.map { "vpad.skin.\($0.id)" }
+            + skinLibrary.importedDescriptors.flatMap { ["vpad.skin.\($0.id)", SettingsChoiceRow.menuID("vpad.skin.\($0.id)")] }
             + ["settings.virtual-pad.import-layout"]
-            + layoutPresets.presets.map { "vpad.layout.\($0.id)" }
+            + layoutPresets.presets.flatMap { ["vpad.layout.\($0.id)", SettingsChoiceRow.menuID("vpad.layout.\($0.id)")] }
     }
 
     var body: some View {
@@ -60,7 +60,8 @@ struct VirtualPadSkinsPage: View {
                 case .success(let urls):
                     layoutImportMessage = importLayouts(urls)
                 case .failure(let error):
-                    layoutImportMessage = "Layout import failed: \(error.localizedDescription)"
+                    if FileImportHandler.isUserCancelledPickerError(error) { return }
+                    layoutImportMessage = error.localizedDescription
                 }
                 showLayoutImportAlert = true
             }
@@ -83,15 +84,14 @@ struct VirtualPadSkinsPage: View {
         ) {
             TextField(settings.localized("Name"), text: $layoutRenameDraft)
             Button(settings.localized("Rename")) {
-                if let preset = layoutPendingRename {
+                if let preset = layoutPendingRename, layoutRenameDraft != preset.title {
                     do {
                         try layoutPresets.renamePreset(
                             id: preset.id,
                             to: layoutRenameDraft
                         )
                     } catch {
-                        layoutImportMessage =
-                            "Layout rename failed: \(error.localizedDescription)"
+                        layoutImportMessage = settings.localized("The layout could not be renamed.")
                         showLayoutImportAlert = true
                     }
                 }
@@ -122,8 +122,7 @@ struct VirtualPadSkinsPage: View {
                     do {
                         try layoutPresets.deletePreset(id: preset.id)
                     } catch {
-                        layoutImportMessage =
-                            "Layout deletion failed: \(error.localizedDescription)"
+                        layoutImportMessage = settings.localized("The layout could not be deleted.")
                         showLayoutImportAlert = true
                     }
                 },
@@ -147,13 +146,15 @@ struct VirtualPadSkinsPage: View {
                 case .success(let urls):
                     Task {
                         let outcome = await skinImport.importCustomSkins(urls)
+                        guard let message = outcome.message else { return }
                         lastSkinImportResult = outcome.importResult
-                        skinImportMessage = outcome.message
+                        skinImportMessage = message
                         showSkinImportAlert = true
                     }
                 case .failure(let error):
+                    if FileImportHandler.isUserCancelledPickerError(error) { return }
                     lastSkinImportResult = nil
-                    skinImportMessage = "Skin import failed: \(error.localizedDescription)"
+                    skinImportMessage = error.localizedDescription
                     showSkinImportAlert = true
                 }
             }
@@ -226,21 +227,13 @@ struct VirtualPadSkinsPage: View {
     }
 
     private var skinImportActions: [ControllerPrompt.Action] {
-        guard let result = lastSkinImportResult else { return [.ok] }
-        let skinID = result.descriptor.id
-        let layoutID = result.descriptor.linkedLayoutPresetID
+        guard let skin = lastSkinImportResult?.descriptor else { return [.ok] }
         var actions: [ControllerPrompt.Action] = [
             .init(title: settings.localized("Later"), isCancel: true),
-            .init(title: settings.localized("Apply Skin Only Globally")) { selectVirtualPadSkin(id: skinID) },
+            .init(title: settings.localized("For All Games")) { useImportedSkin(skin) },
         ]
-        if result.includesLinkedLayout {
-            actions.append(.init(title: settings.localized("Apply Skin + Layout Globally")) {
-                selectVirtualPadSkin(id: skinID)
-                layoutPresets.globalPresetID = layoutID
-            })
-            actions.append(.init(title: settings.localized("Apply Layout Only Globally")) {
-                layoutPresets.globalPresetID = layoutID
-            })
+        if let game = GameSession.shared.gameplayPadIdentity {
+            actions.append(.init(title: settings.localized("Only for This Game")) { useImportedSkin(skin, for: game) })
         }
         return actions
     }
@@ -257,23 +250,24 @@ struct VirtualPadSkinsPage: View {
             do {
                 let data = try Data(contentsOf: sourceURL)
                 let preset = try layoutPresets.importLayout(data: data, fallbackName: sourceURL.lastPathComponent)
-                messages.append("Imported layout '\(preset.displayName)'.")
+                messages.append(String(format: settings.localized("Imported %@."), preset.displayName))
             } catch {
-                messages.append("Layout import failed for \(sourceURL.lastPathComponent): \(error.localizedDescription)")
+                messages.append(String(format: settings.localized("%@ could not be imported."), sourceURL.lastPathComponent)
+                    + " " + error.localizedDescription)
             }
         }
-        return messages.isEmpty ? "No layout files were selected." : messages.joined(separator: "\n\n")
+        return messages.joined(separator: "\n\n")
     }
 
     private func exportLayout(_ preset: PadLayoutPreset) {
         do {
-            let data = try PadLayoutImportExport.exportData(for: preset)
+            let data = try PadLayoutImportExport.exportData(for: preset, macros: PadMacroLibrary.shared.macros)
             let url = FileManager.default.temporaryDirectory
                 .appendingPathComponent(PadLayoutImportExport.exportedFileName(for: preset.displayName))
             try data.write(to: url, options: .atomic)
             layoutExportItem = ShareSheetItem(url: url)
         } catch {
-            layoutImportMessage = "Layout export failed: \(error.localizedDescription)"
+            layoutImportMessage = settings.localized("The layout could not be exported.")
             showLayoutImportAlert = true
         }
     }

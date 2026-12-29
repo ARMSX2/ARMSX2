@@ -264,9 +264,12 @@ __fi void vif1VUFinish()
 	vif1Regs.stat.VEW = false;
 	VIF_LOG("VU1 finished");
 
-	if (vif1.waitforvu)
+	const bool fifo_holds_data = vifFifoWords(1) != 0;
+	if (vif1.waitforvu || fifo_holds_data)
 	{
 		vif1.waitforvu = false;
+		if (fifo_holds_data && vifFifoGoesFirst(1))
+			return;
 		//Check if VIF is already scheduled to interrupt, if it's waiting, kick it :P
 		if ((cpuRegs.interrupt & ((1 << DMAC_VIF1) | (1 << DMAC_MFIFO_VIF))) == 0 && vif1ch.chcr.STR && !vif1Regs.stat.test(VIF1_STAT_VSS | VIF1_STAT_VIS | VIF1_STAT_VFS))
 		{
@@ -295,6 +298,10 @@ __fi void vif1Interrupt()
 		if (gifUnit.checkPaths(1, 0, 1))
 			gifUnit.Execute(false, true);
 	}
+
+	if (vifFifoGoesFirst(1))
+		return;
+
 	//Some games (Fahrenheit being one) start vif first, let it loop through blankness while it sets MFIFO mode, so we need to check it here.
 	if (dmacRegs.ctrl.MFD == MFD_VIF1)
 	{
@@ -378,6 +385,12 @@ __fi void vif1Interrupt()
 				return;
 			}
 		}
+	}
+
+	if (vifFifoWords(1) != 0) // it follows the command that interrupted, and comes before the DMA's data
+	{
+		CPU_INT(DMAC_VIF1, 4);
+		return;
 	}
 
 	vif1.vifstalled.enabled = false;

@@ -20,6 +20,12 @@ struct SaveStateFile: Sendable {
         preview = info.previewPNGData
     }
 
+    /// One read by its file name, without opening it for its picture.
+    init(slot: Int, fileName: String, modified: Date) {
+        (self.slot, self.fileName, modifiedDate) = (slot, fileName, modified)
+        (occupied, preview) = (true, nil)
+    }
+
     static func current() async -> [SaveStateFile] {
         await Task.detached(priority: .userInitiated) {
             ARMSX2Bridge.saveStateSlots().map(SaveStateFile.init)
@@ -119,9 +125,12 @@ struct SaveStateSlot: Identifiable {
         /// A manual save in slot 9 or 10 from before those rows became Auto-save and Quick Save.
         case older
         case auto
+        /// The Auto-save before that one.
+        case olderAuto
         case quick
     }
 
+    static let olderAutoSlot = -3
     static let autoSlot = -2
     static let quickSlot = 0
 
@@ -138,6 +147,7 @@ struct SaveStateSlot: Identifiable {
     var symbol: String? {
         switch kind {
         case .auto: "cloud.fill"
+        case .olderAuto: "cloud"
         case .quick: "bolt.fill"
         case .manual, .older: nil
         }
@@ -157,15 +167,16 @@ struct SaveStateSlot: Identifiable {
         case .manual: String(format: settings.localized("Slot %d"), slot)
         case .older: String(format: settings.localized("Older Slot %d"), slot)
         case .auto: settings.localized("Auto-save")
+        case .olderAuto: settings.localized("Older Auto-save")
         case .quick: settings.localized("Quick Save")
         }
     }
 
     var isNameable: Bool { kind == .manual || kind == .older }
     var isLocked: Bool { isNameable && occupied && metadata?.locked == true }
-    var hasSave: Bool { kind != .auto }
-    /// Auto-save keeps its "..." while empty: its settings live there.
-    var hasMore: Bool { occupied || kind == .auto }
+    var hasSave: Bool { kind != .auto && kind != .olderAuto }
+    /// Auto-save keeps its "..." while empty: its settings live there. Its Delete takes the older one too.
+    var hasMore: Bool { kind == .auto || occupied && kind != .olderAuto }
 
     static let nameLimit = 32
 
@@ -176,7 +187,7 @@ struct SaveStateSlot: Identifiable {
         return String(line.prefix(nameLimit))
     }
 
-    /// Rows 1–8 always, Older 9 and 10 only while they hold a state, then Auto-save and Quick Save.
+    /// Rows 1–8 always, Older 9 and 10 only while they hold a state, then the Auto-saves and Quick Save.
     static func rows(
         from files: [SaveStateFile],
         metadata: (SaveStateFile) -> SaveStateMetadata?
@@ -188,6 +199,7 @@ struct SaveStateSlot: Identifiable {
         var rows = (1...8).compactMap { bySlot[$0].map { row($0, .manual) } }
         rows += [9, 10].compactMap { bySlot[$0].flatMap { $0.occupied ? row($0, .older) : nil } }
         if let auto = bySlot[autoSlot] { rows.append(row(auto, .auto)) }
+        if let auto = bySlot[olderAutoSlot], auto.occupied { rows.append(row(auto, .olderAuto)) }
         if let quick = bySlot[quickSlot] { rows.append(row(quick, .quick)) }
         return rows
     }
@@ -309,20 +321,20 @@ final class SaveStateUndoModel {
         if self.slot == slot { finish() }
     }
 
-    func undo(completion: @escaping @MainActor (Bool) -> Void) {
+    func undo(completion: @escaping @MainActor (Bool, String?) -> Void) {
         timer?.cancel()
         timer = nil
-        guard let current = item else { return completion(false) }
+        guard let current = item else { return completion(false, nil) }
         item = nil
-        let done: @Sendable (Bool) -> Void = { ok in
+        let done: @Sendable (Bool, String?) -> Void = { ok, problem in
             Task { @MainActor in
                 NotificationCenter.default.post(name: .ARMSX2iOSRuntimeMenuStateChanged, object: nil)
-                completion(ok)
+                completion(ok, problem)
             }
         }
         switch current.action {
         case .load(let path):
-            ARMSX2Bridge.undoLoadState(fromPath: path) { ok in
+            ARMSX2Bridge.undoLoadState(fromPath: path) { ok, problem in
                 Task { @MainActor in
                     if ok {
                         SaveStateAutoSave.shared.restart()
@@ -331,23 +343,23 @@ final class SaveStateUndoModel {
                     } else {
                         ARMSX2Bridge.discardUndoLoadState(atPath: path)
                     }
-                    done(ok)
+                    done(ok, problem)
                 }
             }
         case .delete(let slot, _):
-            ARMSX2Bridge.restoreDeletedSaveState(inSlot: slot, completion: done)
+            ARMSX2Bridge.restoreDeletedSaveState(inSlot: slot) { done($0, nil) }
         case .overwrite(let slot, let token, let fileName, let previous):
             ARMSX2Bridge.undoSaveOver(inSlot: slot, backupToken: token) { ok in
                 Task { @MainActor in
                     if ok { SaveStateMetadataStore.shared.set(previous, forFileNamed: fileName) }
-                    done(ok)
+                    done(ok, nil)
                 }
             }
         }
     }
 }
 
-/// Auto-save's play clock, and the save itself: on a timer during play and when the game closes.
+/// Auto-save's play clock, and the save itself: on a timer during play, when the game closes and when the app leaves.
 @MainActor
 final class SaveStateAutoSave {
     static let shared = SaveStateAutoSave()
@@ -359,6 +371,10 @@ final class SaveStateAutoSave {
     private var saving = false
     private var wasLowBattery = false
     private var playedSinceAutoSave = false
+    private var cardWait: Task<Void, Never>?
+    private var wasPaused = false
+    /// While the game is not where the player left it.
+    var isPaused = false
 
     /// A boot or a load starts both clocks again.
     func restart() {
@@ -368,6 +384,62 @@ final class SaveStateAutoSave {
     }
 
     func didWrite() { sinceWrite = 0 }
+
+    /// Runs for as long as a game screen is up.
+    func runClock(while isPlaying: () -> Bool, onTick: () -> Void = {}) async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(5))
+            if isPlaying(), UIApplication.shared.applicationState == .active, ARMSX2Bridge.isVMRunning() {
+                tick(5)
+                onTick()
+            }
+        }
+    }
+
+    /// Pauses and saves as the app loses focus, because a state needs the GPU and the background has none.
+    /// A game writing to its memory card finishes first, also when paused: a half-written save is lost if iOS closes the app.
+    func appLeaves(pause: @escaping @MainActor () -> Void) {
+        let app = UIApplication.shared
+        var background = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            app.endBackgroundTask(background)
+            background = .invalid
+        }
+        func saveIfDue() {
+            let settings = SettingsStore.shared
+            guard settings.autoSaveEnabled, settings.autoSaveOnLeave, sinceWrite >= 60 else { return end() }
+            save(leaving: true) { _ in end() }
+        }
+        background = app.beginBackgroundTask(withName: "Auto-save") { end() }
+        guard ARMSX2Bridge.isWritingMemoryCard() else {
+            pause()
+            return saveIfDue()
+        }
+        cardWait = Task {
+            while ARMSX2Bridge.isWritingMemoryCard(), !Task.isCancelled {
+                if ARMSX2Bridge.isVMPaused() {
+                    wasPaused = true
+                    ARMSX2Bridge.setVMPaused(false)
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard !Task.isCancelled else { return end() }
+            pause()
+            restorePause()
+            // The app switcher and Control Center leave the app its GPU.
+            if app.applicationState == .background { end() } else { saveIfDue() }
+        }
+    }
+
+    func appReturns() {
+        cardWait?.cancel()
+        restorePause()
+    }
+
+    private func restorePause() {
+        if wasPaused { ARMSX2Bridge.setVMPaused(true) }
+        wasPaused = false
+    }
 
     /// Counts seconds of play. Past the interval it tries every tick until a save lands. On a
     /// low battery it saves at once and then every minute: iOS gives no warning before power-off.
@@ -392,6 +464,7 @@ final class SaveStateAutoSave {
 
     /// Reports false without writing while an undo is pending or the game has only just started.
     func save(leaving: Bool, completion: @escaping @MainActor (Bool) -> Void) {
+        guard !isPaused else { return completion(false) }
         guard !saving, sinceLoad >= Self.settleSeconds, SaveStateUndoModel.shared.item == nil else {
             if leaving {
                 ARMSX2Bridge.logAutoSaveSkipped(saving ? "another auto-save was still running"
@@ -408,6 +481,7 @@ final class SaveStateAutoSave {
                 let played = ARMSX2Bridge.currentGamePlayedSeconds()
                 self.saving = false
                 if ok {
+                    GameSession.shared.didAutoSave()
                     self.sinceWrite = 0
                     self.playedSinceAutoSave = false
                     if let file = await SaveStateFile.current().first(where: { $0.slot == SaveStateSlot.autoSlot }) {

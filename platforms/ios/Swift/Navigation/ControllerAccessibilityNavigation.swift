@@ -277,6 +277,8 @@ final class ControllerAccessibilityNavigationSession {
     @ObservationIgnored var focusIsSuspendedForScrolling = false
     @ObservationIgnored weak var rightStickScrollView: UIScrollView?
     @ObservationIgnored var rightStickManualFocusKey: String?
+    @ObservationIgnored weak var touchScrollView: UIScrollView?
+    @ObservationIgnored var touchScrollObservation: NSKeyValueObservation?
     @ObservationIgnored var rightStickFocusCandidates: [ControllerNavigationScrollFocusCandidate]?
     @ObservationIgnored var rightStickViewportSize = CGSize.zero
     @ObservationIgnored private weak var publishedScrollWindow: UIWindow?
@@ -513,6 +515,8 @@ final class ControllerAccessibilityNavigationSession {
 
     func publishScrollFocus() {
         guard let registrationID else { return }
+        // A page that is still coming in has no visible list yet when it gets focus.
+        if let focusedKey { followTouchScroll(of: focusedKey) }
         let frame = focusedFrame
         if publishedScrollWindow === window,
            optionalFramesApproximatelyEqual(publishedScrollFrame, frame) {

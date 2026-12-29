@@ -295,12 +295,6 @@ namespace LegacySPU2
 		dst.LoopFlags = src.LoopFlags;
 		dst.SP = src.SP;
 		dst.OutX = src.OutX;
-
-		// As the native thaw does: point the decode buffer at the cache entry
-		// for the current read address (Sampledata is an array member, so the
-		// pointer stays valid across the cache wipe). The index is masked
-		// because NextA comes off disk.
-		dst.SBuffer = pcm_cache_data[(dst.NextA & 0xFFFFF) / pcm_WordsPerBlock].Sampledata;
 	}
 
 	// Restores a core from the era block. The mixer configuration is state a
@@ -481,9 +475,13 @@ s32 SPU2freezeLegacy(const void* data, size_t size)
 	Cycles = tail.Cycles;
 	PlayMode = tail.PlayMode;
 
-	// The ADPCM decode cache indexes sample memory, which just changed under
-	// it. (The native thaw wipes it for the same reason.)
-	std::memset(pcm_cache_data, 0, pcm_BlockCount * sizeof(PcmCacheEntry));
+	// As the native thaw does: the rest of the block that each voice was in is silent.
+	std::memset(VoiceSamples, 0, sizeof(VoiceSamples));
+	for (int c = 0; c < 2; c++)
+	{
+		for (u32 v = 0; v < V_Core::NumVoices; v++)
+			Cores[c].Voices[v].SBuffer = VoiceSamples[c][v];
+	}
 
 	lClocks = psxRegs.cycle;
 

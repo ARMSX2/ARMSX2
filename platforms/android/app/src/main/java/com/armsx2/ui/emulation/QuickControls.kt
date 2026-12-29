@@ -47,6 +47,12 @@ internal fun QuickControls(state: EmulationMenuUiState, viewModel: EmulationMenu
                 onChange = TouchControls::setVisibilityMode,
             )
         }
+        SegmentedRow(
+            label = str("touch.directions.label"),
+            options = listOf(str("touch.directions.layout"), str("touch.directions.dpad"), str("touch.directions.stick")),
+            selectedIndex = TouchControls.directions.intValue,
+            onChange = TouchControls::setDirections,
+        )
         CompactAction(str("pad.editTouchLayout"), "✥", Modifier.fillMaxWidth(), viewModel::editTouchControls)
         IntSliderRow(
             label = str("controls.touchOpacity"),

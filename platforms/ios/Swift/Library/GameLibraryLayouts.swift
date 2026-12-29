@@ -5,6 +5,7 @@ import SwiftUI
 
 struct GameLibraryListLayout: View {
     let library: GameLibraryModel
+    let items: [LibraryItem]
     let controller: GameLibraryControllerCoordinator
     let style: GameLibraryCardStyle
     let controllerInput: MenuControllerInputRouter?
@@ -16,12 +17,6 @@ struct GameLibraryListLayout: View {
     var body: some View {
         ScrollViewReader { proxy in
             List {
-                if controllerInput == nil {
-                    GameLibraryTouchLongPressLayer(library: library, controller: controller)
-                        .listRowInsets(EdgeInsets())
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                }
                 if controllerInput != nil {
                     ZStack {
                         GameLibraryControllerRightStickTarget(
@@ -64,53 +59,54 @@ struct GameLibraryListLayout: View {
                         hasCustomBackground: hasCustomBackground
                     )
                     .id(gameLibraryNowRunningFocusID)
-                    .offset(y: style.resolvedGameLibraryVerticalPosition)
                 }
-                ForEach(library.games) { game in
+                ForEach(items) { item in
                     GameLibraryControllerFocusScope(
                         focusState: controller.controllerFocusState,
-                        gameID: game.id,
+                        gameID: item.id,
                         isEnabled: controllerInput != nil
                     ) { controllerFocused in
-                        gameRow(
-                            game,
-                            controllerFocused: controllerFocused,
-                            visualEffectsEnabled: true
-                        )
-                        .gameCardTintMenuBackgroundListRow(
-                            true,
-                            contentPaddingScale:
-                                style.resolvedGameCardContentPaddingScale,
-                            verticalPaddingScale:
-                                style.resolvedGameCardVerticalPaddingScale
-                        )
-                        .modifier(
-                            GameLibraryControllerFocusModifier(
-                                isFocused: controllerFocused,
-                                cornerRadius: 16,
-                                isFavorite: game.isFavorite,
-                                favoriteGlowEnabled:
-                                    style.favoriteGlowEnabled,
-                                isEnabled: controllerInput != nil
-                                    || (game.isFavorite
-                                        && style
-                                            .favoriteGlowEnabled)
+                        switch item {
+                        case .game(let game):
+                            GameLibraryListCard(
+                                game: game,
+                                library: library,
+                                controller: controller,
+                                style: style,
+                                controllerInput: controllerInput,
+                                controllerFocused: controllerFocused
                             )
-                        )
+                        case .folder(let folder, let games):
+                            LibraryFolderButton(
+                                folder: folder,
+                                games: games,
+                                controller: controller,
+                                style: style,
+                                focused: controllerFocused,
+                                row: true
+                            )
+                        }
                     }
-                        .id(game.id)
-                        .offset(y: style.resolvedGameLibraryVerticalPosition)
+                        .modifier(LibraryTileEditing(item: item, controller: controller, style: style, row: true))
+                        .id(item.id)
                         .registerGameLibraryFocusScrollTarget(
-                            for: game.id,
+                            for: item.id,
                             in: controller.focusScrollCoordinator,
                             isEnabled: controllerInput != nil
                         )
                 }
+                // A list takes every drop itself, so the tiles' own drop targets never hear of one here.
+                .onMove(perform: library.arrangement.isEditing ? { rows, place in
+                    guard let row = rows.first, place != row, place != row + 1 else { return }
+                    let down = place > row
+                    library.arrangement.move(items[row].key, beside: items[down ? place - 1 : place].key, after: down)
+                } : nil)
             }
             .environment(\.defaultMinListRowHeight, 0)
-            .contentMargins(.top, 0, for: .scrollContent)
+            // Not an offset on each row: a row's cell cuts off what sticks out of it.
+            .contentMargins(.top, style.resolvedGameLibraryVerticalPosition, for: .scrollContent)
             .scrollIndicators(.hidden)
-            .modifier(GameLibraryListTopEdgeEffectModifier())
+            .modifier(GameLibraryTopEdgeEffectHiddenModifier())
             .scrollContentBackground(.hidden)
             .scrollDisabled(false)
             .scrollBounceBehavior(.always)
@@ -147,13 +143,41 @@ struct GameLibraryListLayout: View {
             }
         }
     }
+}
+
+/// One game in the list, also in the two columns of a phone held sideways.
+private struct GameLibraryListCard: View {
+    let game: ISOEntry
+    let library: GameLibraryModel
+    let controller: GameLibraryControllerCoordinator
+    let style: GameLibraryCardStyle
+    let controllerInput: MenuControllerInputRouter?
+    let controllerFocused: Bool
+
+    var body: some View {
+        row
+            .gameCardTintMenuBackgroundListRow(
+                true,
+                contentPaddingScale: style.resolvedGameCardContentPaddingScale,
+                verticalPaddingScale: style.resolvedGameCardVerticalPaddingScale
+            )
+            // Outside the row's glass, which has no scroll view above it.
+            .observeGameLibraryCardLongPress(onTouchBegan: controller.suppressThemeShortcutForGameCardTouch) {
+                controller.handleGameContextMenuLongPress(for: game)
+            }
+            .modifier(
+                GameLibraryControllerFocusModifier(
+                    isFocused: controllerFocused,
+                    cornerRadius: 16,
+                    isFavorite: game.isFavorite,
+                    favoriteGlowEnabled: style.favoriteGlowEnabled,
+                    isEnabled: controllerInput != nil || (game.isFavorite && style.favoriteGlowEnabled)
+                )
+            )
+    }
 
     @ViewBuilder
-    private func gameRow(
-        _ game: ISOEntry,
-        controllerFocused: Bool,
-        visualEffectsEnabled: Bool
-    ) -> some View {
+    private var row: some View {
         let running = library.isRunning(game)
         if controllerInput == nil {
             GameLibraryTouchRow(
@@ -177,7 +201,7 @@ struct GameLibraryListLayout: View {
                 registry: controller.gameplayLaunchCardRegistry,
                 actions: controller,
                 controllerFocused: controllerFocused,
-                visualEffectsEnabled: visualEffectsEnabled
+                visualEffectsEnabled: true
             )
         }
     }
@@ -185,6 +209,7 @@ struct GameLibraryListLayout: View {
 
 struct GameLibraryGridLayout: View {
     let library: GameLibraryModel
+    let items: [LibraryItem]
     let controller: GameLibraryControllerCoordinator
     let style: GameLibraryCardStyle
     let containerSize: CGSize
@@ -193,6 +218,8 @@ struct GameLibraryGridLayout: View {
     let showsPageOwnedLargeTitle: Bool
     let useGamesLogo: Bool
     let hasCustomBackground: Bool
+    /// The list of a phone held sideways: the same rows, in two columns.
+    var rows = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -234,24 +261,47 @@ struct GameLibraryGridLayout: View {
 
                     LazyVGrid(
                         columns: gameGridColumns(for: containerSize.width),
-                        spacing: 18 * style.resolvedGameCardGapScale
+                        spacing: rows ? 12 : 18 * style.resolvedGameCardGapScale
                     ) {
-                        ForEach(library.games) { game in
+                        ForEach(items) { item in
                             GameLibraryControllerFocusScope(
                                 focusState: controller.controllerFocusState,
-                                gameID: game.id,
+                                gameID: item.id,
                                 isEnabled: controllerInput != nil
                             ) { controllerFocused in
-                                gameGridCard(
-                                    game,
-                                    controllerFocused: controllerFocused,
-                                    visualEffectsEnabled: true
-                                )
+                                switch item {
+                                case .game(let game) where rows:
+                                    GameLibraryListCard(
+                                        game: game,
+                                        library: library,
+                                        controller: controller,
+                                        style: style,
+                                        controllerInput: controllerInput,
+                                        controllerFocused: controllerFocused
+                                    )
+                                case .game(let game):
+                                    gameGridCard(
+                                        game,
+                                        controllerFocused: controllerFocused,
+                                        visualEffectsEnabled: true
+                                    )
+                                case .folder(let folder, let games):
+                                    LibraryFolderButton(
+                                        folder: folder,
+                                        games: games,
+                                        controller: controller,
+                                        style: style,
+                                        focused: controllerFocused,
+                                        row: rows,
+                                        height: style.gameGridCardHeight(controllerOptimized: controllerInput != nil)
+                                    )
+                                }
                             }
-                                .id(game.id)
-                                .offset(y: style.resolvedGameLibraryVerticalPosition)
+                                .modifier(LibraryTileEditing(item: item, controller: controller, style: style, row: rows))
+                                .id(item.id)
+                                .offset(y: rows ? 0 : style.resolvedGameLibraryVerticalPosition)
                                 .registerGameLibraryFocusScrollTarget(
-                                    for: game.id,
+                                    for: item.id,
                                     in: controller.focusScrollCoordinator,
                                     isEnabled: controllerInput != nil
                                 )
@@ -261,7 +311,7 @@ struct GameLibraryGridLayout: View {
                     .padding(.bottom, 20)
                 }
                 .background(alignment: .top) {
-                    if controllerInput == nil {
+                    if controllerInput == nil && !rows {
                         GameLibraryTouchLongPressLayer(library: library, controller: controller)
                     }
                     if controllerInput != nil {
@@ -280,10 +330,11 @@ struct GameLibraryGridLayout: View {
                         .frame(height: 0)
                     }
                 }
-                .padding(.top, showsPageOwnedLargeTitle ? 0 : 12)
+                .padding(.top, showsPageOwnedLargeTitle || rows ? 0 : 12)
             }
             .contentMargins(.top, 0, for: .scrollContent)
             .scrollIndicators(.hidden)
+            .softTopEdge()
             .scrollDisabled(false)
             .scrollBounceBehavior(.always)
             .trackGameLibraryScrollPhase(library.gameLibraryActivity)
@@ -320,7 +371,7 @@ struct GameLibraryGridLayout: View {
     }
 
     private func gameGridColumns(for containerWidth: CGFloat) -> [GridItem] {
-        let minimumCardWidth = 142 * style.resolvedGameCardScale
+        let minimumCardWidth = rows ? 0 : 142 * style.resolvedGameCardScale
             * style.resolvedGameCardWidthScale
         return Array(
             repeating: GridItem(
@@ -328,7 +379,7 @@ struct GameLibraryGridLayout: View {
                 spacing: 14 * style.resolvedGameCardGapScale,
                 alignment: .top
             ),
-            count: Self.gameGridColumnCount(
+            count: rows ? 2 : Self.gameGridColumnCount(
                 for: containerWidth,
                 cardScale: style.resolvedGameCardScale,
                 widthScale: style.resolvedGameCardWidthScale,
@@ -432,6 +483,7 @@ struct GameLibraryEmptyLayout: View {
         }
         .contentMargins(.top, 0, for: .scrollContent)
         .scrollIndicators(.hidden)
+        .softTopEdge()
         .scrollDisabled(false)
         .scrollBounceBehavior(.always)
         .background(
@@ -465,57 +517,86 @@ struct GameLibraryEmptyState: View {
             && !controller.controllerFocusReleased
             && controllerInput?.navigationZone == .library
 
-        return VStack(spacing: 16) {
-            Image(systemName: "opticaldisc")
-                .font(.system(size: 48))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            Text(controller.settings.localized("No Games Found"))
-                .font(.title2)
-                .fontWeight(.semibold)
-            Text(controller.settings.localized("Import PS2 disc images to add them here."))
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Button {
-                controller.openGameImporter()
-            } label: {
-                MenuImportActionLabel(
-                    title: controller.settings.localized("Import Games"),
-                    explicitlyFocused: controllerFocused
+        if !controller.library.hasLoaded {
+            ProgressView(controller.settings.localized("Loading"))
+                .controlSize(.large)
+                .frame(maxWidth: .infinity, minHeight: 240)
+                .centredInLeadingPaneOnFold()
+        } else {
+            let hasBIOS = BIOSLibraryState.shared.hasBootableBIOS
+            VStack(spacing: 16) {
+                Text(controller.settings.localized("Get Started"))
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                step(
+                    1, "Import BIOS",
+                    text: hasBIOS ? "Your BIOS is ready." : "Import a PS2 BIOS dump to enable booting.",
+                    done: hasBIOS,
+                    focused: controllerFocused && !controller.startCardFocusesGames,
+                    action: controller.openBIOSImporter
                 )
+                step(
+                    2, "Import Games",
+                    text: "Import PS2 disc images to add them here.",
+                    done: false,
+                    focused: controllerFocused && controller.startCardFocusesGames,
+                    action: controller.openGameImporter
+                )
+                Label(controller.settings.localized("External Games are in Settings > Storage"), systemImage: "externaldrive")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("\(controller.settings.localized("Supported Formats")): ISO, CHD, BIN, CSO, ZSO, GZ, ELF")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
-            .buttonStyle(.plain)
-            .focusEffectDisabled()
-            .accessibilityAddTraits(controllerFocused ? .isSelected : [])
-            .modifier(
-                GameLibraryControllerFocusModifier(
-                    isFocused: controllerFocused,
-                    cornerRadius: 12,
-                    isEnabled: controllerInput != nil,
-                    performanceOptimized: true,
-                    focusedScale: 1
-                )
-            )
-            .controllerNavigationOrbTarget(
-                id: "library.import-library.games",
-                isActive: controllerFocused,
-                palette: .blue,
-                inset: 2,
-                orbScale: 0.9,
-                priority: 10
-            )
-            Label(controller.settings.localized("External Games are in Settings > Storage"), systemImage: "externaldrive")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text("\(controller.settings.localized("Supported Formats")): ISO, CHD, BIN, CSO, ZSO, GZ, ELF")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
+            .frame(maxWidth: 420)
+            .padding()
+            .frame(maxWidth: .infinity, minHeight: 240)
+            .centredInLeadingPaneOnFold()
+            .task { BIOSLibraryState.shared.refreshIfNeeded() }
         }
-        .padding()
-        .frame(maxWidth: .infinity, minHeight: 240)
-        .centredInLeadingPaneOnFold()
+    }
+
+    private func step(
+        _ number: Int, _ title: String, text: String, done: Bool, focused: Bool, action: @escaping () -> Void
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Image(systemName: done ? "checkmark.circle.fill" : "\(number).circle")
+                .font(.title2)
+                .foregroundStyle(done ? .green : .secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(controller.settings.localized(text))
+                    .foregroundStyle(.secondary)
+                if !done {
+                    Button(action: action) {
+                        MenuImportActionLabel(title: controller.settings.localized(title), explicitlyFocused: focused)
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .accessibilityAddTraits(focused ? .isSelected : [])
+                    .modifier(
+                        GameLibraryControllerFocusModifier(
+                            isFocused: focused,
+                            cornerRadius: 12,
+                            isEnabled: controllerInput != nil,
+                            performanceOptimized: true,
+                            focusedScale: 1
+                        )
+                    )
+                    .controllerNavigationOrbTarget(
+                        id: "library.start.\(number)",
+                        isActive: focused,
+                        palette: .blue,
+                        inset: 2,
+                        orbScale: 0.9,
+                        priority: 10
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -553,6 +634,16 @@ private struct GameLibraryScrollPhaseModifier: ViewModifier {
 }
 
 extension View {
+    /// The PS2 Mode button has no glass of its own, which turns the system's top edge into a hard-edged strip.
+    @ViewBuilder
+    func softTopEdge() -> some View {
+        if #available(iOS 26.0, *) {
+            scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            self
+        }
+    }
+
     func trackGameLibraryScrollPhase(
         _ activity: GameLibraryActivityState
     ) -> some View {
@@ -560,7 +651,7 @@ extension View {
     }
 }
 
-private struct GameLibraryListTopEdgeEffectModifier: ViewModifier {
+struct GameLibraryTopEdgeEffectHiddenModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {

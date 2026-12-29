@@ -3,6 +3,7 @@ package com.armsx2.ui
 import androidx.compose.runtime.mutableStateOf
 import com.armsx2.EmuState
 import com.armsx2.runtime.MainActivityRuntime
+import com.armsx2.ui.settings.UPSCALE_OPTIONS
 import com.armsx2.config.AutoTuneStore
 import com.armsx2.config.ConfigStore
 import com.armsx2.config.Settings
@@ -49,20 +50,7 @@ object InGameOverlay {
      *  choice (Full / Min / Off) isn't reset to the per-stat selection every launch. */
     fun applyStoredOsdMode() {
         ensureOsdLoaded()
-        // Custom = "the user's saved per-stat flags". At boot settingsState is NOT yet populated
-        // with THIS game's resolved settings, so reading it here applied stale/empty flags — which
-        // hid an enabled stat until a reset repopulated it (#385). Resolve the current game's
-        // settings ourselves. (A fresh install has every stat defaulting off, so this also cleanly
-        // shows nothing by default rather than whatever stale state was left in settingsState.)
-        if (osdMode.value == OsdMode.Custom) {
-            applyOsdFlags(
-                com.armsx2.config.ConfigStore.resolveForGame(
-                    MainActivityRuntime.currentGame.value?.settingsKey,
-                ),
-            )
-        } else {
-            applyOsdMode(osdMode.value)
-        }
+        applyOsdMode(osdMode.value)
     }
 
     /**
@@ -102,15 +90,20 @@ object InGameOverlay {
         MainActivityRuntime.changeFrameLimit(ConfigStore.resolveForGame(serial).frameLimit.frameLimitEnable)
     }
 
-    fun saveSettings(changed: Settings) {
-        val previous = settingsState.value
+    /** Saves a change made on a settings screen, to the settings that screen shows. */
+    fun saveSettings(changed: Settings) =
+        save(settingsScope.value, currentSerial.value, settingsState.value, changed)
+
+    private fun save(scope: SettingsScope, serial: String?, previous: Settings, changed: Settings) {
         // Setting an auto-tuned value by hand in a game's settings turns auto-tune off for that game; global settings leave it alone.
-        val updated = if (settingsScope.value == SettingsScope.Game) AutoTuneStore.withAutoTuneOffForManualChange(previous, changed) else changed
+        val updated = if (scope == SettingsScope.Game) AutoTuneStore.withAutoTuneOffForManualChange(previous, changed) else changed
         // `previous` matters: it's how ConfigStore tells a field the user just changed in
         // Game scope from one they never touched, so setting a per-game value that happens
         // to equal global still pins it instead of vanishing.
-        if (!ConfigStore.save(settingsScope.value, currentSerial.value, updated, previous)) return
-        settingsState.value = updated
+        if (!ConfigStore.save(scope, serial, updated, previous)) return
+        // A settings screen can be showing other settings than the ones changed here.
+        val shown = scope == settingsScope.value && serial == currentSerial.value
+        if (shown) settingsState.value = updated
 
         if (MainActivityRuntime.nativeReady.value) {
             runCatching {
@@ -125,13 +118,13 @@ object InGameOverlay {
                     MainActivityRuntime.upscale.value = updated.output.upscaleFloat.coerceIn(0.25f, 8.0f)
                 }
                 if (MainActivityRuntime.eState.value != EmuState.STOPPED) {
-                    val serial = currentSerial.value
                     if (!serial.isNullOrBlank()) {
                         // A global edit can make an old game key redundant. Regenerate and reload
                         // the sparse file in either scope, using stored choices, not display defaults.
                         val stored = ConfigStore.resolveForGame(serial)
-                        val pacingOnly = editingGame && updated.changesOnlyDynamicPacing(previous)
-                        stored.applyToRunningGame(serial, pacingOnly, base = if (editingGame) stored else updated)
+                        val forGame = scope == SettingsScope.Game
+                        val pacingOnly = forGame && updated.changesOnlyDynamicPacing(previous)
+                        stored.applyToRunningGame(serial, pacingOnly, base = if (forGame) stored else updated)
                         if (pacingOnly) return@runCatching
                     } else {
                         updated.applyTo()
@@ -158,39 +151,117 @@ object InGameOverlay {
         // game to reach it through; a no-op when the game never wrote an INI.
         if (MainActivityRuntime.eState.value == EmuState.STOPPED) {
             runCatching {
-                currentSerial.value?.takeIf { it.isNotBlank() }?.let { serial ->
-                    ConfigStore.resolveForGame(serial)
-                        .writeGameSettingsIni(ConfigStore.loadGlobal(), serial)
+                serial?.takeIf { it.isNotBlank() }?.let {
+                    ConfigStore.resolveForGame(it).writeGameSettingsIni(ConfigStore.loadGlobal(), it)
                 }
             }
         }
 
         // A save can change more than the edited field (database fixes turned off, hardware fixes set by hand,
         // a value put back at the database's own), so show what is stored rather than what was just edited.
-        if (settingsScope.value == SettingsScope.Game) {
-            currentSerial.value?.takeIf { it.isNotBlank() }?.let { serial ->
-                if (com.armsx2.config.GameDbOverrides.entriesFor(serial).isNotEmpty()) {
-                    settingsState.value = ConfigStore.resolveForDisplay(serial)
+        if (shown && scope == SettingsScope.Game && !serial.isNullOrBlank() &&
+            com.armsx2.config.GameDbOverrides.entriesFor(serial).isNotEmpty()
+        ) {
+            settingsState.value = ConfigStore.resolveForDisplay(serial)
+        }
+    }
+
+    /** Shows what is stored for [serial] (null: the global settings) again, if the screens show those settings. */
+    internal fun showStored(serial: String?) {
+        if (serial == currentSerial.value && scopeOf(serial) == settingsScope.value)
+            settingsState.value = ConfigStore.resolveForDisplay(serial)
+    }
+
+    /** Puts a change made in the store itself into effect: on the screens that show [serial]'s settings (null: the
+     *  global ones), in the game's file and in the core of a running game. [saveSettings] would not do, since it
+     *  stores a value just given back to the global settings as the game's own again. */
+    internal fun applyStored(serial: String?, pacingOnly: Boolean = false) {
+        showStored(serial)
+        val running = MainActivityRuntime.nativeReady.value && MainActivityRuntime.eState.value != EmuState.STOPPED
+        val stored = ConfigStore.resolveForGame(serial)
+        runCatching {
+            when {
+                serial != null && running && serial == runningGameKey() -> stored.applyToRunningGame(serial, pacingOnly)
+                // Rewrites the game's file if it has one. Otherwise the next boot writes it.
+                serial != null -> stored.writeGameSettingsIni(ConfigStore.loadGlobal(), serial)
+                running -> {
+                    // The running game's file holds what differs from the global settings, so it changes with them.
+                    val game = runningGameKey()
+                    if (game != null) ConfigStore.resolveForGame(game).applyToRunningGame(game, base = stored)
+                    else stored.applyTo()
                 }
             }
         }
     }
 
+    /** The key the running game's settings are stored under, or null when only the global ones apply:
+     *  with no game, and in the BIOS. */
+    internal fun runningGameKey(): String? =
+        MainActivityRuntime.currentGame.value?.settingsKey
+            ?: runCatching { gameKey(NativeApp.getPauseGameSerial(), NativeApp.isArcadeSession()) }.getOrNull()
+
+    /** The key of a game started without a library entry (Boot Disc), from [coreName], the core's name for
+     *  what runs: "SLUS-21621 (A422BB13)", or a program's file name in place of the serial, which can have brackets of
+     *  its own. A start from the library looks its settings up by what is before the CRC.
+     *  A CRC of 0 is an [arcade] game's, or the BIOS's, whose serial is the date it was built. */
+    internal fun gameKey(coreName: String, arcade: Boolean): String? =
+        if (coreName.endsWith(" (00000000)") && !arcade) null
+        else coreName.substringBeforeLast(" (").trim().takeIf(String::isNotBlank)
+
+    private fun scopeOf(serial: String?) = if (serial == null) SettingsScope.Global else SettingsScope.Game
+
+    /** The running game's settings, for what shows them outside a settings screen. [settingsState]
+     *  holds them unless a settings screen has loaded others. */
+    fun runningSettings(): Settings {
+        val serial = runningGameKey()
+        return if (serial == currentSerial.value) settingsState.value else ConfigStore.resolveForDisplay(serial)
+    }
+
+    /** Changes the running game's settings from outside a settings screen (a hotkey, the second screen).
+     *  [change] gets them as they are stored: [settingsState] can hold the global settings or another
+     *  game's, whichever a settings screen loaded last. */
+    fun changeRunningGame(change: (Settings) -> Settings) {
+        val serial = runningGameKey()
+        val stored = ConfigStore.resolveForDisplay(serial)
+        save(scopeOf(serial), serial, stored, change(stored))
+    }
+
+    /** What the resolution hotkeys step through: the choices below 1x of the resolution list, then 1x to 8x. */
+    private val resolutionSteps = UPSCALE_OPTIONS.map { it.value }.filter { it < 1f } + (1..8).map(Int::toFloat)
+
+    /** Steps the running game's resolution up or down, and returns the multiplier in force. Down ends at 1x, but for a
+     *  game that is below it already. */
+    fun stepResolution(dir: Int): Float {
+        val current = MainActivityRuntime.upscale.value
+        val next = when {
+            dir > 0 -> resolutionSteps.firstOrNull { it > current }
+            current == 1f -> null
+            else -> resolutionSteps.lastOrNull { it < current }
+        } ?: current
+        // At an end of the scale there can be nothing to change, and a save makes the core load every setting.
+        if (next != current || next != ConfigStore.resolveForGame(runningGameKey()).output.upscaleFloat) {
+            // The save only sends the resolution when the stored one changes, and the core can run at another.
+            // Sent first: the settings load after it turns the fixes for upscaling on above 1x and off at 1x.
+            MainActivityRuntime.upscale.value = next
+            runCatching { NativeApp.renderUpscalemultiplier(next) }
+            changeRunningGame { it.copy(output = it.output.copy(upscaleFloat = next)) }
+        }
+        return next
+    }
+
     /** Points the menu's settings at the game that runs: when it opens, and when Swap Disc's game
      *  starts, since the menu can still be up over it. */
     internal fun loadRunningGame() {
-        // getPauseGameSerial() formats as "SLUS-21621 (A422BB13)", but GameInfo.settingsKey — what
-        // every other reader and writer keys on — is the BARE serial. Used raw, this stored
-        // settings under "SLUS-21621 (A422BB13)" while boot looked up "SLUS-21621", so per-game
-        // settings silently never applied on any launch without a GameInfo (Boot Disc, Swap Disc,
-        // BIOS). A BIOS boot is worse still: CRC 0 yields " (00000000)", which is not blank, so it
-        // forced Game scope onto a phantom key. Strip to the serial and drop what's left if empty.
-        val serial = MainActivityRuntime.currentGame.value?.settingsKey
-            ?: runCatching { NativeApp.getPauseGameSerial() }.getOrNull()
-                ?.substringBefore(" (")?.trim()?.takeIf(String::isNotBlank)
+        val serial = runningGameKey()
         currentSerial.value = serial
-        settingsScope.value = if (serial == null) SettingsScope.Global else SettingsScope.Game
+        settingsScope.value = scopeOf(serial)
         settingsState.value = ConfigStore.resolveForDisplay(serial)
+    }
+
+    /** [loadRunningGame] when a game has started, or has just been identified. A menu or settings screen
+     *  over it keeps the settings it edits: a restart leaves the screen it was asked for on up. */
+    internal fun loadStartedGame() {
+        if (!WindowImpl.overlayVisible.value && WindowImpl.inGameScreen.value == null) loadRunningGame()
     }
 
     fun open() {
@@ -235,7 +306,7 @@ object InGameOverlay {
                 NativeApp.osdApplyFlags(true, false, false, true, false, false, false, false, false, false, false, false)
                 NativeApp.osdShowGpuStats(false)
             }
-            OsdMode.Custom -> applyOsdFlags(settingsState.value)
+            OsdMode.Custom -> applyOsdFlags(customOsd())
             OsdMode.Off -> {
                 NativeApp.osdApplyFlags(false, false, false, false, false, false, false, false, false, false, false, false)
                 NativeApp.osdShowGpuStats(false)
@@ -243,11 +314,12 @@ object InGameOverlay {
         }
     }
 
-    /** Push a Settings object's saved per-stat OSD selection to native — the Custom mode. Split
-     *  out so applyStoredOsdMode can feed it the boot-resolved settings (settingsState isn't ready
-     *  yet at boot), while the live path feeds it settingsState. */
+    /** The settings whose per-stat selection the Custom mode shows: the running game's as stored.
+     *  [settingsState] can hold another scope's (#385). */
+    internal fun customOsd(): Settings = ConfigStore.resolveForGame(runningGameKey())
+
+    /** Push a Settings object's saved per-stat OSD selection to native: the Custom mode. */
     private fun applyOsdFlags(s: com.armsx2.config.Settings) {
-        osdMode.value = OsdMode.Custom
         NativeApp.osdApplyFlags(
             s.osd.osdShowFps, s.osd.osdShowVps, s.osd.osdShowSpeed, s.osd.osdShowCpu, s.osd.osdShowGpu,
             s.osd.osdShowResolution, s.osd.osdShowGsStats, s.osd.osdShowFrameTimes, s.osd.osdShowHardwareInfo,

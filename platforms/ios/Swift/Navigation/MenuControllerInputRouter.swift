@@ -54,6 +54,9 @@ enum MenuControllerNavigationCaptureOwner {
     static let themePresetShortcut = "menu.theme-preset-shortcut"
     static let perGameLivePreview = "per-game.live-preview"
     static let orbitKeysKeyboard = "orbit-keys.keyboard"
+#if ARMSX2_PS2_MODE
+    static let ps2Mode = "ps2-mode"
+#endif
 }
 
 struct MenuControllerLibraryEntryRequest: Equatable, Sendable {
@@ -115,6 +118,10 @@ final class MenuControllerInputRouter {
     var saveStateUndoPending = false
     @ObservationIgnored var undoChordHeld = false
     var saveStateUndoRequest: UInt64 = 0
+    /// A mapping row waits for a button: presses are still followed, so one held past the end does nothing either.
+    @ObservationIgnored var isMappingButton = false {
+        didSet { cancelRepeat() }
+    }
     struct NavigationSessionTarget {
         let scopeKey: String
         let priority: Int
@@ -218,6 +225,7 @@ final class MenuControllerInputRouter {
     @ObservationIgnored var pressedButtons: [ObjectIdentifier: Set<Button>] = [:]
     /// Any button on any controller is down.
     var anyButtonPressed: Bool { pressedButtons.values.contains { !$0.isEmpty } }
+    @ObservationIgnored var macroPressOrders: [ObjectIdentifier: ControllerMacroPressOrder] = [:]
     @ObservationIgnored var emulationMacroLatches: [
         ObjectIdentifier: Set<ControllerMacroAction>
     ] = [:]
@@ -249,6 +257,7 @@ final class MenuControllerInputRouter {
     ] = [:]
     @ObservationIgnored var touchThemePresetShortcutSuppressedUntil = 0.0
     @ObservationIgnored var rightStickVector = MenuControllerScrollVector.zero
+    @ObservationIgnored var rightStickTiltedWhileMapping = false
     @ObservationIgnored var lastRightStickScrollDirection: MenuControllerCommand?
     @ObservationIgnored private(set) var isRepeatingDirectionCommand = false
     /// Multiplier of the repeat in flight; sessions keep focus scrolls shorter than its cadence.
@@ -583,7 +592,7 @@ final class MenuControllerInputRouter {
         isRepeat: Bool = false,
         repeatAcceleration: Double = 1
     ) {
-        guard isMenuActive else { return }
+        guard isMenuActive, !isMappingButton else { return }
         guard prepareControllerNavigationForInput() else { return }
         if command.isSpatialDirection, !isRepeat {
             let now = ProcessInfo.processInfo.systemUptime

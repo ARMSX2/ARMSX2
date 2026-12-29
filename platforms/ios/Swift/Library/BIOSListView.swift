@@ -56,7 +56,7 @@ private struct BIOSLoadingView: View {
     var body: some View {
         ProgressView()
             .controlSize(.large)
-            .accessibilityLabel("Loading BIOS")
+            .accessibilityLabel(SettingsStore.shared.localized("Loading BIOS"))
     }
 }
 
@@ -213,6 +213,25 @@ struct BIOSListView: View {
                                 backgroundActive: backgroundActive
                             ) { selectBIOS(bios) }
                             .id(bios.filePath)
+                            .contextMenu {
+                                if canDelete {
+                                    Button(settings.localized("Delete"), systemImage: "trash", role: .destructive) { confirmDelete(bios) }
+                                }
+                            } preview: {
+                                // The lifted copy of a glass row is empty.
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(bios.fileName).foregroundStyle(OverlayTheme.textPrimary)
+                                    Text(bios.descriptionText).font(.caption).foregroundStyle(OverlayTheme.textSecondary)
+                                }
+                                .padding()
+                                .background(OverlayTheme.card)
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                if canDelete {
+                                    Button(settings.localized("Delete"), systemImage: "trash") { confirmDelete(bios) }
+                                        .tint(.red)
+                                }
+                            }
                             .gameCardTintMenuBackgroundListRow(backgroundActive)
                         }
                     }
@@ -384,20 +403,6 @@ struct BIOSListView: View {
             } message: {
                 Text(FileImportHandler.replacementConfirmationMessage(for: existingBIOSImportFileNames))
             }
-            .alert(
-                settings.localized("Restart game?"),
-                isPresented: Binding(
-                    get: { false },
-                    set: { if !$0 { showRestartAlert = false } }
-                )
-            ) {
-                Button(settings.localized("Cancel"), role: .cancel) {}
-                Button(settings.localized("Restart"), role: .destructive) {
-                    session.shutdownAndBootBIOS()
-                }
-            } message: {
-                Text(String(format: settings.localized("VM is currently running.\nShut down and start %@?"), settings.localized("Boot BIOS")))
-            }
         }
         .onAppear {
             if menuTabIsActive {
@@ -408,6 +413,11 @@ struct BIOSListView: View {
             if isActive {
                 scheduleBIOSRefresh(after: .milliseconds(0))
             }
+        }
+        .onChange(of: menuTabIsActive && library.wantsImport, initial: true) { _, wanted in
+            guard wanted else { return }
+            library.wantsImport = false
+            openBIOSImporter()
         }
         .onChange(of: activePrompt) { previous, prompt in
             promptSelectedIndex = 0
@@ -440,6 +450,11 @@ struct BIOSListView: View {
             orbStyle: .plain,
             focusNeonExclusionLabels: BIOSControllerTarget.toolbar,
             onBack: handleControllerBack,
+            onContextMenu: { id in
+                guard let bios = bioses.first(where: { $0.filePath == id }), canDelete else { return false }
+                confirmDelete(bios)
+                return true
+            },
             onPreviousTab: onPreviousControllerTab,
             onNextTab: onNextControllerTab,
             onBoundary: onControllerBoundary,
@@ -506,7 +521,7 @@ struct BIOSListView: View {
         case .replaceFiles:
             settings.localized("Replace existing files?")
         case .restart:
-            settings.localized("Restart game?")
+            settings.localized("Close Running Game?")
         }
     }
 
@@ -517,9 +532,7 @@ struct BIOSListView: View {
                 for: existingBIOSImportFileNames
             )
         case .restart:
-            "\(settings.localized("VM is currently running."))\n"
-                + "\(settings.localized("Shut down and start")) "
-                + "\(settings.localized("Boot BIOS"))?"
+            session.replaceRunningQuestion(startsWith: nil)
         }
     }
 
@@ -529,7 +542,7 @@ struct BIOSListView: View {
         switch prompt {
         case .replaceFiles:
             [
-                .init(id: "cancel", title: settings.localized("Cancel")),
+                .init(id: "cancel", title: settings.localized("Keep Existing")),
                 .init(
                     id: "replace",
                     title: settings.localized("Replace"),
@@ -541,7 +554,7 @@ struct BIOSListView: View {
                 .init(id: "cancel", title: settings.localized("Cancel")),
                 .init(
                     id: "restart",
-                    title: settings.localized("Restart"),
+                    title: settings.localized("Close and Start"),
                     isDestructive: true
                 ),
             ]
@@ -552,22 +565,14 @@ struct BIOSListView: View {
         _ index: Int,
         prompt: BIOSPromptKind
     ) {
-        guard index == 1 else {
-            dismissPrompt(prompt)
-            return
-        }
         switch prompt {
         case .replaceFiles:
-            importBIOSFiles(
-                pendingBIOSImportURLs,
-                allowReplacingExistingFiles: true
-            )
-            clearPendingBIOSImport()
-            showBIOSReplacementAlert = false
+            let urls = pendingBIOSImportURLs.filter { index == 1 || !existingBIOSImportFileNames.contains($0.lastPathComponent) }
+            if !urls.isEmpty { importBIOSFiles(urls, allowReplacingExistingFiles: index == 1) }
         case .restart:
-            showRestartAlert = false
-            session.shutdownAndBootBIOS()
+            if index == 1 { session.shutdownAndBootBIOS() }
         }
+        dismissPrompt(prompt)
     }
 
     private func dismissPrompt(_ prompt: BIOSPromptKind) {
@@ -623,9 +628,25 @@ struct BIOSListView: View {
         if bios.valid {
             library.select(bios)
         } else {
-            fileImporter.lastImportMessage = "\(bios.fileName) is visible in your BIOS folder, but it is not a bootable PS2 BIOS. Keep it if it is a companion ROM, and select a valid boot BIOS as default."
+            fileImporter.lastImportMessage = settings.localized(format: "Not a BIOS that can start games: %@. It may be another part of one.", bios.fileName)
             fileImporter.showImportAlert = true
         }
+    }
+
+    /// A running game keeps using the BIOS it started with, also after another one is picked here.
+    private var canDelete: Bool { session.runningGameName == nil }
+
+    private func confirmDelete(_ bios: BIOSLibraryEntry) {
+        ControllerPrompt.shared.ask(
+            String(format: settings.localized("Delete %@?"), bios.fileName),
+            message: settings.localized("This cannot be undone."),
+            actions: [
+                .cancel,
+                .init(title: settings.localized("Delete"), isDestructive: true) {
+                    do { try library.delete(bios) } catch { fileImporter.presentImportResult(error.localizedDescription) }
+                },
+            ]
+        )
     }
 
     private var emptyState: some View {
@@ -659,7 +680,7 @@ struct BIOSListView: View {
                 activationFeedback: .destination,
                 action: openBIOSImporter
             )
-            Text(settings.localized("If one picker refuses to select your .bin/.rom file, try the other."))
+            Text(settings.localized("Can't choose your .bin or .rom file? Tap + and use the Compatibility Picker."))
                 .font(.caption)
                 .foregroundStyle(secondaryTextColour.opacity(0.78))
                 .multilineTextAlignment(.center)
@@ -713,11 +734,17 @@ struct BIOSListView: View {
     }
 
     private func importBIOSFiles(_ urls: [URL], allowReplacingExistingFiles: Bool) {
-        fileImporter.handleURLs(
-            urls,
-            preferredDestination: .bios,
-            allowReplacingExistingFiles: allowReplacingExistingFiles
-        )
+        Task {
+            await fileImporter.handleURLs(
+                urls,
+                preferredDestination: .bios,
+                allowReplacingExistingFiles: allowReplacingExistingFiles
+            )
+            finishBIOSImport(urls)
+        }
+    }
+
+    private func finishBIOSImport(_ urls: [URL]) {
         let importMessage = fileImporter.lastImportMessage
         loadBIOSes { refreshedEntries in
             if let guidance = nonBootableImportGuidance(for: urls) {
@@ -729,7 +756,7 @@ struct BIOSListView: View {
                       !urls.isEmpty {
                 let message = [
                     importMessage,
-                    "No bootable PS2 BIOS was found. Import a valid PS2 BIOS dump before starting games."
+                    settings.localized("You don't have a BIOS that works yet. Import one before you start a game.")
                 ]
                 .compactMap { $0 }
                 .joined(separator: "\n")
@@ -772,19 +799,9 @@ struct BIOSListView: View {
 
         guard !nonBootableFileNames.isEmpty else { return nil }
 
-        let fileMessage: String
-        let setupMessage: String
-        if nonBootableFileNames.count == 1 {
-            fileMessage = "\(nonBootableFileNames[0]) is in your BIOS folder, but it is not a bootable PS2 BIOS. It may be a companion ROM or unsupported BIOS-related file."
-            setupMessage = "A bootable BIOS is already installed, but this selected file cannot be used to boot games."
-        } else {
-            fileMessage = "These selected files are in your BIOS folder, but they are not bootable PS2 BIOS files: \(nonBootableFileNames.joined(separator: ", ")). They may be companion ROMs or unsupported BIOS-related files."
-            setupMessage = "A bootable BIOS is already installed, but these files cannot be used to boot games."
-        }
-
-        if bioses.contains(where: { $0.valid }) {
-            return "\(fileMessage)\n\(setupMessage)"
-        }
-        return "\(fileMessage)\nNo bootable PS2 BIOS was found. Import a valid PS2 BIOS dump before starting games."
+        return settings.localized(format: "Not a BIOS that can start games: %@. It may be another part of one.",
+                                  nonBootableFileNames.joined(separator: ", ")) + "\n"
+            + settings.localized(bioses.contains { $0.valid } ? "You already have a BIOS that works."
+                : "You don't have a BIOS that works yet. Import one before you start a game.")
     }
 }

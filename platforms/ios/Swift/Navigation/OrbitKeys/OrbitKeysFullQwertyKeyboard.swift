@@ -300,7 +300,7 @@ struct OrbitKeysFullQwerty: View {
             .animation(.easeInOut(duration: 0.25), value: model.orbsInForeground)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Full QWERTY keyboard")
+        .accessibilityLabel(SettingsStore.shared.localized("Keyboard"))
     }
 
     private func handleKeyboardSwipe(_ translation: CGSize) {
@@ -648,7 +648,7 @@ private struct OrbitKeysFullQwertyKeyButton: View {
             activationTask = nil
         }
         .accessibilityLabel(accessibilityLabel)
-        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+        .accessibilityValue(isSelected ? SettingsStore.shared.localized("Selected") : "")
     }
 
     private var keySurface: some View {

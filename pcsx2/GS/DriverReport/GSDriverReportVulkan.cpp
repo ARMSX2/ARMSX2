@@ -90,6 +90,7 @@ namespace GSDriverReport
 			VK_EXT_FRAGMENT_SHADER_INTERLOCK_EXTENSION_NAME,
 			VK_KHR_VULKAN_MEMORY_MODEL_EXTENSION_NAME,
 			VK_EXT_ROBUSTNESS_2_EXTENSION_NAME,
+			VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME,
 		};
 		return list;
 	}
@@ -806,6 +807,9 @@ namespace GSDriverReport
 				// ppush is only chained, and so only filled, where the device has the extension.
 				if (props2_ok && has(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME))
 					ctx.max_push_descriptors = ppush.maxPushDescriptors;
+				// f12 is only chained, and so only filled, on a Vulkan 1.2 device. The parts a rule reads this for are.
+				ctx.host_query_reset = features2_ok && api12 && has(VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME) &&
+				                       f12.hostQueryReset == VK_TRUE;
 				if (has_driver_props)
 				{
 					ctx.driver_id = driver_id;

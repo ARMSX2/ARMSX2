@@ -414,7 +414,8 @@ internal fun DownloadStatus(modifier: Modifier = Modifier, dark: Boolean = true)
                 )
                 Spacer(Modifier.height(4.dp))
             }
-            Text(text, color = ink.copy(alpha = 0.8f), fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // How a download ended can name the folder the earlier textures were moved to.
+            Text(text, color = ink.copy(alpha = 0.8f), fontSize = 11.sp, maxLines = if (busy) 2 else 6, overflow = TextOverflow.Ellipsis)
         }
         if (busy && !TexturePackDownloads.commitStarted.value) {
             Spacer(Modifier.width(8.dp))

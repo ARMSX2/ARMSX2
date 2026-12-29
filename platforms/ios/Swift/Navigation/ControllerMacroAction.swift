@@ -5,7 +5,6 @@
 
 enum ControllerMacroButton: String, CaseIterable, Identifiable, Sendable {
     case select
-    case pause
     case start
     case l3
     case r3
@@ -27,7 +26,6 @@ enum ControllerMacroButton: String, CaseIterable, Identifiable, Sendable {
     var title: String {
         switch self {
         case .select: "Select"
-        case .pause: "Pause"
         case .start: "Start"
         case .l3: "L3"
         case .r3: "R3"
@@ -46,8 +44,7 @@ enum ControllerMacroButton: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Bit shared with the SDL gameplay-input gate. Pause and Start are the
-    /// same physical `buttonMenu` control on Apple's extended profile.
+    /// Bit shared with the SDL gameplay-input gate.
     var gameplayInputMask: UInt32 {
         switch self {
         case .dpadUp: 1 << 0
@@ -62,7 +59,7 @@ enum ControllerMacroButton: String, CaseIterable, Identifiable, Sendable {
         case .r1: 1 << 9
         case .l2: 1 << 10
         case .r2: 1 << 11
-        case .pause, .start: 1 << 12
+        case .start: 1 << 12
         case .select: 1 << 13
         case .l3: 1 << 14
         case .r3: 1 << 15
@@ -73,8 +70,6 @@ enum ControllerMacroButton: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .select:
             gamepad.buttonOptions?.isPressed == true
-        case .pause:
-            gamepad.buttonMenu.isPressed
         case .start:
             gamepad.buttonMenu.isPressed
         case .l3:
@@ -119,7 +114,8 @@ struct ControllerMacroBinding: RawRepresentable, Hashable, Sendable {
     }
 
     init?(rawValue: String) {
-        let components = rawValue.split(separator: "+", omittingEmptySubsequences: true)
+        // Older versions saved the Start button as "pause" too.
+        let components = rawValue.replacingOccurrences(of: "pause", with: "start").split(separator: "+")
         guard components.count == 2,
               let first = ControllerMacroButton(rawValue: String(components[0])),
               let second = ControllerMacroButton(rawValue: String(components[1])),
@@ -146,6 +142,25 @@ struct ControllerMacroBinding: RawRepresentable, Hashable, Sendable {
     }
 }
 
+/// When each button of one controller went down, so a shortcut knows which one was held first.
+struct ControllerMacroPressOrder {
+    private var presses: [ControllerMacroButton: Int] = [:]
+    private var reading = 0
+
+    mutating func update(from gamepad: GCExtendedGamepad) {
+        reading += 1
+        for button in ControllerMacroButton.allCases {
+            presses[button] = button.isPressed(on: gamepad) ? presses[button] ?? reading : nil
+        }
+    }
+
+    /// Start pressed while the other button is already in use, like L2 for aiming, belongs to the game.
+    func completes(_ binding: ControllerMacroBinding) -> Bool {
+        guard let first = presses[binding.first], let second = presses[binding.second] else { return false }
+        return first <= second || binding.first != .start
+    }
+}
+
 enum ControllerMacroAction: String, CaseIterable, Identifiable, Sendable {
     case quickMenu
     case saveGameState
@@ -161,8 +176,8 @@ enum ControllerMacroAction: String, CaseIterable, Identifiable, Sendable {
     var title: String {
         switch self {
         case .quickMenu: "Quick Menu"
-        case .saveGameState: "Save Game State"
-        case .loadGameState: "Load Game State"
+        case .saveGameState: "Quick Save"
+        case .loadGameState: "Quick Load"
         case .increaseSpeed: "Increase Emulation Speed"
         case .decreaseSpeed: "Decrease Emulation Speed"
         case .enableFastForward: "Enable Fast Forward (1000%)"
@@ -195,7 +210,7 @@ enum ControllerMacroAction: String, CaseIterable, Identifiable, Sendable {
     var defaultBinding: ControllerMacroBinding {
         switch self {
         case .quickMenu:
-            ControllerMacroBinding(first: .select, second: .pause)
+            ControllerMacroBinding(first: .select, second: .start)
         case .saveGameState:
             ControllerMacroBinding(first: .start, second: .r2)
         case .loadGameState:

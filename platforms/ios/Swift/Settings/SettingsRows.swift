@@ -33,19 +33,26 @@ struct SettingsToggle: View {
     var body: some View {
         let changed = defaultValue.map { $0 != isOn } ?? false
         HStack(spacing: 10) {
-            SettingsRowText(title: title, line: line, changed: changed)
-                .accessibilityHidden(true)
-            Spacer(minLength: 0)
+            SettingsRowStack {
+                HStack(spacing: 0) {
+                    SettingsRowText(title: title, line: line, changed: changed)
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 0)
+                }
+                if let value { SettingsRowValue(value) }
+                Toggle(SettingsStore.shared.localized(title), isOn: $isOn)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .accessibilityHint(SettingsRowText.hint(line: line, changed: changed))
+            }
             SettingsInfoButton(title: title, text: info)
-            if let value { SettingsRowValue(value) }
-            Toggle(SettingsStore.shared.localized(title), isOn: $isOn)
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .accessibilityHint(SettingsRowText.hint(line: line, changed: changed))
         }
         .controllerAccessibilityToggleTarget(
             id: id, label: SettingsStore.shared.localized(title), isOn: $isOn
         )
+#if ARMSX2_PS2_MODE
+        .ps2Details(line, info, value: value)
+#endif
         .settingsRowBackground(rowID: id)
     }
 }
@@ -58,6 +65,7 @@ struct SettingsPicker<Value: Hashable>: View {
     private let line: String?
     private let info: String?
     private let defaultValue: Value?
+    private let icon: String?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(
@@ -65,6 +73,7 @@ struct SettingsPicker<Value: Hashable>: View {
         id: String,
         selection: Binding<Value>,
         options: [(id: Value, title: String)],
+        icon: String? = nil,
         line: String? = nil,
         info: String? = nil,
         default defaultValue: Value? = nil
@@ -76,31 +85,45 @@ struct SettingsPicker<Value: Hashable>: View {
         self.line = line
         self.info = info ?? SettingsHelp.info(title)
         self.defaultValue = defaultValue
+        self.icon = icon
     }
 
     var body: some View {
         let settings = SettingsStore.shared
         let changed = defaultValue.map { $0 != selection } ?? false
         let localizedOptions = options.map { (id: $0.id, title: settings.localized($0.title)) }
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(spacing: 10))
-        layout {
-            HStack(spacing: 10) {
-                SettingsRowText(title: title, line: line, changed: changed)
-                    .accessibilityHidden(true)
-                Spacer(minLength: 0)
-                SettingsInfoButton(title: title, text: info)
-            }
-            Picker(settings.localized(title), selection: $selection) {
-                ForEach(localizedOptions, id: \.id) { option in
-                    Text(option.title).tag(option.id)
+        HStack(spacing: 10) {
+            if let icon { SettingsRowIcon(name: icon) }
+            SettingsRowStack {
+                HStack(spacing: 0) {
+                    SettingsRowText(title: title, line: line, changed: changed)
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 0)
                 }
+                Menu {
+                    Picker(settings.localized(title), selection: $selection) {
+                        ForEach(localizedOptions, id: \.id) { option in
+                            Text(option.title).tag(option.id)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(chosenTitle)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                            .minimumScaleFactor(0.75)
+                            .multilineTextAlignment(.leading)
+                        Image(systemName: "chevron.up.chevron.down").font(.footnote)
+                    }
+                    .contentShape(Rectangle().inset(by: SettingsRowText.tapMargin))
+                }
+                .settingsMenuTint()
+                .accessibilityLabel(settings.localized(title))
+                .accessibilityValue(chosenTitle)
+                .accessibilityHint(SettingsRowText.hint(line: line, changed: changed))
             }
-            .pickerStyle(.menu)
-            .settingsMenuTint()
-            .labelsHidden()
-            .accessibilityHint(SettingsRowText.hint(line: line, changed: changed))
+            SettingsInfoButton(title: title, text: info)
         }
         .controllerAccessibilityOptionsPickerTarget(
             id: id,
@@ -108,7 +131,39 @@ struct SettingsPicker<Value: Hashable>: View {
             selection: $selection,
             options: localizedOptions
         )
+#if ARMSX2_PS2_MODE
+        .ps2Details(line, info)
+#endif
         .settingsRowBackground(rowID: id)
+    }
+
+    private var chosenTitle: String {
+        options.first { $0.id == selection }.map { SettingsStore.shared.localizedChoice($0.title) } ?? ""
+    }
+}
+
+extension SettingsStore {
+    /// Only the menu says which choice is the default; the row has no room for it.
+    func localizedChoice(_ title: String) -> String {
+        let text = localized(title)
+        guard title.hasSuffix("Default)") else { return text }
+        return text.replacing(/\s*[(（][^(（]*[)）]$/, with: "")
+    }
+}
+
+/// Left out of very large text, which needs the room.
+struct SettingsRowIcon: View {
+    let name: String
+    @Environment(\.uiAccentColour) private var accentColour
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        if !dynamicTypeSize.isAccessibilitySize {
+            Image(systemName: name)
+                .foregroundStyle(accentColour)
+                .frame(width: 28)
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -122,7 +177,6 @@ struct SettingsLink: View {
     private let row: String?
     private let icon: String?
     @Environment(\.openSettingsPane) private var openSettingsPane
-    @Environment(\.uiAccentColour) private var accentColour
 
     init(
         _ pane: SettingsPane,
@@ -145,15 +199,14 @@ struct SettingsLink: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 10) {
-                if let icon {
-                    Image(systemName: icon)
-                        .foregroundStyle(accentColour)
-                        .frame(width: 28)
-                        .accessibilityHidden(true)
+                if let icon { SettingsRowIcon(name: icon) }
+                SettingsRowStack {
+                    HStack(spacing: 10) {
+                        SettingsRowText(title: title, line: line)
+                        Spacer(minLength: 0)
+                    }
+                    if let value { SettingsRowValue(value) }
                 }
-                SettingsRowText(title: title, line: line)
-                Spacer(minLength: 0)
-                if let value { SettingsRowValue(value) }
                 Image(systemName: "chevron.forward")
                     .font(.footnote.weight(.semibold))
                     .opacity(0.6)
@@ -165,6 +218,12 @@ struct SettingsLink: View {
         .controllerAccessibilityActionTarget(
             id: id, label: SettingsStore.shared.localized(title), action: open
         )
+#if ARMSX2_PS2_MODE
+        .ps2Row(id, SettingsStore.shared.localized(title), value: value.map(SettingsStore.shared.localized)) {
+            PS2SettingsHost.kind(pane, at: row, $0)
+        }
+        .ps2Details(line)
+#endif
         .settingsRowBackground(rowID: id)
     }
 
@@ -179,7 +238,6 @@ struct SettingsButton: View {
     private let info: String?
     private let role: ButtonRole?
     private let action: () -> Void
-    @Environment(\.uiCriticalTextColour) private var criticalColour
     @Environment(\.uiAccentColour) private var accentColour
 
     init(
@@ -201,14 +259,21 @@ struct SettingsButton: View {
     }
 
     var body: some View {
-        let colour = role == .destructive ? criticalColour : accentColour
+        let isDestructive = role == .destructive
         HStack(spacing: 10) {
             Button(role: role, action: action) {
                 HStack(spacing: 10) {
                     if let icon {
-                        Image(systemName: icon).foregroundStyle(colour)
+                        Group {
+                            if isDestructive {
+                                Image(systemName: icon).criticalRowIcon()
+                            } else {
+                                Image(systemName: icon).foregroundStyle(accentColour)
+                            }
+                        }
+                        .frame(width: 26)
                     }
-                    SettingsRowText(title: title, line: line, titleColour: colour)
+                    SettingsRowText(title: title, line: line, isDestructive: isDestructive)
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle().inset(by: SettingsRowText.tapMargin))
@@ -219,6 +284,9 @@ struct SettingsButton: View {
         .controllerAccessibilityActionTarget(
             id: id, label: SettingsStore.shared.localized(title), action: action
         )
+#if ARMSX2_PS2_MODE
+        .ps2Details(line, info)
+#endif
         .settingsRowBackground(rowID: id)
     }
 }
@@ -229,20 +297,26 @@ struct SettingsLabel: View {
     private let line: String?
     private let info: String?
     private let changed: Bool
+    private let value: String?
 
-    init(_ title: String, line: String? = nil, info: String? = nil, changed: Bool = false) {
+    init(_ title: String, line: String? = nil, info: String? = nil, changed: Bool = false, value: String? = nil) {
         self.title = title
         self.line = line
         self.info = info ?? SettingsHelp.info(title)
         self.changed = changed
+        self.value = value
     }
 
     var body: some View {
         HStack(spacing: 10) {
             SettingsRowText(title: title, line: line, changed: changed)
             Spacer(minLength: 0)
+            if let value { Text(value).foregroundStyle(.secondary).monospacedDigit() }
             SettingsInfoButton(title: title, text: info)
         }
+#if ARMSX2_PS2_MODE
+        .ps2Line(SettingsStore.shared.localized(title), line.map(SettingsStore.shared.localized))
+#endif
     }
 }
 
@@ -253,8 +327,9 @@ private struct SettingsRowText: View {
     let title: String
     let line: String?
     var changed = false
-    var titleColour: Color?
+    var isDestructive = false
     @Environment(\.uiAccentColour) private var accentColour
+    @Environment(\.isEnabled) private var isEnabled
 
     static func hint(line: String?, changed: Bool) -> String {
         [changed ? "Changed" : nil, line]
@@ -265,10 +340,10 @@ private struct SettingsRowText: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                if let titleColour {
-                    Text(SettingsStore.shared.localized(title)).foregroundStyle(titleColour)
+                if isDestructive {
+                    Text(SettingsStore.shared.localized(title)).criticalRowText()
                 } else {
-                    Text(SettingsStore.shared.localized(title))
+                    Text(SettingsStore.shared.localized(title)).opacity(isEnabled ? 1 : 0.5)
                 }
                 if changed {
                     Circle()
@@ -281,6 +356,21 @@ private struct SettingsRowText: View {
             if let line { SettingsRowLine(line) }
         }
         .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Puts what stands beside a title under it when the text is very large, so words don't break.
+struct SettingsRowStack<Content: View>: View {
+    var spacing: CGFloat = 10
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: spacing))
+        layout(content)
     }
 }
 
@@ -379,11 +469,51 @@ extension View {
 
 private struct SettingsMenuTint: ViewModifier {
     @Environment(\.uiContentTextColour) private var colour
+    @Environment(\.isEnabled) private var isEnabled
 
-    func body(content: Content) -> some View { content.tint(colour) }
+    func body(content: Content) -> some View { content.tint(colour).opacity(isEnabled ? 1 : 0.5) }
 }
 
 extension View {
     /// Text colour for a menu's chosen value: the accent colour gets lost on clear glass.
     func settingsMenuTint() -> some View { modifier(SettingsMenuTint()) }
+}
+
+/// One of a list to choose from: a tap picks it, the one in use has a tick, and the menu holds the rest.
+struct SettingsChoiceRow: View {
+    let title: String
+    let id: String
+    let icon: String
+    var line: String?
+    let isChosen: Bool
+    let more: [ControllerPrompt.Action]
+    let pick: () -> Void
+
+    static func menuID(_ id: String) -> String { id + ".more" }
+
+    var body: some View {
+        let moreTitle = SettingsStore.shared.localized("More") + ", " + title
+        HStack(spacing: 10) {
+            SettingsButton(title, id: id, icon: isChosen ? "checkmark.circle.fill" : icon, line: line, action: pick)
+                .accessibilityAddTraits(isChosen ? .isSelected : [])
+#if ARMSX2_PS2_MODE
+                .ps2Selected(isChosen, line)
+#endif
+            Menu {
+                ForEach(more, id: \.title) { action in
+                    Button(action.title, role: action.isDestructive ? .destructive : nil, action: action.run)
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel(moreTitle)
+            .controllerAccessibilityActionTarget(id: Self.menuID(id), label: moreTitle) {
+                ControllerPrompt.shared.ask(title, message: "", actions: [.cancel] + more, stacked: true)
+            }
+#if ARMSX2_PS2_MODE
+            .ps2Menu(Self.menuID(id), moreTitle, more.map { PS2Option(title: $0.title, action: $0.run) })
+#endif
+        }
+    }
 }

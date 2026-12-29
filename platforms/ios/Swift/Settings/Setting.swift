@@ -4,8 +4,8 @@
 import Foundation
 
 /// One INI-backed setting. The @Observable macro owns the stored property, `didSet`
-/// hands the value to `commit`, and every `EmuCore/GS` key nudges the running VM
-/// after it is written unless it is boot only.
+/// hands the value to `commit`, and every `EmuCore/GS` and `SPU2/Output` key nudges the
+/// running VM after it is written unless it is boot only.
 ///
 /// `suppressible` catches nothing today. Keep it: it would catch a setting assigned
 /// from a helper `init()` calls, where the observers do fire, and it costs one `&&`.
@@ -14,7 +14,7 @@ struct Setting<Value> {
     let key: String
     let defaultValue: Value
     let suppressible: Bool
-    let appliesGraphics: Bool
+    let appliesLive: Bool
     let codec: SettingCodec<Value>
 
     init(section: String,
@@ -27,7 +27,7 @@ struct Setting<Value> {
         self.key = key
         self.defaultValue = defaultValue
         self.suppressible = suppressible
-        self.appliesGraphics = section == "EmuCore/GS" && !bootOnly
+        self.appliesLive = (section == "EmuCore/GS" || section == "SPU2/Output") && !bootOnly
         self.codec = codec
     }
 

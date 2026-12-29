@@ -25,6 +25,7 @@
 #include "Counters.h"
 #include "EECycleRate.h"
 #include "EECycleRateSampler.h"
+#include "FastForwardResolution.h"
 #include "Common.h"
 #include "GS.h"
 #include "GSPace.h"
@@ -450,6 +451,7 @@ static int CheckFastForwardGraphics()
 {
 	VMManager::Internal::SetStateForTests(VMState::Initializing);
 	auto& gs = EmuConfig.GS;
+	gs.FastForwardResolution = FastForwardResolutionMode::Native;
 	gs.VsyncEnable = gs.DisableMailboxPresentation = true;
 	gs.LsfgEnabled = gs.UserHacks_AlignSpriteX = true;
 	gs.UpscaleMultiplier = 3.0f;
@@ -489,6 +491,123 @@ static int CheckFastForwardGraphics()
 TEST(SettingsPrecedenceApply, FastForwardUsesTemporaryGraphicsOnlyForExplicitFastModes)
 {
 	EXPECT_EXIT(std::_Exit(CheckFastForwardGraphics()), ::testing::ExitedWithCode(0), "");
+}
+
+TEST(SettingsPrecedenceApply, FastForwardCanKeepResolutionWithoutRestoringDisplayPacing)
+{
+	EXPECT_EXIT({
+		VMManager::Internal::SetStateForTests(VMState::Running);
+		auto& gs = EmuConfig.GS;
+		gs.UpscaleMultiplier = 2.5f;
+		gs.LsfgEnabled = gs.VsyncEnable = true;
+		EmuConfig.EmulationSpeed.TurboScalar = 2.0f;
+		VMManager::Internal::SetLimiterForTests(LimiterModeType::Turbo, 2.0f, true);
+
+		MemorySettingsInterface file;
+		SettingsLoadWrapper load(file);
+		file.SetIntValue("EmuCore/GS", "FastForwardResolution", 1);
+		const auto before = gs;
+		gs.LoadSave(load);
+		const auto kept_scale = [] {
+			const auto options = VMManager::GetEffectiveGSOptions();
+			return options.UpscaleMultiplier == 2.5f && !options.LsfgEnabled &&
+				VMManager::GetEffectiveVSyncMode() == GSVSyncMode::Disabled;
+		};
+		if (gs == before || !kept_scale())
+			std::_Exit(1);
+		VMManager::SetLimiterMode(LimiterModeType::Unlimited);
+		if (!kept_scale())
+			std::_Exit(2);
+		file.SetIntValue("EmuCore/GS", "FastForwardResolution", 2);
+		gs.LoadSave(load);
+		if (VMManager::GetEffectiveGSOptions().UpscaleMultiplier != 1.0f)
+			std::_Exit(3);
+		file.SetIntValue("EmuCore/GS", "FastForwardResolution", 0);
+		gs.LoadSave(load);
+		if (!kept_scale() || gs.FastForwardResolution != FastForwardResolutionMode::Auto)
+			std::_Exit(5);
+		VMManager::SetLimiterMode(LimiterModeType::Nominal);
+		const auto options = VMManager::GetEffectiveGSOptions();
+		std::_Exit(options.UpscaleMultiplier == 2.5f && options.LsfgEnabled ? 0 : 4);
+	}, ::testing::ExitedWithCode(0), "");
+}
+
+TEST(FastForwardResolution, MissingOrUnknownSettingUsesAuto)
+{
+	MemorySettingsInterface file;
+	SettingsLoadWrapper load(file);
+	Pcsx2Config::GSOptions gs;
+	gs.LoadSave(load);
+	EXPECT_EQ(gs.FastForwardResolution, FastForwardResolutionMode::Auto);
+	file.SetIntValue("EmuCore/GS", "FastForwardResolution", 7);
+	gs.LoadSave(load);
+	EXPECT_EQ(gs.FastForwardResolution, FastForwardResolutionMode::Auto);
+}
+
+TEST(FastForwardResolution, IgnoresShortPressesStallsAndTheTurboCap)
+{
+	EXPECT_DOUBLE_EQ(FastForwardResolution::Goal(1.2, 0), 1.8);
+	for (double rate : {50.0, 59.94})
+	{
+		const double field = 1.0 / rate;
+		FastForwardResolution resolution;
+		for (int i = 0; i < 4; i++)
+			resolution.OnField(field * 2, field, 1.5);
+		EXPECT_FALSE(resolution.Native());
+		resolution = {};
+		for (int i = 0; i < 1200; i++)
+			resolution.OnField(i == 12 ? 0.3 : field / 1.5, field, 1.5);
+		EXPECT_FALSE(resolution.Native());
+		resolution = {};
+		for (int i = 0; i < 1200; i++)
+			resolution.OnField(field / 1.249, field, FastForwardResolution::Goal(1.0, 1.25));
+		EXPECT_FALSE(resolution.Native());
+	}
+}
+
+TEST(FastForwardResolution, MeasuresAfterAFastSceneAndVerifiesTheGainOnce)
+{
+	for (const double speed : {1.01, 1.35, 2.0})
+	{
+		FastForwardResolution resolution;
+		const double field = 1.0 / 60;
+		for (int i = 0; i < 600; i++)
+			resolution.OnField(field / 3, field, 1.5);
+		EXPECT_FALSE(resolution.Native());
+		for (int i = 0; i < 30; i++)
+			resolution.OnField(field, field, 1.5);
+		ASSERT_TRUE(resolution.Native());
+		for (int i = 0; i < 120; i++)
+			resolution.OnField(field / speed, field, 1.5);
+		EXPECT_EQ(resolution.Native(), speed > 1.1);
+		EXPECT_FALSE(resolution.Sampling());
+	}
+}
+
+TEST(FastForwardResolution, SmallShortfallsGetMoreTime)
+{
+	FastForwardResolution resolution;
+	const double field = 1.0 / 50;
+	for (int i = 0; i < 140; i++)
+		resolution.OnField(field / 1.41, field, 1.5);
+	EXPECT_FALSE(resolution.Native());
+	EXPECT_TRUE(resolution.Sampling());
+	for (int i = 0; i < 20; i++)
+		resolution.OnField(field / 1.41, field, 1.5);
+	EXPECT_TRUE(resolution.Native());
+}
+
+TEST(FastForwardResolution, ASlowStartCanRecoverAtTheOriginalScale)
+{
+	FastForwardResolution resolution;
+	const double field = 1.0 / 60;
+	for (int i = 0; i < 126; i++)
+		resolution.OnField(field / 1.4, field, 1.5);
+	ASSERT_FALSE(resolution.Native());
+	for (int i = 0; i < 300; i++)
+		resolution.OnField(field / 1.6, field, 1.5);
+	EXPECT_FALSE(resolution.Native());
+	EXPECT_TRUE(resolution.Sampling());
 }
 
 TEST(SettingsPrecedenceApply, TurboSpeedEditsPreserveNormalVolume)

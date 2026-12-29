@@ -29,10 +29,11 @@
 // score that gap rather than the adder's mask.
 //
 // The mask is emitted at vuClampMode 4 only, so every sweep here sets the mode
-// on the harness and each witness is run a third time at mode 3, one below the
+// on the harness and each witness is run a third time at mode 2, below the
 // gate: there the recompiler must come back with the unmasked sum, which is
 // what says the two settings are distinguishable and the mode-4 agreement is
-// the mask and not a sweep that found nothing.
+// the mask and not a sweep that found nothing. Mode 3 is not that control: it
+// runs the exact model on any lane whose sum or product reaches FLT_MAX.
 
 #include "harness/EeRecTestHarness.h"
 #include "harness/MipsEncode.h"
@@ -320,7 +321,7 @@ TEST(EeVu0Cop2GuardMask, AddSubFormsMatchTheInterpreter)
 
 			const Out oi = RunOne(rg, word, a, b, f.immediate, 0x12345678u, f.acc, lane, 4, false);
 			const Out oj = RunOne(rg, word, a, b, f.immediate, 0x12345678u, f.acc, lane, 4, true);
-			const Out ou = RunOne(rg, word, a, b, f.immediate, 0x12345678u, f.acc, lane, 3, true);
+			const Out ou = RunOne(rg, word, a, b, f.immediate, 0x12345678u, f.acc, lane, 2, true);
 			++compared;
 			if (oi.val != oj.val && ((oi.val >> 23) & 0xFF) == 0xFF)
 			{
@@ -331,13 +332,13 @@ TEST(EeVu0Cop2GuardMask, AddSubFormsMatchTheInterpreter)
 				continue;
 			}
 			// One below the gate. maskMatters picked this pair because the
-			// masked and unmasked sums chop to different words, so at mode 3 the
+			// masked and unmasked sums chop to different words, so at mode 2 the
 			// recompiler has to be on the unmasked one.
 			++unmasked_rows;
 			if (ou.val == oi.val)
 			{
 				if (unmasked_shown++ < 4)
-					std::printf("  mode 3 %-6s fs=%08X ft=%08X  interp %08X  jit %08X\n",
+					std::printf("  mode 2 %-6s fs=%08X ft=%08X  interp %08X  jit %08X\n",
 						f.name, a, b, oi.val, ou.val);
 				++unmasked_agreed;
 			}
@@ -359,7 +360,7 @@ TEST(EeVu0Cop2GuardMask, AddSubFormsMatchTheInterpreter)
 	}
 
 	std::printf("witnesses %d of %d tried, %d form runs; |exponent difference| 2..24 %d, >=25 %d;"
-	            " %d scored at vuClampMode 3\n",
+	            " %d scored at vuClampMode 2\n",
 		candidates, tried, compared, by_band[1], by_band[2], unmasked_rows);
 	EXPECT_EQ(value_diffs, 0);
 	EXPECT_EQ(flag_diffs, 0);
@@ -411,7 +412,7 @@ TEST(EeVu0Cop2GuardMask, MultiplyAccumulateFormsMatchTheInterpreter)
 
 			const Out oi = RunOne(rg, word, fs, 0x3F800000u, false, acc, f.acc, lane, 4, false);
 			const Out oj = RunOne(rg, word, fs, 0x3F800000u, false, acc, f.acc, lane, 4, true);
-			const Out ou = RunOne(rg, word, fs, 0x3F800000u, false, acc, f.acc, lane, 3, true);
+			const Out ou = RunOne(rg, word, fs, 0x3F800000u, false, acc, f.acc, lane, 2, true);
 			++compared;
 			if (oi.val != oj.val && ((oi.val >> 23) & 0xFF) == 0xFF)
 			{
@@ -422,7 +423,7 @@ TEST(EeVu0Cop2GuardMask, MultiplyAccumulateFormsMatchTheInterpreter)
 			if (ou.val == oi.val)
 			{
 				if (unmasked_shown++ < 4)
-					std::printf("  mode 3 %-7s acc=%08X fs=%08X  interp %08X  jit %08X\n",
+					std::printf("  mode 2 %-7s acc=%08X fs=%08X  interp %08X  jit %08X\n",
 						f.name, acc, fs, oi.val, ou.val);
 				++unmasked_agreed;
 			}
@@ -443,7 +444,7 @@ TEST(EeVu0Cop2GuardMask, MultiplyAccumulateFormsMatchTheInterpreter)
 	}
 
 	std::printf("witnesses %d of %d tried, %d form runs; |exponent difference| 2..24 %d, >=25 %d;"
-	            " status differs %d; %d scored at vuClampMode 3\n",
+	            " status differs %d; %d scored at vuClampMode 2\n",
 		candidates, tried, compared, by_band[1], by_band[2], stat_diffs, unmasked_rows);
 	EXPECT_EQ(value_diffs, 0);
 	EXPECT_EQ(mac_diffs, 0);

@@ -212,9 +212,12 @@ extension SettingsStore {
 
         appearance.backgroundPrimaryAsset = nil
         appearance.backgroundLandscapeAsset = nil
+        appearance.dynamicBackgroundsEnabled = true
         appearance.backgroundFitMode = .fill
         appearance.backgroundLandscapeFitMode = .fill
         appearance.backgroundVideoMuted = true
+        appearance.backgroundTilts = false
+        appearance.backgroundTiltStrength = 0.5
         appearance.backgroundDim = 0
         appearance.backgroundEnabledInBIOS = true
         appearance.backgroundEnabledInHelp = true
@@ -227,17 +230,25 @@ extension SettingsStore {
         appearance.gameMenuCoverColoursEnabled = true
         appearance.hideGameplayStatusBar = true
         appearance.hideIntroStatusBar = true
-        appearance.hideMenuStatusBar = false
+        appearance.hideMenuStatusBar = true
         appearance.controllerNavigationDepthEffectEnabled = true
         appearance.focusOrbsEnabled = false
 
-        // Apply the canonical preset rather than duplicating its palette and
-        // dynamic-background defaults here. This keeps Reset synchronized as
-        // the stock theme evolves.
         appearance.applyControllerUIThemePreset(
             .defaultTheme,
             preservingCustomTheme: false
         )
+        // The preset adds particles, the logo and its own focus and text colours. A new install has none of these.
+        var background = DynamicAppearancePreferences.standard
+        background.particleSettings.armsx2LogoEnabled = false
+        appearance.dynamicAppearancePreferences = background
+        appearance.controllerFocusBoxPalette = .multicolor
+        appearance.controllerOrbPalette = .blue
+        appearance.controllerTextPalette = nil
+        appearance.controllerSecondaryTextPalette = nil
+        appearance.controllerFocusedTextPalette = .blue
+        appearance.controllerTextShadowStrength = 0
+        appearance.controllerFocusedTextShadowStrength = 0.1
         appearance.controllerNavigationFocusAnimation = .easeInOut
         appearance.controllerCustomThemeBase = .defaultTheme
         appearance.controllerUIThemePreset = .defaultTheme
@@ -326,6 +337,8 @@ extension SettingsStore {
         padLayout.resetAll()
         padLayout.resetControlVisibility()
         padLayout.save()
+        // A chosen layout is drawn in place of the one just reset. It stays in the list.
+        PadLayoutPresetStore.shared.globalPresetID = nil
         ARMSX2Bridge.resetButtonMappings()
         ARMSX2Bridge.flushINISettings()
     }

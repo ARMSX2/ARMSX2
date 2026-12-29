@@ -130,9 +130,11 @@ bool g_touchPadState[64] = {};
 std::atomic<bool> s_vmThreadActive{false};   // true while VM is executing
 std::atomic<bool> s_requestVMStop{false};     // signal VM to stop from UI (extern for ARMSX2Bridge)
 std::atomic<bool> s_requestVMBoot{false};     // signal VM thread to boot
+std::atomic<bool> s_vmPauseWanted{false};     // what the UI last asked for, also before the VM can pause
 std::mutex s_vmMutex;
 std::condition_variable s_vmCV;
 bool s_vmThreadCreated = false;               // guarded by s_vmMutex
+std::mutex s_discReadMutex;
 
 std::thread::id s_cpuThreadId;
 std::atomic<unsigned long long> s_cpuTaskNextId{1};
@@ -205,12 +207,11 @@ extern "C" void ARMSX2_PostEmulationOnlyStartupReady(void)
     });
 }
 
-// Gamepad button mapping — PS2 buttons → SDL_GamepadButton
-std::atomic<bool> s_captureMode{false};
-std::atomic<int>  s_capturedButton{-1};
+// Gamepad button mapping — PS2 buttons → SDL_GamepadButton or a trigger
+GamepadCapture s_gamepadCapture;
 
 // Default mapping: PS2 index → SDL_GamepadButton
-int s_buttonMap[ARMSX2_GAMEPAD_MAPPING_COUNT] = {
+GamepadLayouts s_gamepadLayouts({
     SDL_GAMEPAD_BUTTON_DPAD_UP,        // 0  PAD_UP
     SDL_GAMEPAD_BUTTON_DPAD_DOWN,      // 1  PAD_DOWN
     SDL_GAMEPAD_BUTTON_DPAD_LEFT,      // 2  PAD_LEFT
@@ -221,25 +222,14 @@ int s_buttonMap[ARMSX2_GAMEPAD_MAPPING_COUNT] = {
     SDL_GAMEPAD_BUTTON_NORTH,          // 7  PAD_TRIANGLE
     SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,  // 8  PAD_L1
     SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, // 9  PAD_R1
-    -1,                                // 10 PAD_L2 (analog trigger)
-    -1,                                // 11 PAD_R2 (analog trigger)
+    GAMEPAD_LEFT_TRIGGER,              // 10 PAD_L2
+    GAMEPAD_RIGHT_TRIGGER,             // 11 PAD_R2
     SDL_GAMEPAD_BUTTON_START,          // 12 PAD_START
     SDL_GAMEPAD_BUTTON_BACK,           // 13 PAD_SELECT
     SDL_GAMEPAD_BUTTON_LEFT_STICK,     // 14 PAD_L3
     SDL_GAMEPAD_BUTTON_RIGHT_STICK,    // 15 PAD_R3
     -1,                                // 16 PAD_PRESSURE
-};
-const int s_defaultMap[ARMSX2_GAMEPAD_MAPPING_COUNT] = {
-    SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN,
-    SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
-    SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST,
-    SDL_GAMEPAD_BUTTON_WEST, SDL_GAMEPAD_BUTTON_NORTH,
-    SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
-    -1, -1,
-    SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK,
-    SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK,
-    -1,
-};
+});
 
 #pragma mark - View controllers & render-view glue
 // View controller references for background color switching. They stay

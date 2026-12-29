@@ -177,10 +177,7 @@ final class SettingsStore {
     }}
     var audioFastForwardVolume: Int = 100 { didSet { commit(Self._audioFastForwardVolumeConfig, audioFastForwardVolume) } }
     var audioSwapChannels: Bool = false { didSet { commit(Self._audioSwapChannelsConfig, audioSwapChannels) } }
-    var lightweightAudio: Bool = false { didSet {
-        commit(Self._lightweightAudioConfig, lightweightAudio)
-        requestGraphicsApplyGuarded()
-    }}
+    var lightweightAudio: Bool = false { didSet { commit(Self._lightweightAudioConfig, lightweightAudio) } }
     var neonReverb: Bool = false { didSet { commit(Self._neonReverbConfig, neonReverb) } }
     var ntscFramerate: Float {
         didSet {
@@ -525,7 +522,12 @@ final class SettingsStore {
     }}
 
     let controller: Controller
-    var appLanguage: AppLanguage = .system { didSet { commit(Self._appLanguageConfig, appLanguage) } }
+    var appLanguage: AppLanguage = .system {
+        didSet {
+            commit(Self._appLanguageConfig, appLanguage)
+            appLanguage.applyToOverlay()
+        }
+    }
 
     var autoOpenStikDebug: Bool = false { didSet { commit(Self._autoOpenStikDebugConfig, autoOpenStikDebug) } }
     var jitScriptProtocol = JITScriptProtocol.defaultValue {
@@ -775,6 +777,7 @@ final class SettingsStore {
         appearance = Appearance()
         network.normalizeDEV9Settings()
         VPadSkinLibraryStore.shared.adoptLegacySelection(controller.virtualPadSkin)
+        appLanguage.applyToOverlay()
         Self._aspectRatioConfig.write(aspectRatio)
         // The saved per-item flags are the source of truth, so applying the preset here
         // would rewrite every one of them. Seed the Custom snapshot once instead, or

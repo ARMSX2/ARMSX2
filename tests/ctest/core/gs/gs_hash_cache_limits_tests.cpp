@@ -27,11 +27,13 @@ namespace
 		}
 
 		/// `count` entries of `width` x 1 texels, none of the keys used before.
-		void Inject(u32 count, int width)
+		void Inject(u32 count, int width) { InjectTextures(count, width, 1, 1, GSTexture::Format::Color); }
+
+		void InjectTextures(u32 count, int width, int height, int levels, GSTexture::Format format)
 		{
 			for (u32 i = 0; i < count; i++)
 			{
-				GSTexture* const tex = g_gs_device->CreateTexture(width, 1, 1, GSTexture::Format::Color);
+				GSTexture* const tex = g_gs_device->CreateTexture(width, height, levels, format);
 				ASSERT_NE(tex, nullptr);
 				GSTextureCache::HashCacheKey key;
 				key.TEX0Hash = ++m_next_key;
@@ -113,6 +115,43 @@ namespace
 		g_texture_cache->IncAge();
 		EXPECT_EQ(Entries(), 4u);
 		EXPECT_EQ(Bytes(), 4u * 200u);
+	}
+
+	// A texture pack's compressed textures count for the blocks they hold, not for their texels.
+	TEST_F(GSHashCacheLimits, MemoryLimitCountsACompressedTextureAtItsRealSize)
+	{
+		BringUp();
+		GSTextureCache::HashCacheLimits limits;
+		limits.floor_entries = 2;
+		limits.max_entries = 0;
+		limits.max_bytes = 10 * 4096;
+		GSTextureCache::SetHashCacheLimits(limits);
+
+		// 64x64 texels in BC7 are 256 blocks of 16 bytes: ten of them are what the limit allows.
+		InjectTextures(10, 64, 64, 1, GSTexture::Format::BC7);
+		g_texture_cache->IncAge();
+		EXPECT_EQ(Entries(), 10u);
+		EXPECT_EQ(Bytes(), 10u * 4096u);
+
+		InjectTextures(3, 64, 64, 1, GSTexture::Format::BC7);
+		g_texture_cache->IncAge();
+		EXPECT_EQ(Entries(), 10u);
+	}
+
+	TEST_F(GSHashCacheLimits, MemoryLimitCountsTheMipmaps)
+	{
+		BringUp();
+		GSTextureCache::HashCacheLimits limits;
+		limits.floor_entries = 2;
+		limits.max_entries = 0;
+		limits.max_bytes = 10 * 16384;
+		GSTextureCache::SetHashCacheLimits(limits);
+
+		// 64x64 texels are 16384 bytes and the two levels below them 5120 more: seven fit, and an eighth does not.
+		InjectTextures(10, 64, 64, 3, GSTexture::Format::Color);
+		g_texture_cache->IncAge();
+		EXPECT_EQ(Entries(), 7u);
+		EXPECT_EQ(Bytes(), 7u * 21504u);
 	}
 
 	TEST_F(GSHashCacheLimits, EntryLimitHoldsWhateverTheFloorAndTheMemoryLimitSay)

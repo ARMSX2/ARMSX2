@@ -39,7 +39,9 @@
 
 #import <UIKit/UIKit.h>
 
+#include "IconsFontAwesome.h"
 #include "IOSRuntime.h"
+#include "PadMacroPlayer.h"
 
 #pragma mark - namespace Host
 namespace Host
@@ -245,7 +247,12 @@ namespace Host
     void ReportInfoAsync(std::string_view, std::string_view) {}
     void ReportErrorAsync(std::string_view title, std::string_view msg) {
         Console.Error("Host::ReportErrorAsync: %s - %s", std::string(title).c_str(), std::string(msg).c_str());
+        // Only the title: the core's text talks about PCSX2 windows and restarting the computer.
+        if (title.starts_with("Memory Card") && VMManager::GetState() == VMState::Initializing)
+            AddIconOSDMessage("MemoryCardError", ICON_FA_SD_CARD,
+                std::string(title) + ". The game may not be able to save.", OSD_ERROR_DURATION);
     }
+    void OnSaveStateSaving(std::string_view) {}
     void OnSaveStateSaved(std::string_view) { ARMSX2_PostRuntimeMenuStateChanged(); }
     void OnSaveStateLoaded(std::string_view, bool) { ARMSX2_PostRuntimeMenuStateChanged(); }
     void BeginPresentFrame() {}
@@ -253,7 +260,7 @@ namespace Host
     bool LocaleCircleConfirm() { return false; }
 
     void RefreshGameListAsync(bool) {}
-    bool RequestResetSettings(bool, bool, bool, bool, bool) { return true; }
+    bool RequestResetSettings(bool, bool, bool, bool, bool) { return false; }
     void CancelGameListRefresh() {}
     void RequestVMShutdown(bool, bool, bool) {}
     void RequestExitBigPicture() {}
@@ -291,37 +298,7 @@ namespace Host
         PadBase* pad = Pad::GetPad(0, 0);
         if (!pad) return;
 
-#if TARGET_OS_SIMULATOR
-        const bool* keys = SDL_GetKeyboardState(nullptr);
-        if (!keys) return;
-
-        static const struct { SDL_Scancode sc; u32 idx; } mapping[] = {
-            { SDL_SCANCODE_UP,     PadDualshock2::Inputs::PAD_UP },
-            { SDL_SCANCODE_DOWN,   PadDualshock2::Inputs::PAD_DOWN },
-            { SDL_SCANCODE_LEFT,   PadDualshock2::Inputs::PAD_LEFT },
-            { SDL_SCANCODE_RIGHT,  PadDualshock2::Inputs::PAD_RIGHT },
-            { SDL_SCANCODE_Z,      PadDualshock2::Inputs::PAD_CIRCLE },
-            { SDL_SCANCODE_X,      PadDualshock2::Inputs::PAD_CROSS },
-            { SDL_SCANCODE_A,      PadDualshock2::Inputs::PAD_SQUARE },
-            { SDL_SCANCODE_S,      PadDualshock2::Inputs::PAD_TRIANGLE },
-            { SDL_SCANCODE_Q,      PadDualshock2::Inputs::PAD_L1 },
-            { SDL_SCANCODE_W,      PadDualshock2::Inputs::PAD_R1 },
-            { SDL_SCANCODE_1,      PadDualshock2::Inputs::PAD_L2 },
-            { SDL_SCANCODE_2,      PadDualshock2::Inputs::PAD_R2 },
-            { SDL_SCANCODE_RETURN, PadDualshock2::Inputs::PAD_START },
-            { SDL_SCANCODE_SPACE,  PadDualshock2::Inputs::PAD_SELECT },
-        };
-
-        // Merge keyboard + touch input: only override with keyboard if
-        // touch is not currently pressing the same button.
-        for (const auto& m : mapping) {
-            if (keys[m.sc])
-                pad->Set(m.idx, 1.0f);
-            else if (!g_touchPadState[m.idx])
-                pad->Set(m.idx, 0.0f);
-            // If touch is holding the button (g_touchPadState), don't reset it
-        }
-#endif // TARGET_OS_SIMULATOR — keyboard mapping
+        const PadMacroInput macro_input = ARMSX2PollPadMacros(pad);
 
         // MFi / External gamepad support via SDL3
         {
@@ -348,6 +325,8 @@ namespace Host
                 ARMSX2ApplyIOSGamepadInput(gamepad_index, gamepad, gamepad_pad, gamepad_index == 0);
             }
         }
+        ARMSX2ApplyKeyboard(pad);
+        ARMSX2PressPadMacros(pad, macro_input);
     }
     std::string TranslatePluralToString(const char*, const char* msg, const char*, int count)
     {
@@ -401,8 +380,18 @@ namespace Host
 #pragma mark - namespace Host::Internal
 namespace Host::Internal
 {
-    s32 GetTranslatedStringImpl(const std::string_view, const std::string_view msg, char* tbuf, size_t tbuf_space)
+    // The app keeps its language bundles for the whole run.
+    static __unsafe_unretained NSBundle* s_overlay_texts;
+
+    s32 GetTranslatedStringImpl(const std::string_view context, std::string_view msg, char* tbuf, size_t tbuf_space)
     {
+        // Other contexts can share a word with the app's texts and end up in files.
+        if (context == "VMManager" && s_overlay_texts)
+        {
+            NSString* key = [[NSString alloc] initWithBytes:msg.data() length:msg.size() encoding:NSUTF8StringEncoding];
+            msg = [s_overlay_texts localizedStringForKey:key value:key table:nil].UTF8String;
+        }
+
         if (msg.size() > tbuf_space)
             return -1;
 
@@ -411,6 +400,12 @@ namespace Host::Internal
 
         return static_cast<s32>(msg.size());
     }
+}
+
+void ARMSX2_SetOverlayLanguage(NSBundle* texts)
+{
+    Host::Internal::s_overlay_texts = texts;
+    Host::ClearTranslationCache();
 }
 
 #pragma mark - SDL fullscreen hooks

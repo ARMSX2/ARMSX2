@@ -29,6 +29,8 @@ final class TextureCatalogModel: Identifiable {
     // The game whose settings opened this, else the running one, which Android treats the same.
     let context: String?
     let isPerGame: Bool
+    /// What to search for when no pack has the game's serial.
+    let title: String?
     private(set) var packs: [TextureCatalogPack]?
     private(set) var creatorCount = 0
     private(set) var failed = false
@@ -41,17 +43,32 @@ final class TextureCatalogModel: Identifiable {
     private(set) var finished: String?
     private(set) var removing = false
     private(set) var finishedLive = false
+    // Packs the player hid from the catalogue on this device.
+    private(set) var hidden = Set(UserDefaults.standard.stringArray(forKey: TextureCatalogModel.hiddenKey) ?? [])
+    private static let hiddenKey = "TextureCatalogHiddenPacks"
     private var loading = false
     private var job: Task<Void, Never>?
     private var settings: SettingsStore { .shared }
 
-    init(serial: String?) {
+    init(serial: String?, title: String? = nil) {
+        self.title = title
         isPerGame = serial != nil
         context = TextureCatalog.normalizedSerial(serial ?? ARMSX2Bridge.currentTextureSerial())
     }
 
     func isMine(_ pack: TextureCatalogPack) -> Bool {
         pack.serials.contains { $0 == context || library.contains($0) }
+    }
+
+    func hide(_ pack: TextureCatalogPack) {
+        // From the stored list: PS2 Mode's catalogue hides packs too.
+        hidden = Set(UserDefaults.standard.stringArray(forKey: Self.hiddenKey) ?? []).union([pack.id])
+        UserDefaults.standard.set(hidden.sorted(), forKey: Self.hiddenKey)
+    }
+
+    func showHidden() {
+        hidden = []
+        UserDefaults.standard.removeObject(forKey: Self.hiddenKey)
     }
 
     func action(for pack: TextureCatalogPack) -> TextureInstallAction {
@@ -110,7 +127,7 @@ final class TextureCatalogModel: Identifiable {
         }
         let folders = await installedFolders(of: pack).folders
         do {
-            try await Task.detached(priority: .utility) { try folders.forEach(TexturePackLibrary.remove) }.value
+            try await Task.detached(priority: .utility) { try folders.forEach { try TexturePackLibrary.uninstall(pack.id, from: $0) } }.value
         } catch {
             fail("\(settings.localized("Some files could not be removed:"))\n\(error.localizedDescription)")
         }

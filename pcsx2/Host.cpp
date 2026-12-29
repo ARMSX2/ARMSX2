@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+// ccache:disable (it misses ra_ua_secret.h appearing, and CI shares its cache with pull requests)
+
 #include "BuildVersion.h"
 #include "GS.h"
 #include "GS/Renderers/HW/GSTextureReplacements.h"
@@ -13,6 +15,7 @@
 #include "common/FileSystem.h"
 #include "common/HeterogeneousContainers.h"
 #include "common/Path.h"
+#include "common/SmallString.h"
 #include "common/StringUtil.h"
 
 #include "fmt/format.h"
@@ -142,6 +145,11 @@ void Host::ClearTranslationCache()
 	std::lock_guard lock(s_translation_string_mutex);
 	s_translation_string_map.clear();
 	s_translation_string_cache_pos = 0;
+}
+
+std::string Host::Internal::FormatPluralString(const std::string_view msg, int count)
+{
+	return StringUtil::ReplaceAll(msg, "%n", TinyString::from_format("{}", count));
 }
 
 void Host::ReportFormattedInfoAsync(const std::string_view title, const char* format, ...)
@@ -427,14 +435,14 @@ SettingsInterface* Host::Internal::GetAutoTuneSettingsLayer()
 
 void Host::Internal::SetBaseSettingsLayer(SettingsInterface* sif)
 {
-	pxAssertRel(s_layered_settings_interface.GetLayer(LayeredSettingsInterface::LAYER_BASE) == nullptr,
+	pxAssertRel(!sif || s_layered_settings_interface.GetLayer(LayeredSettingsInterface::LAYER_BASE) == nullptr,
 		"Base layer has already been set");
 	s_layered_settings_interface.SetLayer(LayeredSettingsInterface::LAYER_BASE, sif);
 }
 
 void Host::Internal::SetSecretsSettingsLayer(SettingsInterface* sif)
 {
-	pxAssertRel(s_layered_settings_interface.GetLayer(LayeredSettingsInterface::LAYER_SECRETS) == nullptr,
+	pxAssertRel(!sif || s_layered_settings_interface.GetLayer(LayeredSettingsInterface::LAYER_SECRETS) == nullptr,
 		"Secrets layer has already been set");
 	s_layered_settings_interface.SetLayer(LayeredSettingsInterface::LAYER_SECRETS, sif);
 }

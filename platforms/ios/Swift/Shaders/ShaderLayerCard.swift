@@ -15,9 +15,8 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
 
     @State private var settings = SettingsStore.shared
     @Environment(\.uiAccentColour) private var accentColour
-    @Environment(\.uiContextMenuColour) private var panelTextColour
-    @Environment(\.uiContextMenuSecondaryColour)
-    private var panelSecondaryTextColour
+    @Environment(\.uiContentTextColour) private var textColour
+    @Environment(\.uiSecondaryTextColour) private var secondaryTextColour
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -35,24 +34,20 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(layer.name)
                                 .font(.body.weight(.semibold))
-                                .foregroundStyle(panelTextColour)
+                                .foregroundStyle(textColour)
                             if showsFilenames {
                                 Text(model.displayName(for: layer.token))
                                     .font(.caption)
-                                    .foregroundStyle(panelSecondaryTextColour)
+                                    .foregroundStyle(secondaryTextColour)
                                     .lineLimit(1)
                             }
                         }
 
-                        Image(systemName: "chevron.right")
+                        Spacer(minLength: 4)
+
+                        Image(systemName: model.expandedLayerIDs.contains(layer.id) ? "chevron.down" : "chevron.forward")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(panelSecondaryTextColour)
-                            .rotationEffect(
-                                .degrees(
-                                    model.expandedLayerIDs.contains(layer.id)
-                                        ? 90 : 0
-                                )
-                            )
+                            .foregroundStyle(secondaryTextColour)
                     }
                     .contentShape(Rectangle())
                 }
@@ -64,8 +59,9 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
                     model.toggleLayerExpansion(layer)
                 }
 
-                Spacer(minLength: 4)
+            }
 
+            HStack(spacing: 0) {
                 shaderActionButton(
                     systemImage: model.isLayerHidden(layer)
                         ? "eye.slash.fill" : "eye.fill",
@@ -87,6 +83,8 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
                     onShare(layer)
                 }
 
+                Spacer(minLength: 0)
+
                 ShaderPassReorderButton(
                     canMoveUp: model.canMove(layer, offset: -1),
                     canMoveDown: model.canMove(layer, offset: 1),
@@ -97,13 +95,15 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
                     onMoveDown: { model.move(layer, offset: 1, host: host) }
                 )
 
+                Spacer(minLength: 0)
+
                 shaderActionButton(
                     systemImage: "minus.circle.fill",
                     color: .red,
                     label: settings.localized("Remove Shader Layer"),
                     id: layerRemoveTargetID(layer)
                 ) {
-                    model.removeLayer(layer, host: host)
+                    askToRemove()
                 }
             }
 
@@ -126,6 +126,13 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private func askToRemove() {
+        ControllerPrompt.shared.ask(String(format: settings.localized("Remove %@?"), layer.name), message: "", actions: [
+            .cancel,
+            .init(title: settings.localized("Remove"), isDestructive: true) { model.removeLayer(layer, host: host) },
+        ])
+    }
+
     private func shaderPassRow(_ pass: ShaderPassDescriptor) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
@@ -139,11 +146,11 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
                         .frame(width: 24)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(pass.name)
-                            .foregroundStyle(panelTextColour)
+                            .foregroundStyle(textColour)
                         if showsFilenames {
                             Text(pass.fileName)
                                 .font(.caption)
-                                .foregroundStyle(panelSecondaryTextColour)
+                                .foregroundStyle(secondaryTextColour)
                                 .lineLimit(1)
                         }
                     }
@@ -152,10 +159,10 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
                     if count > 0 {
                         Text("\(count)")
                             .font(.caption.monospacedDigit())
-                            .foregroundStyle(panelSecondaryTextColour)
+                            .foregroundStyle(secondaryTextColour)
                     }
                     Image(systemName: model.expandedPassIDs.contains(pass.id)
-                        ? "chevron.down" : "chevron.right")
+                        ? "chevron.down" : "chevron.forward")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.tertiary)
                 }
@@ -190,7 +197,7 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
         } else if parameters(pass).isEmpty {
             Text(settings.localized("No adjustable parameters"))
                 .font(.caption)
-                .foregroundStyle(panelSecondaryTextColour)
+                .foregroundStyle(secondaryTextColour)
                 .padding(.leading, leadingPadding + 34)
         } else {
             ForEach(parameters(pass)) { param in
@@ -218,7 +225,7 @@ struct ShaderLayerCard: View, ShaderWorkspaceTargetIDs {
         } label: {
             Image(systemName: systemImage)
                 .foregroundStyle(color)
-                .frame(width: 32, height: 32)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)

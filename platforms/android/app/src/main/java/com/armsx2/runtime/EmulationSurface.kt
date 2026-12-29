@@ -223,7 +223,7 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
     fun setGameActive(active: Boolean) {
         if (!isTv) {
             hostActivity()?.let { TvMode.refresh(it, active) }
-            AynClocks.onGameRunning(active)
+            AynClocks.onGameState(MainActivityRuntime.eState.value)
         }
         if (gameActive == active) {
             if (active) applyFrameRatePreference()
@@ -281,9 +281,8 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
             !NativeApp.isHardwareRenderer()
         ) return false
 
-        val settingsKey = MainActivityRuntime.currentGame.value?.settingsKey
-            ?: NativeApp.getGameSerial().takeIf { it.isNotBlank() }
-        return RefreshRateVote.settingsAllow(ConfigStore.resolveForGame(settingsKey), guestHz)
+        val settings = ConfigStore.resolveForGame(com.armsx2.ui.InGameOverlay.runningGameKey())
+        return RefreshRateVote.settingsAllow(settings, guestHz)
     }
 
     private fun reportActualDisplayRefreshRate() {
@@ -314,9 +313,8 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
         // change also move Global).
         //
         // Resolved from ConfigStore rather than InGameOverlay.settingsState on purpose:
-        // that state is only populated when the overlay OPENS, so at game-boot layout it
-        // still holds the previous game's (or global) values and the new game's override
-        // would not apply until you opened the menu.
+        // at game-boot layout that state can still hold the previous game's (or global) values,
+        // and a settings screen can load another scope's into it while the game runs.
         val effective = runCatching {
             com.armsx2.config.ConfigStore.resolveForGame(MainActivityRuntime.currentGame.value?.settingsKey)
         }.getOrElse { com.armsx2.ui.InGameOverlay.settingsState.value }

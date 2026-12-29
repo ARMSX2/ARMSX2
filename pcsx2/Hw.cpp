@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "DEV9/DEV9.h"
 #include "Gif_Unit.h"
 #include "Hardware.h"
 #include "SPU2/spu2.h"
@@ -40,6 +41,8 @@ void hwReset()
 	psHu32(DMAC_ENABLEW) = 0x1201;
 	psHu32(DMAC_ENABLER) = 0x1201;
 
+	dmacReset();
+
 	rcntInit();
 
 	// Sets SPU2 sample rate to PS2 standard (48KHz) whenever emulator is reset.
@@ -51,6 +54,7 @@ void hwReset()
 	}
 
 	sifReset();
+	sif1UpdateStall();
 	gsReset();
 	gifUnit.Reset();
 	ipuReset();
@@ -59,6 +63,7 @@ void hwReset()
 	gif_fifo.init();
 	{
 		IopBridge::EmuHold hold(IopThread::HoldKind::Lifecycle);
+		DEV9reset();
 		USBreset();
 	}
 }

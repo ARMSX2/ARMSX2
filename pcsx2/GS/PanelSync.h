@@ -21,7 +21,6 @@ namespace PanelSync
 		Disabled,
 		SyncedToHost,
 		VSyncTiming,
-		FrameGeneration,
 		NoQueue,
 		Renderer,
 		PresentMode,
@@ -37,15 +36,20 @@ namespace PanelSync
 
 	// The identifiers a problem report uses, in Reason order.
 	inline constexpr const char* reason_names[] = {"none", "not_running", "limiter_mode", "target_speed", "panel_sync_off",
-		"synced_to_host", "vsync_timing", "frame_generation", "no_vsync_queue", "renderer", "present_mode", "frame_skip", "frame_cap",
+		"synced_to_host", "vsync_timing", "no_vsync_queue", "renderer", "present_mode", "frame_skip", "frame_cap",
 		"display_mismatch", "measuring_speed", "slow", "fell_behind", "incompatible"};
 	static_assert(sizeof(reason_names) / sizeof(reason_names[0]) == static_cast<std::size_t>(Reason::Count));
 	constexpr const char* Name(Reason reason) { return reason_names[static_cast<std::size_t>(reason)]; }
 
+	// Reason::None when the frame limiter may follow the panel, else the first condition that fails. CPU thread only.
+	// VMManager.cpp has it for Android, where the lock is, and for the tests.
+	Reason Eligible();
+
 	// Whether the presentation lets the lock run, from the swap chain's VkPresentModeKHR, -1 when no Vulkan chain
 	// presents to the Android window (OpenGL, headless, a frontend's presentation, a chain being recovered), and
 	// whether the hardware renderer draws (the software renderer presents through the Vulkan device too): only the
-	// hardware renderer on a mailbox chain, where a late picture heals in one refresh. Frame generation's FIFO is not.
+	// hardware renderer on a mailbox chain, where a late picture heals in one refresh. Where frame generation can run, the
+	// chain is FIFO (GSLsfg::SwapChainWanted); switched on where it cannot, it leaves the chain as it is.
 	constexpr Reason Chain(std::int32_t present_mode, bool hardware)
 	{
 		constexpr std::int32_t mailbox = 1; // VK_PRESENT_MODE_MAILBOX_KHR

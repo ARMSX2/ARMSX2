@@ -909,13 +909,14 @@ TEST(EeVu0Cop2Macro, VsqiAcrossVu0Vu1AccessBoundaryStoresVu1Vf)
 //  COP2 macro-mode VOPMSUB / VOPMULA — outer-product cross math
 // =========================================================================
 //
-// PS2 OPMSUB:  VF[fd].<dest> = ACC - VF[fs].yzxw * VF[ft].zxy0
-// PS2 OPMULA:  ACC.<dest>    =       VF[fs].yzxw * VF[ft].zxy0
+// PS2 OPMSUB:  VF[fd].<dest> = ACC - VF[fs].yzxw * {VF[ft].zxy, I}
+// PS2 OPMULA:  ACC.<dest>    =       VF[fs].yzxw * {VF[ft].zxy, I}
 //
 // The two tests here are at the dest field VU assembly emits, xyz, where the W
 // lane of the destination is untouched because the field says so. What the
-// field does at every other setting, and what lane w's product is, are
-// OpOpsAreFourLaneFmacs and OpOpsClearTheMacLanesOutsideTheDestField below.
+// field does at every other setting is OpOpsAreFourLaneFmacs and
+// OpOpsClearTheMacLanesOutsideTheDestField below; lane w against I is
+// vu_op_wlane_console_tests.cpp.
 
 TEST(EeVu0Cop2Macro, VopmsubXyzCrossProductMatchesInterp)
 {
@@ -979,13 +980,12 @@ TEST(EeVu0Cop2Macro, VopmulaXyzWritesAccLeavesAccWUntouched)
 // like every other FMAC, and their fourth lane is real:
 //
 //     fsRot = (fs.y, fs.z, fs.x, fs.w)
-//     ftRot = (ft.z, ft.x, ft.y, +0.0)
+//     ftRot = (ft.z, ft.x, ft.y, I)
 //     VOPMULA:  ACC.<mask> = fsRot * ftRot
 //     VOPMSUB:  fd.<mask>  = ACC - fsRot * ftRot
 //
-// So lane w's product is fs.w * +0 -- a zero carrying fs.w's sign, and fs.w's
-// alone: moving ft.w's sign moves nothing, and both negative is still negative,
-// which is not an xor.
+// These rows were taken with I = 0, so lane w's product is fs.w * +0 -- a zero
+// carrying fs.w's sign, and fs.w's alone: moving ft.w's sign moves nothing.
 //
 // The rows below are the console's.
 TEST(EeVu0Cop2Macro, OpOpsAreFourLaneFmacs)
@@ -1032,6 +1032,7 @@ TEST(EeVu0Cop2Macro, OpOpsAreFourLaneFmacs)
 		h.SeedVu0VfBits(6, kFt[0], kFt[1], kFt[2], kFt[3]);
 		h.SeedVu0AccBits(kAcc[0], kAcc[1], kAcc[2], kAcc[3]);
 		h.SeedVu0VfBits(4, kFd[0], kFd[1], kFd[2], kFd[3]);
+		h.SeedVu0Vi(REG_I, 0);
 		h.LoadProgram({r.sub ? VOPMSUB_C2(r.mask, 4, 5, 6) : VOPMULA_C2(r.mask, 5, 6)});
 		h.Run();
 		for (int l = 0; l < 4; ++l)
@@ -1046,7 +1047,7 @@ TEST(EeVu0Cop2Macro, OpOpsAreFourLaneFmacs)
 
 // The half of the same measurement that is about the flag register: a masked OP
 // op clears the MAC lanes outside its field, exactly like any other FMAC. The
-// seed puts S in all four lanes so a cleared lane is visible.
+// seed puts S in all four lanes so a cleared lane is visible. I = 0.
 TEST(EeVu0Cop2Macro, OpOpsClearTheMacLanesOutsideTheDestField)
 {
 	constexpr u32 kOne = 0x3F800000u, kMinusOne = 0xBF800000u;
@@ -1071,6 +1072,7 @@ TEST(EeVu0Cop2Macro, OpOpsClearTheMacLanesOutsideTheDestField)
 			h.SeedVu0VfBits(5, kOne, kOne, kOne, kOne);
 			h.SeedVu0VfBits(6, kOne, kOne, kOne, kOne);
 			h.SeedVu0AccBits(kOne, kOne, kOne, kOne);
+			h.SeedVu0Vi(REG_I, 0);
 			h.LoadProgram({
 				CTC2(0, REG_STATUS_FLAG),
 				VMUL_C2(0xF, 4, 1, 2), // seed: MAC S on all four lanes
@@ -1378,9 +1380,9 @@ TEST(EeVu0Cop2Macro, VclipDenormalBoundAndShift)
 // MULAw with all four dest lanes active clamps the broadcast Ft before the
 // multiply (x86 mVU_MULAw — the "Superman - Shadow Of Apokolips" gamefix).
 // Discriminator: Fs=0, Ft.w=+Inf. With the pre-clamp
-// Ft -> FLT_MAX and 0*FLT_MAX = 0, matching the interp (which clamps both
-// operands via vuDouble). Without it 0*Inf = NaN, which the result-clamp turns
-// into +FLT_MAX (0x7f7fffff) — a JIT-vs-interp divergence.
+// Ft -> FLT_MAX and 0*FLT_MAX = 0, matching the interp (to which that word is a
+// number, 2^128). Without it 0*Inf = NaN, which the result-clamp turns into
+// +FLT_MAX (0x7f7fffff) — a JIT-vs-interp divergence.
 
 TEST(EeVu0Cop2Macro, VmulawClampsBroadcastFtOnFullMask)
 {
@@ -1402,9 +1404,9 @@ TEST(EeVu0Cop2Macro, VmulawClampsBroadcastFtOnFullMask)
 //  VMADDx broadcast-Fs pre-clamp
 // =========================================================================
 //
-// MADDx/y/z/w clamp the Fs operand before the multiply: x86 mVU_MADDx passes
-// cFs, and the interp routes Fs through vuDouble. The arm64 COP2 macro must
-// do the same. Discriminator: Fs=+Inf, Ft.x=0, ACC=0.
+// MADDx/y/z/w clamp the Fs operand before the multiply, as mVU_MADDx does
+// (cFs). Discriminator: Fs=+Inf, which the VU and the interp read as the number
+// 2^128, Ft.x=0, ACC=0.
 // With the pre-clamp Fs -> FLT_MAX and FLT_MAX*0 = 0, so fd = ACC + 0 = 0,
 // matching interp. Without it Inf*0 = NaN, which the result-clamp folds to
 // +FLT_MAX (0x7f7fffff) — a JIT-vs-interp divergence.
@@ -1433,15 +1435,13 @@ TEST(EeVu0Cop2Macro, VmaddxClampsBroadcastFs)
 //  VMULy broadcast-Fs pre-clamp
 // =========================================================================
 //
-// MULx/y/z/w clamp Fs before the multiply on EVERY mask, and additionally clamp
-// the broadcast Ft when all four lanes are active: x86 mVU_MULx passes
-// (_XYZW_PS)?(cFs|cFt):cFs, and the interp routes both operands through
-// vuDouble (TOTA / Disgaea / Ice Age on VU0). The arm64 COP2 macro must clamp
-// Fs before the multiply, not only the result.
+// MULx/y/z/w clamp both operands before the multiply, not only the result, on
+// EVERY mask (TOTA / Disgaea / Ice Age on VU0). To the VU and the interp an
+// exponent-255 word is a number, and zero times it is zero.
 //
-// This uses a PARTIAL (x-only) dest mask so only the always-on cFs clamp fires
-// (cFt is gated on the full mask), pinning the behaviour that distinguishes MUL
-// from ADD/SUB. Discriminator: fs.x=+Inf, ft.y=0 (MULy broadcasts lane y). With
+// This uses a PARTIAL (x-only) dest mask, which pins the behaviour that
+// distinguishes MUL from ADD/SUB: mVU_SUBx clamps its operands on a full mask
+// only. Discriminator: fs.x=+Inf, ft.y=0 (MULy broadcasts lane y). With
 // the pre-clamp fs.x -> FLT_MAX and FLT_MAX*0 = 0, matching interp. Without it
 // Inf*0 = NaN, which the result-clamp folds to +FLT_MAX (0x7f7fffff) — a
 // JIT-vs-interp divergence.
@@ -1465,12 +1465,11 @@ TEST(EeVu0Cop2Macro, VmulyClampsBroadcastFsOnPartialMask)
 //  VMULAx/y/z broadcast-Fs pre-clamp to ACC
 // =========================================================================
 //
-// The accumulator multiply variants MULAx/y/z clamp Fs before the multiply on
-// EVERY mask (x86 mVU_MULAx/y/z pass cFs; the interp routes both operands
-// through vuDouble). The COP2 macro path must clamp Fs, not only the result.
-// Same shape as the MUL→fd fix but writing ACC instead of VF[fd]. Discriminator:
-// fs.x=+Inf, ft.z=0 (MULAz broadcasts lane z), partial x-only mask so only the
-// always-on cFs clamp fires. With the pre-clamp fs.x -> FLT_MAX, FLT_MAX*0 = 0
+// The accumulator multiply variants MULAx/y/z clamp both operands before the
+// multiply on EVERY mask, not only the result, as MULx/y/z/w do. Same shape as
+// the MUL→fd test above but writing ACC instead of VF[fd]. Discriminator:
+// fs.x=+Inf, ft.z=0 (MULAz broadcasts lane z), partial x-only mask. With the
+// pre-clamp fs.x -> FLT_MAX, FLT_MAX*0 = 0
 // (interp). Without it Inf*0 = NaN, result-clamped to +FLT_MAX — a divergence.
 
 TEST(EeVu0Cop2Macro, VmulazClampsBroadcastFsOnPartialMask)
@@ -1821,16 +1820,13 @@ TEST(EeVu0Cop2MacroFlagHack, IntermediateStickyLossIsTheDocumentedHack)
 }
 
 // =========================================================================
-//  EP-4: lazy cross-op status normalization (x86 setupMacroOp/endMacroOp
-//  parity)
+//  EP-4: STATUS over a chain of macro ops
 //
-//  With vuFlagHack on, COP2FlagHackPass marks the FIRST status-writing op of
-//  each chain EEINST_COP2_DENORMALIZE_STATUS_FLAG and the LAST one before a
-//  consumer (CFC2/CTC2 of STATUS, VCALLMS, block end) EEINST_COP2_NORMALIZE_
-//  STATUS_FLAG. The arm64 emitter denormalizes/normalizes only at those
-//  marks; between them cop2Rec.denormStatusFlag is authoritative and
-//  VI[REG_STATUS_FLAG] is stale. These tests pin the chain semantics the
-//  x86 JIT (the oracle) implements via gprF0 persistence.
+//  With vuFlagHack on, COP2FlagHackPass marks the ops whose STATUS a consumer
+//  (CFC2/CTC2 of STATUS, VCALLMS, block end) can see. A run of FMACs gathers
+//  its flags in registers and writes VI[REG_STATUS_FLAG] once, before the
+//  consumer (cop2FlagRunClose); a divide updates it by itself. These tests pin
+//  what the consumer reads after a chain.
 // =========================================================================
 
 TEST(EeVu0Cop2MacroLazyStatus, ChainStickyAccumulatesAcrossLiveOps)
@@ -1890,14 +1886,10 @@ TEST(EeVu0Cop2MacroLazyStatus, ChainCurrentIsLastOpsContribution)
 
 TEST(EeVu0Cop2MacroLazyStatus, DivCurrentDIBitsSurviveFmac)
 {
-	// x86-shape pin (JIT-only): the FMAC status update clears current
-	// Z/S/U/O but PRESERVES current I/D (x86 mVUupdateFlags ANDs the denorm
-	// value with 0xfffc00ff, keeping bits 18-19), so a VDIV's div-by-zero
-	// bit is still visible in the CURRENT field after a following FMAC. The
-	// interp clears current I/D on every macro FMAC status sync
-	// (SYNCMSFLAGS preserves only 0xFC0) — accepted JIT-vs-interp
-	// divergence; per the standing rule the x86 JIT is the clamp/flag
-	// oracle, not the interp.
+	// The FMACs own current Z/S/U/O and the divide unit owns current D/I, as
+	// on the console, so a VDIV's div-by-zero bit is still in the CURRENT field
+	// after a following FMAC. The interp's SYNCMSFLAGS keeps it too. Only the
+	// JIT's value is read here.
 	EeRecTestHarness h;
 	ScopedFlagHack flagHack(true);
 	h.EnableVu0Capture();
@@ -1918,12 +1910,9 @@ TEST(EeVu0Cop2MacroLazyStatus, DivCurrentDIBitsSurviveFmac)
 
 TEST(EeVu0Cop2MacroLazyStatus, DivStickyAccumulatesAcrossDivs)
 {
-	// x86-shape pin (JIT-only): a clean divide clears the CURRENT I/D bits
-	// but must not clear the STICKY ones an earlier faulting divide set (x86
-	// mVU_DIV: gprF &= ~0xc0000 — current only — then |= divFlag). The
-	// interp's SYNCFDIV rebuilds sticky D/I from current alone (preserves
-	// only 0x3CF), losing the earlier divide's sticky — same accepted
-	// divergence class as above.
+	// A clean divide clears the CURRENT I/D bits and keeps the STICKY ones an
+	// earlier faulting divide set, as on the console. The interp's SYNCFDIV
+	// does the same. Only the JIT's value is read here.
 	EeRecTestHarness h;
 	ScopedFlagHack flagHack(true);
 	h.EnableVu0Capture();

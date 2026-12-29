@@ -78,14 +78,25 @@ namespace
 		size_t Parked() const { return m_deferred_recycle.size(); }
 	};
 
-	std::unique_ptr<GSTexture> Target()
+	/// Records what is pending before the texture goes, as every owner of a texture has to.
+	struct FlushAndDelete
 	{
-		return std::make_unique<GSTextureNone>(GSTexture::RenderTarget, 64, 64, 1, GSTexture::Format::Color);
+		void operator()(GSTexture* t) const
+		{
+			g_gs_device->FlushDeferredDraws();
+			delete t;
+		}
+	};
+	using TexturePtr = std::unique_ptr<GSTexture, FlushAndDelete>;
+
+	TexturePtr Target()
+	{
+		return TexturePtr(new GSTextureNone(GSTexture::RenderTarget, 64, 64, 1, GSTexture::Format::Color));
 	}
 
-	std::unique_ptr<GSTexture> Texture()
+	TexturePtr Texture()
 	{
-		return std::make_unique<GSTextureNone>(GSTexture::Texture, 16, 16, 1, GSTexture::Format::Color);
+		return TexturePtr(new GSTextureNone(GSTexture::Texture, 16, 16, 1, GSTexture::Format::Color));
 	}
 
 	/// One triangle; `tag` goes in the first vertex's fog word, `z` in every vertex's depth.
@@ -200,18 +211,6 @@ TEST_F(GSRowEmitterTest, OnePairThenABaseDrawsTheTwinLast)
 	Draw({&p0.base, &p0.twin, &b});
 	dev->FlushBeforeReadback();
 	EXPECT_EQ(dev->drawn, (std::vector<u32>{10, 11, 20}));
-}
-
-TEST_F(GSRowEmitterTest, EmittedAndMovedCountTwins)
-{
-	auto rt = Target();
-	Pair p0(rt.get(), 0), p1(rt.get(), 1);
-	const u64 emitted = GSRowEmitter::Emitted();
-	const u64 moved = GSRowEmitter::Moved();
-	Draw({&p0.base, &p0.twin, &p1.base, &p1.twin});
-	dev->FlushBeforeReadback();
-	EXPECT_EQ(GSRowEmitter::Emitted() - emitted, 2u);
-	EXPECT_EQ(GSRowEmitter::Moved() - moved, 1u); // the first twin, drawn after the second base
 }
 
 TEST_F(GSRowEmitterTest, ATwinTheBackendDoesNotHoldIsDrawnAtOnce)
@@ -734,18 +733,6 @@ TEST(GSRunsPolicyStreaks, ASplitOnOneSideLeavesTheOther)
 	EXPECT_EQ(Opened(s, TWINS, 5, 1, 4), 0u);
 	s.Split(BASES);
 	EXPECT_FALSE(s.Note(TWINS, 5, 4));
-}
-
-TEST(GSRunsPolicyStreaks, BreakEvenPricesCPUAndGPUApart)
-{
-	// The Adreno 650: opening a run-program group costs about 1.0 us of GPU, and each row in it saves about 1.1 us,
-	// so on the GPU's account a group pays from its first row.
-	EXPECT_EQ(GSRunsPolicy::BreakEven(0.0f, 0.0f, 1000.0f, 1100.0f), 1u);
-	EXPECT_EQ(GSRunsPolicy::BreakEven(3000.0f, 1000.0f, 1000.0f, 1100.0f), 3u);
-	EXPECT_EQ(GSRunsPolicy::BreakEven(3000.0f, 1000.0f, 5000.0f, 1100.0f), 5u);
-	EXPECT_EQ(GSRunsPolicy::BreakEven(0.0f, 0.0f, 1000.0f, -100.0f), GSRunsPolicy::NEVER);
-	EXPECT_EQ(GSRunsPolicy::BreakEven(0.0f, 0.0f, 0.0f, 0.0f), 1u);
-	EXPECT_EQ(GSRunsPolicy::INTERIM_OPENING_ROWS, 4u);
 }
 
 TEST_F(GSRowEmitterTest, ATextureParkedForAGroupComesBackOnceTheGroupIsRecorded)

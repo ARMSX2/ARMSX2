@@ -589,7 +589,7 @@ namespace PineDraw
 		p->status = "ok";
 	}
 
-	void Local(std::string_view name, const GSLocalMemory& mem, u32 bp, u32 bw, u32 psm, int w, int h, int x, int y)
+	void Local(std::string_view name, GSLocalMemory& mem, u32 bp, u32 bw, u32 psm, int w, int h, int x, int y)
 	{
 		if (!Wants(name))
 			return;
@@ -602,6 +602,7 @@ namespace PineDraw
 			Unsupported(name);
 			return;
 		}
+		mem.BeforeAccess(bp, bw, psm, GSVector4i(x, y, x + w, y + h));
 		// Same raw texel reader as GSLocalMemory::SaveBMP. Preserve indices,
 		// 16-bit values and depth as one little-endian word per sample.
 		struct Source

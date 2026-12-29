@@ -93,13 +93,11 @@ static const auto& _temp_zd = v20;
 static const auto& _temp_vf = v19;
 static const auto& _d4_z = v18;
 static const auto& _d4_stq = v17;
-static const auto& _d4_c = v16;
 static const auto& _global_tmin = v15;
 static const auto& _global_tmax = v14;
 static const auto& _global_tmask = v13;
 static const auto& _const_movemskw_mask = v12;
 static const auto& _temp_f = v10;
-static const auto& _d4_f = v9;
 
 static const auto& _test = v8;
 static const auto& _fd = v2;
@@ -120,8 +118,6 @@ GSDrawScanlineCodeGenerator::GSDrawScanlineCodeGenerator(u64 key, void* code, si
 	// hopefully no constants which need to be moved to register first..
 	m_emitter.GetScratchRegisterList()->Remove(_xscratch.GetCode());
 	m_emitter.GetScratchRegisterList()->Remove(_xscratch2.GetCode());
-
-	m_block_split = GSBlockWalkIsSplit(4);
 }
 
 void GSDrawScanlineCodeGenerator::Generate()
@@ -295,8 +291,10 @@ void GSDrawScanlineCodeGenerator::Init()
 	static_assert(offsetof(GSScanlineLocalData, d) == 0);
 	armAsm->Add(_block_ptr, _locals, Operand(x9, LSL, 7));
 
-	if (m_block_split)
-		armAsm->Mov(_block_hop, sizeof(GSScanlineLocalData::blockstep));
+	// A colour block can be wider than our vector, so colour and fog step by the pair in m_local.dw and not by
+	// one constant (GSBlockWalk.h).
+	static_assert(GSBlockWalkIsSplit(4));
+	armAsm->Mov(_block_hop, sizeof(GSScanlineLocalData::blockstep));
 
 	// w1 = &m_local.d[skip], for the lanes indexed by the span's position inside
 	// the vector: depth and the texture coordinate. Colour and fog use _block_ptr.
@@ -318,8 +316,6 @@ void GSDrawScanlineCodeGenerator::Init()
 				// f = GSVector4i(v.t).zzzzh().zzzz().add16(m_local.d[left & 7].f);
 				armAsm->Ldr(_temp_f.S(), MemOperand(_v, offsetof(GSVertexSW, t.w)));
 				armAsm->Ldr(_vscratch, MemOperand(_block_ptr, offsetof(GSScanlineLocalData::skip, f)));
-				if (!m_block_split)
-					armAsm->Ldr(_d4_f, _local(d4.f));
 
 				armAsm->Fcvtzs(_temp_f.S(), _temp_f.S());
 				armAsm->Dup(_temp_f.V8H(), _temp_f.V8H(), 0);
@@ -520,9 +516,6 @@ void GSDrawScanlineCodeGenerator::Init()
 
 				armAsm->Add(_temp_rb.V8H(), _temp_rb.V8H(), v1.V8H());
 				armAsm->Add(_temp_ga.V8H(), _temp_ga.V8H(), _vscratch.V8H());
-
-				if (!m_block_split)
-					armAsm->Ldr(_d4_c, _local(d4.c));
 			}
 			else
 			{
@@ -561,8 +554,7 @@ void GSDrawScanlineCodeGenerator::Init()
 
 	// Lane-offset loads are done; hand the cursor to Step. dw has the same row
 	// stride as d, so this is one add.
-	if (m_block_split)
-		armAsm->Add(_block_ptr, _block_ptr, OFFSETOF(GSScanlineLocalData, dw));
+	armAsm->Add(_block_ptr, _block_ptr, OFFSETOF(GSScanlineLocalData, dw));
 }
 
 void GSDrawScanlineCodeGenerator::Step()
@@ -585,19 +577,12 @@ void GSDrawScanlineCodeGenerator::Step()
 			armAsm->Fadd(_temp_z0.V2D(), _temp_z0.V2D(), _d4_z.V2D());
 		}
 
-		// f = f.add16(m_local.d4.f);
+		// f = f.add16(m_local.dw[left & 7][phase].f);
 
 		if (m_sel.fwrite && m_sel.fge)
 		{
-			if (m_block_split)
-			{
-				armAsm->Ldr(_vscratch, MemOperand(_block_ptr, offsetof(GSScanlineLocalData::blockstep, f)));
-				armAsm->Add(_temp_f.V8H(), _temp_f.V8H(), _vscratch.V8H());
-			}
-			else
-			{
-				armAsm->Add(_temp_f.V8H(), _temp_f.V8H(), _d4_f.V8H());
-			}
+			armAsm->Ldr(_vscratch, MemOperand(_block_ptr, offsetof(GSScanlineLocalData::blockstep, f)));
+			armAsm->Add(_temp_f.V8H(), _temp_f.V8H(), _vscratch.V8H());
 		}
 	}
 
@@ -652,21 +637,11 @@ void GSDrawScanlineCodeGenerator::Step()
 		{
 			if (m_sel.iip)
 			{
-				// GSVector4i c = m_local.d4.c;
+				// rb = rb.add16(m_local.dw[left & 7][phase].rb);
+				// ga = ga.add16(m_local.dw[left & 7][phase].ga);
 
-				// rb = rb.add16(c.xxxx());
-				// ga = ga.add16(c.yyyy());
-
-				if (m_block_split)
-				{
-					armAsm->Ldr(_vscratch, MemOperand(_block_ptr, offsetof(GSScanlineLocalData::blockstep, rb)));
-					armAsm->Ldr(_vscratch2, MemOperand(_block_ptr, offsetof(GSScanlineLocalData::blockstep, ga)));
-				}
-				else
-				{
-					armAsm->Dup(_vscratch.V4S(), _d4_c.V4S(), 0);
-					armAsm->Dup(_vscratch2.V4S(), _d4_c.V4S(), 1);
-				}
+				armAsm->Ldr(_vscratch, MemOperand(_block_ptr, offsetof(GSScanlineLocalData::blockstep, rb)));
+				armAsm->Ldr(_vscratch2, MemOperand(_block_ptr, offsetof(GSScanlineLocalData::blockstep, ga)));
 				armAsm->Movi(v1.V8H(), 0);
 
 				armAsm->Add(_temp_rb.V8H(), _temp_rb.V8H(), _vscratch.V8H());
@@ -680,12 +655,9 @@ void GSDrawScanlineCodeGenerator::Step()
 		}
 	}
 
-	if (m_block_split)
-	{
-		// Hop to the other phase of the pair.
-		armAsm->Add(_block_ptr, _block_ptr, _block_hop);
-		armAsm->Neg(_block_hop, _block_hop);
-	}
+	// Hop to the other phase of the pair.
+	armAsm->Add(_block_ptr, _block_ptr, _block_hop);
+	armAsm->Neg(_block_hop, _block_hop);
 
 	if (!m_sel.notest)
 	{
@@ -2191,6 +2163,7 @@ void GSDrawScanlineCodeGenerator::WriteZBuf()
 		return;
 	}
 
+	// Both are within the format's range: TestZ clamped the first, the vertex conversion the second.
 	armAsm->Mov(v1, m_sel.prim != GS_SPRITE_CLASS ? _temp_zs : _temp_z0);
 
 	if (m_sel.ztest && m_sel.zpsm < 2)
@@ -2198,13 +2171,6 @@ void GSDrawScanlineCodeGenerator::WriteZBuf()
 		// zs = zs.blend8(zd, zm);
 
 		blend8(v1, _temp_zd, v4, _vscratch);
-	}
-
-	// Clamp Z to ZPSM_FMT_MAX
-	if (m_sel.zclamp)
-	{
-		armAsm->Movi(v7.V4S(), 0xFFFFFFFFu >> (u8)((m_sel.zpsm & 0x3) * 8));
-		armAsm->Smin(v1.V4S(), v1.V4S(), v7.V4S());
 	}
 
 	bool fast = m_sel.ztest ? m_sel.zpsm < 2 : m_sel.zpsm == 0 && m_sel.notest;

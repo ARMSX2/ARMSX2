@@ -1,6 +1,7 @@
 // GameSession.swift — The running game: boot, stop, restart and the launch card
 // SPDX-License-Identifier: GPL-3.0+
 
+import GameController
 import SwiftUI
 import UIKit
 
@@ -36,6 +37,9 @@ struct PendingJITGameBoot {
     let launchTransition: GameplayLaunchTransition?
     let requiresShutdown: Bool
     var automaticallyLoadLastState = true
+    /// The state file the game starts from, instead of its last one.
+    var saveState: String? = nil
+    var continuesAtOnce = false
 }
 
 struct EmulationOnlyPresentation: Equatable {
@@ -43,6 +47,8 @@ struct EmulationOnlyPresentation: Equatable {
     var showsQuickMenu = false
     var padLayoutSnapshot: PadLayoutSnapshot?
     var padSkinDescriptor: VPadSkinDescriptor?
+    /// The touch buttons are only there until a controller is back.
+    var virtualControlsReplaceController = false
 
     static let minimal = EmulationOnlyPresentation()
 }
@@ -64,8 +70,11 @@ final class GameSession {
 
     var runningGameName: String? = nil
     private(set) var vmShutdownPending = false
+    /// The core has one disc reader. A game keeps it until its VM is gone, also while it closes.
+    var holdsDiscReader: Bool { runningGameName != nil || vmShutdownPending }
     var bootDisclaimerMessage: String?
-    var bootDisclaimerTitle = "BIOS"
+    private(set) var bootDisclaimerTitle = ""
+    private(set) var bootDisclaimerOffersBIOS = false
     var pendingJITGameBoot: PendingJITGameBoot?
     var pendingRestartGame: String?
     private(set) var automaticGameStartupPending: Bool
@@ -88,12 +97,31 @@ final class GameSession {
         didSet {
             userVirtualPadVisible = true
             runtimeShortcutSpeedPercent = nil
+            SaveStateAutoSave.shared.restart()
+            discs = []
+            continueOfferPending = false
+            continuesAtOnce = false
+            // The library left the last game paused. A restart keeps the pause its menu may hold.
+            if currentScreen == .menu { ARMSX2Bridge.setVMPaused(false) }
+            deviceSlowdownNoted = false
         }
+    }
+    /// The game that just booted can offer to go on from its Auto-save, when that is its newest state.
+    @ObservationIgnored var continueOfferPending = false
+    /// The player chose Continue before the game started, so it goes on without asking.
+    @ObservationIgnored var continuesAtOnce = false
+    /// Boot names: the discs of the game that was started, then each one that was in the drive. Auto-saves carry the last one's serial.
+    @ObservationIgnored var discs: [String] = []
+    /// The later discs to start a playlist with, as its newest state was saved there.
+    private var laterDiscs: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "ARMSX2iOSLaterDiscs") ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: "ARMSX2iOSLaterDiscs") }
     }
     /// The pad toggle and the speed shortcut outlive GameScreenView, which the menu unmounts.
     var userVirtualPadVisible = true
-    @ObservationIgnored private var autoProgressiveScanTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var autoProgressiveScanTask: Task<Void, Never>?
     var runtimeShortcutSpeedPercent: Int?
+    @ObservationIgnored var deviceSlowdownNoted = false
     var isEmulationOnlyMode: Bool = false
     var emulationOnlyPresentation = EmulationOnlyPresentation.minimal
     private(set) var emulationOnlyStartupReady: Bool = false
@@ -102,7 +130,10 @@ final class GameSession {
     private var pendingEmulationOnlyPresentation: EmulationOnlyPresentation?
 
     @ObservationIgnored private var pendingBootAction: (() -> Void)?
+    @ObservationIgnored private var bootAfterScan: Task<Void, Never>?
     @ObservationIgnored private var leaveSave = 0
+    @ObservationIgnored private var stopWatch: Task<Void, Never>?
+    @ObservationIgnored private var stopIsStuck = false
     @ObservationIgnored private var shutdownObserver: NSObjectProtocol?
 
     @ObservationIgnored private var autoBootObserver: NSObjectProtocol?
@@ -123,23 +154,33 @@ final class GameSession {
         shutdownObserver = NotificationCenter.default.addObserver(
             forName: .ARMSX2iOSVMDidShutdown,
             object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated {
-            self?.reset()
-            if let action = self?.pendingBootAction {
-                // A restart is one continuous menu session. Keep the current
-                // running identity until bootGame/bootBIOS replaces it so the
-                // Now Running glass card never disappears between VMs.
-                self?.pendingBootAction = nil
-                action()
-            } else {
-                // No pending reboot — return to menu (VM crash / normal shutdown)
-                self?.runningGameName = nil
-                self?.gameplayPadSerial = nil
-                self?.gameplayPadIdentity = nil
-                self?.restoreMenuSystemChrome()
-                self?.currentScreen = .menu
+        ) { [weak self] note in
+            let bootFailure = note.userInfo?["bootFailure"] as? String
+            let detail = note.userInfo?["detail"] as? String ?? ""
+            MainActor.assumeIsolated {
+                let stopRequested = self?.vmShutdownPending == true
+                self?.reset()
+                if let action = self?.pendingBootAction {
+                    // A restart is one continuous menu session. Keep the current
+                    // running identity until bootGame/bootBIOS replaces it so the
+                    // Now Running glass card never disappears between VMs.
+                    self?.pendingBootAction = nil
+                    action()
+                } else {
+                    // No pending reboot — return to menu (VM crash / normal shutdown)
+                    self?.runningGameName = nil
+                    self?.gameplayPadSerial = nil
+                    self?.gameplayPadIdentity = nil
+                    self?.restoreMenuSystemChrome()
+                    self?.currentScreen = .menu
+                    // Reads the discs that were added while the game had the disc reader.
+                    GameLibraryModel.shared.scheduleLibraryReload(after: .milliseconds(80), autoDownloadExternalCovers: true)
+                    if let bootFailure, !stopRequested {
+                        self?.presentBootFailure(bootFailure, detail: detail)
+                    }
+                }
             }
-        } }
+        }
 
         // Synchronize SwiftUI state when the native auto-boot path starts a VM.
         autoBootObserver = NotificationCenter.default.addObserver(
@@ -162,6 +203,12 @@ final class GameSession {
         ) { [weak self] _ in MainActor.assumeIsolated {
             self?.emulationOnlyStartupReady = true
         } }
+
+        for name in [Notification.Name.GCControllerDidConnect, .GCControllerDidDisconnect] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateEmulationOnlyTouchControls() }
+            }
+        }
     }
 
     /// Clears what a VM shutdown ends, whether or not a restart is queued behind it.
@@ -169,6 +216,11 @@ final class GameSession {
         // Also when the VM stopped by itself: an Undo must not reach the next game.
         SaveStateUndoModel.shared.finish()
         vmShutdownPending = false
+        stopWatch?.cancel()
+        if stopIsStuck {
+            stopIsStuck = false
+            bootDisclaimerMessage = nil
+        }
         cancelGameplayLaunchTransition()
         isEmulationOnlyMode = false
         emulationOnlyPresentation = .minimal
@@ -210,8 +262,8 @@ final class GameSession {
         guard !game.isEmpty, ARMSX2Bridge.canResolveISO(game) else {
             automaticGameStartupPending = false
             if !game.isEmpty {
-                bootDisclaimerTitle = "Automatic Load Last Game"
-                bootDisclaimerMessage = "The last game is no longer available. Reconnect its storage or choose another game."
+                presentBootDisclaimer("Automatic Load Last Game",
+                    ["The last game is no longer available. Reconnect its storage or choose another game."])
             }
             return
         }
@@ -230,11 +282,15 @@ final class GameSession {
     @discardableResult
     func bootGame(
         isoName: String,
-        launchTransition: GameplayLaunchTransition? = nil
+        launchTransition: GameplayLaunchTransition? = nil,
+        saveState: String? = nil,
+        continuesAtOnce: Bool = false
     ) -> Bool {
         // Booting under a live VM rewrites its settings and breaks its disc reads.
         if runningGameName != nil {
             pendingRestartGame = isoName
+            // The question about it is asked over the library only.
+            if currentScreen == .playing { returnToMenu() }
             return false
         }
         guard requireBootableBIOS() else { return false }
@@ -242,14 +298,18 @@ final class GameSession {
             pendingJITGameBoot = PendingJITGameBoot(
                 isoName: isoName,
                 launchTransition: launchTransition,
-                requiresShutdown: false
+                requiresShutdown: false,
+                saveState: saveState,
+                continuesAtOnce: continuesAtOnce
             )
             return false
         }
 
         return performBootGame(
             isoName: isoName,
-            launchTransition: launchTransition
+            launchTransition: launchTransition,
+            saveState: saveState,
+            continuesAtOnce: continuesAtOnce
         )
     }
 
@@ -257,18 +317,37 @@ final class GameSession {
     private func performBootGame(
         isoName: String,
         launchTransition: GameplayLaunchTransition?,
-        automaticallyLoadLastState: Bool = true
+        automaticallyLoadLastState: Bool = true,
+        saveState: String? = nil,
+        continuesAtOnce: Bool = false
     ) -> Bool {
         // The library may reappear before the CPU finishes closing its disc.
         // Queue the whole preparation (including shader metadata), not merely
         // the final native boot request. No timing delay is needed.
+        let again = { [self] in
+            _ = performBootGame(
+                isoName: isoName,
+                launchTransition: launchTransition,
+                automaticallyLoadLastState: automaticallyLoadLastState,
+                saveState: saveState,
+                continuesAtOnce: continuesAtOnce
+            )
+        }
         if vmShutdownPending {
-            pendingBootAction = { [weak self] in
-                self?.performBootGame(
-                    isoName: isoName,
-                    launchTransition: launchTransition,
-                    automaticallyLoadLastState: automaticallyLoadLastState
-                )
+            guard !stopIsStuck else {
+                presentStuckStop()
+                return false
+            }
+            pendingBootAction = again
+            return true
+        }
+        bootAfterScan?.cancel()
+        bootAfterScan = nil
+        if let scan = GameLibraryModel.shared.gameLibraryActivity.cancelLoad() {
+            // Reading this game's disc now would freeze the app until the scan lets go of its image.
+            bootAfterScan = Task {
+                await scan.value
+                if !Task.isCancelled { again() }
             }
             return true
         }
@@ -284,6 +363,7 @@ final class GameSession {
             }
         }
         pendingJITGameBoot = nil
+        bootDisclaimerMessage = nil
         isEmulationOnlyMode = false
         emulationOnlyPresentation = .minimal
         emulationOnlyStartupReady = false
@@ -304,14 +384,27 @@ final class GameSession {
         }
         // Before bootISO, which reads the per-game file and its absolute preset path.
         PerGameShaderSelection.repair(forISO: isoName)
-        ARMSX2Bridge.bootISO(isoName)
+        // Restart Game is a wish to begin again, unless states load by themselves.
+        let restarts = runningGameName.map { $0 == isoName || discs.contains(isoName) } ?? false
+        let goesOn = automaticallyLoadLastState && saveState == nil && (!restarts || settings.automaticLoadLastSaveState)
+        // A later disc of a playlist only starts to load its state.
+        let playlist = ARMSX2Bridge.discNames(forGame: isoName)
+        let disc = (goesOn ? playlist.first(where: laterDiscs.contains) : nil) ?? playlist.first ?? isoName
+        ARMSX2Bridge.bootISO(disc, ofGame: isoName)
         ARMSX2Bridge.prepareGameRenderViewForCurrentRenderer()
+#if ARMSX2_PS2_MODE
+        if let gameplayPadSerial { PS2History.record(serial: gameplayPadSerial) }
+#endif
         runningGameName = isoName
+        GameLibraryModel.shared.arrangement.recordStart(of: isoName)
         emulationSessionID = UUID()
+        discs = playlist + [disc]
+        continueOfferPending = goesOn
+        self.continuesAtOnce = continuesAtOnce
         currentScreen = .playing
         automaticGameStartupPending = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            ARMSX2Bridge.requestVMBoot(loadLastSaveState: automaticallyLoadLastState)
+            ARMSX2Bridge.requestVMBoot(loadLastSaveState: automaticallyLoadLastState, saveStatePath: saveState)
         }
         if SettingsStore.shared.autoProgressiveScan {
             holdProgressiveScanButtons()
@@ -363,13 +456,21 @@ final class GameSession {
     func bootBIOSOnly() -> Bool {
         guard requireBootableBIOS() else { return false }
         if vmShutdownPending {
+            guard !stopIsStuck else {
+                presentStuckStop()
+                return false
+            }
             pendingBootAction = { [weak self] in self?.bootBIOSOnly() }
             return true
         }
 
+        bootAfterScan?.cancel()
+        bootAfterScan = nil
+        GameLibraryModel.shared.gameLibraryActivity.cancelLoad()
         isEmulationOnlyMode = false
         gameplayPadSerial = nil
         gameplayPadIdentity = nil
+        bootDisclaimerMessage = nil
         emulationOnlyPresentation = .minimal
         emulationOnlyStartupReady = false
         cancelGameplayLaunchTransition()
@@ -388,15 +489,13 @@ final class GameSession {
         return true
     }
 
-    /// Drops a queued reboot, so stopping mid Reset ROM quits instead of booting the game again.
+    /// Drops a queued reboot, so stopping mid Restart Game quits instead of booting the game again.
     func cancelPendingBoot() {
         pendingBootAction = nil
     }
 
     func returnToMenu() {
-        if ARMSX2Bridge.isVMRunning() {
-            ARMSX2Bridge.setVMPaused(true)
-        }
+        ARMSX2Bridge.setVMPaused(true)
         cancelGameplayLaunchTransition()
         restoreMenuSystemChrome()
         currentScreen = .menu
@@ -411,6 +510,8 @@ final class GameSession {
             // Make the hosting surface transparent before revealing Metal output.
             NotificationCenter.default.post(name: .ARMSX2iOSEnterGameScreen, object: nil)
             currentScreen = .playing
+            // The icon's shortcut comes before the app is active, while a game that finishes its card is still to be paused again.
+            SaveStateAutoSave.shared.appReturns()
             ARMSX2Bridge.setVMPaused(false)
         }
     }
@@ -418,7 +519,8 @@ final class GameSession {
     func shutdownAndBoot(
         isoName: String,
         launchTransition: GameplayLaunchTransition? = nil,
-        automaticallyLoadLastState: Bool = true
+        automaticallyLoadLastState: Bool = true,
+        saveState: String? = nil
     ) {
         guard requireBootableBIOS() else { return }
         guard ARMSX2Bridge.isJITAvailable() else {
@@ -426,14 +528,16 @@ final class GameSession {
                 isoName: isoName,
                 launchTransition: launchTransition,
                 requiresShutdown: true,
-                automaticallyLoadLastState: automaticallyLoadLastState
+                automaticallyLoadLastState: automaticallyLoadLastState,
+                saveState: saveState
             )
             return
         }
         performShutdownAndBoot(
             isoName: isoName,
             launchTransition: launchTransition,
-            automaticallyLoadLastState: automaticallyLoadLastState
+            automaticallyLoadLastState: automaticallyLoadLastState,
+            saveState: saveState
         )
     }
 
@@ -449,13 +553,16 @@ final class GameSession {
             performShutdownAndBoot(
                 isoName: request.isoName,
                 launchTransition: request.launchTransition,
-                automaticallyLoadLastState: request.automaticallyLoadLastState
+                automaticallyLoadLastState: request.automaticallyLoadLastState,
+                saveState: request.saveState
             )
         } else {
             performBootGame(
                 isoName: request.isoName,
                 launchTransition: request.launchTransition,
-                automaticallyLoadLastState: request.automaticallyLoadLastState
+                automaticallyLoadLastState: request.automaticallyLoadLastState,
+                saveState: request.saveState,
+                continuesAtOnce: request.continuesAtOnce
             )
         }
     }
@@ -468,13 +575,15 @@ final class GameSession {
     private func performShutdownAndBoot(
         isoName: String,
         launchTransition: GameplayLaunchTransition?,
-        automaticallyLoadLastState: Bool = true
+        automaticallyLoadLastState: Bool = true,
+        saveState: String? = nil
     ) {
         pendingBootAction = { [weak self] in
             self?.performBootGame(
                 isoName: isoName,
                 launchTransition: launchTransition,
-                automaticallyLoadLastState: automaticallyLoadLastState
+                automaticallyLoadLastState: automaticallyLoadLastState,
+                saveState: saveState
             )
         }
         requestShutdownIfNeeded()
@@ -488,9 +597,34 @@ final class GameSession {
         requestShutdownIfNeeded()
     }
 
+    func didAutoSave() {
+        guard !vmShutdownPending, runningGameName != nil else { return }
+        goOn(with: discs.last)
+    }
+
+    private func goOn(with disc: String?) {
+        laterDiscs = laterDiscs.filter { !discs.contains($0) } + [disc == discs.first ? nil : disc].compactMap(\.self)
+    }
+
+    /// When the state of a playlist's later disc is not loaded after all.
+    func startFirstDisc() {
+        guard let runningGameName, !vmShutdownPending, discs.last != discs.first else { return }
+        performShutdownAndBoot(isoName: runningGameName, launchTransition: nil, automaticallyLoadLastState: false)
+        goOn(with: nil)
+    }
+
     private func requestShutdownIfNeeded() {
+        if let bootAfterScan {
+            // The last game is gone and the next one waits for the scan, so no VM is left to answer a stop.
+            bootAfterScan.cancel()
+            self.bootAfterScan = nil
+            NotificationCenter.default.post(name: .ARMSX2iOSVMDidShutdown, object: nil)
+            return
+        }
         guard !vmShutdownPending else { return }
         vmShutdownPending = true
+        goOn(with: settings.automaticLoadLastSaveState || settings.autoSaveEnabled && settings.autoSaveOnLeave ? discs.last : nil)
+        watchStop()
         Task { @MainActor in
             // Undo can't reach a closed game, so a deleted state goes for good now.
             SaveStateUndoModel.shared.finish()
@@ -502,6 +636,26 @@ final class GameSession {
             // Stop never waits long on a save stuck behind other work.
             try? await Task.sleep(for: .seconds(2))
             stopAfterLeaveSave(id)
+        }
+    }
+
+    /// A core that hangs never answers the stop, and nothing can end its thread from outside.
+    private func watchStop() {
+        // A game that is still starting finishes that first.
+        let limit = ARMSX2Bridge.isVMRunning() ? 10 : Int(EndingThresholds.stuckBootSeconds)
+        stopWatch = Task { @MainActor in
+            // Second by second, as time the app spends suspended would use up one long sleep.
+            for _ in 0..<limit {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { return }
+            }
+            stopIsStuck = true
+            runningGameName = nil
+            if currentScreen == .playing {
+                restoreMenuSystemChrome()
+                currentScreen = .menu
+            }
+            presentStuckStop()
         }
     }
 
@@ -527,7 +681,7 @@ final class GameSession {
         if runningGameName == "BIOS" {
             shutdownAndBootBIOS()
         } else {
-            // Reset ROM must remain a clean boot, not resume the old state.
+            // Restart Game must remain a clean boot, not resume the old state.
             shutdownAndBoot(isoName: runningGameName, automaticallyLoadLastState: false)
         }
     }
@@ -539,6 +693,28 @@ final class GameSession {
         guard emulationOnlyStartupReady else { return }
         emulationOnlyPresentation = presentation
         isEmulationOnlyMode = true
+        updateEmulationOnlyTouchControls()
+    }
+
+    /// Without a controller the touch buttons are the only way to play, whatever the mode released.
+    private func updateEmulationOnlyTouchControls() {
+        guard isEmulationOnlyMode else { return }
+        guard GCController.controllers().isEmpty else {
+            if emulationOnlyPresentation.virtualControlsReplaceController {
+                emulationOnlyPresentation.showsVirtualControls = false
+            }
+            return
+        }
+        guard !emulationOnlyPresentation.showsVirtualControls else { return }
+        let layouts = PadLayoutPresetStore.shared
+        emulationOnlyPresentation.padLayoutSnapshot = layouts.effectiveSnapshot(
+            for: gameplayPadIdentity, fallbackSerial: gameplayPadSerial
+        )
+        emulationOnlyPresentation.padSkinDescriptor = layouts.effectiveSkinDescriptor(
+            for: gameplayPadIdentity, fallbackSerial: gameplayPadSerial, using: .shared
+        )
+        emulationOnlyPresentation.virtualControlsReplaceController = true
+        emulationOnlyPresentation.showsVirtualControls = true
     }
 
     @MainActor
@@ -642,7 +818,7 @@ final class GameSession {
             FrameTimeDynamicResolutionController.shared.suspendForEmulationOnlyMode()
         }
 
-        ARMSX2Bridge.setVMPaused(false)
+        if UIApplication.shared.applicationState == .active { ARMSX2Bridge.setVMPaused(false) }
         enterEmulationOnlyMode(presentation: presentation)
     }
 
@@ -692,11 +868,49 @@ final class GameSession {
     @discardableResult
     private func requireBootableBIOS() -> Bool {
         guard ARMSX2Bridge.hasBIOS() else {
-            bootDisclaimerTitle = "BIOS"
-            bootDisclaimerMessage = "BIOS not yet imported."
+            presentMissingBIOS()
             return false
         }
         return true
+    }
+
+    private func presentMissingBIOS() {
+        presentBootDisclaimer("No BIOS Found",
+            ["Import a PS2 BIOS dump to enable booting.", "BIN, ROM (dumped from your own PS2)"],
+            offersBIOS: true)
+    }
+
+    private func presentStuckStop() {
+        presentBootDisclaimer("The last game did not close", [Self.reopenAdvice])
+    }
+
+    private static let reopenAdvice = "Close ARMSX2 in the app switcher, then open it again."
+
+    /// `reason` comes from the VM thread, `detail` is the core's own English sentence.
+    private func presentBootFailure(_ reason: String, detail: String) {
+        switch reason {
+        case "biosMissing":
+            presentMissingBIOS()
+        case "biosUnusable":
+            presentBootDisclaimer("Boot failed", ["The chosen BIOS is damaged or not from a PS2. Choose another one or import it again."],
+                offersBIOS: true)
+        case "gameMissing":
+            presentBootDisclaimer("Game Not Found",
+                ["This game file is no longer available. Refresh the library or import it again."])
+        case "disc":
+            presentBootDisclaimer("Boot failed",
+                ["The game file is damaged or not a PS1 or PS2 disc. Copy it to your device again."])
+        case "memory":
+            presentBootDisclaimer("Boot failed", ["Likely out of memory", Self.reopenAdvice])
+        default:
+            presentBootDisclaimer("Boot failed", [detail, Self.reopenAdvice])
+        }
+    }
+
+    private func presentBootDisclaimer(_ title: String, _ lines: [String], offersBIOS: Bool = false) {
+        bootDisclaimerTitle = title
+        bootDisclaimerOffersBIOS = offersBIOS
+        bootDisclaimerMessage = lines.filter { !$0.isEmpty }.map { settings.localized($0) }.joined(separator: "\n\n")
     }
 
     private func releaseMenuBackgroundResourcesForGameplay() {
@@ -707,12 +921,29 @@ final class GameSession {
     }
 
     func currentRuntimeGameName(gameMenuAvailable: Bool) -> String? {
+        currentRuntimeBootName(gameMenuAvailable: gameMenuAvailable).map { ($0 as NSString).lastPathComponent }
+    }
+
+    /// The name the library shows.
+    func currentRuntimeGameTitle(gameMenuAvailable: Bool) -> String? {
+        currentRuntimeBootName(gameMenuAvailable: gameMenuAvailable).map { GameDisplayNameStore.shared.displayName(for: $0) }
+    }
+
+    /// Asked before a start that closes what runs now. Without a name the BIOS starts.
+    func replaceRunningQuestion(startsWith game: String?) -> String {
+        String(
+            format: SettingsStore.shared.localized("%@ is running. Close it and start %@? Unsaved progress will be lost."),
+            currentRuntimeGameTitle(gameMenuAvailable: false) ?? "BIOS",
+            game.map(GameDisplayNameStore.shared.displayName(for:)) ?? "BIOS"
+        )
+    }
+
+    private func currentRuntimeBootName(gameMenuAvailable: Bool) -> String? {
         if let gameName = normalizedRuntimeGameName(runningGameName) {
             return gameName
         }
 
-        // BIOS alone has no game name. The library match below opens every local disc
-        // image, so it waits until a disc makes gameMenuAvailable true.
+        // BIOS alone has no game name until a disc makes gameMenuAvailable true.
         if runningGameName == "BIOS" && !gameMenuAvailable {
             return nil
         }
@@ -725,12 +956,7 @@ final class GameSession {
             return gameName
         }
 
-        let bootISO = SettingsStore._bootISOConfig.load()
-        if let gameName = normalizedRuntimeGameName(bootISO) {
-            return gameName
-        }
-
-        return gameNameMatchingRuntimeIdentity()
+        return normalizedRuntimeGameName(SettingsStore._bootISOConfig.load())
     }
 
     private func normalizedRuntimeGameName(_ value: String?) -> String? {
@@ -747,40 +973,19 @@ final class GameSession {
             return nil
         }
 
-        return fileName
+        return value
     }
 
-    private func gameNameMatchingRuntimeIdentity() -> String? {
-        let identity = normalizedRuntimeIdentity(ARMSX2Bridge.currentDiscIdentity())
-        guard !identity.isEmpty else {
-            return nil
+    /// Boot names, as in the library: a local disc's file name, an external disc's path.
+    /// `own` are the discs of the running game's playlist, in its order.
+    nonisolated static func readDiscSwapNames() -> (own: [String], others: Set<String>) {
+        let current = ARMSX2Bridge.currentGameISOName() ?? ""
+        var own: [String] = [], others: Set<String> = []
+        for entry in ARMSX2Bridge.availableISOEntries() {
+            guard let path = entry[.path] as? String, !path.lowercased().hasSuffix(".elf") else { continue }
+            let discs = (entry[.discs] as? [String] ?? [path]).map(ARMSX2Bridge.libraryName(forPath:))
+            if own.isEmpty, discs.count > 1, discs.contains(current) { own = discs } else { others.formUnion(discs) }
         }
-
-        for gameName in ARMSX2Bridge.availableISOs() {
-            let metadata = ARMSX2Bridge.gameMetadata(forISO: gameName)
-            let serial = normalizedRuntimeIdentity(metadata[.serial])
-            if !serial.isEmpty && serial == identity {
-                return gameName
-            }
-
-            if let crc = metadata[.crc]?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
-               !crc.isEmpty,
-               (identity == crc || identity == "CRC-\(crc)") {
-                return gameName
-            }
-        }
-
-        return nil
-    }
-
-    private func normalizedRuntimeIdentity(_ value: String?) -> String {
-        (value ?? "")
-            .replacingOccurrences(of: "_", with: "-")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .uppercased()
-    }
-
-    var availableDiscSwapNames: [String] {
-        ARMSX2Bridge.availableISOs().filter { !$0.lowercased().hasSuffix(".elf") }
+        return (own, others.subtracting(own))
     }
 }

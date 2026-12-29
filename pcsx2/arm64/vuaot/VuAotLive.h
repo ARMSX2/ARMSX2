@@ -25,7 +25,8 @@
 //
 // Regions leave out the sticky bits of STATUS while no reader of them is known.
 // The first reader the tier hears of sets the tripwire (StickyTripped below)
-// and VU1 rebuilds exact.
+// and VU1 rebuilds exact. The hand-written loops (VuAotKernels.h) leave them out
+// too, in microVU's code as well, so the tripwire also watches with the tier off.
 
 #include "common/Pcsx2Defs.h"
 #include "VuAotMvuTrace.h"

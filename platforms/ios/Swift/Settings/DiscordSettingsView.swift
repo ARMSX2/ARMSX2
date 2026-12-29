@@ -12,8 +12,8 @@ struct DiscordSettingsView: View {
 
     private var controllerTargetOrder: [String] {
         switch discord.link {
-        case .unavailable: return []
-        case .signedOut, .signingIn: return ["settings.discord.sign-in"]
+        case .signingIn: return ["settings.discord.cancel"]
+        case .unavailable, .signedOut: return ["settings.discord.sign-in"]
         case .connecting, .connected: return ["settings.discord.sign-out", "settings.discord.show-game"]
         }
     }
@@ -29,14 +29,21 @@ struct DiscordSettingsView: View {
 
     var body: some View {
         SettingsForm(order: controllerTargetOrder) {
-            if discord.link == .unavailable {
+            if discord.link == .signingIn {
                 SettingsGroup {
-                    SettingsNote("This copy of ARMSX2 was built without Discord's SDK, so it can't show your game on Discord.")
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text(settings.localized("Waiting for Discord..."))
+                        Spacer(minLength: 0)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .settingsRowBackground()
+                    SettingsButton("Cancel", id: "settings.discord.cancel", icon: "xmark") { discord.cancelSignIn() }
                 }
             } else if !signedIn {
-                SettingsGroup(note: discord.link == .signingIn ? "Waiting for Discord..." : noticeMessage) {
+                SettingsGroup(note: noticeMessage) {
                     SettingsButton("Sign In with Discord",
-                                   id: "settings.discord.sign-in",
+                                   id: "settings.discord.sign-in", icon: "person.crop.circle",
                                    line: "Show your Discord friends what you're playing.",
                                    info: "Opens the Discord app, or the browser if it isn't installed. ARMSX2 keeps the sign-in on this device only.") {
                         discord.signIn()
@@ -45,7 +52,7 @@ struct DiscordSettingsView: View {
             } else {
                 SettingsGroup("Account", note: noticeMessage) {
                     accountRow
-                    SettingsButton("Sign Out", id: "settings.discord.sign-out",
+                    SettingsButton("Sign Out", id: "settings.discord.sign-out", icon: "rectangle.portrait.and.arrow.right",
                                    info: "Clears your status and forgets the Discord sign-in on this device.",
                                    role: .destructive) {
                         confirmingSignOut = true
@@ -57,6 +64,13 @@ struct DiscordSettingsView: View {
                                    line: "When off, your status says Playing ARMSX2.",
                                    info: "Your Discord profile still shows the game. Nothing shows while ARMSX2 is in the background.",
                                    default: true)
+#if ARMSX2_PS2_MODE
+                    SettingsToggle("Notify me in game", id: "settings.discord.notify",
+                                   isOn: $discord.notifyInGame,
+                                   line: "Show a message over the game when a friend starts playing ARMSX2.",
+                                   info: "Only for friends who start while you play, not for those who were already there.",
+                                   default: true)
+#endif
                 }
                 SettingsGroup("Friends in ARMSX2") {
                     if discord.friends.isEmpty {
@@ -100,6 +114,10 @@ struct DiscordSettingsView: View {
         }
         .accessibilityElement(children: .combine)
         .settingsRowBackground()
+#if ARMSX2_PS2_MODE
+        .ps2Line(discord.account?.name ?? "Discord",
+                 settings.localized(discord.link == .connected ? "Connected" : "Connecting..."))
+#endif
     }
 
     private func friendRow(_ friend: DiscordFriend) -> some View {
@@ -122,6 +140,10 @@ struct DiscordSettingsView: View {
         }
         .accessibilityElement(children: .combine)
         .settingsRowBackground()
+#if ARMSX2_PS2_MODE
+        .ps2Line(friend.name, friend.inLibrary ? settings.localized("In the library")
+            : friend.game.isEmpty ? friend.serial : friend.game)
+#endif
     }
 }
 

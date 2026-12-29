@@ -197,7 +197,6 @@ private:
 	GSDeviceVK* m_dev;
 	bool m_run_program = false;
 	GSRunsPolicy::Streaks m_streaks;
-	u32 m_open_rows = GSRunsPolicy::INTERIM_OPENING_ROWS; ///< B
 	bool m_recording = false;
 
 	Group m_bases;

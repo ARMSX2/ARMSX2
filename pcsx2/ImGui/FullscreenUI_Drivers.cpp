@@ -246,6 +246,7 @@ namespace
 			Launcher, ///< the launcher set VK_DRIVER_FILES / VK_ICD_FILENAMES; the selection is ignored
 			Missing, ///< a pack was selected at start but is not installed
 			NoGpu, ///< a pack was selected at start but this machine has no GPU of the pack's family
+			TooOld, ///< a pack was selected at start but this machine's GPU needs a newer release
 		};
 
 		Kind kind = Kind::System;
@@ -280,6 +281,9 @@ namespace
 			case DP::ApplyOutcome::GpuNotSupported:
 				status.kind = Status::Kind::NoGpu;
 				break;
+			case DP::ApplyOutcome::PackTooOld:
+				status.kind = Status::Kind::TooOld;
+				break;
 			case DP::ApplyOutcome::SystemDriver:
 			case DP::ApplyOutcome::Unsupported:
 				// With nothing selected, ApplyEnvironment() does not look at the environment, but a launcher
@@ -292,8 +296,9 @@ namespace
 
 		// A launcher's choice wins whatever is selected here, and without the pack's GPU there is nothing
 		// to switch to. Otherwise a selection that differs from this run's driver needs a restart,
-		// unless it names a pack that is not installed (a restart would not change anything).
-		if (status.kind != Status::Kind::Launcher && status.kind != Status::Kind::NoGpu && selected != status.in_use_id)
+		// unless it names a pack that is not installed or is too old (a restart would not change anything).
+		const bool too_old = status.kind == Status::Kind::TooOld && selected == apply.pack_id;
+		if (status.kind != Status::Kind::Launcher && status.kind != Status::Kind::NoGpu && !too_old && selected != status.in_use_id)
 			status.restart_needed = selected.empty() || FindInstalled(selected) != nullptr;
 		return status;
 	}
@@ -320,6 +325,9 @@ namespace
 				if (apply.gpu == DP::GpuFamily::Unknown)
 					return FSUI_STR("The selected driver pack is for a GPU this version of ARMSX2 does not know. The system driver is in use.");
 				return FSUI_STR("A driver pack is selected, but this device has no Adreno GPU. The system driver is in use.");
+			case Status::Kind::TooOld:
+				return fmt::format(FSUI_FSTR("The driver pack \"{}\" is too old for this device's Mali GPU, which needs malisx2 {} or later. The system driver is in use."),
+					PackLabel(apply.pack_id), apply.needed_release);
 			case Status::Kind::System:
 				break;
 		}
@@ -1121,6 +1129,7 @@ TRANSLATE_NOOP("FullscreenUI", "ARMSX2 restarts when you finish setup so the dri
 TRANSLATE_NOOP("FullscreenUI", "Choose a driver later under Settings, GPU Drivers.");
 TRANSLATE_NOOP("FullscreenUI", "Using the driver pack \"{}\".");
 TRANSLATE_NOOP("FullscreenUI", "The selected driver pack \"{}\" is not installed. The system driver is in use.");
+TRANSLATE_NOOP("FullscreenUI", "The driver pack \"{}\" is too old for this device's Mali GPU, which needs malisx2 {} or later. The system driver is in use.");
 TRANSLATE_NOOP("FullscreenUI", "Downloading: {} of {} ({}%)");
 TRANSLATE_NOOP("FullscreenUI", "Downloading: {}");
 TRANSLATE_NOOP("FullscreenUI", "Installing {}");

@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,8 @@ fun HotkeysTab(@Suppress("UNUSED_PARAMETER") state: MutableState<Settings>) {
     val query = remember { mutableStateOf("") }
     val scroll = settingsScrollState()
     ControllerAutoScroll(scroll)
+    // A hotkey still waiting for its button would take the next one pressed in the game.
+    DisposableEffect(Unit) { onDispose(ControllerMappings::endHotkeyCapture) }
 
     Column(
         modifier = Modifier

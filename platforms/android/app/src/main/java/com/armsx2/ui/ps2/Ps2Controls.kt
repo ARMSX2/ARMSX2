@@ -51,6 +51,8 @@ internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
     val notSet = str("hotkeys.notSet")
     val resetWord = str("action.reset")
     val deleteWord = str("action.delete")
+    val replaceWord = str("memcard.import.replace")
+    val replaceAsk = str("memcard.import.clash.title") + "\n" + str("controls.replaceProfileBody")
 
     // A button being bound takes the next key pressed, before PS2 Mode's menus see it.
     val capturing = vm.state.value.capturingAction
@@ -102,7 +104,11 @@ internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
         }
         if (s.profiles.isEmpty()) add(Ps2Node.Line("controls.profiles.none", none, Ps2LineStyle.DIM))
         add(Ps2Node.Action("controls.profile.save", saveAs) {
-            controller.type(namePlaceholder) { typed -> if (typed.isNotBlank()) vm.saveProfile(typed.trim()) }
+            controller.type(namePlaceholder) { typed ->
+                val name = typed.trim()
+                if (ControllerMappings.isProfileNameTaken(name)) controller.ask(replaceAsk.format(name), yes = replaceWord) { vm.saveProfile(name) }
+                else vm.saveProfile(name)
+            }
         })
     }
 
@@ -123,6 +129,9 @@ internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
         }
     }
 
+    // The buttons and the hotkeys stop waiting for a press when their list closes.
+    val endsCapture: @Composable () -> Unit = { DisposableEffect(Unit) { onDispose(vm::cancelCapture) } }
+
     fun toggle(key: String, label: String, desc: String, get: () -> Boolean, set: (Boolean) -> Unit) = Ps2Node.Setting(
         key, label, Ps2Editor.Toggle(get, set), { if (get()) on else off }, description = desc,
     )
@@ -140,9 +149,9 @@ internal fun ps2ControlsNode(controller: Ps2Controller): Ps2Node.Folder {
                     description = playerDesc,
                 ),
             )
-            add(Ps2Node.Folder("controls.buttons", buttonsTitle, layout = Ps2Layout.ROWS, live = true) { listOf(Ps2Node.Line("controls.buttons.help", buttonsHelp, Ps2LineStyle.DIM)) + bindings() })
+            add(Ps2Node.Folder("controls.buttons", buttonsTitle, layout = Ps2Layout.ROWS, live = true, host = endsCapture) { listOf(Ps2Node.Line("controls.buttons.help", buttonsHelp, Ps2LineStyle.DIM)) + bindings() })
             add(Ps2Node.Folder("controls.profiles", profilesTitle, layout = Ps2Layout.ROWS, live = true) { profiles() })
-            add(Ps2Node.Folder("controls.hotkeys", hotkeysTitle, layout = Ps2Layout.ROWS, live = true) { hotkeys() })
+            add(Ps2Node.Folder("controls.hotkeys", hotkeysTitle, layout = Ps2Layout.ROWS, live = true, host = endsCapture) { hotkeys() })
             add(preview)
             add(toggle("controls.rumble", rumble, rumbleDesc, { vm.state.value.rumble }) { vm.setRumble(it) })
             add(toggle("controls.multitap", multitap, multitapDesc, { vm.state.value.multitap }) { vm.setMultitap(it) })

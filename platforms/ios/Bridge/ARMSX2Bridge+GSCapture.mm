@@ -160,7 +160,6 @@ static std::optional<bool> s_capture_original_audio_muted;
     bool loaded = false;
     bool* const out = &loaded;
     dispatch_sync(ARMSX2SaveStateQueue(), ^{
-        VMManager::WaitForSaveStateFlush();
         Host::RunOnCPUThread([&]() {
             std::string nowSerial;
             u32 nowCRC = 0;

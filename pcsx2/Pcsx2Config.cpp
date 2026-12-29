@@ -873,6 +873,7 @@ bool Pcsx2Config::GSOptions::operator==(const GSOptions& right) const
 		OpEqu(SynchronousMTGS) &&
 		OpEqu(VsyncQueueSize) &&
 		OpEqu(PanelSync) &&
+		OpEqu(FastForwardResolution) &&
 
 		OpEqu(FramerateNTSC) &&
 		OpEqu(FrameratePAL) &&
@@ -1062,6 +1063,9 @@ void Pcsx2Config::GSOptions::LoadSave(SettingsWrapper& wrap)
 	SettingsWrapBitBool(ExtendedUpscalingMultipliers);
 
 	SettingsWrapEntry(VsyncQueueSize);
+	SettingsWrapIntEnumEx(FastForwardResolution, "FastForwardResolution");
+	if (FastForwardResolution > FastForwardResolutionMode::Native)
+		FastForwardResolution = FastForwardResolutionMode::Auto;
 #ifdef __ANDROID__
 	SettingsWrapEntry(PanelSync);
 #endif
@@ -1502,7 +1506,6 @@ void Pcsx2Config::SPU2Options::LoadSave(SettingsWrapper& wrap)
 		SettingsWrapBitBoolEx(MsgVoiceOff, "Show_Messages_Voice_Off");
 		SettingsWrapBitBoolEx(MsgDMA, "Show_Messages_DMA_Transfer");
 		SettingsWrapBitBoolEx(MsgAutoDMA, "Show_Messages_AutoDMA");
-		SettingsWrapBitBoolEx(MsgCache, "Show_Messages_CacheStats");
 
 		SettingsWrapBitBoolEx(AccessLog, "Log_Register_Access");
 		SettingsWrapBitBoolEx(DMALog, "Log_DMA_Transfers");
@@ -1520,7 +1523,6 @@ void Pcsx2Config::SPU2Options::LoadSave(SettingsWrapper& wrap)
 			MsgVoiceOff = false;
 			MsgDMA = false;
 			MsgAutoDMA = false;
-			MsgCache = false;
 			AccessLog = false;
 			DMALog = false;
 			WaveLog = false;
@@ -2429,6 +2431,7 @@ void Pcsx2Config::CopyRuntimeConfig(Pcsx2Config& cfg)
 	CurrentAspectRatio = cfg.CurrentAspectRatio;
 	CurrentCustomAspectRatio = cfg.CurrentCustomAspectRatio;
 	IsPortableMode = cfg.IsPortableMode;
+	TextureDumpingChoice = cfg.TextureDumpingChoice;
 
 	for (u32 i = 0; i < sizeof(Mcd) / sizeof(Mcd[0]); i++)
 	{

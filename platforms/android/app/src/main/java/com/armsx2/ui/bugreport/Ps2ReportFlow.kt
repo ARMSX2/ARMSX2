@@ -65,17 +65,27 @@ internal fun Ps2ReportFlow(controller: Ps2Controller, inGame: Boolean) {
     }
 
     // A game that could not start: why, and a way to report it.
+    val chooseGame = com.armsx2.ui.ps2.ps2LaunchGameAction()
     val boot = BugReport.bootFailure
     LaunchedEffect(boot) {
         val failure = boot ?: return@LaunchedEffect
         val close = { BugReport.bootFailure = null }
         controller.dialog = Ps2Controller.Dialog(
             I18n.get("bugreport.boot.title") + "\n" + failure.message,
-            listOf(
-                Ps2Option(I18n.get("bugreport.menu.title")) { if (BugReportFlow.openForBootFailure(context, failure)) close() },
-                Ps2Option(I18n.get("bugreport.action.close")) { close() },
-            ),
-            focus = 1, onDismiss = close,
+            buildList {
+                for (action in failure.actions) {
+                    add(Ps2Option(I18n.get(action.label)) {
+                        close()
+                        action.perform(chooseGame.onConfirm)
+                    })
+                }
+                val report = if (failure.actions.isEmpty()) "bugreport.menu.title" else "boot.report"
+                if (failure.canReport) add(Ps2Option(I18n.get(report)) {
+                    if (BugReportFlow.openForBootFailure(context, failure)) close()
+                })
+                add(Ps2Option(I18n.get("bugreport.action.close")) { close() })
+            },
+            focus = if (failure.actions.isEmpty() && failure.canReport) 1 else 0, onDismiss = close,
         )
     }
 

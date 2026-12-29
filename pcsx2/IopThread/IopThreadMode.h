@@ -124,8 +124,8 @@ namespace IopThread
 	///
 	/// Without the lockstep flag it returns Threaded, unless the host has too few cores or too few fast ones.
 	/// The threads are the EE, the GS, the IOP and, with MTVU on, the VU1 thread. It needs at least that
-	/// many cores in total plus two more for the OS, the GS back thread and the audio callback, and a
-	/// performance tier of at least kMinPerformanceCores cores (a tier that cannot be read counts as none).
+	/// many cores in total, and a performance tier of at least kMinPerformanceCores cores (a tier that
+	/// cannot be read counts as none).
 	/// The tier may be narrower than the threads: the thread placement puts the IOP thread
 	/// outside it where the fast cores are taken.
 	IopThreadMode ResolveMode(const Pcsx2Config& config, const HostCpuInfo& host, const VmConditions& vm);

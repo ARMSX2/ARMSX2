@@ -58,7 +58,7 @@ struct DynamicParticleSettingsControls: View {
             }
 
             dynamicSettingsGroup(
-                "Multi-color animation",
+                "Multi-colour animation",
                 isExpanded: $showsMultiColorSettings
             ) {
                 multiColorAnimationSettings
@@ -118,13 +118,12 @@ struct DynamicParticleSettingsControls: View {
             .frame(maxWidth: .infinity)
             .frame(height: 44)
             .buttonStyle(.plain)
-            .uiCriticalForegroundStyle()
             .glassSurface(
                 tint: Color.red.opacity(0.12),
                 interactive: true,
                 cornerRadius: 14
             )
-            .accessibilityHint("Resets all dynamic settings and selected palettes")
+            .accessibilityHint(SettingsStore.shared.localized("Resets all dynamic settings and selected palettes"))
         }
     }
 
@@ -257,21 +256,21 @@ struct DynamicParticleSettingsControls: View {
     private var multiColorAnimationSettings: some View {
         VStack(alignment: .leading, spacing: 12) {
             particleSlider(
-                "Color speed",
+                "Colour speed",
                 value: $particleSettings.multiColorAnimationSpeed,
                 range: 0.1...4.0,
                 step: 0.1,
                 formattedValue: String(format: "%.1fx", particleSettings.multiColorAnimationSpeed)
             )
             particleSlider(
-                "Color smoothness",
+                "Colour smoothness",
                 value: $particleSettings.multiColorAnimationSmoothness,
                 range: 0.0...1.0,
                 step: 0.01,
                 formattedValue: "\(Int(particleSettings.multiColorAnimationSmoothness * 100))%"
             )
             particleSlider(
-                "Color wave",
+                "Colour wave",
                 value: $particleSettings.multiColorAnimationSpread,
                 range: 0.0...1.2,
                 step: 0.01,
@@ -493,9 +492,9 @@ struct DynamicParticleSettingsControls: View {
         case "Orbit angle": return defaults.backgrounds.playStation2MenuOrbitDegrees
         case "Yaw speed": return defaults.backgrounds.playStation2MenuYawSpeed
         case "Roll speed": return defaults.backgrounds.playStation2MenuRollSpeed
-        case "Color speed": return defaults.multiColorAnimationSpeed
-        case "Color smoothness": return defaults.multiColorAnimationSmoothness
-        case "Color wave": return defaults.multiColorAnimationSpread
+        case "Colour speed": return defaults.multiColorAnimationSpeed
+        case "Colour smoothness": return defaults.multiColorAnimationSmoothness
+        case "Colour wave": return defaults.multiColorAnimationSpread
         case "Face Buttons amount": return defaults.faceButtonAmount
         case "Face Buttons speed": return defaults.faceButtonSpeed
         case "Face Buttons dispersion": return defaults.faceButtonDispersion

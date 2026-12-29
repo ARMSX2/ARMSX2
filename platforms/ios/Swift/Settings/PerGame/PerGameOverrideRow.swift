@@ -16,7 +16,6 @@ struct PerGamePicker<Value: Hashable>: View {
     private let info: String?
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.uiAccentColour) private var accentColour
 
     init(
         _ title: String,
@@ -41,7 +40,8 @@ struct PerGamePicker<Value: Hashable>: View {
     var body: some View {
         let settings = SettingsStore.shared
         let choices = localizedChoices
-        let value = choices.first { $0.id == selection }?.title ?? ""
+        let value = options.first { $0.id == selection && $0.id != same }.map { settings.localizedChoice($0.title) }
+            ?? choices.first { $0.id == selection }?.title ?? ""
         let allGames = selection == same ? nil : PerGameText.allGames(globalName)
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
@@ -49,7 +49,6 @@ struct PerGamePicker<Value: Hashable>: View {
         HStack(spacing: 4) {
             layout {
                 Text(settings.localized(title))
-                    .layoutPriority(1)
                 if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 HStack(spacing: 4) {
                     ViewThatFits(in: .horizontal) {
@@ -58,18 +57,23 @@ struct PerGamePicker<Value: Hashable>: View {
                                 Text(allGames)
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
-                                Text(value).foregroundStyle(accentColour)
+                                Text(value)
                             }
                             .lineLimit(1)
                         }
-                        Text(value)
-                            .foregroundStyle(accentColour)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
+                        VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
+                            Text(value)
+                            if let allGames {
+                                Text(allGames)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     }
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.footnote)
-                        .foregroundStyle(accentColour)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -103,6 +107,9 @@ struct PerGamePicker<Value: Hashable>: View {
             selection: $selection,
             options: choices
         )
+#if ARMSX2_PS2_MODE
+        .ps2Details(nil, info)
+#endif
     }
 
     private var localizedChoices: [(id: Value, title: String)] {

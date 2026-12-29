@@ -92,8 +92,8 @@ struct StopGameConfirmation: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.controllerAccessibilityNavigationActive) private var sharedNavigationActive
     @Environment(\.menuControllerInputRouter) private var controllerInput
-
-    private static let stopRed = Color(red: 0.820, green: 0.204, blue: 0.220)
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric private var regularWidth: CGFloat = 328
 
     private var usesGlass: Bool {
         if #available(iOS 26, *) { return true }
@@ -111,8 +111,9 @@ struct StopGameConfirmation: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let isRegular = horizontalSizeClass == .regular
-            let width = isRegular ? 328 : max(0, proxy.size.width - 32)
+            let isRegular = horizontalSizeClass == .regular || proxy.size.width > proxy.size.height
+            let available = max(0, proxy.size.width - 32)
+            let width = isRegular ? min(regularWidth, available) : available
             let placement = placement(in: proxy, width: width, isRegular: isRegular)
             ZStack(alignment: placement.alignment) {
                 OverlayTheme.scrimBase.opacity(OverlayTheme.scrimPad)
@@ -141,7 +142,8 @@ struct StopGameConfirmation: View {
         width: CGFloat,
         isRegular: Bool
     ) -> (alignment: Alignment, offset: CGSize) {
-        guard let anchor else { return (.center, .zero) }
+        // A phone on its side has no room beside or under a card, nor has the largest text.
+        guard proxy.size.height >= 500, !dynamicTypeSize.isAccessibilitySize, let anchor else { return (.center, .zero) }
         let origin = proxy.frame(in: .global).origin
         let frame = anchor.frame.offsetBy(dx: -origin.x, dy: -origin.y)
         let size = proxy.size
@@ -160,20 +162,24 @@ struct StopGameConfirmation: View {
 
     @ViewBuilder
     private func panel(isRegular: Bool) -> some View {
+        let buttons = dynamicTypeSize.isAccessibilitySize && !isRegular
+            ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         let content = VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(String(format: localized("Stop %@?"), gameTitle))
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.headline)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
                     .foregroundStyle(usesGlass ? Color.white : OverlayTheme.textPrimary)
                 Text(localized("Unsaved progress will be lost."))
-                    .font(.system(size: 15))
+                    .font(.subheadline)
                     .foregroundStyle(
                         usesGlass ? Color.white.opacity(0.8) : OverlayTheme.textSecondary
                     )
             }
             .shadow(color: .black.opacity(usesGlass ? 0.35 : 0), radius: 1, y: 1)
             .accessibilityElement(children: .combine)
-            HStack(spacing: 10) {
+            buttons {
                 actionButton(0, title: localized("Cancel"), isRegular: isRegular)
                 actionButton(1, title: localized("Stop Game"), isRegular: isRegular)
             }
@@ -198,8 +204,10 @@ struct StopGameConfirmation: View {
             && selectedIndex == index
         let feedback: MenuControllerFeedback = isStop ? stopFeedback : .activate
         let label = Text(title)
-            .font(.system(size: usesGlass && isRegular ? 16 : 17, weight: .semibold))
+            .font(usesGlass && isRegular ? .callout.weight(.semibold) : .headline)
             .foregroundStyle(usesGlass || isStop ? Color.white : OverlayTheme.textPrimary)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, minHeight: height)
             .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         return Button {
@@ -208,14 +216,14 @@ struct StopGameConfirmation: View {
         } label: {
             if usesGlass {
                 label.glassSurface(
-                    tint: isStop ? Self.stopRed : nil,
+                    tint: isStop ? OverlayTheme.stopRed : nil,
                     interactive: true,
                     clear: true,
                     cornerRadius: radius
                 )
             } else {
                 label.background(
-                    isStop ? Self.stopRed : Color.white.opacity(0.12),
+                    isStop ? OverlayTheme.stopRed : Color.white.opacity(0.12),
                     in: RoundedRectangle(cornerRadius: radius, style: .continuous)
                 )
             }

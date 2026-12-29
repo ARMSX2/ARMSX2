@@ -63,15 +63,23 @@ struct ShaderCatalogBrowserView: View {
                     Button {
                         toggleDownloadAll()
                     } label: {
-                        Label(
-                            downloadAllProgress == nil
-                                ? localized("Download All")
-                                : localized("Stop Downloading"),
-                            systemImage: downloadAllProgress == nil
-                                ? "arrow.down.circle.fill"
-                                : "stop.circle.fill"
-                        )
+                        HStack {
+                            Label(
+                                downloadAllProgress == nil
+                                    ? localized("Download All")
+                                    : localized("Stop Downloading"),
+                                systemImage: downloadAllProgress == nil
+                                    ? "arrow.down.circle.fill"
+                                    : "stop.circle.fill"
+                            )
+                            if downloadAllProgress == nil {
+                                Spacer()
+                                Text(pending.reduce(Int64(0)) { $0 + Int64($1.zip.bytes) }.formatted(.byteCount(style: .file)))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     }
+                    .disabled(downloadAllProgress == nil && pending.isEmpty)
                     .controllerAccessibilityActionTarget(
                         id: "shader-catalog.download-all",
                         label: downloadAllProgress == nil
@@ -94,6 +102,9 @@ struct ShaderCatalogBrowserView: View {
                                 )
                             )
                         }
+                        Text(localized("Keep this page open until it's done."))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -123,6 +134,11 @@ struct ShaderCatalogBrowserView: View {
         )
         .navigationTitle(localized("Download Shaders"))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(localized("Done")) { dismiss() }
+            }
+        }
         .controllerAccessibilityTargetOrder(controllerTargetOrder)
         .controllerAccessibilityNavigation(
             controllerInput: controllerInput,
@@ -150,6 +166,11 @@ struct ShaderCatalogBrowserView: View {
             }
             installTasks.removeAll(keepingCapacity: false)
         }
+        .contextMenuPanelTextAppearance(text: .white)
+    }
+
+    private var pending: [ShaderCatalogEntry] {
+        catalog.entries.filter { installer.presetToken(for: $0) == nil }
     }
 
     private var groups: [ShaderCatalogGroup] {
@@ -313,9 +334,7 @@ struct ShaderCatalogBrowserView: View {
             return
         }
 
-        let pending = catalog.entries.filter {
-            installer.presetToken(for: $0) == nil
-        }
+        let pending = pending
         guard !pending.isEmpty else { return }
         downloadAllProgress = (0, pending.count)
         downloadAllTask = Task { @MainActor in

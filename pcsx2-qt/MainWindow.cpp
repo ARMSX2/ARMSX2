@@ -345,7 +345,6 @@ void MainWindow::setupStatusBarWidgets()
 	});
 
 	connect(m_status_volume_per_game_action, &QAction::triggered, this, [this](bool checked) {
-		m_status_volume_slider_applied = true;
 		applyStatusBarVolumeChanges(std::nullopt, false, checked);
 	});
 
@@ -353,7 +352,6 @@ void MainWindow::setupStatusBarWidgets()
 	m_status_volume_toggle_mute_action->setIcon(QIcon::fromTheme(QStringLiteral("volume-mute-line")));
 
 	connect(m_status_volume_toggle_mute_action, &QAction::triggered, this, [this]() {
-		m_status_volume_slider_applied = true;
 		applyStatusBarVolumeChanges(std::nullopt, true, std::nullopt);
 	});
 
@@ -366,6 +364,7 @@ void MainWindow::setupStatusBarWidgets()
 	m_status_volume_slider->setFixedWidth(120);
 	m_status_volume_slider->setValue(Host::GetIntSettingValue("SPU2/Output", "StandardVolume", 100));
 	connect(m_status_volume_slider, &QSlider::valueChanged, this, [this](int value) {
+		m_status_volume_slider_moved = true;
 		Host::RunOnCPUThread([value]() {
 			if (!VMManager::HasValidVM())
 				return;
@@ -378,13 +377,13 @@ void MainWindow::setupStatusBarWidgets()
 			setStatusVolumeText(m_status_volume_muted ? tr("Volume: Muted") : tr("Volume: %1%").arg(value), value, m_status_volume_muted);
 	});
 	connect(m_status_volume_slider, &QSlider::sliderReleased, this, [this]() {
-		m_status_volume_slider_applied = true;
+		m_status_volume_slider_moved = false;
 		applyStatusBarVolumeChanges(m_status_volume_slider->value(), false);
 	});
 	connect(m_status_volume_menu, &QMenu::aboutToHide, this, [this]() {
-		if (!m_status_volume_slider_applied)
+		// The wheel and the keys move it without a release.
+		if (std::exchange(m_status_volume_slider_moved, false))
 			applyStatusBarVolumeChanges(m_status_volume_slider->value(), false);
-		m_status_volume_slider_applied = false;
 	});
 
 	QWidget* container = new QWidget(m_status_volume_menu);
@@ -447,6 +446,8 @@ void MainWindow::applyStatusBarVolumeChanges(std::optional<int> volume, bool tog
 		{
 			auto lock = Host::GetSettingsLock();
 			SettingsInterface* per_game_settings = Host::Internal::GetGameSettingsLayer();
+			if (per_game_settings)
+				QtHost::RereadGameSettings(per_game_settings);
 			SettingsInterface* global_settings = Host::Internal::GetBaseSettingsLayer();
 			SettingsInterface* active_setting = (use_per_game && per_game_settings) ? per_game_settings : global_settings;
 
@@ -1760,7 +1761,7 @@ void MainWindow::onGameListEntryActivated()
 	VMManager::WaitForSaveStateFlush();
 
 	const std::optional<bool> resume =
-		promptForResumeState(QString::fromStdString(VMManager::GetSaveStateFileName(entry->serial.c_str(), entry->crc, -1)));
+		promptForResumeState(QString::fromStdString(VMManager::GetSaveStateFileName(entry->GetSaveStateSerial().c_str(), entry->crc, -1)));
 	if (!resume.has_value())
 	{
 		// cancelled
@@ -1831,7 +1832,7 @@ void MainWindow::onGameListEntryContextMenuRequested(const QPoint& point)
 			connect(action, &QAction::triggered, [this, entry]() { startGameListEntry(*entry); });
 
 			// Make bold to indicate it's the default choice when double-clicking
-			if (!VMManager::HasSaveStateInSlot(entry->serial.c_str(), entry->crc, -1))
+			if (!VMManager::HasSaveStateInSlot(entry->GetSaveStateSerial().c_str(), entry->crc, -1))
 				QtUtils::MarkActionAsDefault(action);
 
 			action = menu.addAction(tr("Fast Boot"));
@@ -1859,7 +1860,7 @@ void MainWindow::onGameListEntryContextMenuRequested(const QPoint& point)
 #endif
 
 			menu.addSeparator();
-			populateLoadStateMenu(&menu, QString::fromStdString(entry->path), QString::fromStdString(entry->serial), entry->crc);
+			populateLoadStateMenu(&menu, QString::fromStdString(entry->path), QString::fromStdString(entry->GetSaveStateSerial()), entry->crc);
 		}
 		else if (entry->IsDisc())
 		{
@@ -3406,9 +3407,10 @@ void MainWindow::startGameListEntry(const GameList::Entry& entry, std::optional<
 
 	GameList::FillBootParametersForEntry(params.get(), &entry);
 
-	if (save_slot.has_value() && !entry.serial.empty())
+	const std::string state_serial = entry.GetSaveStateSerial();
+	if (save_slot.has_value() && !state_serial.empty())
 	{
-		std::string state_filename = VMManager::GetSaveStateFileName(entry.serial.c_str(), entry.crc, save_slot.value(), load_backup);
+		std::string state_filename = VMManager::GetSaveStateFileName(state_serial.c_str(), entry.crc, save_slot.value(), load_backup);
 		if (!FileSystem::FileExists(state_filename.c_str()))
 		{
 			QMessageBox::critical(this, tr("Error"), tr("This save state does not exist."));
@@ -3449,13 +3451,8 @@ void MainWindow::setGameListEntryCoverImage(const GameList::Entry& entry)
 		}
 	}
 
-	if (QFile::exists(new_filename) && !QFile::remove(new_filename))
-	{
-		QMessageBox::critical(this, tr("Copy Error"), tr("Failed to remove existing cover '%1'").arg(new_filename));
-		return;
-	}
-
-	if (!QFile::copy(filename, new_filename))
+	// Downloading covers again leaves a cover the player chose alone.
+	if (!Catalog::CoverRecord(EmuFolders::Covers).CopyPlayers(filename.toStdString(), new_filename.toStdString()))
 	{
 		QMessageBox::critical(this, tr("Copy Error"), tr("Failed to copy '%1' to '%2'").arg(filename).arg(new_filename));
 		return;
@@ -3495,7 +3492,7 @@ void MainWindow::openSnapshotsFolderForGame(const GameList::Entry& entry)
 	if (EmuConfig.GS.OrganizeSnapshotsByGame && !entry.title.empty())
 	{
 		const bool prefer_english = Host::GetBaseBoolSettingValue("UI", "PreferEnglishGameList", false);
-		std::string game_name =  (prefer_english && !entry.title_en.empty()) ? entry.title_en : entry.title;
+		std::string game_name = entry.GetTitle(prefer_english);
 		Path::SanitizeFileName(&game_name);
 
 		const std::string game_dir = Path::Combine(EmuFolders::Snapshots, game_name);
@@ -3659,6 +3656,9 @@ void MainWindow::populateLoadStateMenu(QMenu* menu, const QString& filename, con
 	FILESYSTEM_STAT_DATA sd;
 	if (is_right_click_menu)
 	{
+		// The game that was closed last may still be being saved.
+		VMManager::WaitForSaveStateFlush();
+
 		state_filename = VMManager::GetSaveStateFileName(game_serial_utf8.constData(), crc, -1);
 		if (FileSystem::StatFile(state_filename.c_str(), &sd))
 		{

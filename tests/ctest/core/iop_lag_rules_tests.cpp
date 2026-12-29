@@ -295,6 +295,21 @@ TEST(LagRules, AResetForgetsEverything)
 	EXPECT_EQ(At(r, kBase + 20, false, 0, 5000), kLoose) << "no window, no outstanding request, past the boot frames";
 }
 
+TEST(LagRules, AMoveOfTheClockForgetsWhatWasNotedByItAndKeepsTheBootFrames)
+{
+	LagRules r;
+	r.Configure(Config(LagRule::kAll));
+	r.Reset(1000);
+	r.OnEeSifStart(kBase, 1);
+	r.OnMailboxAccess(kBase);
+	r.OnEePoll(kBase);
+	At(r, kBase + 10, false, 0, 5000);
+	r.ResetClocks();
+	EXPECT_EQ(At(r, 900, false, 0, 5000), kLoose) << "no window";
+	EXPECT_EQ(At(r, 1000, false, 0, 1005), kTight) << "still in the boot frames";
+	EXPECT_EQ(r.Stats().total_cycles, 100u) << "counted from the new clock";
+}
+
 TEST(LagRules, TheDefaultStreamBitsAreTheSpuAutoDmaAndNotTheDisc)
 {
 	LagRulesConfig c;

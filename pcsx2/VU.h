@@ -286,6 +286,16 @@ extern u32* GET_VU_MEM(VURegs* VU, u32 addr);
 // this quadword, by the interpreter (GET_VU_MEM) or by microVU0's code (mVUaddrFix), is one of those
 // reads and reports it with vuAotNoteOutsideStatusRead().
 static constexpr u32 VU0_WINDOW_VU1_STATUS_QWORD = 32 + REG_STATUS_FLAG;
+// The quadwords of the window that VU1's programs, and the code that starts and ends them, read or write: a
+// VU0 access to one of these waits for VU1's thread. The rest are VI[19], VI[24], VI[25] and VI[27] to
+// VI[31]. Those hold VU1's copies of control registers (CMSAR0, FBRST, VPU_STAT, CMSAR1), whose real ones are
+// VU0's, or nothing. No VU1 instruction can name them; besides a reset and a state load, only VU0 writes them,
+// through this window. So a VU0 access to one needs no wait. A new use of one on VU1's thread has to add it here.
+static constexpr u64 VU0_WINDOW_VU1_THREAD_QWORDS =
+	0x0000ffffffffffffull | // VF[0] to VF[31], VI[0] to VI[15]
+	(((1ull << REG_STATUS_FLAG) | (1ull << REG_MAC_FLAG) | (1ull << REG_CLIP_FLAG) | (1ull << REG_R) | (1ull << REG_I) |
+		 (1ull << REG_Q) | (1ull << REG_P) | (1ull << REG_TPC))
+		<< 32);
 // A new VM, booted or reset, starts with the tripwire armed again (a savestate load or a settings
 // change does not).
 // The running title (disc serial and CRC), for the vu-aot tripwire's memory across sessions: a title that

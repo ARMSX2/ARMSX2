@@ -80,9 +80,6 @@ public:
 		return m_held != 0 && c.rt == m_rt && c.ds == m_ds && !ReadsTargets(c);
 	}
 
-	/// A base recorded ahead of the held twins: every one of them is now moved.
-	void NoteAhead() { m_moved = m_held; }
-
 	/// Remembers a base just drawn, for its twin. Copies its positions and indices: they live in GSState's per-draw
 	/// buffers, which the next draw overwrites.
 	void RememberBase(const GSHWDrawConfig& c)
@@ -139,13 +136,10 @@ public:
 		m_group_ds = ds;
 	}
 
-	/// Everything pending was recorded or dropped: the held twins are counted, the base and the marks forgotten.
+	/// Everything pending was recorded or dropped: forgets the held twins, the base and the marks.
 	void Clear()
 	{
-		s_emitted += m_held;
-		s_moved += m_moved;
 		m_held = 0;
-		m_moved = 0;
 		m_base = false;
 		if (m_marked)
 		{
@@ -155,11 +149,6 @@ public:
 		m_rt = m_ds = nullptr;
 		m_group_rt = m_group_ds = nullptr;
 	}
-
-	/// Twins held and later recorded, and of those recorded after at least one later base, by every emitter since the
-	/// process started.
-	static u64 Emitted() { return s_emitted; }
-	static u64 Moved() { return s_moved; }
 
 	/// The base of a twin pair: plain full-colour writes (blending elided), depth written, the GREATER test, and nothing
 	/// that discards a pixel the depth test passed (alpha test, destination alpha test, scan mask, AA1 edges): the twin
@@ -211,7 +200,6 @@ private:
 	std::vector<u64> m_base_xyz;
 	std::vector<u16> m_base_indices;
 	u32 m_held = 0;
-	u32 m_moved = 0;     ///< held twins recorded after a later base: the first m_moved
 	bool m_base = false; ///< a base was drawn last and its twin may follow
 	bool m_marked = false; ///< a texture carries the current generation
 	u64 m_generation = 1; ///< raised whenever marked rows are recorded: a texture marked with an older one is not sampled
@@ -219,6 +207,4 @@ private:
 	const GSTexture* m_ds = nullptr;
 	const GSTexture* m_group_rt = nullptr;
 	const GSTexture* m_group_ds = nullptr;
-	static inline u64 s_emitted = 0;
-	static inline u64 s_moved = 0;
 };

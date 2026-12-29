@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Ported from Eden (eden-emu PR #4263), src/video_core/renderer_vulkan/present/frame_gen_pacer.h.
-// Logic unchanged; only the scalar aliases and settings accessors are ours. See FrameGenTypes.h.
+// Logic unchanged but for what is marked PORT; the scalar aliases and settings accessors are ours. See FrameGenTypes.h.
 
 #pragma once
 
@@ -53,5 +53,6 @@ namespace Vulkan
 		size_t probe_previous_limit{};
 		size_t limit{};
 		u32 probe_failures{};
+		u32 burst_frames{}; ///< PORT: in a row
 	};
 } // namespace Vulkan

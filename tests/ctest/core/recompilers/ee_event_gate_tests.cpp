@@ -392,6 +392,39 @@ TEST_F(EeEventGate, AFlagTheVu1ThreadPostedIsTakenInByTheNextEventTestWhichSched
 	EXPECT_EQ(cpuRegs.CP0.n.Cause & 0xFFFF, 0x400u);
 }
 
+TEST_F(EeEventGate, TheHandlerOfAVu1TStopFindsTheStopInVpuStatAlthoughALaterProgramHasEnded)
+{
+	// VIF1 can start a program behind one that stops on the T bit, and under
+	// MTVU both can be over before the EE looks. The game's handler runs one
+	// event test after the one that applies the stop, and reads VPU_STAT to
+	// tell a T stop from a D stop, which has the same interrupt. The stop then
+	// holds until the game answers it.
+	constexpr u32 kVu1Bits = 0xFF00;
+	constexpr u32 kTStop = 0x400;
+	EmuConfig.Cpu.Recompiler.EnableVU1 = true;
+	EmuConfig.Speedhacks.vuThread = true;
+	EmuConfig.Speedhacks.vu1Instant = true; // an E-bit end clears VPU_STAT's VU1 half
+	ASSERT_TRUE(THREAD_VU1);
+	cpuRegs.CP0.n.Status.val = kStatusAllEnabled;
+	psHu32(INTC_MASK) = kIntcVu1;
+	vu1Thread.mtvuInterrupts.store(VU_Thread::InterruptFlagVUTBit);
+	vu1Thread.CountVU1End();
+	VMManager::Internal::SetStateForTests(VMState::Running);
+
+	_cpuEventTest_Shared();
+	ASSERT_EQ(cpuRegs.CP0.n.Status.b.EXL, 0u);
+	cpuRegs.cycle += 4;
+	_cpuEventTest_Shared();
+	ASSERT_EQ(cpuRegs.CP0.n.Status.b.EXL, 1u);
+	EXPECT_EQ(VU0.VI[REG_VPU_STAT].UL & kVu1Bits, kTStop) << "the handler does not see the T stop";
+	for (int i = 0; i < 4; i++)
+	{
+		cpuRegs.cycle += 4;
+		_cpuEventTest_Shared();
+	}
+	EXPECT_EQ(VU0.VI[REG_VPU_STAT].UL & kVu1Bits, kTStop) << "the T stop went without an answer";
+}
+
 // ---------------------------------------------------------------------------
 //  End to end: where each engine takes the interrupt
 // ---------------------------------------------------------------------------

@@ -21,6 +21,7 @@
 
 s16 spu2regs[0x010000 / sizeof(s16)];
 s16 _spu2mem[0x200000 / sizeof(s16)];
+s16 VoiceSamples[2][V_Core::NumVoices][pcm_DecodedSamplesPerBlock];
 
 V_CoreDebug DebugCores[2];
 V_Core Cores[2];
@@ -58,6 +59,12 @@ void SetIrqCallDMA(int core)
 	has_to_call_irq_dma[core] = true;
 }
 
+void ClearIrqCallDMA()
+{
+	has_to_call_irq_dma[0] = false;
+	has_to_call_irq_dma[1] = false;
+}
+
 __forceinline s16* GetMemPtr(u32 addr)
 {
 #ifndef DEBUG_FAST
@@ -74,22 +81,9 @@ __forceinline s16 spu2M_Read(u32 addr)
 }
 
 // writes a signed value to the SPU2 ram
-// Invalidates the ADPCM cache in the process.
 __forceinline void spu2M_Write(u32 addr, s16 value)
 {
-	// Make sure the cache is invalidated:
-	// (note to self : addr address WORDs, not bytes)
-
-	addr &= 0xfffff;
-	if (addr >= SPU2_DYN_MEMLINE)
-	{
-		const int cacheIdx = addr / pcm_WordsPerBlock;
-		pcm_cache_data[cacheIdx].Validated = false;
-
-		if (SPU2::MsgToConsole() && SPU2::MsgCache())
-			SPU2::ConLog("* SPU2: PcmCache Block Clear at 0x%x (cacheIdx=0x%x)\n", addr, cacheIdx);
-	}
-	*GetMemPtr(addr) = value;
+	*GetMemPtr(addr & 0xfffff) = value;
 }
 
 // writes an unsigned value to the SPU2 ram

@@ -13,6 +13,8 @@ struct ReportSheetRequest: Identifiable, Equatable {
 }
 
 struct ReportSheet: View {
+    static let contact = URL(string: "https://armsx2.net/contact")!
+
     let request: ReportSheetRequest
     var onClose: (() -> Void)? = nil
     /// Nil from the library: only a sheet over a running game can capture.
@@ -40,6 +42,7 @@ struct ReportSheet: View {
     @State var showPhotoPicker = false
     @State var photoItem: PhotosPickerItem?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @Environment(\.menuControllerInputRouter) private var controllerInput
 
     @State private var closeAfterStop = false
@@ -64,7 +67,7 @@ struct ReportSheet: View {
             + ReportPlace.allCases.indices.map { "report.chip.place.\($0)" }
             + ["report.field.scene", "report.photo"] + (photoThumb == nil ? [] : ["report.photo.remove"])
             + (hasCrashPayload == false ? ["report.attach-crash"] : []) + ["report.share-zip"]
-            + (capture?.pendingShare == true ? ["report.share-without"] : []) + ["report.copy-summary"]
+            + (capture?.pendingShare == true ? ["report.share-without"] : []) + ["report.copy-summary", "report.contact"]
     }
 
     private var captureTargets: [String] {
@@ -157,6 +160,12 @@ struct ReportSheet: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(settings.localized("Nothing is sent until you share it. Folder paths are removed and the pairing file is never included."))
                         Text(settings.localized("The RetroAchievements account name and token are removed."))
+                        Link(settings.localized("Send the report to the team at armsx2.net/contact ↗"), destination: Self.contact)
+                            .controllerAccessibilityActionTarget(
+                                id: "report.contact", label: settings.localized("Send the report to the team at armsx2.net/contact ↗")
+                            ) {
+                                openURL(Self.contact)
+                            }
                     }
                 }
             }
@@ -181,8 +190,10 @@ struct ReportSheet: View {
         }
         .interactiveDismissDisabled(working || capturing)
         .task {
-            if form.isEmpty, let draft = ReportDraft.restore(session: request.sessionID) {
-                form = draft
+            if form.whatHappened.isEmpty, form.scene.isEmpty, let draft = ReportDraft.restore(session: request.sessionID) {
+                // A capture brings Graphics glitch along.
+                form = ReportForm(kinds: draft.kinds + form.kinds.filter { !draft.kinds.contains($0) }, place: draft.place,
+                                  whatHappened: draft.whatHappened, scene: draft.scene)
                 capture?.kindsChanged(form.kinds)
             }
             guard let capture else { return }
@@ -192,8 +203,8 @@ struct ReportSheet: View {
             if request.capture == nil { capture.kindsChanged(form.kinds) }
         }
         .onDisappear {
-            // The draft is only for a crash; a closed sheet drops it.
-            ReportDraft.clear()
+            ReportDraft.clear(session: request.sessionID)
+            if lastReportSize == nil { ReportDraft.save(form, session: request.sessionID) }
             capture?.discard()
         }
         .presentationDetents([.medium, .large])
@@ -203,6 +214,7 @@ struct ReportSheet: View {
                 title: settings.localized(field == .what ? "Describe it in your own words" : "Level or scene (optional)"),
                 initialText: field == .what ? form.whatHappened : form.scene,
                 startsInNormalKeyboard: true,
+                isMultiline: field == .what,
                 onCommit: { text in
                     if field == .what { form.whatHappened = text } else { form.scene = text }
                     keyboardField = nil
@@ -230,6 +242,7 @@ struct ReportSheet: View {
             preferredInitialFocusLabel: "report.share-zip",
             declaredTargetOrder: controllerTargetOrder
         )
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     private func textRow(_ key: String, text: Binding<String>, field: ReportTextField, id: String) -> some View {
@@ -324,7 +337,7 @@ struct ReportSheet: View {
                         lastReportHadState = false
                     }
                     lastReportSize = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
-                    ReportDraft.clear()
+                    ReportDraft.clear(session: request.sessionID)
                     sharing = ShareSheetItem(url: url)
                 case .copy:
                     UIPasteboard.general.string = try await Task.detached {

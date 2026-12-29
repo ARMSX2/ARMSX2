@@ -6,15 +6,19 @@ from pathlib import Path
 from ios_source import swift
 
 
-SOURCES = ["PadDefaultLayout.swift", "PadLayoutStore.swift", "PadLayoutSnapshot.swift", "PadLayoutImportExport.swift"]
+SOURCES = ["PadShortcut.swift", "PadMacro.swift", "PadCustomButton.swift", "PadDefaultLayout.swift", "PadLayoutStore.swift", "PadLayoutSnapshot.swift", "PadLayoutImportExport.swift"]
 
 STUBS = """
 import Foundation
 
+struct ARMSX2PadMacroPhase { var buttons: UInt32, sticks: UInt32, minMS: Double, maxMS: Double }
 enum ARMSX2Bridge {
     nonisolated(unsafe) static var ini: [String: Float] = [:]
     static func setINIFloat(_ section: String, key: String, value: Float) { ini[section + "/" + key] = value }
     static func getINIFloat(_ section: String, key: String, defaultValue: Float) -> Float { ini[section + "/" + key] ?? defaultValue }
+    nonisolated(unsafe) static var text: [String: String] = [:]
+    static func setINIString(_ section: String, key: String, value: String) { text[section + "/" + key] = value }
+    static func getINIString(_ section: String, key: String, defaultValue: String) -> String { text[section + "/" + key] ?? defaultValue }
 }
 @MainActor enum AppState { static let shared = (hingePresent: false, 0) }
 enum Idiom { case pad, phone }
@@ -51,9 +55,9 @@ func overlap(_ a: PadEditorControlGeometry, _ b: PadEditorControlGeometry) -> CG
     }
 }
 
-func check(_ name: String, _ size: CGSize, side: CGFloat, landscape: Bool, scale: CGFloat, stick: CGFloat, _ layout: PadLayoutSnapshot) {
+func check(_ name: String, _ size: CGSize, side: CGFloat, landscape: Bool, scale: CGFloat, stick: CGFloat, _ layout: PadLayoutSnapshot, hidden: Bool = true) {
     // L3, R3 and the pressure button start hidden, and sit over a stick that Analog Stick Size has grown.
-    let pieces = layout.controlGeometries(size: size, landscape: landscape, analogStickScale: stick, includeHidden: stick == 1)
+    let pieces = layout.controlGeometries(size: size, landscape: landscape, analogStickScale: stick, includeHidden: hidden && stick == 1)
     let screen = CGRect(x: side, y: 0, width: size.width - 2 * side, height: size.height).insetBy(dx: -0.01, dy: -0.01)
     report(landscape || layout.r1StandsClear(size: size, analogStickScale: stick), "\\(name): the face buttons take touches from R1")
     for (i, a) in pieces.enumerated() {
@@ -81,6 +85,11 @@ for line in CommandLine.arguments[1].split(separator: "\\n") {
         let name = "\\(f[0]) \\(Int(width))x\\(Int(height)) stick \\(stick)"
         let pad = PadDefaultLayout(size: size, side: side, bottom: bottom, landscape: landscape, stickScale: stick)
         check(name, size, side: side, landscape: landscape, scale: pad.scale, stick: stick, snapshot(pad.positions, pad.positions))
+        if stick == 1 {
+            var shortcuts = snapshot(pad.positions, pad.positions)
+            for shortcut in PadShortcut.allCases { shortcuts.controlVisibility[shortcut.id] = true }
+            check(name + " with shortcuts", size, side: side, landscape: landscape, scale: pad.scale, stick: stick, shortcuts, hidden: false)
+        }
         report(pad.scale >= CGFloat(Double(f[6])!), "\\(name): scale \\(pad.scale)")
     }
 }
@@ -123,8 +132,45 @@ MainActor.assumeIsolated {
     store.apply(snapshot: kept)
     store.save()
     report(PadLayoutStore().portrait["l1"]!.matches(kept.portrait["l1"]!), "an edited layout in the INI changed")
+    let fire = PadCustomButton(name: "Fire", action: .rapidFire(PadRapidFire(buttons: ["cross"])))
+    let combo = PadCustomButton(name: "Combo", action: .macros(PadMacroTrigger(tap: UUID())))
+    var custom = old
+    custom.customButtons = [fire, combo]
+    custom.portrait[fire.id] = PadGroupPosition(x: 0.5, y: 0.5, scale: 1)
+    custom.tapToHold = ["cross", "r2"]
+    store.apply(snapshot: custom)
+    store.save()
+    let loaded = PadLayoutStore().snapshot()
+    report(loaded.customButtons == [fire, combo] && loaded.portrait[fire.id]?.x == 0.5, "the player's own buttons in the INI got lost")
+    let exported = try! PadLayoutImportExport.exportData(displayName: "Racing", snapshot: custom)
+    report(loaded.tapToHold == custom.tapToHold, "the INI lost which buttons stay pressed")
+    report(try! PadLayoutImportExport.decodeSnapshot(from: exported).tapToHold == custom.tapToHold, "an exported layout lost which buttons stay pressed")
+    var file = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(custom)) as! [String: Any]
+    file["tapToHold"] = nil
+    let earlier = try! JSONDecoder().decode(PadLayoutSnapshot.self, from: JSONSerialization.data(withJSONObject: file))
+    report(earlier.tapToHold.isEmpty && earlier.customButtons == [fire, combo], "a layout from before tap to hold did not load")
+    report(loaded.isDefault(landscape: false) && loaded.isDefault(landscape: true), "a button of the player's own froze the default pad")
     store.resetAll()
     store.save()
+    let take = PadMacro(name: "Take", recording: [
+        .init(buttons: 1 << 4, sticks: PadInput.centredSticks, minMS: 16.7, maxMS: 16.7),
+        .init(buttons: 0, sticks: PadInput.centredSticks, minMS: 16.7, maxMS: 16.7),
+        .init(buttons: 0, sticks: 0x7f7f_7fff, minMS: 16.7, maxMS: 16.7),
+        .init(buttons: 0, sticks: PadInput.centredSticks, minMS: 500, maxMS: 500),
+    ])
+    report(take.steps.map(\\.buttons) == [["cross"], [], []] && take.ms == 50, "a recording became other steps")
+    report(take.phases(looping: true).count == 4, "a looping macro holds its last press on into its first")
+    report(PadMacro.cleaned([take, take, PadMacro(name: "Empty")]) == [take], "cleaning changed a good macro or kept a bad one")
+
+    var played: [String] = []
+    let tap = UUID(), hold = UUID()
+    let touch = PadMacroTouch(PadMacroTrigger(tap: tap, hold: hold), play: { played.append($0 == tap ? "tap" : "hold \\($1)") }, release: { played.append("release") })
+    touch.changed(true)
+    touch.changed(false)
+    touch.changed(true)
+    RunLoop.main.run(until: .now + 0.5)
+    touch.changed(false)
+    report(played == ["tap", "hold true", "release"], "a tap and a hold played \\(played)")
     report(ARMSX2Bridge.ini.allSatisfy { $0.key.contains("ControlVisibility") || $0.value == -1 }, "a reset writes the default's numbers")
 }
 """

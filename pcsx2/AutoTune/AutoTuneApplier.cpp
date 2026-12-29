@@ -153,6 +153,27 @@ void AutoTuneApplier::RestoreTrialKey()
 	m_trial_previous.reset();
 }
 
+namespace
+{
+	std::string DescribeWait(const std::optional<double>& ratio, uint32_t windows)
+	{
+		return ratio ? fmt::format("{:.0f}% ({})", *ratio * 100.0, windows) : std::string("unmeasured");
+	}
+
+	// The figures of a verdict, so that a log with one in it shows why. Thread and GPU figures are percent of the
+	// window; a wait is the share of its time the EE thread spent in it, with the number of windows that measured it.
+	std::string DescribeEvidence(const AutoTuneEvidence& e)
+	{
+		const AutoTuneWindow& m = e.mean;
+		return fmt::format("{} windows: speed {:.0f}%, EE {:.0f}%, GS {:.0f}%, GS back {:.0f}%, VU1 {:.0f}%, IOP {:.0f}%, GPU {}, "
+						   "GPU waits {:.2f}/vsync, EE waits for GS {}, VU1 {}, IOP {}",
+			e.windows, m.speed_pct, m.ee_pct, m.mtgs_pct, m.gs_back_pct, m.mtvu_pct, m.iop_pct,
+			m.has_gpu_timer ? fmt::format("{:.0f}%", m.gpu_pct) : std::string("unmeasured"), m.gpu_waits_per_frame,
+			DescribeWait(m.ee_wait_gs_ratio, e.gs_wait_windows), DescribeWait(m.ee_wait_vu1_ratio, e.vu1_wait_windows),
+			DescribeWait(m.ee_wait_iop_ratio, e.iop_wait_windows));
+	}
+} // namespace
+
 void AutoTuneApplier::Execute(const AutoTuneAction& action)
 {
 	using Kind = AutoTuneAction::Kind;
@@ -176,7 +197,8 @@ void AutoTuneApplier::Execute(const AutoTuneAction& action)
 		case Kind::ReportBottleneck:
 		{
 			const bool vu1 = action.bottleneck == AutoTuneBottleneck::Vu1;
-			m_env.Log(fmt::format("{} is the bottleneck; none of the settings auto-tune changes can help", AutoTuneBottleneckName(action.bottleneck)));
+			m_env.Log(fmt::format("{} is the bottleneck; none of the settings auto-tune changes can help ({})",
+				AutoTuneBottleneckName(action.bottleneck), DescribeEvidence(action.evidence)));
 			if (vu1)
 				m_env.ShowMessage(std::string(TRANSLATE_SV("AutoTune", "Auto-tune: VU1 is the bottleneck. None of the settings it can change would help.")));
 			else
@@ -185,7 +207,7 @@ void AutoTuneApplier::Execute(const AutoTuneAction& action)
 		}
 
 		case Kind::Unclassified:
-			m_env.Log("running slow, but no thread or GPU stands out; nothing to try");
+			m_env.Log(fmt::format("running slow, but no thread or GPU stands out; nothing to try ({})", DescribeEvidence(action.evidence)));
 			break;
 
 		case Kind::Exhausted:
@@ -269,7 +291,7 @@ void AutoTuneApplier::Keep(const AutoTuneAction& action)
 	}
 	else
 	{
-		// No settings file to write (no disc CRC, or it could not be saved). The value stays in the trial layer
+		// No settings file to write (no disc CRC, or it could not be read or saved). The value stays in the trial layer
 		// and holds for this session only.
 		m_trial_active = false;
 		m_trial_previous.reset();
@@ -393,6 +415,16 @@ bool AutoTune::TrialWasMeasured(AutoTuneLever lever, uint32_t governor_transitio
 	return governor_transitions_now != governor_transitions_at_start;
 }
 
+u32 AutoTune::GameFileCRC(u32 disc_crc, u32 elf_crc, bool arcade)
+{
+	return (disc_crc != 0 || arcade) ? disc_crc : elf_crc;
+}
+
+u32 AutoTune::RunningGameFileCRC()
+{
+	return GameFileCRC(VMManager::GetDiscCRC(), VMManager::GetCurrentCRC(), ArcadeInput::IsActive());
+}
+
 namespace
 {
 	std::mutex s_file_mutex;
@@ -401,34 +433,11 @@ namespace
 	std::string RunningGameFilePath()
 	{
 		const std::string serial = VMManager::GetSerialForGameSettings();
-		u32 crc = VMManager::GetDiscCRC();
-		if (crc == 0)
-			crc = VMManager::GetCurrentCRC();
+		const u32 crc = AutoTune::RunningGameFileCRC();
 		if (crc == 0 && !(ArcadeInput::IsActive() && !serial.empty()))
 			return {};
 
-		std::string path = VMManager::GetGameSettingsPath(serial, crc);
-		// A game whose settings still live in the old CRC-only file keeps them there: a new file under the
-		// serial would take over from it and drop what the player had set.
-		if (!FileSystem::FileExists(path.c_str()) && !ArcadeInput::IsActive())
-		{
-			std::string legacy = VMManager::GetGameSettingsPath({}, crc);
-			if (FileSystem::FileExists(legacy.c_str()))
-				path = std::move(legacy);
-		}
-		return path;
-	}
-
-	std::string FilePathFor(const std::string& serial, u32 crc)
-	{
-		std::string path = VMManager::GetGameSettingsPath(serial, crc);
-		if (!FileSystem::FileExists(path.c_str()))
-		{
-			std::string legacy = VMManager::GetGameSettingsPath({}, crc);
-			if (crc != 0 && FileSystem::FileExists(legacy.c_str()))
-				path = std::move(legacy);
-		}
-		return path;
+		return VMManager::FindGameSettingsPath(serial, crc);
 	}
 
 	class VmEnv final : public AutoTuneEnv
@@ -896,7 +905,11 @@ bool AutoTune::EditRunningGameFile(const std::function<void(SettingsInterface&)>
 
 	std::lock_guard lock(s_file_mutex);
 	INISettingsInterface ini(path);
-	ini.Load(); // a game with no file yet starts from an empty one
+	if (!ini.Reload()) // true for a game with no file yet, which gets one
+	{
+		Console.Warning("AutoTune: cannot read '%s'; it stays as it is.", path.c_str());
+		return false;
+	}
 	edit(ini);
 	return ini.Save();
 }
@@ -904,7 +917,7 @@ bool AutoTune::EditRunningGameFile(const std::function<void(SettingsInterface&)>
 AutoTune::ResetResult AutoTune::ResetForGame(const std::string& serial, u32 crc)
 {
 	ResetResult result;
-	const std::string path = FilePathFor(serial, crc);
+	const std::string path = VMManager::FindGameSettingsPath(serial, crc);
 
 	{
 		std::lock_guard lock(s_file_mutex);
@@ -939,7 +952,7 @@ std::vector<std::string> AutoTune::DescribeForGame(const std::string& serial, u3
 {
 	std::vector<std::string> lines;
 	{
-		const std::string path = FilePathFor(serial, crc);
+		const std::string path = VMManager::FindGameSettingsPath(serial, crc);
 		std::lock_guard lock(s_file_mutex);
 		INISettingsInterface ini(path);
 		if (FileSystem::FileExists(path.c_str()) && ini.Load())

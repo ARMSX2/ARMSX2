@@ -103,6 +103,8 @@ public:
 		{
 			const auto lock = GameList::GetLock();
 			const GameList::Entry* entry = GameList::GetEntryByIndex(source_row);
+			if (!entry) // a rescan empties the list before this model hears of it
+				return false;
 			if (m_filter_type != GameList::EntryType::Count && entry->type != m_filter_type)
 				return false;
 			if (m_filter_region != GameList::Region::Count && entry->region != m_filter_region)
@@ -1048,15 +1050,9 @@ std::optional<GameList::Entry> GameListWidget::getSelectedEntry() const
 
 void GameListWidget::rescanFile(const std::string& path)
 {
-	// We can't do this while there's a VM running, because of CDVD state... ugh.
-	if (QtHost::IsVMValid())
-	{
-		Console.Error(fmt::format("Can't re-scan ELF at '{}' because we have a VM running.", path));
-		return;
-	}
-
-	GameList::RescanPath(path);
-	m_model->refresh();
+	// Refused while a game runs, because the game has the disc reader. The next scan reads the file then.
+	if (GameList::RescanPath(path))
+		m_model->refresh();
 }
 
 GameListGridListView::GameListGridListView(QWidget* parent /*= nullptr*/)

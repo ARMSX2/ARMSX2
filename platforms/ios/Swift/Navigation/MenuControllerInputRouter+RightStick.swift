@@ -61,10 +61,13 @@ extension MenuControllerInputRouter {
     }
 
     func updateRightStick(x: Float, y: Float) {
-        let vector = MenuControllerScrollVector(
+        var vector = MenuControllerScrollVector(
             x: normalizedRightStickAxis(x),
             y: normalizedRightStickAxis(y)
         )
+        // Pressing R3 for a mapping row tilts the stick, so it counts again once it is back in the middle.
+        rightStickTiltedWhileMapping = !vector.isZero && (isMappingButton || rightStickTiltedWhileMapping)
+        if rightStickTiltedWhileMapping { vector = .zero }
         guard vector != rightStickVector else { return }
         let beganScrolling = rightStickVector.isZero && !vector.isZero
         let endedScrolling = !rightStickVector.isZero && vector.isZero

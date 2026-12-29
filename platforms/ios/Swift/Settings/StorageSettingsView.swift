@@ -6,6 +6,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 private struct StorageReport: Sendable, Equatable {
+    var gameBytes: Int64 = 0
+    var saveStateBytes: Int64 = 0
+    var texturePackBytes: Int64 = 0
+    var coverBytes: Int64 = 0
+    var freeBytes: Int64?
     var appCacheBytes: Int64 = 0
     var textureDumpBytes: Int64 = 0
     var diagnosticLogBytes: Int64 = 0
@@ -24,6 +29,7 @@ private struct StorageClearResult: Sendable {
 }
 
 private struct StoragePaths: Sendable {
+    let documentsURL: URL
     let emulatorCacheURL: URL
     let systemCachesURL: URL?
     let temporaryURL: URL
@@ -33,6 +39,7 @@ private struct StoragePaths: Sendable {
     let reportsURL: URL
     let liveLogURL: URL
     let graphicsCapturesURL: URL
+    let coverURLs: [URL]
 
     @MainActor
     static func current() -> StoragePaths {
@@ -40,6 +47,7 @@ private struct StoragePaths: Sendable {
         let documentsURL = URL.documentsDirectory
         let systemCachesURL = fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
         return StoragePaths(
+            documentsURL: documentsURL,
             emulatorCacheURL: documentsURL.appendingPathComponent("cache", isDirectory: true),
             systemCachesURL: systemCachesURL,
             temporaryURL: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true),
@@ -48,7 +56,8 @@ private struct StoragePaths: Sendable {
             stateSafetyBackupsURL: documentsURL.appendingPathComponent("memcard-state-backups", isDirectory: true),
             reportsURL: documentsURL.appendingPathComponent("Reports", isDirectory: true),
             liveLogURL: documentsURL.appendingPathComponent("pcsx2_log.txt", isDirectory: false),
-            graphicsCapturesURL: GameplayOverlayModel.graphicsCapturesFolder
+            graphicsCapturesURL: GameplayOverlayModel.graphicsCapturesFolder,
+            coverURLs: CoverStore.shared.managedCoverDirectories()
         )
     }
 }
@@ -165,11 +174,17 @@ private enum StorageCleaner {
     }
 
     private static func awaitableReport(paths: StoragePaths) -> StorageReport {
-        StorageReport(
+        let textureDumpBytes = textureDumpDirectories(in: paths.textureRootURL).reduce(Int64(0)) { partial, url in
+            partial + directorySize(url)
+        }
+        return StorageReport(
+            gameBytes: FileImportHandler.gameLocations(in: paths.documentsURL).reduce(0) { $0 + directorySize($1) },
+            saveStateBytes: directorySize(paths.documentsURL.appendingPathComponent("sstates")),
+            texturePackBytes: directorySize(paths.textureRootURL) - textureDumpBytes,
+            coverBytes: paths.coverURLs.reduce(0) { $0 + directorySize($1) },
+            freeBytes: ChdConverter.freeBytes(at: paths.documentsURL),
             appCacheBytes: directorySize(paths.emulatorCacheURL) + directorySize(paths.systemCachesURL) + directorySize(paths.temporaryURL),
-            textureDumpBytes: textureDumpDirectories(in: paths.textureRootURL).reduce(Int64(0)) { partial, url in
-                partial + directorySize(url)
-            },
+            textureDumpBytes: textureDumpBytes,
             diagnosticLogBytes: directorySize(paths.logsURL) + directorySize(paths.reportsURL) + directorySize(paths.liveLogURL),
             stateSafetyBackupBytes: directorySize(paths.stateSafetyBackupsURL),
             graphicsCaptureBytes: directorySize(paths.graphicsCapturesURL)
@@ -282,6 +297,7 @@ struct StorageSettingsView: View {
     @State private var settings = SettingsStore.shared
     @State private var externalLibrary = ExternalGameLibrary.shared
     @State private var report = StorageReport()
+    @State private var hasReport = false
     @State private var isWorking = false
     @State private var pendingAction: StorageClearAction?
     @State private var resultMessage: String?
@@ -289,7 +305,11 @@ struct StorageSettingsView: View {
     @State private var showExternalGameFilePicker = false
     @State private var showExternalFolderPicker = false
     @State private var externalActionMessage: String?
+    @AppStorage(FileImportHandler.gamesInBackupKey) private var gamesInBackup = true
     @Environment(\.menuControllerInputRouter) private var controllerInput
+#if ARMSX2_PS2_MODE
+    @Environment(\.ps2Collector) private var ps2Collector
+#endif
 
     private var controllerTargetOrder: [String] {
         let cleanupActions = [
@@ -298,10 +318,11 @@ struct StorageSettingsView: View {
                 "settings.storage.clear-logs",
                 "settings.storage.clear-all",
             ]
-        return ["settings.storage.compress-games"]
+        return ["settings.storage.compress-games", "settings.storage.games-in-backup"]
             + (isWorking ? [] : ["settings.storage.refresh"])
             + ["settings.storage.add-file", "settings.storage.add-folder"]
             + externalLibrary.directories.map { "settings.storage.remove.\($0.id)" }
+            + ImportFolderGroup.order
             + (isWorking ? [] : cleanupActions)
             + (isWorking || report.graphicsCaptureBytes == 0 ? [] : ["settings.storage.clear-captures"])
     }
@@ -312,16 +333,27 @@ struct StorageSettingsView: View {
                 SettingsGroup {
                     SettingsLink(.compressGames, id: "settings.storage.compress-games",
                                  line: "Convert games to CHD to free space")
+                    SettingsToggle("Include games in iPhone backup", id: "settings.storage.games-in-backup", isOn: $gamesInBackup,
+                                   info: "Off, backups are much smaller and saves are still in them. On a new iPhone you then import your games again.",
+                                   default: true)
+                        .onChange(of: gamesInBackup) { FileImportHandler.applyGamesInBackup() }
                 }
 
                 SettingsGroup("Usage") {
-                    LabeledContent(settings.localized("App Cache"), value: formatBytes(report.appCacheBytes))
-                    LabeledContent(settings.localized("Texture Dumps"), value: formatBytes(report.textureDumpBytes))
-                    LabeledContent(settings.localized("Diagnostic Logs"), value: formatBytes(report.diagnosticLogBytes))
-                    LabeledContent(settings.localized("State Safety Backups"), value: formatBytes(report.stateSafetyBackupBytes))
-                    LabeledContent(settings.localized("Generated Total"), value: formatBytes(report.totalGeneratedBytes))
+                    usage("Games", report.gameBytes)
+                    usage("Save States", report.saveStateBytes)
+                    usage("Texture Packs", report.texturePackBytes)
+                    usage("Covers", report.coverBytes)
+                    usage("App Cache", report.appCacheBytes)
+                    usage("Texture Dumps", report.textureDumpBytes)
+                    usage("Diagnostic Logs", report.diagnosticLogBytes)
+                    usage("State Safety Backups", report.stateSafetyBackupBytes)
+                    usage("Generated Total", report.totalGeneratedBytes)
                     if report.graphicsCaptureBytes > 0 {
-                        LabeledContent(settings.localized("Graphics Captures"), value: formatBytes(report.graphicsCaptureBytes))
+                        usage("Graphics Captures", report.graphicsCaptureBytes)
+                    }
+                    if let free = report.freeBytes {
+                        usage("Free Space", free)
                     }
 
                     SettingsButton("Refresh Storage Usage", id: "settings.storage.refresh", icon: "arrow.clockwise") {
@@ -336,11 +368,11 @@ struct StorageSettingsView: View {
                 ) {
                     SettingsButton("Add External Game File", id: "settings.storage.add-file", icon: "doc.badge.plus",
                                    info: "USB/SSD folders can be scanned and played directly. Removing an entry only removes ARMSX2's bookmark and does not delete the game.") {
-                        showExternalGameFilePicker = true
+                        ControllerPrompt.shared.askInPlace("Add External Game File") { showExternalGameFilePicker = true }
                     }
 
                     SettingsButton("Add External Game Folder", id: "settings.storage.add-folder", icon: "externaldrive.badge.plus") {
-                        showExternalFolderPicker = true
+                        ControllerPrompt.shared.askInPlace("Add External Game Folder") { showExternalFolderPicker = true }
                     }
 
                     if externalLibrary.directories.isEmpty {
@@ -386,6 +418,8 @@ struct StorageSettingsView: View {
                         }
                     }
                 }
+
+                ImportFolderGroup(onImported: refreshReport)
 
                 SettingsGroup("Cleanup") {
                     SettingsButton("Clear App Cache", id: "settings.storage.clear-cache", icon: "trash",
@@ -471,6 +505,14 @@ struct StorageSettingsView: View {
             await refreshReport()
         }
         .onChange(of: externalActionMessage) { _, _ in
+#if ARMSX2_PS2_MODE
+            if let ps2Collector, let message = externalActionMessage {
+                // Out of sight here, so PS2 Mode says it.
+                externalActionMessage = nil
+                ps2Collector.tell(settings.localized(message), isError: false)
+                return
+            }
+#endif
             updateExternalGamesAlertCapture()
         }
         .onChange(of: controllerInput?.hasConnectedController) { _, _ in
@@ -488,7 +530,7 @@ struct StorageSettingsView: View {
             ImportDocumentPicker(
                 allowedContentTypes: [.item, .data, .content],
                 allowsMultipleSelection: false,
-                asCopy: false
+                neverCopies: true
             ) { result in
                 showExternalGameFilePicker = false
                 switch result {
@@ -500,7 +542,7 @@ struct StorageSettingsView: View {
                     externalActionMessage = externalLibrary.addLocation(url)
                 case .failure(let error):
                     if !FileImportHandler.isUserCancelledPickerError(error) {
-                        externalActionMessage = "External game could not be added.\n\(error.localizedDescription)"
+                        externalActionMessage = settings.localized("This could not be added.") + "\n" + error.localizedDescription
                     }
                 }
             }
@@ -509,7 +551,7 @@ struct StorageSettingsView: View {
             ImportDocumentPicker(
                 allowedContentTypes: [.folder, .directory],
                 allowsMultipleSelection: false,
-                asCopy: false
+                neverCopies: true
             ) { result in
                 showExternalFolderPicker = false
                 switch result {
@@ -521,7 +563,7 @@ struct StorageSettingsView: View {
                     externalActionMessage = externalLibrary.addLocation(url)
                 case .failure(let error):
                     if !FileImportHandler.isUserCancelledPickerError(error) {
-                        externalActionMessage = "External folder could not be added.\n\(error.localizedDescription)"
+                        externalActionMessage = settings.localized("This could not be added.") + "\n" + error.localizedDescription
                     }
                 }
             }
@@ -552,7 +594,10 @@ struct StorageSettingsView: View {
             settings.localized("External Games"),
             isPresented: Binding(
                 get: {
-                    externalActionMessage != nil
+#if ARMSX2_PS2_MODE
+                    guard ps2Collector == nil else { return false }
+#endif
+                    return externalActionMessage != nil
                         && !showsExternalGamesControllerAlert
                 },
                 set: { if !$0 { externalActionMessage = nil } }
@@ -567,8 +612,19 @@ struct StorageSettingsView: View {
     }
 
     private var showsExternalGamesControllerAlert: Bool {
-        externalActionMessage != nil
+#if ARMSX2_PS2_MODE
+        guard ps2Collector == nil else { return false }
+#endif
+        return externalActionMessage != nil
             && controllerInput?.hasConnectedController == true
+    }
+
+    private func usage(_ title: String, _ bytes: Int64) -> some View {
+        let size = !hasReport ? "…" : bytes == 0 ? settings.localized("Empty") : formatBytes(bytes)
+        return LabeledContent(settings.localized(title), value: size)
+#if ARMSX2_PS2_MODE
+            .ps2Line(settings.localized(title), size)
+#endif
     }
 
     @MainActor
@@ -625,6 +681,7 @@ struct StorageSettingsView: View {
     private func refreshReport() async {
         let paths = StoragePaths.current()
         report = await StorageCleaner.report(paths: paths)
+        hasReport = true
     }
 
     @MainActor
@@ -640,7 +697,8 @@ struct StorageSettingsView: View {
         report = await StorageCleaner.report(paths: paths)
         isWorking = false
 
-        var message = String(format: settings.localized("Removed about %@ of generated data."), formatBytes(result.bytesRemoved))
+        var message = result.bytesRemoved == 0 ? settings.localized("There was nothing to remove.")
+            : String(format: settings.localized("Removed about %@ of generated data."), formatBytes(result.bytesRemoved))
         if !result.failures.isEmpty {
             message += "\n\n\(settings.localized("Some files could not be removed:"))\n\(result.failures.prefix(5).joined(separator: "\n"))"
         }

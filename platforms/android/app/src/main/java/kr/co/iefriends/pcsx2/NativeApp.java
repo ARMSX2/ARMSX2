@@ -250,8 +250,17 @@ public class NativeApp {
 	 * for that category plus the selected subset; persisted, then call
 	 * {@link #reloadPatches()} to apply. Writing the .pnach file alone is NOT
 	 * enough — a patch is inert unless its name is enabled here.
+	 * <p>
+	 * {@code disabledNames}, of allNames too, go in the "Disable" list. It holds off a patch that runs
+	 * without being enabled by name: by the widescreen or no-interlacing option, or for an arcade game.
+	 * <p>
+	 * {@code serial} and {@code crc} (hex digits) name the game, null for the running one. False, with
+	 * nothing switched on, when that does not say which game's list it is: the global list counts for
+	 * every game, so names are only ever taken out of it.
 	 */
-	public static native void setEnabledPatches(boolean cheats, String[] allNames, String[] enabledNames, String serial);
+	public static native boolean setEnabledPatches(boolean cheats, String[] allNames, String[] enabledNames, String[] disabledNames, String serial, String crc);
+	/** The names in a game's "Enable" or "Disable" list, as {@link #setEnabledPatches} stores them and the core reads them. */
+	public static native String[] getPatchNames(boolean cheats, boolean disabled, String serial, String crc);
 	/**
 	 * The pnach files compiled into the core whose names start with {@code prefix}, ignoring case:
 	 * name, text, name, text, and so on, each as the file's bytes. Needs no running game.
@@ -372,6 +381,15 @@ public class NativeApp {
 	/** The core's VMBootResult for the last runVMThread that could not boot, BOOT_RESULT_SUCCESS when it did. */
 	public static native int getLastBootResult();
 
+	/** File failure within a failed boot. The native reader supplies the reason before translation. */
+	public static native int getLastBootFileError();
+	public static final int FILE_UNAVAILABLE = 1;
+	public static final int FILE_DENIED = 2;
+	public static final int FILE_EMPTY = 3;
+	public static final int FILE_SIZE_UNKNOWN = 4;
+	public static final int FILE_UNRECOGNIZED = 5;
+	public static final int FILE_READ_FAILED = 6;
+
 	// VMBootResult values (pcsx2/VMManager.h); native-lib.cpp asserts they match.
 	public static final int BOOT_RESULT_SUCCESS = 0;
 	public static final int BOOT_RESULT_FAILURE = 1;
@@ -484,20 +502,18 @@ public class NativeApp {
 	 *  loggedIn=true; no separate callback wiring needed. */
 	public static native String loginAchievements(String username, String password);
 
-	/** RetroAchievements logout. Idempotent. */
+	/** RetroAchievements logout. Idempotent. Waits for the CPU thread, which can be busy for
+	 *  seconds: callers MUST dispatch off the Main thread. */
 	public static native void logoutAchievements();
 
-	/** Toggle RetroAchievements hardcore mode. Writes
-	 *  EmuConfig.Achievements.HardcoreMode and triggers ApplySettings —
-	 *  enabling hardcore on a running VM resets it on the next frame
-	 *  (per upstream's design). Save states / cheats / runahead are
-	 *  blocked by Achievements.cpp gates while active. */
-	public static native void setHardcoreMode(boolean enabled);
+	/** Gives the unlocks and scores that are on their way to RetroAchievements up to that many
+	 *  seconds to arrive, those of a game that has ended too. Returns at once when there are none, and
+	 *  false when some are still on their way. Callers MUST dispatch off the Main thread. */
+	public static native boolean flushAchievements(float seconds);
 
 	/** True iff the rcheevos hardcore flag is currently set. The Kotlin
 	 *  achievements panel polls this for the badge / button colour. */
 	public static native boolean isHardcoreMode();
-	public static native boolean isHardcorePersisted();
 
 	/** Toggle a RetroAchievements presentation option. {@code key} is one of
 	 *  "notifications", "leaderboardNotifications", "overlays", "lbOverlays",
@@ -513,13 +529,13 @@ public class NativeApp {
 	public static native void setAchievementsUnlockSound(String path);
 
 	/** Repoint the RetroAchievements client at a loopback proxy. Persists
-	 *  the [Achievements] Host setting (read by CreateClient), forces
-	 *  hardcore off while active — saving the prior choice — and rebuilds
-	 *  the client so a running session picks up the new host. */
+	 *  the [Achievements] Host setting (read by CreateClient) and rebuilds
+	 *  the client so a running session picks up the new host. The core
+	 *  keeps hardcore off while it is set. */
 	public static native void setAchievementsHostOverride(String host);
 
-	/** Drop the host override set by {@link #setAchievementsHostOverride},
-	 *  restoring the saved hardcore choice and rebuilding the client. */
+	/** Drop the host override set by {@link #setAchievementsHostOverride}
+	 *  and rebuild the client. */
 	public static native void clearAchievementsHostOverride();
 
 	/** True iff the GS is currently in a HW renderer (OGL/VK), false for
@@ -579,9 +595,10 @@ public class NativeApp {
 	public static native String getHostfsDir();
 
 	/** Copy an ISO's files into hostfs/&lt;subdir&gt;/ so a host:-loading ELF can read them.
-	 *  Android cannot mount an ISO, so the app has to do this itself. Returns the file
-	 *  count, or -1 on failure. Must not be called while a game is running. */
-	public static native int extractIsoToHostfs(String isoPath, String subdir);
+	 *  Android cannot mount an ISO, so the app has to do this itself. Returns how many files
+	 *  were written and how many could not be, or null when the disc could not be read at
+	 *  all. Must not be called while a game is running. */
+	public static native int[] extractIsoToHostfs(String isoPath, String subdir);
 
 	/** Pair a boot ELF with the disc it needs -- desktop's "Properties -> Disc Path".
 	 *  Without it VMManager boots the ELF with NoDisc and a game that reads from the disc
@@ -612,12 +629,13 @@ public class NativeApp {
 	 *  one settings file on disk for that serial (blank = the running game). */
 	public static native String[] autoTuneDescribe(String serial);
 	/** Puts back what auto-tune changed in the game's settings file and forgets what it learned
-	 *  (applied on the CPU thread when the game is running). Returns null when the game has no
-	 *  file, else {hadRecord "1"/"0"} followed by kind, section, key, value for each key the record
-	 *  named. Kind "restored": put back, the value is what the file holds again (null: the key was
-	 *  deleted). Kind "absent" or "changed": left alone because the key is not in the file or the
-	 *  file holds another value, the value is what auto-tune wrote. The app must do the same to
-	 *  its own copy of the game's settings (AutoTuneStore.applyReset). */
+	 *  (applied on the CPU thread when the game is running). Returns null when the name of the game's
+	 *  file is not known (the game does not run, has no file on disk and is no arcade game), else
+	 *  {hadRecord "1"/"0"} followed by kind, section, key, value for each key the record named. Kind
+	 *  "restored": put back, the value is what the file holds again (null: the key was deleted).
+	 *  Kind "absent" or "changed": left alone because the key is not in the file or the file holds
+	 *  another value, the value is what auto-tune wrote. The app must do the same to its own copy of
+	 *  the game's settings (AutoTuneStore.applyReset). */
 	public static native String[] autoTuneReset(String serial);
 
 	/** Called from native (the CPU thread) after auto-tune moved one setting into the game's
@@ -704,8 +722,8 @@ public class NativeApp {
 	public static volatile int sRumbleDeviceId = -1;
 	// Master enable (default on).
 	public static volatile boolean sRumbleEnabled = true;
-	// One-shot length; re-issued when the game changes intensity, cancelled on
-	// zero. Long enough to cover sustained rumble between intensity changes.
+	// One-shot length; cancelled on zero. The core sends a level again when the game
+	// changes it, and one the game holds every two seconds (RumbleRelay).
 	private static final int RUMBLE_MS = 3000;
 
 	/** Called from native (IOP thread) when PS2 pad motor intensity changes for
@@ -854,14 +872,8 @@ public class NativeApp {
 			if (mode == com.armsx2.input.PadRouter.RumbleMode.OFF) return false;
 			boolean forceDevice = mode == com.armsx2.input.PadRouter.RumbleMode.DEVICE;
 
-			// Single combined motor can't reproduce both PS2 actuators, so blend
-			// them the way AetherSX2/NetherSX2 do (org.libsdl.app
-			// SDLControllerManager): 0.6*large + 0.4*small. The PS2 small motor is
-			// BINARY (full-scale 0xff whenever it pulses), so the old Math.max()
-			// slammed the lone motor to FULL on every small-motor buzz — it felt
-			// like the large motor was firing for small-motor events. The weighted
-			// mix keeps a small-only pulse light and distinct from a large pulse.
-			float combined = Math.min(1f, low * 0.6f + high * 0.4f);
+			// For a single motor, which can't reproduce both PS2 actuators. Vibration Strength is in it.
+			float combined = com.armsx2.input.RumbleBlend.level(low, high, sHapticScale);
 			boolean drove = false;
 
 			if (!forceDevice) {
@@ -886,7 +898,7 @@ public class NativeApp {
 			// object and buzzing it is exactly right.
 			if (!drove && allowSystemFallback
 				&& (forceDevice || sRumbleFallbackExternal || !isExternalPad(dev))) {
-				return rumbleOne(systemVibrator(), combined, ms);
+				return rumbleAt(systemVibrator(), combined, ms);
 			}
 		} catch (Throwable ignored) {
 		}
@@ -928,7 +940,7 @@ public class NativeApp {
 		return motors;
 	}
 
-	/** Drive [motors]: two get a motor each, one gets the blend. */
+	/** Drive [motors]: two get a motor each, one gets [combined], which has the Vibration Strength in it already. */
 	private static boolean driveMotors(java.util.List<Vibrator> motors, float low, float high,
 	                                   float combined, int ms) {
 		if (motors.isEmpty()) return false;
@@ -937,11 +949,11 @@ public class NativeApp {
 			drove |= rumbleOne(motors.get(1), high, ms);
 			return drove;
 		}
-		return rumbleOne(motors.get(0), combined, ms);
+		return rumbleAt(motors.get(0), combined, ms);
 	}
 
 	/** User-set haptic strength multiplier (0..2, default 1.0 = as authored). Scales EVERY
-	 *  vibration — controller rumble AND touch ticks both funnel through rumbleOne — so one
+	 *  vibration — controller rumble (RumbleBlend for a single motor) AND touch ticks — so one
 	 *  "Vibration Strength" slider tames or boosts all of it. Set from Kotlin
 	 *  (ControllerMappings.setHapticIntensity) live and at app start. */
 	public static volatile float sHapticScale = 1.0f;
@@ -983,8 +995,12 @@ public class NativeApp {
 
 	/** @return true if [v] is a real, usable vibrator that was driven (or cancelled). */
 	private static boolean rumbleOne(Vibrator v, float intensity, int ms) {
+		return rumbleAt(v, intensity * sHapticScale, ms);
+	}
+
+	/** [rumbleOne] for an intensity that has the Vibration Strength in it already. */
+	private static boolean rumbleAt(Vibrator v, float intensity, int ms) {
 		if (v == null || !v.hasVibrator()) return false;
-		intensity *= sHapticScale;
 		if (intensity <= 0f) {
 			try { v.cancel(); } catch (Throwable ignored) {}
 			return true;
@@ -1104,7 +1120,7 @@ public class NativeApp {
 
 	public static native void setAspectRatio(int type);
 	public static native void setFmvAspectRatio(int type);
-	public static native void speedhackLimitermode(int mode, int turboMultiplier);
+	public static native void speedhackLimitermode(int mode, int turboMultiplier, boolean fastForwardRequested);
 	/** Custom speed / FPS cap as a percent of native (100 = full speed).
 	 *  Applies live to the running VM's frame pacer. */
 	public static native void setNominalSpeed(int percent);
@@ -1158,7 +1174,7 @@ public class NativeApp {
 	 *  ("the dot product instructions", ...), or null if it has them all. Callable before the core
 	 *  is initialized; the app must not start the core when it is non-null. */
 	public static native String missingCpuFeature();
-	/** Whether the driver list offers malisx2 for this device's GPU (CustomDriver.offersMaliSX2).
+	/** Whether there is a malisx2 release for this device's GPU (CustomDriver.hasMaliSX2Release).
 	 *  Pushed once at startup. The core pairs it with the driver the open Vulkan device is on and
 	 *  posts the "get malisx2" OSD notice at game start when that driver is not malisx2. */
 	public static native void setMaliSX2Offered(boolean offered);
@@ -1169,15 +1185,15 @@ public class NativeApp {
 
 	public static native void renderPreloading(int value);
 
-	/** Flip texture dumping on/off live (PCSX2's ToggleTextureDumping hotkey).
-	 *  Returns the new state. Runtime-only; no-op (returns false) with no VM. */
+	/** Flip texture dumping on/off live, without storing it: it stays that way until the stored setting
+	 *  changes or the game ends. Returns the new state; no-op (returns false) with no VM. */
 	public static native boolean toggleTextureDumping();
 
 	/** Create a memory card in the memcards folder. type: 1=File, 2=Folder.
 	 *  fileType (File only): 1=8MB, 2=16MB, 3=32MB, 4=64MB. Returns success. */
 	public static native boolean createMemoryCard(String name, int type, int fileType);
 	public static native boolean isMemoryCard(String name);
-	/** An 8 MB file memory card as a folder card at [folder] (not there yet); false when it can't be read. */
+	/** An 8 MB file memory card as a folder card at [folder] (not there yet); false when it can't be read or converted. */
 	public static native boolean memcardFileToFolder(String file, String folder);
 	/** A folder card as an 8 MB file memory card written to [file]. */
 	public static native boolean memcardFolderToFile(String folder, String file);
@@ -1199,6 +1215,8 @@ public class NativeApp {
 	public static native void setAppBackgrounded(boolean backgrounded);
 	public static native void shutdown();
 	public static native boolean hasActiveVM();
+	/** What the VM does: an ordinal of com.armsx2.runtime.CoreState. */
+	public static native int getVMState();
 
 	// ---- Remote play (com.armsx2.remoteplay; core side in cpp/remote_play.cpp) ----
 	// The running game's frames and sound for the stream to a friend's device, pulled by the app's
@@ -1231,8 +1249,7 @@ public class NativeApp {
 	 *  Lossless.dll picked yet" are the same greyed-out row otherwise and only one
 	 *  of them is actionable. Pass the candidate DLL path; it is also what the query
 	 *  evaluates against, so the settings screen can check a pick before saving it.
-	 *  Safe to call with no game running and on any build (the Play build always
-	 *  answers NOT_COMPILED_IN). */
+	 *  Safe to call with no game running. */
 	public static native int lsfgAvailability(String dllPath);
 
 	/** Tell the native side the file behind the current path was replaced, so the next
@@ -1241,12 +1258,12 @@ public class NativeApp {
 	public static native void lsfgDllChanged();
 
 	/** Whether the Lossless.dll at the path has LSFG 4 (Lossless Scaling 3.3 or later). Reads the
-	 *  whole file: call it off the main thread, once per import. False on the Play build. */
+	 *  whole file: call it off the main thread, once per import. */
 	public static native boolean lsfgDllHasLsfg4(String dllPath);
 
 	/** Reads and translates every shader in the DLL, as the import check: the shader count in the
 	 *  low 16 bits (0 = no usable shaders), bit 16 set when LSFG 4 is included. Slow: call it off
-	 *  the main thread. 0 on the Play build. */
+	 *  the main thread. */
 	public static native int lsfgInspectDll(String dllPath);
 
 	/** The user switched frame generation back on: forget that it made this GPU fail, so the
@@ -1254,6 +1271,10 @@ public class NativeApp {
 	public static native void lsfgRetry();
 
 	public static native void flushShaderCache();
+
+	/** Deletes every renderer's compiled shaders and pipelines from the disk; the next start of a renderer makes them
+	 *  again. Only with no game running. Returns how many files went. */
+	public static native int clearShaderCache();
 
 	/**
 	 * Probe a file descriptor for PS2 BIOS metadata. Used by the setup
@@ -1329,7 +1350,14 @@ public class NativeApp {
 	// the load picker's autosave tile. That file is the newest autosave: saving shifts the older
 	// ones back a place, keeping `keep` (1-5) in all. The *At(n) calls reach the n-th newest
 	// (1 = the newest) for the picker's tiles, null / false when there is none.
-	public static native boolean saveAutosaveState(int keep);
+	/**
+	 * False when nothing was saved: the memory card was busy (isMemcardBusy), or the save failed. When the game has not
+	 * run since its last autosave, that one is left as it is. An `interim` one is for an app that goes out of sight: the
+	 * next autosave takes its place if the player comes back, so the older ones stay (Autosave::Session).
+	 */
+	public static native boolean saveAutosaveState(int keep, boolean interim);
+	/** Whether what is running is a GS dump and not a game. */
+	public static native boolean isReplayingDump();
 	public static native boolean loadAutosaveState();
 	public static native boolean hasAutosaveState();
 	public static native byte[] getAutosaveImage();
@@ -1337,6 +1365,8 @@ public class NativeApp {
 	public static native String getAutosavePathAt(int n);
 	public static native byte[] getAutosaveImageAt(int n);
 	public static native boolean loadAutosaveStateAt(int n);
+	/** Puts back the autosaves that a run which was cut short left under another name, for every game in `folder`. */
+	public static native void recoverAutosaves(String folder);
 	// Frames the GS has presented since it opened (host-side, not saved in the state). The
 	// auto-load-on-boot path waits until this is advancing before restoring, so the load happens
 	// once the renderer is actually presenting — otherwise the restored frame never reaches the
@@ -1354,12 +1384,21 @@ public class NativeApp {
 		MainActivityRuntime.onDiscProgramStarted(serial);
 	}
 
+	/** Called from native (the CPU thread) when a state has been loaded. */
+	public static void onStateLoaded() {
+		MainActivityRuntime.onStateLoaded();
+	}
+
 	public static void vmSetPaused(boolean paused) {
 		new Handler(Looper.getMainLooper()).post(() -> {
 			// Pause/resume callbacks can arrive after the user has already
 			// requested Close Game / Reset. Do not let a stale resume flip the
 			// Compose state back to RUNNING while the native VM is unwinding.
 			if (MainActivityRuntime.isVmStopInProgress())
+				return;
+			// Held for an autosave, or going on after it. If the game is still held then for another
+			// reason, startAutosaveIntervalJob says so.
+			if (MainActivityRuntime.isAutosaveHoldingGame())
 				return;
 			if (!paused && MainActivityRuntime.eState.getValue() == EmuState.STOPPED)
 				return;
@@ -1389,9 +1428,13 @@ public class NativeApp {
 				if (filePfd != null) {
 					return filePfd.detachFd();  // Take ownership of the fd.
 				}
+			} catch (SecurityException denied) {
+				return -android.system.OsConstants.EACCES;
+			} catch (java.io.FileNotFoundException unavailable) {
+				return -android.system.OsConstants.ENOENT;
 			} catch (Exception ignored) {}
 		}
-		return -1;
+		return -android.system.OsConstants.EIO;
 	}
 
 	// Fallback directory creation for native FileSystem::CreateDirectoryPath.

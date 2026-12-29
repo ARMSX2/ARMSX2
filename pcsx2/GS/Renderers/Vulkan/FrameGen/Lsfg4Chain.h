@@ -53,10 +53,6 @@ public:
     void DispatchGeneration(vk::CommandBuffer cmdbuf, u64 frame_count, size_t generation_count,
                             size_t generation, u32 target, VkImage image, VkExtent2D extent);
 
-    [[nodiscard]] u32 Levels() const {
-        return levels;
-    }
-
 private:
     /// What a pass binds, in the order the translated shader declares it.
     struct PassLayout {

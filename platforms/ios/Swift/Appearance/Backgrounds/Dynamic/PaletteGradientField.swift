@@ -217,7 +217,7 @@ struct PaletteGradientEditor: View {
                         )
                     }
                     .accessibilityLabel(
-                        isEnabled.wrappedValue ? "Disable \(title)" : "Enable \(title)"
+                        SettingsStore.shared.localized(isEnabled.wrappedValue ? "Turn Off" : "Turn On") + ", " + title
                     )
                 }
 
@@ -227,7 +227,7 @@ struct PaletteGradientEditor: View {
                     Image(systemName: "minus")
                 }
                 .disabled(colors.count <= minimumStopCount)
-                .accessibilityLabel("Remove \(title) gradient stop")
+                .accessibilityLabel(SettingsStore.shared.localized("Remove Colour") + ", " + title)
 
                 Button {
                     resampleColors(to: colors.count + 1)
@@ -235,7 +235,7 @@ struct PaletteGradientEditor: View {
                     Image(systemName: "plus")
                 }
                 .disabled(colors.count >= maximumStopCount)
-                .accessibilityLabel("Add \(title) gradient stop")
+                .accessibilityLabel(SettingsStore.shared.localized("Add Colour") + ", " + title)
             }
             .buttonStyle(.borderless)
 
@@ -257,7 +257,7 @@ struct PaletteGradientEditor: View {
 
                     ForEach(colors.indices, id: \.self) { index in
                         ColorPicker(
-                            "\(title) stop \(index + 1)",
+                            "\(title) \(index + 1)",
                             selection: colorBinding(at: index),
                             supportsOpacity: false
                         )

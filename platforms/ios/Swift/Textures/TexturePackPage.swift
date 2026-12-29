@@ -85,6 +85,18 @@ struct TexturePackPage: View {
                                    role: .destructive, action: confirmUninstall)
                 }
             }
+
+            SettingsGroup {
+                SettingsButton("Report This Pack", id: "texture-pack.report", icon: "exclamationmark.bubble",
+                               info: "Opens armsx2.net/contact. Name the pack and say what is wrong with it.") {
+                    openURL(ReportSheet.contact)
+                }
+                SettingsButton("Hide This Pack", id: "texture-pack.hide", icon: "eye.slash",
+                               info: "Takes it out of the catalogue on this device. Show Hidden Packs brings it back.") {
+                    model.hide(pack)
+                    dismiss()
+                }
+            }
         }
         .settingsPageSurface()
     }
@@ -93,7 +105,7 @@ struct TexturePackPage: View {
         let links: [(String, URL?)] = [("creator", pack.lead?.page), ("source", pack.source), ("tip", pack.lead?.tip),
                                        ("socials", pack.lead?.socials)]
         return links.compactMap { $0.1 == nil ? nil : "texture-pack.\($0.0)" }
-            + (canUninstall ? ["texture-pack.uninstall"] : [])
+            + (canUninstall ? ["texture-pack.uninstall"] : []) + ["texture-pack.report", "texture-pack.hide"]
             + (model.active == pack.id && model.progress != nil ? ["texture-pack.cancel"] : [])
             + ["texture-pack.close", "texture-pack.action"]
     }
@@ -236,6 +248,7 @@ struct TexturePackPage: View {
                     }
                 // Dimmed, not disabled: a disabled button leaves the controller graph and strands focus.
                 Button(actionTitle, action: install)
+                    .onAccentText()
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .frame(maxWidth: .infinity)

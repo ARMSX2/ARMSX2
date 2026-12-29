@@ -25,7 +25,6 @@ cbuffer cb0 : register(b0)
 	float2 u_rcp_target_resolution; // 1 / u_target_resolution
 	float2 u_source_resolution;
 	float2 u_rcp_source_resolution; // 1 / u_source_resolution
-	float u_time;
 };
 
 Texture2D Texture;

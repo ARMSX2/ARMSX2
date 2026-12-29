@@ -17,8 +17,10 @@ import java.io.File
  *    or an error that is not the server's own JSON (the CDN or a captive portal). Only a 401 with
  *    `bad_token` or `token_expired` says the token is dead; the device's clock is never consulted;
  *  - a file is never tried again once the server has refused it for good (a 4xx that is not "try
- *    later", or a stored size that does not match), unless its failure was the kind that can pass
- *    ([FailureKind.TRANSIENT]) and Retry reset it;
+ *    later", or a stored size that does not match), or when it is gone from the folder or has changed;
+ *  - a file the server has in full but cannot put together ([ApiException.notAssembled]) is asked for
+ *    again like any failure that may pass, then uploaded a second time if [maySendAgain] allows its
+ *    size, and given up on if that does not help either;
  *  - a dead token ends the upload of the report: what arrived stays under its code, and Retry
  *    makes a new report from the rest ([UploadState.prepareRetry]);
  *  - the user can stop it: whatever the server has is kept and `finish` is called if it will take it.
@@ -30,6 +32,8 @@ class ReportUploader(
     private val now: () -> Long = { System.currentTimeMillis() },
     private val sleep: (Long) -> Unit = { Thread.sleep(it) },
     private val retryDelaysMs: List<Long> = listOf(2_000, 4_000, 8_000, 16_000, 32_000),
+    /** Whether a file of this many bytes may be uploaded a second time on the connection there is now. */
+    private val maySendAgain: (Long) -> Boolean = { true },
 ) {
     sealed interface Outcome {
         /** `finish` succeeded. [missing] lists files that were declared but did not arrive. */
@@ -108,22 +112,18 @@ class ReportUploader(
                 if (isCancelled()) throw UploadCancelled()
                 val source = File(dir, file.name)
                 if (!source.isFile) {
-                    // The storage may be unmounted for a while; Retry tries again.
                     file.failure = "${file.name} is not there."
-                    file.failureKind = FailureKind.TRANSIENT
                     save()
                     continue
                 }
                 if (source.length() != file.size) {
                     file.failure = "${file.name} changed on disk."
-                    file.failureKind = FailureKind.PERMANENT
                     save()
                     continue
                 }
                 val uploadId = file.uploadId
                 if (uploadId == null) {
                     file.failure = "The server gave no upload for ${file.name}."
-                    file.failureKind = FailureKind.PERMANENT
                     save()
                     continue
                 }
@@ -138,7 +138,6 @@ class ReportUploader(
                         e.retryable -> waiting = e
                         else -> {
                             file.failure = e.message ?: "The server refused ${file.name}."
-                            file.failureKind = FailureKind.PERMANENT
                             save()
                         }
                     }
@@ -228,25 +227,38 @@ class ReportUploader(
         val source = File(dir, file.name)
         val partSize = created.partSize
         val allDone = { state.bytesDone() }
-        while (true) {
-            val n = file.nextPart(partSize) ?: break
-            if (isCancelled()) throw UploadCancelled()
-            val length = PartMath.length(file.size, n, partSize)
-            val base = allDone()
-            listener.onProgress(base, total, file.name)
-            val etag = withRetries(isCancelled) {
-                api.putPart(created.id, file.name, n, created.token, uploadId, source, PartMath.offset(n, partSize), length) { sent ->
-                    if (isCancelled()) throw UploadCancelled()
-                    listener.onProgress(minOf(total, base + sent), total, file.name)
+
+        /** Sends the parts not acknowledged yet, completes the file and returns the size the server stored. */
+        fun sendParts(): Long {
+            while (true) {
+                val n = file.nextPart(partSize) ?: break
+                if (isCancelled()) throw UploadCancelled()
+                val length = PartMath.length(file.size, n, partSize)
+                val base = allDone()
+                listener.onProgress(base, total, file.name)
+                val etag = withRetries(isCancelled) {
+                    api.putPart(created.id, file.name, n, created.token, uploadId, source, PartMath.offset(n, partSize), length) { sent ->
+                        if (isCancelled()) throw UploadCancelled()
+                        listener.onProgress(minOf(total, base + sent), total, file.name)
+                    }
                 }
+                file.parts.removeAll { it.n == n }
+                file.parts += PartRecord(n, etag)
+                save()
+                listener.onProgress(allDone(), total, file.name)
             }
-            file.parts.removeAll { it.n == n }
-            file.parts += PartRecord(n, etag)
-            save()
-            listener.onProgress(allDone(), total, file.name)
+            if (isCancelled()) throw UploadCancelled()
+            return withRetries(isCancelled) { api.complete(created.id, file.name, created.token, uploadId, file.parts) }
         }
-        if (isCancelled()) throw UploadCancelled()
-        val stored = withRetries(isCancelled) { api.complete(created.id, file.name, created.token, uploadId, file.parts) }
+
+        val stored = try {
+            sendParts()
+        } catch (e: ApiException) {
+            if (!e.notAssembled || !maySendAgain(file.size)) throw e
+            file.parts.clear()
+            save()
+            sendParts()
+        }
         if (stored >= 0 && stored != file.size) {
             throw ApiException(422, "size_mismatch", "The server stored ${file.name} at the wrong size.")
         }

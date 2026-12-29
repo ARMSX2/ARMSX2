@@ -271,7 +271,7 @@ struct ThemePaletteEditor: View {
                 )
                 .id("colours-editor-top")
 
-                Picker("Color target", selection: $target) {
+                Picker("Colour target", selection: $target) {
                     ForEach(ThemePaletteTarget.allCases) { target in
                         Text(SettingsStore.shared.localized(target.title)).tag(target)
                     }
@@ -412,7 +412,8 @@ struct ThemePaletteEditor: View {
             ribbonPalette: ribbonPalette,
             ribbonCustomColor: ribbonCustomColor,
             ribbonMultiColor: ribbonMultiColor,
-            particleSettings: particleSettings
+            particleSettings: particleSettings,
+            carriesDarkText: SettingsStore.shared.appearance.usesDarkText
         )
     }
 

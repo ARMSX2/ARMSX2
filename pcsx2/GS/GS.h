@@ -36,13 +36,6 @@ enum class GSVideoMode : u8
 	HDTV_1080I
 };
 
-enum class GSDisplayAlignment
-{
-	Center,
-	LeftOrTop,
-	RightOrBottom
-};
-
 struct GSAdapterInfo
 {
 	std::string name;
@@ -74,6 +67,7 @@ void GSreset(bool hardware_reset);
 void GSclose();
 void GSwriteCSR(u32 csr);
 void GSInitAndReadFIFO(u8* mem, u32 size);
+void GSLateRead(u32 number, u32 number_here, u32 field, bool wait); // the read that the registers describe, for GSLateReads
 void GSReadLocalMemoryUnsync(u8* mem, u32 qwc, u64 BITBLITBUF, u64 TRXPOS, u64 TRXREG);
 void GSgifTransfer(const u8* mem, u32 size);
 /// A vsync packet: the registers of the next scanout are in place. GSFinishField() comes first, while those of the
@@ -150,8 +144,8 @@ struct GSDumpStatus
 GSDumpStatus GSGetDumpStatus();
 
 // True when the two-object split is live: a pipelined back thread with its own front parser.
-// Not the same question as the BackThreadMode setting, which downgrades to lockstep when the
-// split is unsupported, so this is the only way to tell whether the mode really engaged.
+// Not the same question as the BackThread setting: the split stays off where it is not supported,
+// whatever the setting says.
 bool GSHasFrontParser();
 // Waits until the GS back thread has executed every queued record. MTGS thread only. No-op with
 // GS multi-threading off.
@@ -159,9 +153,13 @@ void GSDrainBackQueue();
 // `close_now` closes an open dump at once; a paused game never reaches its next frame.
 void GSStopGSDump(bool close_now = false);
 void GSPresentCurrentFrame();
+
+/// For the GS thread without work: whether a present waits for the GPU (GSDevice::PresentHeld), and a look at it. The look
+/// takes up to a millisecond, or as long as the GPU needs with `at_once`, after which none is held.
+bool GSIsPresentHeld();
+void GSPresentHeld(bool at_once);
 void GSThrottlePresentation();
 void GSGameChanged(const std::string& serial, u32 crc);
-void GSSetDisplayAlignment(GSDisplayAlignment alignment);
 void GSSetPortraitRenderTopAlign(bool enabled);
 /// Pixels kept clear at the top of a portrait window (display cutout / camera).
 void GSSetPortraitRenderTopInset(int pixels);
@@ -184,6 +182,9 @@ bool GSIsHardwareRenderer();
 /// configured renderer and reads Auto after a reopen that was given the unresolved setting, this is what the
 /// device actually is. Safe to read from any thread.
 RenderAPI GSGetCurrentRenderAPI();
+#ifdef PCSX2_RECOMPILER_TESTS
+void GSSetCurrentRenderAPIForTest(RenderAPI api);
+#endif
 
 /// Whether this renderer's GetOutput() reads the framebuffer at the display's own offset,
 /// block-aligning as it goes, rather than reading the whole buffer and leaving the offset

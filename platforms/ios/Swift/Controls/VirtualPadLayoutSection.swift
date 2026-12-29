@@ -24,46 +24,20 @@ struct VirtualPadLayoutSection: View {
                 showLayoutImporter = true
             }
 
-            if !layoutPresets.presets.isEmpty {
-                ForEach(layoutPresets.presets) { preset in
-                    HStack {
-                        Text(preset.displayName)
-                            .lineLimit(1)
-                        Spacer()
-                        Menu {
-                            Button {
-                                layoutPendingRename = preset
-                                layoutRenameDraft = preset.displayName
-                            } label: {
-                                Label(
-                                    settings.localized("Rename Layout"),
-                                    systemImage: "pencil"
-                                )
-                            }
-                            Button {
-                                exportLayout(preset)
-                            } label: {
-                                Label(
-                                    settings.localized("Share Layout"),
-                                    systemImage: "square.and.arrow.up"
-                                )
-                            }
-                            Button(role: .destructive) {
-                                layoutPendingDelete = preset
-                            } label: {
-                                Label(
-                                    settings.localized("Delete Layout"),
-                                    systemImage: "trash"
-                                )
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                        }
-                        .accessibilityLabel(
-                            settings.localized("Layout Options") + " \(preset.displayName)"
-                        )
-                        .controllerAccessibilityMenuTarget(id: "vpad.layout.\(preset.id)", label: preset.displayName)
-                    }
+            ForEach(layoutPresets.presets) { preset in
+                SettingsChoiceRow(
+                    title: preset.title, id: "vpad.layout.\(preset.id)", icon: "square.resize",
+                    isChosen: layoutPresets.globalPresetID == preset.id,
+                    more: [
+                        .init(title: settings.localized("Rename")) {
+                            layoutPendingRename = preset
+                            layoutRenameDraft = preset.title
+                        },
+                        .init(title: settings.localized("Share")) { exportLayout(preset) },
+                        .init(title: settings.localized("Delete"), isDestructive: true) { layoutPendingDelete = preset },
+                    ]
+                ) {
+                    layoutPresets.globalPresetID = preset.id
                 }
             }
         }

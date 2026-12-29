@@ -244,17 +244,16 @@ static NSArray<NSString*>* ARMSX2SupportedAudioPackRoles()
     const int value = ARMSX2HasBaseSettings() ?
         Host::GetBaseIntSettingValue("SPU2/Output", "StandardVolume", ARMSX2DefaultAudioVolumePercent) :
         ARMSX2DefaultAudioVolumePercent;
-    return ARMSX2ClampInt(value, 0, ARMSX2DefaultAudioVolumePercent);
+    return ARMSX2ClampInt(value, 0, ARMSX2MaxAudioVolumePercent);
 }
 
 + (void)setEmulatorVolumePercent:(int)value {
     if (!ARMSX2HasBaseSettings())
         return;
 
-    const int clampedValue = ARMSX2ClampInt(value, 0, ARMSX2DefaultAudioVolumePercent);
+    const int clampedValue = ARMSX2ClampInt(value, 0, ARMSX2MaxAudioVolumePercent);
     ARMSX2EditBaseSettings([&](SettingsInterface& si) {
         si.SetIntValue("SPU2/Output", "StandardVolume", clampedValue);
-        si.SetIntValue("SPU2/Output", "FastForwardVolume", clampedValue);
     });
     ARMSX2ScheduleINISave();
 
@@ -269,16 +268,12 @@ static NSArray<NSString*>* ARMSX2SupportedAudioPackRoles()
         const u32 crc = VMManager::GetDiscCRC();
         if (crc != 0) {
             INISettingsInterface si(ARMSX2PerGameSettingsPath(serial, crc));
-            if (si.Load() &&
-                (si.ContainsValue("SPU2/Output", "StandardVolume") ||
-                 si.ContainsValue("SPU2/Output", "FastForwardVolume"))) {
+            if (si.Load() && si.ContainsValue("SPU2/Output", "StandardVolume"))
                 return;
-            }
         }
 
         const Pcsx2Config oldConfig(EmuConfig);
         EmuConfig.SPU2.StandardVolume = clampedValue;
-        EmuConfig.SPU2.FastForwardVolume = clampedValue;
         SPU2::CheckForConfigChanges(oldConfig);
     }, false);
 }

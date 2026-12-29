@@ -302,11 +302,11 @@ static std::string PackPath(const std::string& title, u32 vu, const XXH128_hash_
 // What the code in a pack assumes about the process besides the build: the sizes of the data arena and of
 // the structures it indexes, and how many slots and model stubs there are. The build id fixes all of them
 // where there is one; where there is none (the fallback is this file's compile time) this still moves
-// when they do.
+// when they do. It also says which hand-written loops the code may call (vuaot/VuAotKernels.h).
 static u32 LayoutStamp()
 {
 	const u64 parts[] = {HostMemoryMap::MainSize, HostMemoryMap::CodeSize, sizeof(microVU), sizeof(microBlock), sizeof(VURegs),
-		mVUplaceSlotCapacity, static_cast<u64>(mVUModelStubCount)};
+		mVUplaceSlotCapacity, static_cast<u64>(mVUModelStubCount), vuaot::kernels::TableStamp()};
 	return static_cast<u32>(XXH3_64bits(parts, sizeof(parts)));
 }
 

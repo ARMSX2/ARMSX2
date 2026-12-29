@@ -100,7 +100,7 @@ public:
 	void setStringSettingValue(const char* section, const char* key, std::optional<const char*> value);
 	bool containsSettingValue(const char* section, const char* key) const;
 	void removeSettingValue(const char* section, const char* key);
-	void saveAndReloadGameSettings();
+	bool saveAndReloadGameSettings();
 
 	/// Replaces this per-game dialog with a new one read from the game's settings file, optionally on a category, and shows
 	/// `message` in it. For a change made to the file behind the dialog's back.

@@ -80,12 +80,7 @@ void CALLBACK HTTPDownloaderWinHttp::HTTPStatusCallback(HINTERNET hRequest, DWOR
 
 			pxAssert(hRequest == req->hRequest);
 
-			HTTPDownloaderWinHttp* parent = static_cast<HTTPDownloaderWinHttp*>(req->parent);
-			std::unique_lock<std::mutex> lock(parent->m_pending_http_request_lock);
-			pxAssertRel(std::none_of(parent->m_pending_http_requests.begin(), parent->m_pending_http_requests.end(),
-							[req](HTTPDownloader::Request* it) { return it == req; }),
-				"Request is not pending at close time");
-
+			// A cancelled request can close after its downloader is gone, so req->parent cannot be used here.
 			// we can clean up the connection as well
 			pxAssert(req->hConnection != NULL);
 			WinHttpCloseHandle(req->hConnection);

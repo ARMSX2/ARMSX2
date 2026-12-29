@@ -12,6 +12,11 @@ struct PadLayoutSnapshot: Codable, Equatable {
     // The Duo's open inner screen; nil plays the landscape layout there.
     var book: [String: PadGroupPosition]? = nil
     var perButtonBook: [String: PadGroupPosition]? = nil
+    var customButtons: [PadCustomButton] = []
+    /// Buttons that a tap presses and the next tap lets go, in every orientation.
+    var tapToHold: Set<String> = []
+
+    var groupIDs: [String] { PadLayoutStore.groupIDs + customButtons.map(\.id) }
 
     func inBook() -> PadLayoutSnapshot {
         var s = self
@@ -23,7 +28,11 @@ struct PadLayoutSnapshot: Codable, Equatable {
     func position(for id: String, landscape isLandscape: Bool) -> PadGroupPosition {
         let dict = isLandscape ? landscape : portrait
         let defaults = isLandscape ? PadLayoutStore.oldLandscape : PadLayoutStore.oldPortrait
-        return dict[id] ?? defaults[id] ?? PadGroupPosition(x: 0.5, y: 0.5, scale: 1.0)
+        if let position = dict[id] ?? defaults[id] { return position }
+        let index = customButtons.firstIndex { $0.id == id } ?? 0
+        return isLandscape
+            ? PadGroupPosition(x: 0.36 + 0.07 * CGFloat(index % 5), y: 0.5 + 0.15 * CGFloat(index / 5), scale: 1.0)
+            : PadGroupPosition(x: 0.405 + 0.11 * CGFloat(index % 3), y: 0.26 + 0.12 * CGFloat(index / 3), scale: 1.0)
     }
 
     func perButtonPosition(for id: String, landscape isLandscape: Bool, areaW: CGFloat, areaH: CGFloat) -> PadGroupPosition {
@@ -54,7 +63,7 @@ struct PadLayoutSnapshot: Codable, Equatable {
             return explicit
         }
         let group = PadLayoutStore.groupID(for: id)
-        return controlVisibility[group] ?? !PadLayoutStore.hiddenByDefault.contains(group)
+        return controlVisibility[group] ?? !(PadLayoutStore.hiddenByDefault.contains(group) || PadLayoutStore.isExtra(group))
     }
 
     func controlGeometries(
@@ -64,7 +73,7 @@ struct PadLayoutSnapshot: Codable, Equatable {
         includeHidden: Bool = false,
         joined: Set<String> = []
     ) -> [PadEditorControlGeometry] {
-        let shown = { (id: String) in includeHidden || isControlVisible(id) }
+        let shown = { (id: String) in isControlVisible(id) || includeHidden && !PadLayoutStore.isExtra(id) }
         func geometry(_ id: String, _ p: PadGroupPosition) -> PadEditorControlGeometry {
             let isStick = id == "lstick" || id == "rstick"
             let base = padEditorBaseSize(for: id, isLandscape: isLandscape, analogStickScale: analogStickScale)
@@ -90,7 +99,7 @@ struct PadLayoutSnapshot: Codable, Equatable {
         let buttons = PadLayoutStore.perButtonIDs.filter { shown($0) && !joined.contains(PadLayoutStore.groupID(for: $0)) }.map {
             geometry($0, perButtonPosition(for: $0, landscape: isLandscape, areaW: size.width, areaH: size.height))
         }
-        let groups = PadLayoutStore.groupIDs.filter { (PadLayoutStore.clusterMembers[$0] == nil || joined.contains($0)) && shown($0) }.map {
+        let groups = groupIDs.filter { (PadLayoutStore.clusterMembers[$0] == nil || joined.contains($0)) && shown($0) }.map {
             geometry($0, position(for: $0, landscape: isLandscape))
         }
         return buttons + groups
@@ -124,7 +133,7 @@ struct PadLayoutSnapshot: Codable, Equatable {
 
     func fittedToPortraitDeck(_ fit: PadPortraitFit, size: CGSize, analogStickScale: CGFloat) -> PadLayoutSnapshot {
         var fitted = self
-        fitted.portrait = Dictionary(uniqueKeysWithValues: PadLayoutStore.groupIDs.map { ($0, fit.fitted(position(for: $0, landscape: false), of: $0)) })
+        fitted.portrait = Dictionary(uniqueKeysWithValues: groupIDs.map { ($0, fit.fitted(position(for: $0, landscape: false), of: $0)) })
         fitted.perButtonPortrait = Dictionary(uniqueKeysWithValues: perButtonPortrait.map { ($0.key, fit.fitted($0.value, of: $0.key)) })
 
         for g in fitted.controlGeometries(size: size, landscape: false, analogStickScale: analogStickScale) where !g.id.hasSuffix("stick") {
@@ -158,6 +167,8 @@ extension PadLayoutSnapshot {
         controlVisibility = try c.decode([String: Bool].self, forKey: .controlVisibility)
         book = try? c.decodeIfPresent([String: PadGroupPosition].self, forKey: .book)
         perButtonBook = try? c.decodeIfPresent([String: PadGroupPosition].self, forKey: .perButtonBook)
+        customButtons = PadCustomButton.cleaned((try? c.decodeIfPresent([PadCustomButton].self, forKey: .customButtons)) ?? [])
+        tapToHold = (try? c.decodeIfPresent(Set<String>.self, forKey: .tapToHold)) ?? []
         self = upgraded()
     }
 }
@@ -292,6 +303,6 @@ func padEditorBaseSize(for id: String, isLandscape: Bool, analogStickScale: CGFl
     case "l3", "r3", "pressure":
         return CGSize(width: 36, height: 36)
     default:
-        return CGSize(width: 60, height: 40)
+        return PadLayoutStore.isExtra(id) ? CGSize(width: 36, height: 36) : CGSize(width: 60, height: 40)
     }
 }

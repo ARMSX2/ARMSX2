@@ -5,6 +5,7 @@
 // copies each picture into the one buffer on show. The rule by itself, then the GS parser feeding it.
 
 #include "gs_hw_draw_harness.h"
+#include "gs_write_stamp_drivers.h"
 
 #include "GS/GSFieldShow.h"
 
@@ -666,8 +667,9 @@ namespace
 		{
 			GSVector4i& r = PCRTCDisplays.PCRTCDisplays[1].framebufferRect;
 			const GSState::GSPCRTCRegs::PCRTCDisplay& d = PCRTCDisplays.PCRTCDisplays[0];
-			m_shows.push_back({show.field, show.new_picture, s_n, r, m_scanmask_used, d.prevFramebufferOffsets.y != d.framebufferOffsets.y});
-			// What a merge does to the state it reads.
+			m_shows.push_back({show.field, show.new_picture, s_n - m_shows.size(), r, m_scanmask_used, d.prevFramebufferOffsets.y != d.framebufferOffsets.y});
+			// What a merge does to the state it reads. It counts as a draw.
+			s_n++;
 			r = r - r.xyxy();
 			if (m_scanmask_used)
 				m_scanmask_used--;
@@ -769,6 +771,28 @@ namespace
 			p.Queue(g_gs_front ? static_cast<GSState&>(*g_gs_front) : *g_gs_renderer, prim);
 		}
 
+		// Eight 16x16 blocks at line `y` of the 640 pixel wide buffer SHOWN, each with its own transfer, whole or in two
+		// slices. BITBLTBUF has the next buffer before the data comes: a transfer keeps the one it began with.
+		void UploadBlocks(int y, u32 psm, bool sliced)
+		{
+			GSState& gs = g_gs_front ? static_cast<GSState&>(*g_gs_front) : *g_gs_renderer;
+			const u32 qwords = static_cast<u32>(GSWriteStamps::Upload::Size(psm, 16, 16) / 16);
+			for (int i = 0; i < 8; i++)
+			{
+				GSWriteStamps::Upload upload(gs, SHOWN * GS_BLOCKS_PER_PAGE, 10, psm, i * 16, y, 16, 16);
+				Packet next;
+				GIFReg r = {};
+				r.BITBLTBUF.DBP = 0x3000;
+				r.BITBLTBUF.DBW = 10;
+				r.BITBLTBUF.DPSM = psm;
+				next.Reg(GIF_A_D_REG_BITBLTBUF, r);
+				next.Send(gs, GIFRegPRIM{});
+				if (sliced)
+					upload.Data(qwords / 2);
+				upload.Data(sliced ? qwords - qwords / 2 : qwords);
+			}
+		}
+
 		static constexpr u32 SHOWN = 0x00;
 		static constexpr u32 SPARE = 0x8C;
 		ShowRenderer* m_renderer = nullptr;
@@ -841,6 +865,41 @@ TEST_P(GSFieldShowStream, ACopyStillInTheVertexBufferIsShownWhenTheRingIsDrained
 	EXPECT_EQ(m_renderer->m_shows.back().draws, 2u);
 	GSRingDrained();
 	EXPECT_EQ(m_renderer->m_shows.size(), before + 1);
+}
+
+// The field can be shown with the next frame's first draw in the vertex buffer, left open there past a point that is not
+// drawn. A palette load still makes that draw first, where without the point it leaves it, also in the field after.
+TEST_P(GSFieldShowStream, AShowKeepsADrawOpenPastAPoint)
+{
+	BringUpStream();
+	GSState& gs = g_gs_front ? static_cast<GSState&>(*g_gs_front) : *g_gs_renderer;
+	Vsync(0, SHOWN);
+	Draw(SHOWN);
+	for (const bool point : {true, false})
+	{
+		SCOPED_TRACE(point);
+		Vsync(1, SHOWN);
+		Draw(SHOWN);
+		Draw(SPARE);
+		if (point)
+		{
+			Packet p;
+			p.Vertex(2000 << 4, 0, 0, 0, 0);
+			p.Queue(gs, GIFRegPRIM{});
+		}
+		const size_t before = m_renderer->m_shows.size();
+		GSPacketEnd();
+		EXPECT_EQ(m_renderer->m_shows.size(), before + 1);
+		EXPECT_TRUE(gs.HasPendingDraw());
+		Packet palette;
+		GIFReg r = {};
+		r.TEX0.PSM = PSMT8;
+		r.TEX0.CBP = 0x2C00 + point; // the same palette is not loaded twice
+		r.TEX0.CLD = 1;
+		palette.Reg(GIF_A_D_REG_TEX0_1, r);
+		palette.Queue(gs, GIFRegPRIM{});
+		EXPECT_EQ(gs.HasPendingDraw(), !point);
+	}
 }
 
 // The GS thread is ahead of the EE: every copy is found in the vertex buffer, and is flushed later.
@@ -1267,4 +1326,58 @@ TEST_P(GSFieldShowStream, ACopyInTheVblankWithNothingChangedIsShownAtItsPacketEn
 	VblankEnd();
 	GSPacketEnd();
 	EXPECT_EQ(m_renderer->m_shows.size(), before + 1);
+}
+
+// A film decoded straight into the one buffer on show, a block at a time. Every other field has blocks for the lines on
+// show and is a new picture; the fields between have blocks for the lines below them and are repeats. It is the same
+// whether a block arrives in one piece or in slices.
+TEST_P(GSFieldShowStream, BlocksUploadedIntoTheShownBufferAreANewPicture)
+{
+	for (const bool sliced : {true, false})
+	{
+		SCOPED_TRACE(sliced ? "in slices" : "in one piece");
+		BringUpStream();
+		Vsync(0, SHOWN);
+		Vsync(1, SHOWN);
+		const auto& shows = m_renderer->m_shows;
+		for (u32 i = 0; i < 8; i++)
+		{
+			const bool picture = !(i & 1);
+			const size_t before = shows.size();
+			UploadBlocks(picture ? 32 : 480, PSMCT32, sliced);
+			Vsync(i & 1, SHOWN);
+			EXPECT_EQ(shows.size(), before + 1) << i;
+			EXPECT_EQ(shows.back().new_picture, picture) << i;
+		}
+		TearDown();
+		SetUp();
+	}
+}
+
+// Textures kept in the alpha of the buffer on show, which is not seen: the field is a repeat, and is shown at its packet
+// as in any game that does not draw into the shown buffer.
+TEST_P(GSFieldShowStream, AnUploadIntoTheAlphaOfTheShownBufferIsNoNewPicture)
+{
+	for (const u32 psm : {PSMT8H, PSMT4HL, PSMT4HH})
+	{
+		for (const bool sliced : {true, false})
+		{
+			SCOPED_TRACE(psm);
+			SCOPED_TRACE(sliced ? "in slices" : "in one piece");
+			BringUpStream();
+			Vsync(0, SHOWN);
+			const auto& shows = m_renderer->m_shows;
+			for (u32 i = 1; i <= 4; i++)
+			{
+				const size_t before = shows.size();
+				UploadBlocks(32, psm, sliced);
+				Vsync(i & 1, SHOWN);
+				EXPECT_EQ(shows.size(), before + 1) << i;
+				EXPECT_EQ(shows.back().field, i & 1) << i;
+				EXPECT_FALSE(shows.back().new_picture) << i;
+			}
+			TearDown();
+			SetUp();
+		}
+	}
 }

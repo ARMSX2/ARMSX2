@@ -8,6 +8,7 @@ import android.os.Parcel
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.compose.runtime.mutableIntStateOf
+import com.armsx2.EmuState
 import java.io.File
 
 /**
@@ -36,8 +37,8 @@ import java.io.File
  *    alone, never raised.
  *  - Only a limit still at exactly the value ARMSX2 set is put back; a later change is kept.
  *  - The cap holds only while ARMSX2 is in front. Leaving lifts it, coming back applies it again,
- *    and for a kill (no callback runs) each write starts a small watcher through the same service
- *    that puts the limit back as soon as the ARMSX2 process is gone. A record in prefs covers what
+ *    and for a kill (no callback runs) a small watcher per limit, started through the same service,
+ *    puts the limit back as soon as the ARMSX2 process is gone. A record in prefs covers what
  *    is left after that.
  *
  * Auto: every [AUTO_PERIOD_MS] it reads two numbers, both cheap (one frame counter, one thermal
@@ -53,7 +54,6 @@ object AynClocks {
     private const val PREF_OURS = "clocks.ours"
     private const val PREF_MODE = "clocks.mode"
     private const val PREF_TV_MODE = "clocks.tvMode"
-    private const val PREF_GAME = "clocks.auto."
     private const val GPU_MAX = "/sys/class/kgsl/kgsl-3d0/max_gpuclk"
     private const val GPU_STEPS = "/sys/class/kgsl/kgsl-3d0/gpu_available_frequencies"
     private const val CPUFREQ = "/sys/devices/system/cpu/cpufreq"
@@ -64,12 +64,8 @@ object AynClocks {
     const val STRONG = 3
     const val AUTO = 4
 
-    /** Steps below the top for each preset, and the range Auto moves in. */
+    /** Steps below the top for each preset. */
     private val PRESET_STEPS = intArrayOf(0, 2, 4, 6)
-    private const val AUTO_MAX = 7
-    /** How far Auto may go on a TV, where keeping the picture is worth more speed than on the
-     *  handheld: NHL on the Odin 3 (12-17) reached [AUTO_MAX] in two minutes and still crept warmer. */
-    private const val AUTO_MAX_TV = 10
     private const val GPU_BUSY = "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage"
     /** The GPU's own steps below the level go no lower than this share of its top speed. */
     private const val GPU_FLOOR = 0.35f
@@ -98,7 +94,6 @@ object AynClocks {
     private const val TV_COOL_JUDGES = 4
     /** How long a level has to hold the heat before it is remembered for the game's next TV session. */
     private const val TV_LEARN_MS = 90_000L
-    private const val PREF_TV_GAME = "clocks.tv."
     private const val AUTO_PERIOD_MS = 4_000L
     /** How often a cap the system put back to the top is set again (the Odin does every 10 s). */
     private const val TICK_MS = 1_000L
@@ -117,7 +112,8 @@ object AynClocks {
 
     private var context: Context? = null
     @Volatile private var foreground = false
-    @Volatile private var gameRunning = false
+    @Volatile private var gameState = EmuState.STOPPED
+    private val gameRunning get() = gameState == EmuState.RUNNING
     private var loaded = false
 
     // ----- settings -----
@@ -167,7 +163,9 @@ object AynClocks {
 
     /** The TV's setting while anything of ARMSX2's is on a TV: the whole app, or a game drawn there
      *  from the handheld. */
-    private fun effectiveMode(): Int = if (TvMode.appOnTv || TvMode.active.value) tvMode.intValue else mode.intValue
+    private fun effectiveMode(): Int = if (isOnTv()) tvMode.intValue else mode.intValue
+
+    private fun isOnTv(): Boolean = TvMode.appOnTv || TvMode.active.value
 
     /** Underclocking will cap the clocks here and now (for the note beside Sustained Performance). */
     fun capping(): Boolean = supported && effectiveMode() != OFF
@@ -180,10 +178,13 @@ object AynClocks {
         refresh()
     }
 
-    fun onGameRunning(running: Boolean) {
-        if (gameRunning == running) return
-        gameRunning = running
-        handler.post { autoReset() }
+    fun onGameState(state: EmuState) {
+        if (gameState == state) return
+        gameState = state
+        handler.post {
+            if (auto.onState(state, isOnTv())) autoReset()
+            else if (state == EmuState.RUNNING) autoResume()
+        }
         refresh()
     }
 
@@ -230,14 +231,6 @@ object AynClocks {
             data.recycle()
             reply.recycle()
         }
-    }
-
-    /** Puts [d] back to its top once ARMSX2 (pid) is gone, unless it changed meanwhile; ends by
-     *  itself as soon as the limit is no longer [cap]. Its output is closed so the service doesn't
-     *  wait on it. */
-    private fun watch(d: Domain, cap: Long, pid: Int) {
-        run("f=${d.path};(while [ -d /proc/$pid ]&&[ \"$(cat ${'$'}f)\" = $cap ];do sleep 3;done;" +
-            "[ \"$(cat ${'$'}f)\" = $cap ]&&echo ${d.top} >${'$'}f)</dev/null >/dev/null 2>&1 &", wait = false)
     }
 
     // ----- clock domains -----
@@ -299,15 +292,16 @@ object AynClocks {
 
     private var level = 0
     private var holding = false
+    private val watchers = ClockWatchers()
 
     private fun applyNow() {
         val m = effectiveMode()
         autoGpu = foreground && m == AUTO && gameRunning
-        if (!autoGpu) gpuExtra = 0
+        if (m != AUTO) gpuExtra = 0
         val want = when {
             !foreground -> 0
             m == OFF -> 0
-            m == AUTO -> if (gameRunning) autoLevel else PRESET_STEPS[LIGHT]
+            m == AUTO -> if (gameRunning) auto.level else PRESET_STEPS[LIGHT]
             else -> PRESET_STEPS[m]
         }
         setLevel(want)
@@ -322,24 +316,29 @@ object AynClocks {
      * that came free is taken in again.
      */
     private fun setLevel(want: Int) {
-        val extra = if (want > 0 || autoGpu) gpuExtra else 0
+        val extra = if (autoGpu) gpuExtra else 0
         val capping = want > 0 || extra > 0
         if (!capping && !holding) { level = 0; return }
         if (capping && !holding && !available()) return
         loadOurs()
         val pid = android.os.Process.myPid()
+        val uptime = SystemClock.uptimeMillis()
         var set = 0
         var held = 0
         for (d in all) {
             val now = read(d.path)?.toLongOrNull()
-            if (!mine(d, now)) continue
+            if (!mine(d, now)) { watchers.needed(d.path, null, uptime); continue }
             held++
             val step = index(d, want, extra)
             val target = d.at(step)
-            if (now == target) continue
-            if (step > 0) noteOurs(d, target)
-            if (run("echo $target > ${d.path}")) set++
-            if (step > 0) watch(d, target, pid)
+            var there = now == target
+            if (!there) {
+                if (step > 0) noteOurs(d, target)
+                there = run("echo $target > ${d.path}")
+                if (there) set++
+            }
+            if (watchers.needed(d.path, target.takeIf { there && step > 0 }, uptime) &&
+                !run(ClockWatchers.command(d.path, target, d.top, pid), wait = false)) watchers.forget(d.path)
         }
         val changed = want != level || extra != lastExtra
         level = want
@@ -362,19 +361,16 @@ object AynClocks {
 
     // ----- Auto (handler thread only) -----
 
-    private var autoLevel = 0
+    private val auto = AutoClockLevel(PRESET_STEPS[LIGHT], { MainActivityRuntime.prefs }, ::titleId)
     private var calm = 0
     private var holdUntil = 0L
-    private var gameKey: String? = null
     // TV controller: the last judge's heat, its smoothed change per judge, when Auto last cooled,
-    // how many cool judges in a row, since when the level has held, and the level learned for this
-    // game on a TV.
+    // how many cool judges in a row, and since when the level has held.
     private var lastHeat = Float.NaN
     private var heatSlope = 0f
     private var cooledAt = 0L
     private var coolJudges = 0
     private var steadySince = 0L
-    private var tvLearned = -1
     // The GPU's own steps below the level while Auto runs a game: it follows the GPU's load, so a
     // game held back by the CPU does not keep a GPU waiting at a speed it never uses (NHL on the
     // Odin 3, 12-17: 35% busy at 607 MHz with the TV getting too warm).
@@ -396,11 +392,6 @@ object AynClocks {
     private fun autoReset() {
         calm = 0
         holdUntil = 0L
-        val key = titleId()
-        gameKey = key
-        autoLevel = if (TvMode.appOnTv || TvMode.active.value) 0
-            else if (key != null) runCatching { MainActivityRuntime.prefs.getInt(PREF_GAME + key, PRESET_STEPS[LIGHT]) }
-                .getOrDefault(PRESET_STEPS[LIGHT]).coerceIn(0, AUTO_MAX) else PRESET_STEPS[LIGHT]
         gpuWarm = false
         lastHeat = Float.NaN
         heatSlope = 0f
@@ -408,25 +399,19 @@ object AynClocks {
         coolJudges = 0
         steadySince = 0L
         gpuExtra = 0
-        tvLearned = if (key != null) runCatching { MainActivityRuntime.prefs.getInt(PREF_TV_GAME + key, -1) }
-            .getOrDefault(-1).coerceIn(-1, AUTO_MAX_TV) else -1
+    }
+
+    /** The game goes on after a pause, with its level and the wait after a cooling step. What the heat did meanwhile is
+     *  no trend of the game's, and the level did not hold it. */
+    private fun autoResume() {
+        lastHeat = Float.NaN
+        heatSlope = 0f
+        coolJudges = 0
+        if (steadySince > 0) steadySince = SystemClock.elapsedRealtime()
     }
 
     private fun titleId(): String? =
         runCatching { kr.co.iefriends.pcsx2.NativeApp.getGameSerial() }.getOrNull()?.trim()?.ifEmpty { null }
-
-    /**
-     * The game's title, once it is known. Auto starts with the game's window, before the game has
-     * loaded far enough to have an ID, so nothing was ever remembered or recalled for it: NHL on
-     * the Odin 3 (12-17) started from scratch each session. Asked again at each judge until it comes.
-     */
-    private fun learnTitle() {
-        if (gameKey != null) return
-        val key = titleId() ?: return
-        gameKey = key
-        tvLearned = runCatching { MainActivityRuntime.prefs.getInt(PREF_TV_GAME + key, -1) }.getOrDefault(-1).coerceIn(-1, AUTO_MAX_TV)
-        android.util.Log.w(TAG, "Clocks: auto for $key${if (tvLearned >= 0) ", its TV level $tvLearned" else ""}")
-    }
 
     /**
      * Auto on a TV: keeps the heat at a set point instead of trading levels for frames.
@@ -449,34 +434,31 @@ object AynClocks {
         // own 10 s forecast. Only a rise counts: a falling trend is no reason to give speed back yet.
         val ahead = heat + maxOf(0f, heatSlope) * 5f
         // A game's first judge on a TV starts from what held the heat for it last time.
-        if (tvLearned > autoLevel) {
-            moveTo(tvLearned, now)
+        if (auto.tvLearned > auto.level) {
+            moveTo(auto.tvLearned, now)
             log(heat, ahead, fps, target, "the level that held it on a TV last time")
             return
         }
         when {
             ahead >= TV_DANGER -> {
-                moveTo(autoLevel + 2, now)
+                moveTo(auto.level + 2, now)
                 log(heat, ahead, fps, target, "heading for the TV cut")
             }
             ahead >= TV_AIM + TV_BAND -> {
-                moveTo(autoLevel + 1, now)
+                moveTo(auto.level + 1, now)
                 log(heat, ahead, fps, target, "warming")
             }
             heat < TV_AIM - TV_BAND && heatSlope <= 0.005f -> {
                 if (++coolJudges >= TV_COOL_JUDGES && late && now - cooledAt >= TV_SETTLE_MS) {
-                    moveTo(autoLevel - 1, now)
+                    moveTo(auto.level - 1, now)
                     log(heat, ahead, fps, target, "cool and the game is behind")
                 }
             }
             else -> coolJudges = 0
         }
         // A level that has held the heat a while without needing more is this game's TV level.
-        if (steadySince > 0 && now - steadySince >= TV_LEARN_MS && autoLevel > 0) {
-            gameKey?.let { k ->
-                runCatching { MainActivityRuntime.prefs.edit().putInt(PREF_TV_GAME + k, autoLevel).apply() }
-                android.util.Log.w(TAG, "Clocks: TV level $autoLevel remembered for $k")
-            }
+        if (steadySince > 0 && now - steadySince >= TV_LEARN_MS && auto.level > 0) {
+            auto.rememberOnTv()?.let { android.util.Log.w(TAG, "Clocks: TV level ${auto.level} remembered for $it") }
             steadySince = 0L
         }
     }
@@ -511,20 +493,25 @@ object AynClocks {
     }
 
     private fun moveTo(level: Int, now: Long) {
-        val next = level.coerceIn(0, AUTO_MAX_TV)
-        tvLearned = -1
+        val next = level.coerceIn(0, AutoClockLevel.MAX_TV)
+        val before = auto.level
+        auto.stepOnTv(next)
         coolJudges = 0
-        if (next == autoLevel) return
-        if (next > autoLevel) cooledAt = now
+        if (next == before) return
+        if (next > before) cooledAt = now
         steadySince = now
-        val shown = levelName(autoLevel)
-        autoLevel = next
-        setLevel(next)
-        if (levelName(next) != shown) notice(next)
+        levelChanged(before)
+    }
+
+    /** Applies Auto's level, which was [before]. Named only when it crosses into another preset's range, so it isn't
+     *  a notice every few seconds. */
+    private fun levelChanged(before: Int) {
+        setLevel(auto.level)
+        if (levelName(auto.level) != levelName(before)) notice(auto.level)
     }
 
     private fun log(heat: Float, ahead: Float, fps: Float, target: Float, why: String) {
-        android.util.Log.w(TAG, "Clocks: TV auto level $autoLevel, heat %.2f heading %.2f, %.0f%% of %.0f%% speed: %s"
+        android.util.Log.w(TAG, "Clocks: TV auto level ${auto.level}, heat %.2f heading %.2f, %.0f%% of %.0f%% speed: %s"
             .format(heat, ahead, fps, target, why))
     }
 
@@ -543,10 +530,16 @@ object AynClocks {
         if (fps < 1f) { scheduleAuto(); return }
         val target = 100f
         val heat = headroom()
-        val onTv = TvMode.appOnTv || TvMode.active.value
+        val onTv = isOnTv()
         val late = fps < target * 0.95f
         gpuStep(late, onTv, heat)
-        learnTitle()
+        val before = auto.level
+        if (auto.learn(onTv)) {
+            // The level that held this game's speed last time, judged from the next judge on.
+            levelChanged(before)
+            scheduleAuto()
+            return
+        }
         // The heat's trend, smoothed over a few judges, so one noisy reading doesn't move a level.
         if (!lastHeat.isNaN()) heatSlope = heatSlope * 0.5f + (heat - lastHeat) * 0.5f
         lastHeat = heat
@@ -559,39 +552,34 @@ object AynClocks {
         // on its trend, and time for a cooling step to show in the skin before it is undone.
         val ahead = heat + maxOf(0f, heatSlope) * 5f
         val settling = now - cooledAt < TV_SETTLE_MS
-        var next = autoLevel
+        var next = auto.level
         var cooled = false
         when {
             // Heading past the point Android cuts in itself: its own throttling would slow the game
             // far more than a step does, so cooler even when the game is behind.
-            ahead >= 1.0f -> { next = autoLevel + 1; cooled = true }
+            ahead >= 1.0f -> { next = auto.level + 1; cooled = true }
             // Heading for it: cooler, before the heat arrives, unless the game is behind.
-            ahead >= 0.92f && !late -> { next = autoLevel + 1; cooled = true }
+            ahead >= 0.92f && !late -> { next = auto.level + 1; cooled = true }
             // Behind: speed back, unless a cooling step is still taking effect while it is warm,
             // which would only bring the same heat back.
             late && !(settling && heat >= 0.85f) -> {
-                next = autoLevel - 1
+                next = auto.level - 1
                 holdUntil = now + 30_000L
                 calm = 0
             }
             heat >= 0.85f || late -> calm = 0 // warm, or behind but settling: hold where it is
             now >= holdUntil && ++calm >= 2 -> {
-                next = autoLevel + 1
+                next = auto.level + 1
                 calm = 0
             }
         }
-        next = next.coerceIn(0, AUTO_MAX)
-        if (cooled && next != autoLevel) cooledAt = now
-        if (next != autoLevel) {
-            android.util.Log.w(TAG, "Clocks: auto level $autoLevel -> $next, heat %.2f heading %.2f, %.0f%% of %.0f%% speed"
+        next = next.coerceIn(0, AutoClockLevel.MAX)
+        if (cooled && next != auto.level) cooledAt = now
+        if (next != auto.level) {
+            android.util.Log.w(TAG, "Clocks: auto level ${auto.level} -> $next, heat %.2f heading %.2f, %.0f%% of %.0f%% speed"
                 .format(heat, ahead, fps, target))
-            // The level that held full speed is the one remembered: after a step back up, this one.
-            if (late) gameKey?.let { k -> runCatching { MainActivityRuntime.prefs.edit().putInt(PREF_GAME + k, next).apply() } }
-            val shown = levelName(autoLevel)
-            autoLevel = next
-            setLevel(next)
-            // Named only when it crosses into another preset's range, so it isn't a notice every few seconds.
-            if (levelName(next) != shown) notice(next)
+            auto.step(next, late)
+            levelChanged(before)
         }
         scheduleAuto()
     }

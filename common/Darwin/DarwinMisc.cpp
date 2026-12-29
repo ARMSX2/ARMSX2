@@ -22,6 +22,7 @@
 #include <errno.h>
 #include <dlfcn.h>
 #include <setjmp.h>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <sys/mman.h>
@@ -1210,13 +1211,14 @@ void* DarwinMisc::MmapCodeDualMap(size_t size)
 			// Run TXM prepare on a worker thread with an 8-second timeout.
 			// The brk #0xf00d instruction can hang on large code regions; if it
 			// doesn't complete in 8 seconds, fall back to the Legacy brk #0x69 path.
-			std::atomic<bool> universal_done{false};
-			std::atomic<bool> universal_ok{false};
+			// Shared, because a hung worker can still finish after this function has returned.
+			const auto universal_done = std::make_shared<std::atomic<bool>>(false);
+			const auto universal_ok = std::make_shared<std::atomic<bool>>(false);
 
 			std::fprintf(stderr, "@@JIT_ALLOC@@ txm_register_universal_begin rx=%p size=0x%zx\n", rx_ptr, size);
 			std::fflush(stderr);
 
-			std::thread txm_worker([&]() {
+			std::thread txm_worker([=]() {
 				if (sigsetjmp(s_alloc_brk_jmp, 1) == 0)
 				{
 					JIT26PrepareRegion(rx_ptr, size);
@@ -1228,7 +1230,7 @@ void* DarwinMisc::MmapCodeDualMap(size_t size)
 					if (sigsetjmp(s_alloc_brk_jmp, 1) == 0)
 					{
 						JIT26Detach();
-						universal_ok.store(true);
+						universal_ok->store(true);
 						std::fprintf(stderr, "@@JIT_ALLOC@@ txm_detach_ok\n");
 						std::fflush(stderr);
 					}
@@ -1243,23 +1245,23 @@ void* DarwinMisc::MmapCodeDualMap(size_t size)
 					std::fprintf(stderr, "@@JIT_ALLOC@@ txm_register_universal_sigtrap\n");
 					std::fflush(stderr);
 				}
-				universal_done.store(true);
+				universal_done->store(true);
 			});
 			txm_worker.detach();
 
 			// Wait up to 8 seconds
 			for (int i = 0; i < 80; i++)
 			{
-				if (universal_done.load(std::memory_order_relaxed))
+				if (universal_done->load(std::memory_order_relaxed))
 					break;
 				std::this_thread::sleep_for(std::chrono::milliseconds(100));
 			}
 
-			if (universal_done.load() && universal_ok.load())
+			if (universal_done->load() && universal_ok->load())
 			{
 				brk_ok = true;
 			}
-			else if (!universal_done.load())
+			else if (!universal_done->load())
 			{
 				// Worker hung — try Legacy fallback
 				std::fprintf(stderr, "@@JIT_ALLOC@@ txm_universal_timeout — falling back to legacy brk #0x69\n");

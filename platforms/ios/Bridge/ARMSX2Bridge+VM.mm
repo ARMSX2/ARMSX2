@@ -34,11 +34,13 @@
 }
 
 + (void)requestVMStop {
+    ARMSX2StopPadMacros();
     s_requestVMStop.store(true);
-    NSLog(@"[ARMSX2Bridge] VM stop requested");
+    fprintf(stderr, "@@DIAG_STOP_REQUEST@@\n");
 }
 
 + (void)setVMPaused:(BOOL)paused {
+    s_vmPauseWanted.store(paused);
     if (!VMManager::HasValidVM())
         return;
 
@@ -46,6 +48,8 @@
         if (!VMManager::HasValidVM())
             return;
 
+        if (paused)
+            ARMSX2StopPadMacros();
         const VMState state = VMManager::GetState();
         if (paused && state == VMState::Running) {
             VMManager::SetPaused(true);
@@ -63,6 +67,10 @@
 
 + (BOOL)isSDLFullscreen {
     return ARMSX2_IsSDLFullscreen() ? YES : NO;
+}
+
++ (void)setOverlayTexts:(nullable NSBundle *)texts {
+    ARMSX2_SetOverlayLanguage(texts);
 }
 
 + (nonnull NSString *)buildVersion {
@@ -115,9 +123,9 @@
     ARMSX2_iOSCopyDeviceStats(&battery, &severity, &ramGB, &lowPower);
     NSString* thermal;
     switch (severity) {
-        case 2:  thermal = @"Serious"; break;
-        case 1:  thermal = @"Fair"; break;
-        default: thermal = @"Nominal"; break;
+        case 2:  thermal = @"Hot"; break;
+        case 1:  thermal = @"Warm"; break;
+        default: thermal = @"Normal"; break;
     }
     return @{
         @"battery": @(battery),
@@ -245,6 +253,11 @@
             appliedMode == LimiterModeType::Turbo && GSGetMaxPresentInterval() != 0);
         VMManager::UpdateTargetSpeed();
     }, false);
+}
+
++ (int)runtimeFastForwardPercent
+{
+    return static_cast<int>(std::lround(EmuConfig.EmulationSpeed.TurboScalar * 100.0f));
 }
 
 + (void)setRuntimeEmulationSpeedPercent:(int)percent
@@ -413,6 +426,11 @@ extern "C" void ARMSX2_ApplyEffectivePresentFPSCap(void)
 }
 
 + (void)requestVMBootLoadingLastSaveState:(BOOL)loadLastSaveState {
+    [self requestVMBootLoadingLastSaveState:loadLastSaveState saveStatePath:nil];
+}
+
++ (void)requestVMBootLoadingLastSaveState:(BOOL)loadLastSaveState saveStatePath:(nullable NSString *)saveStatePath {
+    ARMSX2SetBootSaveState(saveStatePath ? saveStatePath.fileSystemRepresentation : "");
     std::string bootISO;
     if (ARMSX2HasBaseSettings())
         bootISO = Host::GetBaseStringSettingValue("GameISO", "BootISO", "");

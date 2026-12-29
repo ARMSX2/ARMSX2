@@ -31,7 +31,6 @@ public:
 	GameCheatSettingsWidget(SettingsWindow* settings_dialog, QWidget* parent);
 	~GameCheatSettingsWidget();
 
-	void disableAllCheats();
 	bool eventFilter(QObject* watched, QEvent* event) override;
 
 protected:

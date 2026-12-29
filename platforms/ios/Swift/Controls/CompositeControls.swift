@@ -18,8 +18,8 @@ struct CompositeDPadFaceInfo {
 }
 
 // Resolves a composite D-pad touch against each arrow's actual hitbox. A touch in
-// one arrow resolves to that direction; the overlap of two neighbours resolves to
-// both (an intentional diagonal); the central deadzone stays neutral. A touch in the
+// one arrow resolves to that direction; the overlap of two neighbours, or any touch
+// near a diagonal, resolves to both; the central deadzone stays neutral. A touch in the
 // gap between arrows resolves to the nearest arrow by center distance.
 private func compositeDPadResolve(
     offset: CGPoint,
@@ -45,17 +45,28 @@ private func compositeDPadResolve(
         }
     }
 
-    if hits.isEmpty {
+    if hits.count < 2 {
         // Gap between arrows: resolve to the nearest arrow by center distance so a D-pad
         // press always registers a direction once past the deadzone, keeping slides fluid.
-        guard let nearest = faces.min(by: {
+        guard let button = hits.first?.face.button ?? faces.min(by: {
             hypot($0.center.x - point.x, $0.center.y - point.y) <
             hypot($1.center.x - point.x, $1.center.y - point.y)
-        }) else { return [] }
-        return [nearest.button]
-    }
-    if hits.count == 1 {
-        return [hits[0].face.button]
+        })?.button else { return [] }
+
+        // Within about 16 degrees of a diagonal both arrows press, the same rule as Android.
+        let pull = faces.map { face -> (button: ARMSX2PadButton, x: CGFloat, y: CGFloat, amount: CGFloat) in
+            let x = face.center.x - centroid.x
+            let y = face.center.y - centroid.y
+            let length = max(hypot(x, y), 1)
+            return (face.button, x / length, y / length, (x * offset.x + y * offset.y) / length)
+        }.sorted { $0.amount > $1.amount }.prefix(2)
+        guard let first = pull.first, let second = pull.last, second.amount >= first.amount * 0.55,
+              first.button == button || second.button == button else { return [button] }
+        // Arrows a player moved close together, or opposite ones, never pair up.
+        let pair: Set<ARMSX2PadButton> = [first.button, second.button]
+        guard first.x * second.x + first.y * second.y < 0.55,
+              pair != [.up, .down], pair != [.left, .right] else { return [button] }
+        return pair
     }
 
     // Two or more hitboxes overlap here: press the two nearest neighbours (a diagonal),
@@ -65,7 +76,7 @@ private func compositeDPadResolve(
 }
 
 // Resolves a face-button touch against each button's own hitbox. A touch in a single
-// hitbox resolves to that button; the overlap of two resolves to both (an
+// hitbox resolves to that button; between two of them it resolves to both (an
 // intentional combo); the central gap resolves to nothing.
 private func compositeFaceResolve(
     offset: CGPoint,
@@ -76,8 +87,13 @@ private func compositeFaceResolve(
 
     var hits: [(face: CompositeFaceButtonInfo, distance: CGFloat)] = []
     for face in faces {
-        let halfW = PadLayoutMetrics.touchLength(baseLength: face.baseSize, hitScale: face.hitScaleX) / 2
-        let halfH = PadLayoutMetrics.touchLength(baseLength: face.baseSize, hitScale: face.hitScaleY) / 2
+        // The built-in pad's buttons stop short of each other, so each reaches a little into the gap.
+        let shared = hypot(face.center.x - centroid.x, face.center.y - centroid.y) / 2 + 4.5
+        func reach(_ hitScale: CGFloat) -> CGFloat {
+            let half = PadLayoutMetrics.touchLength(baseLength: face.baseSize, hitScale: hitScale) / 2
+            return max(half, min(shared, half + 8))
+        }
+        let halfW = reach(face.hitScaleX), halfH = reach(face.hitScaleY)
         let dx = abs(point.x - face.center.x)
         let dy = abs(point.y - face.center.y)
         if dx <= halfW && dy <= halfH {
@@ -95,14 +111,14 @@ private func compositeFaceResolve(
 }
 
 @MainActor
-private protocol CompositeDPadTouchHandling: AnyObject {
+protocol CompositeDPadTouchHandling: AnyObject {
     func touchBegan(at offset: CGPoint)
     func touchMoved(at offset: CGPoint)
-    func touchEnded()
+    func touchEnded(cancelled: Bool)
 }
 
 @MainActor
-private final class CompositeDPadTouchView: UIView {
+final class CompositeDPadTouchView: UIView {
     weak var handler: CompositeDPadTouchHandling?
 
     override init(frame: CGRect) {
@@ -132,11 +148,11 @@ private final class CompositeDPadTouchView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        handler?.touchEnded()
+        handler?.touchEnded(cancelled: false)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        handler?.touchEnded()
+        handler?.touchEnded(cancelled: true)
     }
 
     // Confine capture to the inscribed circle so the square frame's corners
@@ -158,10 +174,10 @@ private final class CompositeDPadTouchView: UIView {
 }
 
 @MainActor
-private struct CompositeDPadTouchSurface: UIViewRepresentable {
+struct CompositeDPadTouchSurface: UIViewRepresentable {
     let onBegan: () -> Void
     let onLocation: (CGPoint) -> Void
-    let onEnded: () -> Void
+    let onEnded: (_ cancelled: Bool) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onBegan: onBegan, onLocation: onLocation, onEnded: onEnded)
@@ -183,9 +199,9 @@ private struct CompositeDPadTouchSurface: UIViewRepresentable {
     final class Coordinator: NSObject, CompositeDPadTouchHandling {
         var onBegan: () -> Void
         var onLocation: (CGPoint) -> Void
-        var onEnded: () -> Void
+        var onEnded: (_ cancelled: Bool) -> Void
 
-        init(onBegan: @escaping () -> Void, onLocation: @escaping (CGPoint) -> Void, onEnded: @escaping () -> Void) {
+        init(onBegan: @escaping () -> Void, onLocation: @escaping (CGPoint) -> Void, onEnded: @escaping (_ cancelled: Bool) -> Void) {
             self.onBegan = onBegan
             self.onLocation = onLocation
             self.onEnded = onEnded
@@ -200,8 +216,8 @@ private struct CompositeDPadTouchSurface: UIViewRepresentable {
             onLocation(offset)
         }
 
-        func touchEnded() {
-            onEnded()
+        func touchEnded(cancelled: Bool) {
+            onEnded(cancelled)
         }
     }
 }
@@ -268,7 +284,7 @@ struct CompositeDPadView: View {
                 onLocation: { offset in
                     apply(compositeDPadResolve(offset: offset, centroid: centroid, deadzone: deadzone, faces: faces))
                 },
-                onEnded: {
+                onEnded: { _ in
                     releaseAll()
                 }
             )
@@ -285,7 +301,7 @@ struct CompositeDPadView: View {
                     visibleScaleY: face.visibleScaleY,
                     hitScaleX: face.hitScaleX,
                     hitScaleY: face.hitScaleY,
-                    isPressed: pressed.contains(face.button)
+                    isPressed: pressed.contains(face.button) && directional?[face.button]?.pressed == nil
                 )
                 .allowsHitTesting(false)
                 .opacity(padUsesFullSkin ? 1.0 : padOpacity)

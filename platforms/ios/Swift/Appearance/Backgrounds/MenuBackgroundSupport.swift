@@ -463,13 +463,13 @@ struct SettingsValueStepButtons: View {
     var body: some View {
         HStack(spacing: 4) {
             stepButton(
-                systemImage: "chevron.left",
+                systemImage: "chevron.backward",
                 accessibilityLabel: previousAccessibilityLabel,
                 isEnabled: canSelectPrevious,
                 action: selectPrevious
             )
             stepButton(
-                systemImage: "chevron.right",
+                systemImage: "chevron.forward",
                 accessibilityLabel: nextAccessibilityLabel,
                 isEnabled: canSelectNext,
                 action: selectNext

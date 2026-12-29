@@ -221,7 +221,7 @@ bool GSRunEmitterVK::Init()
 	m_one_call = m_dev->GetMobileDriverProfile().HasBug(DriverBug::BrokenMixedSamplingDerivatives);
 	m_fetch = m_dev->GetMobileDriverProfile().HasBug(DriverBug::StallsOnFilteredRunSampling);
 	Console.WriteLn("VK: run program on, up to %u textures a group, groups open at %u rows, split rule of class %s (%s), %s%s",
-		m_max_textures, m_open_rows, m_class->name, m_class->source,
+		m_max_textures, GSRunsPolicy::INTERIM_OPENING_ROWS, m_class->name, m_class->source,
 		m_one_call ? "one sampling call a group" : "mixed sampling calls",
 		m_fetch ? ", a group's sampler bounded, small rows past it fetched" : "");
 	return true;
@@ -325,7 +325,7 @@ GSRunEmitterVK::Join GSRunEmitterVK::JoinGroup(Side side, const GSHWDrawConfig& 
 			if (same)
 				m_streaks.Split(side);
 		}
-		if (!m_streaks.Note(side, cls, m_open_rows) && !g)
+		if (!m_streaks.Note(side, cls, GSRunsPolicy::INTERIM_OPENING_ROWS) && !g)
 			return Join::Classic;
 	}
 	else
@@ -333,7 +333,7 @@ GSRunEmitterVK::Join GSRunEmitterVK::JoinGroup(Side side, const GSHWDrawConfig& 
 		cls = FixedClass(config);
 		// Rows are counted by their fixed state before they are classified: the run program is asked about a row only
 		// once its class's streak would open a group (most rows of a title with few groups never are).
-		if (!m_streaks.Note(side, cls, m_open_rows))
+		if (!m_streaks.Note(side, cls, GSRunsPolicy::INTERIM_OPENING_ROWS))
 			return Join::Classic;
 		if (!dev->RowFitsRunProgram(config, d))
 		{

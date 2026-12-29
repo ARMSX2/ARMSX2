@@ -40,8 +40,9 @@ class alignas(32) GSClut final : public GSAlignedClass<32>
 		GIFRegTEXA TEXA;
 		bool dirty;
 		bool adirty;
+		bool black_valid;
+		bool black;
 		int amin, amax;
-		bool IsDirty(const GIFRegTEX0& TEX0);
 		bool IsDirty(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA);
 	} m_read = {};
 	u32 m_read_serial = 0; // counts the rewrites of the expanded palette (m_buff32) in Read32
@@ -82,20 +83,6 @@ class alignas(32) GSClut final : public GSAlignedClass<32>
 	static void ReadCLUT_T32_I4_Swizzled(const u16* RESTRICT clut, u32* RESTRICT dst);
 	static void ReadCLUT_T32_I8(const u16* RESTRICT clut, u32* RESTRICT dst, int offset);
 	static void ReadCLUT_T32_I4(const u16* RESTRICT clut, u32* RESTRICT dst);
-	//static void ReadCLUT_T32_I4(const u16* RESTRICT clut, u32* RESTRICT dst32, u64* RESTRICT dst64);
-	//static void ReadCLUT_T16_I8(const u16* RESTRICT clut, u32* RESTRICT dst);
-	//static void ReadCLUT_T16_I4(const u16* RESTRICT clut, u32* RESTRICT dst);
-	//static void ReadCLUT_T16_I4(const u16* RESTRICT clut, u32* RESTRICT dst32, u64* RESTRICT dst64);
-public:
-	static void ExpandCLUT64_T32_I8(const u32* RESTRICT src, u64* RESTRICT dst);
-
-private:
-	static void ExpandCLUT64_T32(const GSVector4i& hi, const GSVector4i& lo0, const GSVector4i& lo1, const GSVector4i& lo2, const GSVector4i& lo3, GSVector4i* dst);
-	static void ExpandCLUT64_T32(const GSVector4i& hi, const GSVector4i& lo, GSVector4i* dst);
-	//static void ExpandCLUT64_T16_I8(const u32* RESTRICT src, u64* RESTRICT dst);
-	static void ExpandCLUT64_T16(const GSVector4i& hi, const GSVector4i& lo0, const GSVector4i& lo1, const GSVector4i& lo2, const GSVector4i& lo3, GSVector4i* dst);
-	static void ExpandCLUT64_T16(const GSVector4i& hi, const GSVector4i& lo, GSVector4i* dst);
-
 	static void Expand16(const u16* RESTRICT src, u32* RESTRICT dst, int w, const GIFRegTEXA& TEXA);
 
 public:
@@ -115,22 +102,20 @@ public:
 		}
 	}
 	void Reset();
-	/// Returns the GPU palette textures to the device, for a device that is about to be destroyed.
+	/// Returns the GPU palette textures to the device: the device or the renderer is about to be destroyed.
 	void ReleaseGPUTextures();
 	bool InvalidateRange(u32 start_block, u32 end_block, bool is_draw = false);
 	u8 IsInvalid();
 	void ClearDrawInvalidity();
 	u32 GetCLUTCBP();
 	u32 GetCLUTCPSM();
-	/// The CSM of the LOAD that filled the CLUT RAM, which is not always the CSM the draw reading
-	/// it names: Read32's four-bit 32-bit path un-swizzles exactly when a CSM1 read follows a CSM0
-	/// load. A consumer keying on the expanded content needs it for that reason alone.
-	u32 GetCLUTCSM();
 	void SetNextCLUTTEX0(u64 CBP);
 	bool CanLoadCLUT(const GIFRegTEX0& TEX0, const bool update_CBP = false);
 	bool WriteTest(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT);
-	// GV-7 split of the old Write(): the decision state update (front side)
-	// and the palette load from local memory (back-executable).
+	/// Where a palette load reads local memory: the buffer, set as the source in `from`, and the rectangle in it.
+	static GSVector4i GetLoadRect(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT, GIFRegBITBLTBUF& from);
+	// The two halves of a palette load: the decision state update (front side)
+	// and the read from local memory (which the back thread can execute).
 	void WriteDecision(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT);
 	void WriteLoad(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT);
 	void Read32(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA);
@@ -141,6 +126,8 @@ public:
 	/// the pin can drive it without a device -- see GSClut.cpp for what the two rules are.
 	static bool GPUPaletteRoadIsExact(u32 PSM, u32 CPSM, u32 CSA, u32 CSM);
 	void GetAlphaMinMax32(int& amin, int& amax);
+	/// Whether every entry's colour is black. Call only after Read32.
+	bool IsBlack32();
 
 	u32 operator[](size_t i) const { return m_buff32[i]; }
 

@@ -77,7 +77,8 @@ class SettingsTest {
 
         // A launch with a per-game file: its values reach the core, PCSX2.ini and the file stay as they are.
         FakeCore.calls.clear()
-        host.onUi { MainActivityRuntime.launchGame("/games/one/x.iso", GameInfo(uri = android.net.Uri.parse("file:///games/one/x.iso"), title = "X", serial = "SLUS-20312")) }
+        val game = GameInfo(uri = android.net.Uri.parse("file:///games/one/x.iso"), title = "X", serial = "SLUS-20312")
+        host.onUi { MainActivityRuntime.launchGame("/games/one/x.iso", game) }
         host.waitFor("the game") { MainActivityRuntime.eState.value == EmuState.RUNNING && FakeCore.calls.any { it.startsWith("runVMThread") } }
         host.settle()
         val live = FakeCore.calls.toList()
@@ -101,7 +102,7 @@ class SettingsTest {
             assertTrue("gameIniPut($expected)" in put, "$expected is not among $put")
         // So is a memory card picked for this game alone.
         FakeCore.calls.clear()
-        host.onUi { MemoryCardViewModel(app).assignToGame("SLUS-20312", 1, MemoryCardItem(File(cards, "Other.ps2"), slot1 = false, slot2 = false, size = 0)) }
+        host.onUi { MemoryCardViewModel(app).assignToGame(game, 1, MemoryCardItem(File(cards, "Other.ps2"), slot1 = false, slot2 = false, size = 0)) }
         host.settle()
         assertTrue("gameIniPut(MemoryCards,Slot1_Filename,Other.ps2)" in FakeCore.calls, "the card is not among ${FakeCore.calls.filter { it.startsWith("gameIniPut") }}")
         assertEquals<Map<String, List<String>>>(moved, base(), "a per-game setting changed PCSX2.ini")

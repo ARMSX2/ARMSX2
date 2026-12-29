@@ -283,8 +283,7 @@ struct tlbs
 // re-seeded from VU0.VI[REG_STATUS_FLAG] by each of them before it is read.
 struct EeCop2RecState
 {
-	alignas(16) u32 maxFloat[4];      // +FLT_MAX per lane (clamp upper bound)
-	alignas(16) u32 minFloat[4];      // -FLT_MAX per lane (pre-negated lower bound)
+	alignas(16) s8 guardShift[32];    // shift counts by exponent difference
 	alignas(16) u32 destMasks[16][4]; // per-XYZW lane-select masks (lane = ~0 if written)
 	alignas(16) u16 clipWeights[8];   // VCLIP per-comparison clip-bit weights
 	alignas(16) u32 deficitPark[4];   // multiply-deficit scratch (block-transient)
@@ -294,6 +293,7 @@ struct EeCop2RecState
 	alignas(16) u16 flagNibbleMask[8];    // MAC nibbles, twice (COP2 flag run close)
 	alignas(16) u16 flagNibbleWeights[8]; // their STATUS bits: current, then sticky
 	u32 denormStatusFlag;             // denormalized status-flag scratch
+	alignas(8) float mulScale[2];      // Exact multiply's two perturbations
 };
 
 struct cpuRegistersPack

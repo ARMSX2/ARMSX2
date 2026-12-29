@@ -14,7 +14,7 @@ struct TextureCatalogCard: View {
     @State private var settings = SettingsStore.shared
 
     static func targets(prefix: String, model: TextureCatalogModel) -> [String] {
-        (model.packs == nil ? [] : ["\(prefix).covers"]) + ["\(prefix).download", "\(prefix).discord"]
+        (model.packs == nil ? (model.failed ? ["\(prefix).retry"] : []) : ["\(prefix).covers"]) + ["\(prefix).download", "\(prefix).discord"]
     }
 
     var body: some View {
@@ -28,13 +28,17 @@ struct TextureCatalogCard: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else if model.failed {
-                Text(settings.localized("Could not reach the texture catalog. Check your connection and try again."))
+                Text(settings.localized("Could not reach the texture catalogue. Check your connection and try again."))
                     .font(.footnote)
                     .foregroundStyle(.red)
+                Button(settings.localized("Try Again"), systemImage: "arrow.clockwise", action: retry)
+                    .controllerAccessibilityActionTarget(
+                        id: "\(prefix).retry", label: settings.localized("Try Again"), action: retry
+                    )
             } else {
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text(settings.localized("Loading catalog…"))
+                    Text(settings.localized("Loading catalogue…"))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -60,10 +64,14 @@ struct TextureCatalogCard: View {
         }
 
         if model.stale {
-            Text(settings.localized("Showing a saved copy of the catalog. Could not refresh."))
+            Text(settings.localized("Showing a saved copy of the catalogue. Could not refresh."))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private func retry() {
+        Task { await model.load() }
     }
 
     private func counts(_ packs: Int, _ creators: Int) -> String {
@@ -73,7 +81,7 @@ struct TextureCatalogCard: View {
     private func strip(_ packs: [TextureCatalogPack]) -> some View {
         let day = Int((Date().timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT())) / 86400)
         let context = model.context
-        let order = TextureCatalog.stripOrder(packs, day: day) { pack in
+        let order = TextureCatalog.stripOrder(packs.filter { !model.hidden.contains($0.id) }, day: day) { pack in
             model.isPerGame ? pack.serials.contains { $0 == context } : model.isMine(pack)
         }
         return Button(action: open) {

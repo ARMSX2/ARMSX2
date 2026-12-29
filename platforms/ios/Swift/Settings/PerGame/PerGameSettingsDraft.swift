@@ -42,11 +42,15 @@ final class PerGameSettingsDraft {
 
     let game: ISOEntry
     let savesToRunningGame: Bool
+    /// PS2 Mode has no Save: it writes each change as it is made.
+    var writesAtOnce = false
     /// Nil goes through the running game, which never scans its disc again.
     let targetISO: String?
     let settings = SettingsStore.shared
 
     var upscaleMultiplier: Float
+    /// "Custom" was chosen, whatever the number is now.
+    var customResolutionPicked = false
     var aspectRatio: String
     var perGameCustomAspectRatio: Float
     /// "" is the same as all games, like aspectRatio.
@@ -59,7 +63,6 @@ final class PerGameSettingsDraft {
     var perGameCropBottom: Int
     var perGameTextureUpscale: Int
     var perGameAutoFlush: Int
-    var perGameIOPThread: Int
     /// Only a game can have it: with no key the game database decides.
     var perGameDynamicPacing: Int
     var textureFiltering: Int
@@ -264,7 +267,6 @@ final class PerGameSettingsDraft {
         perGameCropBottom = Self.clampedPerGameInt(Self.loadedPerGameInt("EmuCore/GS", "CropBottom", globalDefault: 0, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot), to: SettingsStore.cropRange)
         perGameTextureUpscale = Self.loadedPerGameInt("EmuCore/GS", "TextureUpscale", globalDefault: 0, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameAutoFlush = Self.loadedPerGameInt("EmuCore/GS", "UserHacks_AutoFlushLevel", globalDefault: 0, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
-        perGameIOPThread = Self.loadedPerGameInt("EmuCore/Speedhacks", "IOPThreadChoice", globalDefault: 0, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameDynamicPacing = Self.loadedPerGameBool("EmuCore/Speedhacks", "DynamicPacing", useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameShadeBoostBrightness = Self.loadedPerGameInt("EmuCore/GS", "ShadeBoost_Brightness", globalDefault: 50, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameShadeBoostContrast = Self.loadedPerGameInt("EmuCore/GS", "ShadeBoost_Contrast", globalDefault: 50, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
@@ -336,7 +338,6 @@ final class PerGameSettingsDraft {
         hasher.combine(perGameCropBottom)
         hasher.combine(perGameTextureUpscale)
         hasher.combine(perGameAutoFlush)
-        hasher.combine(perGameIOPThread)
         hasher.combine(perGameDynamicPacing)
         hasher.combine(textureFiltering)
         hasher.combine(hardwareMipmapping)
@@ -425,7 +426,7 @@ final class PerGameSettingsDraft {
     }
 
     var displayName: String {
-        let name = ((game.name as NSString).deletingPathExtension as String).trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = game.displayName
         let serial = game.metadata[.serial]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         if name.isEmpty {

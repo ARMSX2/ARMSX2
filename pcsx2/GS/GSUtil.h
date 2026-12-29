@@ -20,7 +20,6 @@ public:
 	static const char* GetPrimClassName(u32 primclass);
 	static const char* GetMMAGName(u32 mmag);
 	static const char* GetMMINName(u32 mmin);
-	static const char* GetMTBAName(u32 mtba);
 	static const char* GetLCMName(u32 lcm);
 	static const char* GetSCANMSKName(u32 scanmsk);
 	static const char* GetDATMName(u32 datm);
@@ -54,16 +53,9 @@ public:
 	static bool AndroidAutoPrefersVulkan(std::string_view gl_vendor, std::string_view gl_renderer,
 		std::string_view gl_version, std::string_view platform_hints = std::string_view());
 
-	/// Auto runs Vulkan on Mali Valhall v9 (G57/G68/G77/G78), v10 (G310/G510/G610/G710) and v11
-	/// (G615/G715), on Arm's driver and on ours alike; Bifrost stays on OpenGL. Takes the number
-	/// from GpuProfileDetector::MaliValhallArch.
-	static bool MaliValhallArchPrefersVulkan(u32 valhall_arch);
-
-	/// Auto runs Vulkan on the Bifrost parts of arch 7 (G31, G51, G52, G76), the owner's choice of
-	/// 2026-11-12: with Valhall, every Mali that malisx2 drives. The arch 6 Bifrost parts (G71, G72)
-	/// stay on OpenGL. Takes the model number from MobileGpuIdentity::model_number of a part the
-	/// model table puts in Bifrost, which holds both arches.
-	static bool MaliBifrostModelPrefersVulkan(u16 model_number);
+	/// Whether malisx2, our Vulkan driver, drives the Mali-G<model_number>. Auto runs Vulkan on all of
+	/// these, on Arm's driver as well. Not for the Midgard parts: a T720 has the number of the G720.
+	static bool IsMalisx2Model(u16 model_number);
 
 	/// Why the last AndroidAutoPrefersVulkan answered the way it did, in words, for the log line
 	/// in GetPreferredRenderer. The decision happens at app startup, before the log file exists,
@@ -168,11 +160,6 @@ public:
 	BoundingOct Union(const BoundingOct& other) const
 	{
 		return { bbox0.runion(other.bbox0), bbox1.runion(other.bbox1) };
-	}
-
-	BoundingOct UnionSprite(GSVector4i pt0, GSVector4i pt1) const
-	{
-		return Union(FromSprite(pt0, pt1));
 	}
 
 	bool Intersects(const BoundingOct& other) const

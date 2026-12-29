@@ -45,7 +45,8 @@ final class VPadSkinImportFlow {
     @ObservationIgnored private let skinLibrary = VPadSkinLibraryStore.shared
     @ObservationIgnored private let layoutPresets = PadLayoutPresetStore.shared
 
-    func importCustomSkins(_ urls: [URL]) async -> (message: String, importResult: VPadSkinImportResult?) {
+    /// No message when the player chose to keep what was there.
+    func importCustomSkins(_ urls: [URL]) async -> (message: String?, importResult: VPadSkinImportResult?) {
         let stagingDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("ARMSX2SkinImport-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
@@ -53,6 +54,10 @@ final class VPadSkinImportFlow {
             try? FileManager.default.removeItem(at: stagingDirectory)
         }
 
+        let settings = SettingsStore.shared
+        func failure(_ name: String, _ error: Error) -> String {
+            String(format: settings.localized("%@ could not be imported."), name) + " " + skinErrorText(error)
+        }
         var messages: [String] = []
         var latestResult: VPadSkinImportResult?
         let looseFiles = urls.filter { !isSkinArchive($0) }
@@ -81,7 +86,7 @@ final class VPadSkinImportFlow {
                 latestResult = result
                 messages.append(result.message)
             } catch {
-                messages.append("Skin import failed: \(error.localizedDescription)")
+                messages.append(failure(looseFiles[0].lastPathComponent, error))
             }
         }
 
@@ -105,7 +110,7 @@ final class VPadSkinImportFlow {
                 extracted = ARMSX2Bridge.extractControllerSkinArchive(at: sourceURL, to: archiveDirectory)
             }
             if extracted.isEmpty {
-                messages.append("No usable skin files were imported from \(sourceURL.lastPathComponent).")
+                messages.append(failure(sourceURL.lastPathComponent, VPadSkinLibraryStoreError.noUsableSkinImages))
                 continue
             }
 
@@ -118,7 +123,6 @@ final class VPadSkinImportFlow {
                 case .keepBoth:
                     break
                 case .cancel:
-                    messages.append("Kept the existing '\(intendedName)'.")
                     continue
                 }
             }
@@ -133,14 +137,11 @@ final class VPadSkinImportFlow {
                 latestResult = result
                 messages.append(result.message)
             } catch {
-                messages.append("Skin import failed: \(error.localizedDescription)")
+                messages.append(failure(sourceURL.lastPathComponent, error))
             }
         }
 
-        let message = messages.isEmpty
-            ? "No usable skin images were imported. Use loose button PNGs/JPGs/WebPs, a portrait/landscape controller image, or a zip skin pack containing image files."
-            : messages.joined(separator: "\n\n")
-        return (message, latestResult)
+        return (messages.isEmpty ? nil : messages.joined(separator: "\n\n"), latestResult)
     }
 
     private func askAboutExistingSkin(named name: String, existingSkinID: String) async -> SkinReplaceChoice {

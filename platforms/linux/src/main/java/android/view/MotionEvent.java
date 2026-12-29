@@ -41,6 +41,10 @@ public final class MotionEvent extends InputEvent {
 		return e;
 	}
 
+	public static MotionEvent obtain(long down, long time, int action, int count, PointerProperties[] p, PointerCoords[] c, int meta, int buttons, float xp, float yp, int device, int edge, int source, int display, int flags, int classification) {
+		return obtain(down, time, action, count, p, c, meta, buttons, xp, yp, device, edge, source, flags);
+	}
+
 	@Override public int getDeviceId() { return device; }
 	@Override public int getSource() { return source; }
 	@Override public void setSource(int s) { }
@@ -73,6 +77,9 @@ public final class MotionEvent extends InputEvent {
 	public float getY() { return axes[AXIS_Y]; }
 	public float getX(int p) { return axes[AXIS_X]; }
 	public float getY(int p) { return axes[AXIS_Y]; }
+	public int getClassification() { return 0; }
+	public float getRawX(int p) { return getX(p); }
+	public float getRawY(int p) { return getY(p); }
 	public float getRawX() { return axes[AXIS_X]; }
 	public float getRawY() { return axes[AXIS_Y]; }
 	public float getPressure() { return 1f; }

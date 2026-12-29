@@ -101,7 +101,6 @@ public:
 		bool vk_swapchain_maintenance1_is_khr : 1;
 		bool vk_khr_push_descriptor : 1;
 		bool vk_khr_driver_properties : 1;
-		bool vk_khr_shader_non_semantic_info : 1;
 		bool vk_ext_attachment_feedback_loop_layout : 1;
 		/// VK_EXT_attachment_feedback_loop_dynamic_state — the per-draw spelling of the
 		/// feedback-loop declaration, and Turnip's default one since 2026-09-22. Requested on
@@ -133,6 +132,8 @@ public:
 		/// bindings: the run program (GSRunEmitterVK) samples each merged row's own texture from one array. Requested
 		/// wherever the driver has all three features.
 		bool vk_ext_descriptor_indexing : 1;
+		/// VK_EXT_host_query_reset: the GPU timer resets its queries from the CPU (StartGPUTiming).
+		bool vk_ext_host_query_reset : 1;
 	};
 
 	/// The extensions a window needs: VK_KHR_surface and the platform's surface extension on the
@@ -159,6 +160,7 @@ public:
 	__fi const VkPhysicalDeviceProperties& GetDeviceProperties() const { return m_device_properties; }
 	__fi const VkPhysicalDeviceDriverPropertiesKHR& GetDeviceDriverProperties() const { return m_device_driver_properties; }
 	__fi const OptionalExtensions& GetOptionalExtensions() const { return m_optional_extensions; }
+	__fi const VulkanDeviceRules& GetDeviceRules() const { return m_device_rules; }
 
 	/// Which memory the six stream rings are allocated from, decided once in CheckFeatures from the
 	/// device's memory-type table and the driver database. VKStreamBuffer::Create reads it; nothing
@@ -194,13 +196,11 @@ public:
 
 	// Whether the TFX render-target and depth bindings are INPUT_ATTACHMENT descriptors. The shader
 	// reads them with subpassLoad whenever the layout spelling is off, so the descriptor type has to
-	// match. Mali, PowerVR and V3DV get real input-attachment descriptors; Adreno keeps the sampled-image
-	// descriptor it has always had (it flickers with input-attachment descriptors, EmuCoreX
-	// 30b09c8). Used by the set layout and by every write, which must agree.
+	// match. Adreno alone keeps a sampled-image descriptor: it flickers with input-attachment
+	// descriptors (EmuCoreX 30b09c8). Used by the set layout and by every write, which must agree.
 	__fi bool UseInputAttachmentDescriptors() const
 	{
-		return m_features.texture_barrier && !UseFeedbackLoopLayout() &&
-		       (IsDeviceMali() || IsDevicePowerVR() || m_device_rules.ordered_input_attachment_read);
+		return m_features.texture_barrier && !UseFeedbackLoopLayout() && !IsDeviceAdreno();
 	}
 
 	// Helpers for getting constants
@@ -238,8 +238,8 @@ public:
 	// exists -- a pipeline's dynamic-state list cannot be changed afterwards -- and read in
 	// CreateTFXPipeline and per draw in DoRenderHW.
 	bool m_declare_loop_per_draw = false;
-	// A draw in the current render pass has declared a feedback loop (GSLoopEnableWritesForDraw).
-	bool m_loop_declared_in_pass = false;
+	// The aspects the last vkCmdSetAttachmentFeedbackLoopEnableEXT set. None between render passes.
+	VkImageAspectFlags m_declared_loop = 0;
 
 	// Take the attachment-feedback-loop spelling even on a device that advertises
 	// rasterization-order attachment access. Decided by GSSelfReadRoadPolicy.h, written once in
@@ -331,6 +331,19 @@ public:
 
 	void WaitForGPUIdle();
 
+	/// The present of a frame's own image, and what follows from the driver's answer: a swap chain that is out of date,
+	/// or whose surface has turned, is made again at the next present, and a lost surface is recreated there. False when
+	/// the image was not presented; the next one must not be acquired from this swap chain then.
+	bool QueuePresent(VKSwapChain* swap_chain, const VkPresentInfoKHR& present_info);
+
+	/// Has the swap chain made again at the next present. That is how the window gets back an image that was acquired
+	/// and will not be presented.
+	void RequestSwapChainRebuild() { m_resize_requested = true; }
+
+	void RecordPresentAhead(GSTexture* const (&shown)[3]) override;
+	void PresentHeld(u64 wait_ns) override;
+	bool IsInPendingCommands(const GSTexture* tex) const override;
+
 	void EndPacingChain() override;
 	bool HasPendingPacingChain() const override { return m_chain_pending && !m_last_submit_failed; }
 	void SubmitPacingChain() override;
@@ -372,15 +385,39 @@ private:
 	void DisableDebugUtils();
 
 	void SubmitCommandBuffer(VKSwapChain* present_swap_chain);
+	/// The present of an image whose commands have just been submitted, `ahead` of the command buffer being recorded or as
+	/// part of it.
+	void PresentSubmitted(VKSwapChain* present_swap_chain, bool ahead);
+
+	/// Back to the pending commands from those that RecordPresentAhead began. These stay open and are not submitted.
+	void StopRecordingAhead();
+	/// Whether the field to be presented is the first of a picture (see WaitForPresentBefore).
+	bool ShowsNewPicture() const;
+	/// For a new picture, when all of its draws are there: tells frame generation if the GPU is still at the last one. Before
+	/// the merge, because a shader chain submits, and that makes a held present wait.
+	void NoteGpuBehind();
+	/// The end of a field recorded ahead: keeps its present for PresentHeld.
+	void HoldPresent();
+	/// For a field recorded ahead that turns out not to be presented.
+	void LeaveOutPresentAhead();
+	/// Submits what was recorded ahead, for a present if there is a swap chain. It has no fence of its own: that of the
+	/// command buffer being recorded, submitted later, says that this is finished too.
+	bool SubmitAhead(VKSwapChain* present_swap_chain);
+	/// Before the pending commands are submitted: what was recorded ahead of them goes, and a present that is held. The
+	/// driver tells the window that a picture is finished with a submission of its own, which waits for all before it.
+	void FinishRecordingAhead();
 
 	/// Between a frame's submit and its present: while the GPU is behind, waits until it has finished the submission of the
 	/// picture before. In mailbox mode, frames queued for display faster than the GPU finishes them replace each other, and
 	/// the replaced ones are never seen. The wait also leaves one frame waiting at the GPU instead of two, so the next one is
 	/// begun later and shows newer input. Android 14 and 16 wait for the same frame inside vkQueuePresentKHR, once the new
 	/// one is queued; Android 13 does not. A present that shows no new picture neither waits nor counts.
-	void WaitForPresentBefore(bool new_picture);
+	/// Returns whether the present counts as one of a new picture.
+	bool WaitForPresentBefore(bool new_picture, u64 picture);
 	/// Waits for the submission that covers this fence counter, which must not be the command buffer being recorded.
 	void WaitForSubmission(u64 fence_counter);
+	/// The command buffer whose fence covers this fence counter.
+	u32 FindSubmission(u64 fence_counter) const;
 
 	void MoveToNextCommandBuffer();
 
@@ -424,9 +461,9 @@ private:
 	static bool SelectInstanceExtensions(ExtensionList* extension_list, const WindowInfo& wi, OptionalExtensions* oe,
 		bool enable_debug_utils);
 	bool SelectDeviceExtensions(ExtensionList* extension_list);
-	bool SelectDeviceFeatures();
-	bool CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer);
-	bool ProcessDeviceExtensions();
+	void SelectDeviceFeatures();
+	bool CreateDevice(VkSurfaceKHR surface);
+	void ProcessDeviceExtensions();
 	void ResolveDeviceIdentity(u32 max_push_descriptors);
 
 	bool CreateAllocator();
@@ -475,9 +512,10 @@ private:
 
 	struct FrameResources
 	{
-		// [0] - Init (upload) command buffer, [1] - draw command buffer
+		// [0] - Init (upload) command buffer, [1] - draw command buffer, [2] - a present submitted ahead of [1]
+		// (RecordPresentAhead), [3] - takes the place of [0] once that was submitted with [2]
 		VkCommandPool command_pool = VK_NULL_HANDLE;
-		std::array<VkCommandBuffer, 2> command_buffers{VK_NULL_HANDLE, VK_NULL_HANDLE};
+		std::array<VkCommandBuffer, 4> command_buffers{};
 		// Per-frame descriptor pools, reset wholesale each time the frame is reused. A CHAIN, not
 		// one pool: allocation walks it and appends another link when the current one is full, so
 		// the frame's capacity is whatever the frame turns out to need. See
@@ -499,6 +537,8 @@ private:
 		s32 spin_id = -1;
 		u32 submit_timestamp = 0;
 		bool init_buffer_used = false;
+		bool ahead_used = false; ///< command_buffers[2] was submitted
+		bool ahead_timed = false; ///< command_buffers[2] writes its two timestamps
 		bool needs_fence_wait = false;
 		QueryState timestamp_query_state = QueryState::None;
 		QueryState pipeline_statistics_query = QueryState::None;
@@ -600,6 +640,26 @@ private:
 	// For WaitForPresentBefore: the last submission that presented a new picture, and what IsGPUBehind reads.
 	u64 m_last_present_fence_counter = 0;
 	u32 m_unfinished_presents = 0;
+
+	/// The submission with the last draws of the picture that the field being presented shows, and of the one held.
+	static constexpr u64 NOT_SUBMITTED = ~0ull;
+	u64 m_shown_picture = NOT_SUBMITTED;
+	u64 m_held_picture = 0;
+	bool m_held_new_picture = false;
+	/// The present that is held is of a field, whose commands wait too. It may take the place of a picture that frame
+	/// generation holds (GSLsfg::IsPresentHeld), which is with the GPU already.
+	bool m_field_held = false;
+	/// Frame generation makes pictures for the present that is being built.
+	bool m_present_generates = false;
+	u64 m_next_held_look = 0;
+	/// The submission that the last present waits for on the GPU.
+	u64 m_presented_fence_counter = 0;
+	/// The submission with the draws that were pending when a field of an earlier picture was presented, until the next field.
+	/// And whether the GPU was still at them by then, for the last eight such fields, one bit each.
+	u64 m_draws_with_field = 0;
+	u8 m_draws_with_field_unfinished = 0;
+	/// What a field recorded ahead reads and what it is merged into, until StopRecordingAhead.
+	std::array<GSTexture*, 4> m_shown_ahead = {};
 
 	bool m_last_submit_failed = false;
 
@@ -790,6 +850,7 @@ private:
 	std::unordered_map<u32, VkSampler> m_samplers;
 
 	std::vector<VkPipeline> m_convert;
+	VkPipeline m_depth_without_base[2] = {}; // into depth, and into depth with stencil; made when first needed
 	std::vector<VkPipeline> m_convert_s8; // depth-output converts into depth with stencil, under stencil_on_request
 	std::array<VkPipeline, static_cast<int>(PresentShader::Count)> m_present{};
 	std::array<VkPipeline, 2> m_merge{};
@@ -973,7 +1034,6 @@ private:
 		GSTexture* sTex, GSTexture* dTex, bool easu_pass, const std::array<u32, NUM_FSR1_CONSTANTS>& constants);
 
 	VkSampler GetSampler(GSHWDrawConfig::SamplerSelector ss);
-	void ClearSamplerCache() final;
 
 	VkShaderModule GetTFXVertexShader(GSHWDrawConfig::VSSelector sel);
 	VkShaderModule GetTFXFragmentShader(const GSHWDrawConfig::PSSelector& sel);
@@ -1040,8 +1100,6 @@ protected:
 	using GSDevice::DoStretchRect; // Suppress overloaded virtual function warning
 	virtual void DoStretchRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect,
 		ShaderConvertSelector shader, Filter filter) override;
-	virtual void DoStretchRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect,
-		PresentShader shader, Filter filter) override;
 public:
 	GSDeviceVK();
 	~GSDeviceVK() override;
@@ -1087,6 +1145,7 @@ public:
 	RenderAPI GetRenderAPI() const override;
 	bool HasSurface() const override;
 	void GiveDepthStencil(GSTexture* ds) override;
+	void DoCopyDepthWithoutBase(GSTexture* sTex, GSTexture* dTex, u32 base) override;
 
 	bool Create(GSVSyncMode vsync_mode, bool allow_present_throttle) override;
 	void Destroy() override;
@@ -1137,8 +1196,8 @@ public:
 
 	void DoCopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r, u32 destX, u32 destY) override;
 
-	void PresentRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect,
-		PresentShader shader, float shaderTime, Filter filter) override;
+	void PresentRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect,
+		PresentShader shader, Filter filter) override;
 	void DoDrawMultiStretchRects(
 		const MultiStretchRect* rects, u32 num_rects, GSTexture* dTex, ShaderConvertSelector shader) override;
 	void DoMultiStretchRects(const MultiStretchRect* rects, u32 num_rects, GSTextureVK* dTex, ShaderConvertSelector shader);
@@ -1287,9 +1346,9 @@ public:
 
 	/// The per-draw half of the dynamic feedback-loop spelling. Declares this draw's loop (or its
 	/// absence) with vkCmdSetAttachmentFeedbackLoopEnableEXT. A no-op
-	/// unless m_declare_loop_per_draw. Must be called AFTER the pipeline bind and before the
-	/// draw: the Mesa runtime resets the dynamic value on every bind, so it cannot be set once
-	/// per pass. See GSDynamicFeedbackLoopPolicy.h.
+	/// unless m_declare_loop_per_draw. Must be called for every draw, AFTER the pipeline bind and
+	/// before the draw: the value of the draw before stays set otherwise. See
+	/// GSDynamicFeedbackLoopPolicy.h.
 	void DeclareDrawFeedbackLoop(const GSHWDrawConfig& config, const PipelineSelector& pipe);
 	/// Writes `aspects` as the bound pipeline's feedback loop (the per-draw spelling only), after its bind.
 	void DeclareFeedbackLoop(VkImageAspectFlags aspects);

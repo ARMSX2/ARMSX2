@@ -37,6 +37,13 @@ class GSRendererHW : public GSRenderer
 public:
 	static constexpr int MAX_FRAMEBUFFER_HEIGHT = 1280;
 
+	enum ShuffleProcessing
+	{
+		SHUFFLE_READ = 1,
+		SHUFFLE_WRITE,
+		SHUFFLE_READWRITE,
+	};
+
 private:
 	// Frontend acceptance of the final color dispatch, not GPU completion.
 	bool m_draw_color_dispatch_accepted = false;
@@ -83,7 +90,9 @@ private:
 	bool OI_BlitFMV(GSTextureCache::Target* _rt, GSTextureCache::Source* t, const GSVector4i& r_draw);
 	bool TryGSMemClear(bool no_rt, bool preserve_rt, bool invalidate_rt, u32 rt_end_bp, bool no_ds,
 		bool preserve_z, bool invalidate_z, u32 ds_end_bp);
-	void ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, u32 vert_color);
+	/// Fills r of the frame with a colour, inside the frame's write mask, or of the depth buffer with a depth. The frame can
+	/// have a depth format, so off does not say which of the two it is.
+	void ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, u32 vert_color, bool is_depth);
 	bool DetectDoubleHalfClear(bool& no_rt, bool& no_ds);
 	bool DetectStripedDoubleClear(bool& no_rt, bool& no_ds);
 	bool DetectRedundantBufferClear(bool& no_rt, bool& no_ds, u32 fm_mask);
@@ -117,13 +126,6 @@ private:
 		NotCLUTDraw,
 		CLUTDrawOnCPU,
 		CLUTDrawOnGPU,
-	};
-
-	enum ShuffleProcessing
-	{
-		SHUFFLE_READ = 1,
-		SHUFFLE_WRITE,
-		SHUFFLE_READWRITE,
 	};
 
 	// Intermediate struct for determining DATE config.
@@ -221,6 +223,9 @@ private:
 	bool CanUseSwPrimRender(bool no_rt, bool no_ds, bool draw_sprite_tex);
 	/// Writes held depth words (GSTextureCache::MaterialiseHeldPages) under what the copy road reads and writes.
 	void MaterialiseHeldUnderCopy();
+	/// Right before the CPU makes a draw with this box: it reads the texture, at every level it can sample, and reads and
+	/// writes the frame and the depth buffer (GSLocalMemory::BeforeAccess).
+	void BeforeCPUDraw(const GSVector4i& bbox);
 	bool (*SwPrimRender)(GSRendererHW&, bool invalidate_tc, bool add_ee_transfer);
 	/// The palette block copy of a draw that continues a copy run, and what SwPrimRender() does after it; false,
 	/// with nothing written, where Run() would not have taken it.
@@ -234,6 +239,13 @@ private:
 	void CorrectSpriteCoverageForUpscale(GSTextureCache::Target* rt);
 
 	void DrawPrims(GSTextureCache::Target* rt, GSTextureCache::Target* ds, GSTextureCache::Source* tex, const TextureMinMaxResult& tmm);
+
+	/// The base the draw's depths have to be given relative to (GSTexture::GetDepthBase), once the draw's textures are
+	/// final. Gives a freshly cleared depth buffer its base, and takes away one the draw would go below.
+	u32 ChooseDepthBase(GSTextureCache::Target* ds, const GSTextureCache::Source* src);
+	/// Takes m_draw_depth_base off the depths of the vertices SetupIA() handed to the device.
+	void SubtractDepthBase();
+	u32 m_draw_depth_base = 0;
 
 	void ResetStates();
 
@@ -337,6 +349,7 @@ private:
 		bool rt_new_alpha_via_union = false;
 		u8 exact_drop = 0;
 		bool alpha_written = false; ///< the frame-mask stage's colormask.wa, as the range was given it
+		bool black_palette = false; ///< The palette can supply zero for Cs in the blend.
 		u8 zmsk = 0; ///< ZBUF.ZMSK as the range saw it
 		u32 requested_alpha_fbmask = 0; ///< RequestedAlphaFbMask(), as the range was given it
 		GSAlphaKnownRects::ForDraw exact_drop_known{};
@@ -392,7 +405,9 @@ private:
 	u32 EmulateChannelShuffle(GSTextureCache::Target* src, bool test_only, GSTextureCache::Target* rt = nullptr);
 	/// `rt_alpha` is the target's alpha range as the blend sees it (CalculateAlphaRange).
 	void EmulateBlending(const GSDrawRows::AlphaRange& rt_alpha, DATEOptions& date_options, GSTextureCache::Target* rt,
-		bool can_scale_rt_alpha, bool& new_rt_alpha_scale);
+		bool black_palette, bool can_scale_rt_alpha, bool& new_rt_alpha_scale);
+	/// Whether the source is known black for (Cs - Cd) * As + Cd with As above one.
+	bool IsBlackPaletteSource(const GSTextureCache::Source* tex);
 	/// The draw's alpha range for the derivation: every read of it is recorded (GSDrawRows::AlphaBound).
 	GSDrawRows::AlphaRange DrawAlpha();
 	/// IsOpaque() with the draw's alpha range read through DrawAlpha().
@@ -468,7 +483,7 @@ private:
 	void FixSplitTextureShuffleState();
 	GSVector4i GetSplitTextureShuffleDrawRect() const;
 	u32 GetEffectiveTextureShuffleFbmsk() const;
-	template<u32 primclass, bool fst>
+	template<u32 primclass>
 	TextureShuffleInfo DetectTextureShuffleImpl();
 	void DetectTextureShuffle();
 	void DetectTextureShuffleSecondPass(GSTextureCache::Target* rt, GSTextureCache::Source* tex);
@@ -495,6 +510,14 @@ private:
 	/// The case IsDepthAlwaysPassing() cannot reach: the depth buffer still holds the value it was
 	/// cleared to in every pixel, so a GREATER or GEQUAL test against it is answerable.
 	bool AllDepthTestsPassOnClearedTarget(const GSTextureCache::Target* ds);
+	/// Whether every pixel of the draw's primitives has its alpha written: no destination alpha test, alpha test, depth
+	/// test or scan mask holds one back. The caller says whether the depth test lets every pixel pass.
+	bool NoTestHoldsAlphaBack(const DATEOptions& date_options, bool depth_test_passes) const;
+	/// Whether the draw's primitives cover the valid area of the target.
+	bool PrimitivesCoverTarget(const GSTextureCache::Target* rt) const;
+	/// Whether the draw writes the alpha of every pixel in the valid area of the target, so that nothing is left of the
+	/// alpha it held. A draw that does can change the form the target holds its alpha in.
+	bool ReplacesTargetAlpha(const GSTextureCache::Target* rt, const DATEOptions& date_options);
 	bool IsUsingCsInBlend();
 	bool IsUsingAsInBlend();
 
@@ -508,6 +531,11 @@ private:
 
 	bool m_process_texture = false;
 	bool m_downscale_source = false;
+
+	/// Where this draw's frame and depth buffer lie in their targets, for a draw that uses the temporary depth buffer
+	/// (m_using_temp_z). Worked out once: after finding the draw's targets, which can move and resize them, and before the
+	/// draw can change a target's buffer width.
+	GSTextureCache::TempZLayout m_temp_z_layout = {};
 
 	/// This draw samples the guest's own texels in place of a generated upscale
 	/// (GSTextureCache::GetNativeTexture). Set by EmulateTextureSampler. The source is still a
@@ -572,9 +600,6 @@ private:
 	u32 m_split_clear_color = 0;
 
 	bool m_userhacks_tcoffset = false;
-	// Set around the software Move() fallback: its source readback must not be deferred by
-	// GSHardwareDownloadMode::Asynchronous, because the blit consumes local memory right away.
-	bool m_force_synchronous_local_readback = false;
 	float m_userhacks_tcoffset_x = 0.0f;
 	float m_userhacks_tcoffset_y = 0.0f;
 
@@ -841,6 +866,8 @@ public:
 	GSTexture* GetFeedbackOutput(float& scale) override;
 	void InvalidateVideoMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r) override;
 	bool InvalidateLocalMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r, bool clut = false) override;
+	bool BeginLateRead(bool wait) override { return g_texture_cache->BeginLateRead(wait); }
+	void EndLateRead(GSLateReads::Read&& read) override { g_texture_cache->EndLateRead(std::move(read)); }
 	void Move() override;
 	void Draw() override;
 
@@ -892,4 +919,5 @@ public:
 
 	/// Does the current draw allow using AA1 coverage (if AA1 is enabled).
 	bool IsCoverageAlphaSupported() override;
+	bool LineCoverageIsVertexAlpha() const override;
 };

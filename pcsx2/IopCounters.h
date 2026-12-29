@@ -51,6 +51,7 @@ extern psxCounter psxCounters[NUM_COUNTERS];
 
 extern void psxRcntInit();
 extern void psxRcntUpdate();
+extern void psxRcntRepairLoadedCounters();
 extern void psxRcntWcount16(int index, u16 value);
 extern void psxRcntWcount32(int index, u32 value);
 extern void psxRcntWmode16(int index, u32 value);

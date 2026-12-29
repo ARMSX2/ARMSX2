@@ -17,7 +17,7 @@ final class ExternalGameLibrary {
     static let didChangeNotification = Notification.Name("ARMSX2iOSExternalGameLibraryDidChange")
 
     private(set) var directories: [ExternalGameDirectory] = []
-    private static let gameExtensions = Set(["iso", "chd", "img", "bin", "cue", "mdf", "cso", "zso", "gz", "elf"])
+    private static let gameExtensions = Set(["iso", "chd", "img", "bin", "mdf", "cso", "zso", "gz", "elf"])
 
     private init() {
         reload()
@@ -53,11 +53,14 @@ final class ExternalGameLibrary {
             let scanDisabled = isDirectory && cloudProvider
             guard isDirectory || isGameFile else {
                 NSLog("[ARMSX2 iOS External Games] rejected unsupported location path=%@", standardizedURL.path)
-                return "External location could not be added. Select a folder or a supported PS2 image."
+                if FileImportHandler.packedExtensions.contains(standardizedURL.pathExtension.lowercased()) {
+                    return SettingsStore.shared.localized(FileImportHandler.packedFileMessage)
+                }
+                return SettingsStore.shared.localized("This can't be added. Choose a folder or a PS2 game.")
             }
             if cloudProvider {
                 NSLog("[ARMSX2 iOS External Games] rejected cloud provider direct access path=%@", standardizedURL.path)
-                return "Google Drive cannot be used as direct external storage.\n\nCloud files are not guaranteed to be downloaded as stable, seekable files. Use Import Games to copy the ISO into ARMSX2 first."
+                return SettingsStore.shared.localized("Games can't run from Google Drive, because the files are not always on your device. Copy the game into the app with Import Games.")
             }
 
         do {
@@ -91,12 +94,12 @@ final class ExternalGameLibrary {
             NSLog("[ARMSX2 iOS External Games] added %@ path=%@ securityScoped=%d scanDisabled=%d",
                   isDirectory ? "folder" : "file", path, accessing ? 1 : 0, scanDisabled ? 1 : 0)
             if scanDisabled {
-                return "External folder saved: \(displayName)\nCloud folders like Google Drive cannot be scanned safely. Select the ISO file itself to add it as a playable external game."
+                return SettingsStore.shared.localized(format: "Folder added: %@. A cloud folder can't be searched for games, so add the game file itself.", displayName)
             }
-            return isDirectory ? "External game folder added: \(displayName)\nTap Refresh to scan this folder." : "External game added: \(displayName)"
+            return SettingsStore.shared.localized(format: isDirectory ? "Folder added: %@. Tap Refresh to look for games in it." : "Game added: %@", displayName)
         } catch {
             NSLog("[ARMSX2 iOS External Games] bookmark failed path=%@ error=%@", standardizedURL.path, error.localizedDescription)
-            return "External location could not be added: \(error.localizedDescription)"
+            return SettingsStore.shared.localized("This could not be added.") + "\n" + error.localizedDescription
         }
     }
 

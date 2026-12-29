@@ -23,6 +23,7 @@ struct OrbitKeysKeyboardView: View {
         game: ISOEntry? = nil,
         startsInNormalKeyboard: Bool = false,
         masksText: Bool = false,
+        isMultiline: Bool = false,
         onCommit: @escaping (String) -> Void,
         onCancel: @escaping () -> Void
     ) {
@@ -35,7 +36,8 @@ struct OrbitKeysKeyboardView: View {
                 initialText: initialText,
                 startsControllerDiscovery: true,
                 startsInNormalKeyboard: startsInNormalKeyboard,
-                masksText: masksText
+                masksText: masksText,
+                isMultiline: isMultiline
             )
         )
     }
@@ -49,16 +51,14 @@ struct OrbitKeysKeyboardView: View {
                 $0.minY - 8 - OrbitKeysEditorPanel.splitFieldRowHeight
             }
             let showsGamePreview = game != nil
-            let titleHeight = showsGamePreview ? renameTitleHeight : 0
-            let previewTop = max(proxy.safeAreaInsets.top, 14) + titleHeight
+            let previewTop = max(proxy.safeAreaInsets.top, 14) + screenTitleHeight
             let previewHeight: CGFloat =
                 !showsGamePreview || isWide
                 ? 0
                 : fieldRowTop.map { max(118, $0 - 10 - previewTop) }
                     ?? gamePreviewHeight(
                         in: proxy.size,
-                        safeAreaInsets: proxy.safeAreaInsets,
-                        titleHeight: titleHeight
+                        safeAreaInsets: proxy.safeAreaInsets
                     )
             let presentationSpacing: CGFloat = previewHeight > 0 ? 10 : 0
 
@@ -104,17 +104,18 @@ struct OrbitKeysKeyboardView: View {
                     )
                 }
 
-                if showsGamePreview {
-                    EmbeddedMenuLargeTitle(title: title)
-                        .padding(.top, proxy.safeAreaInsets.top)
-                        .frame(
-                            maxWidth: .infinity,
-                            maxHeight: .infinity,
-                            alignment: .topLeading
-                        )
-                        .allowsHitTesting(false)
-                        .zIndex(10)
-                }
+                EmbeddedMenuLargeTitle(title: title)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .padding(.top, proxy.safeAreaInsets.top)
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: .topLeading
+                    )
+                    .environment(\.layoutDirection, SettingsStore.shared.localizedLayoutDirection)
+                    .allowsHitTesting(false)
+                    .zIndex(10)
 
                 if model.isKeyboardSettingsVisible {
                     settingsLayer(
@@ -146,6 +147,8 @@ struct OrbitKeysKeyboardView: View {
                 value: model.toastMessage
             )
         }
+        // The keys and L1/R1 sit where the controller has them, in every language.
+        .environment(\.layoutDirection, .leftToRight)
         .preferredColorScheme(.dark)
         .tint(accentColour)
         .onAppear(perform: openKeyboard)
@@ -153,6 +156,7 @@ struct OrbitKeysKeyboardView: View {
         .onDisappear(perform: releaseResources)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     @Environment(\.uiAccentColour) private var accentColour
@@ -163,8 +167,7 @@ struct OrbitKeysKeyboardView: View {
 
     private func gamePreviewHeight(
         in availableSize: CGSize,
-        safeAreaInsets: EdgeInsets,
-        titleHeight: CGFloat
+        safeAreaInsets: EdgeInsets
     ) -> CGFloat {
         guard game != nil else { return 0 }
         let verticalInsets = max(safeAreaInsets.top, 14)
@@ -189,7 +192,7 @@ struct OrbitKeysKeyboardView: View {
 
         let availableAboveKeyboard = availableSize.height
             - verticalInsets
-            - titleHeight
+            - screenTitleHeight
             - keyboardReserve
             - 10
         let maximumHeightForWidth = max(
@@ -272,7 +275,7 @@ struct OrbitKeysKeyboardView: View {
                 )
             )
             let upperRegionHeight = max(0, availableSize.height - keyboardHeight - 12)
-            let upperContentHeight = max(0, upperRegionHeight - renameTitleHeight)
+            let upperContentHeight = max(0, upperRegionHeight - screenTitleHeight)
             let previewHeight = landscapePreviewHeight(
                 availableHeight: upperContentHeight,
                 maximumHeight: 390
@@ -306,7 +309,7 @@ struct OrbitKeysKeyboardView: View {
                 }
                 .frame(maxWidth: keyboardWidth)
                 .frame(height: upperContentHeight, alignment: .center)
-                .padding(.top, renameTitleHeight)
+                .padding(.top, screenTitleHeight)
                 .padding(.bottom, keyboardHeight + 8)
             }
             .frame(
@@ -335,7 +338,7 @@ struct OrbitKeysKeyboardView: View {
                 max(minimumEditorWidth, availableContentWidth - gridSide - 16)
             )
             let previewHeight = landscapePreviewHeight(
-                availableHeight: gridSide - 88 - renameTitleHeight,
+                availableHeight: gridSide - 88 - screenTitleHeight,
                 maximumHeight: 390
             )
 
@@ -353,10 +356,10 @@ struct OrbitKeysKeyboardView: View {
                 }
                 .frame(
                     width: bookFold.map { $0.minX - foldMargin - edge } ?? editorColumnWidth,
-                    height: max(0, gridSide - renameTitleHeight),
+                    height: max(0, gridSide - screenTitleHeight),
                     alignment: .center
                 )
-                .padding(.top, renameTitleHeight)
+                .padding(.top, screenTitleHeight)
                 .offset(x: leadingPaneShift)
 
                 orbitKeysDeck(
@@ -382,8 +385,8 @@ struct OrbitKeysKeyboardView: View {
     /// Matches the fixed footprint of `EmbeddedMenuLargeTitle`, which is also
     /// used by the Settings root. Keeping this space outside the keyboard deck
     /// prevents the title from changing either keyboard's established size.
-    private var renameTitleHeight: CGFloat {
-        game == nil ? 0 : (usesTabletLayout ? 64 : 52)
+    private var screenTitleHeight: CGFloat {
+        usesTabletLayout ? 64 : 52
     }
 
     @ViewBuilder
@@ -523,7 +526,7 @@ struct OrbitKeysKeyboardView: View {
 
     private func toast(_ message: String, safeAreaTop: CGFloat) -> some View {
         Label(
-            message,
+            SettingsStore.shared.localized(message),
             systemImage: message == "Text inserted"
                 ? "checkmark.circle.fill"
                 : "sparkles"

@@ -9,6 +9,8 @@
 #include "common/Timer.h"
 #include "common/Threading.h"
 
+#include <algorithm>
+
 static constexpr float DEFAULT_TIMEOUT_IN_SECONDS = 30;
 static constexpr u32 DEFAULT_MAX_ACTIVE_REQUESTS = 4;
 
@@ -202,6 +204,28 @@ void HTTPDownloader::WaitForAllRequests()
 		// Don't burn too much CPU.
 		Threading::Sleep(1);
 		LockedPollRequests(lock);
+	}
+}
+
+void HTTPDownloader::CancelRequests(const std::function<bool(const Request&)>& filter)
+{
+	std::unique_lock<std::mutex> lock(m_pending_http_request_lock);
+	for (;;)
+	{
+		const auto it = std::find_if(m_pending_http_requests.begin(), m_pending_http_requests.end(),
+			[&filter](const Request* req) { return !filter || filter(*req); });
+		if (it == m_pending_http_requests.end())
+			return;
+
+		Request* req = *it;
+		req->state.store(Request::State::Cancelled);
+		m_pending_http_requests.erase(it);
+		lock.unlock();
+
+		req->callback(HTTP_STATUS_CANCELLED, std::string(), Request::Data());
+		CloseRequest(req);
+
+		lock.lock();
 	}
 }
 

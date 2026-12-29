@@ -484,15 +484,6 @@ void Lsfg4Chain::WriteSet(VkDescriptorSet set, const PassLayout& layout, VkBuffe
 template <typename Bind>
 void Lsfg4Chain::AddStep(u32 id, u32 groups_x, u32 groups_y, Bind&& bind) {
     const LsfgPass& pass = Pass(id);
-    // The counts here are for the group size the shader was written with. Where the module was
-    // built with a wider group, cover at least the same invocations with the wider one; the
-    // extra ones fall outside every image the pass writes, and those stores are dropped.
-    const LsfgShaders::GroupSize group = shaders->Group(id);
-    if (group.built.width != 0 && group.built.height != 0 && group.written.width != 0 &&
-        group.written.height != 0) {
-        groups_x = DivCeil(groups_x * group.written.width, group.built.width);
-        groups_y = DivCeil(groups_y * group.written.height, group.built.height);
-    }
     Step step{
         .pass = &pass,
         .sets = AllocateSets(pass),
@@ -583,7 +574,6 @@ void Lsfg4Chain::SetTarget(const Device& device_, size_t generation_count, size_
     if (entry.sets[0] == VK_NULL_HANDLE) {
         entry.sets = AllocateSets(pass);
     }
-    const PassLayout& layout = layouts.at(404);
     for (u32 parity = 0; parity < 2; ++parity) {
         if (entry.sets[parity] == VK_NULL_HANDLE) {
             continue;
@@ -599,7 +589,6 @@ void Lsfg4Chain::SetTarget(const Device& device_, size_t generation_count, size_
         }
         writer.AddStorageView(view);
         writer.Build(device_);
-        (void)layout;
     }
 }
 

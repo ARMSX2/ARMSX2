@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 // ARM64 native COP2 (VU0 macro mode) codegen using NEON.
-// Memory-based: loads VF regs from VU0.VF[], computes with NEON, stores back.
-// MAC/status flags are updated via C helper calls for correctness.
-// No VU register allocator — each instruction is self-contained.
+// VF registers and ACC stay in q16-q20 across consecutive macro ops (the
+// residency cache below) and are written back to VU0 at its seams. A run of
+// FMACs gathers MAC and STATUS in q21/q22 and writes them once, inline
+// (cop2FlagRunClose).
 
 #include "arm64/iR5900-arm64.h"
 #include "arm64/VuFmacFlags-arm64.h"
@@ -462,8 +463,6 @@ static void cop2ApplyDestMaskACC(const a64::VRegister& result)
 // to the pending COP2 U/O redesign; the DISABLED tripwires in
 // vu_sticky_console_conformance_tests.cpp record what it owes.
 
-alignas(16) static const u32 s_cop2MaxFloat[4] = {0x7f7fffff, 0x7f7fffff, 0x7f7fffff, 0x7f7fffff};
-
 // VCLIP clip-bit weights, one per comparison, in the halfword order the UZP1
 // in recCOP2_VCLIP leaves them: the four +component comparisons ([+x@bit0,
 // +y@bit2, +z@bit4]) and then the four -component ones ([-x@bit1, -y@bit3,
@@ -483,18 +482,14 @@ static_assert(offsetof(cpuRegistersPack, cop2Rec) + sizeof(EeCop2RecState) <= 16
 
 // (Re)write the pack copies of the COP2 rec constants. Called from
 // recResetRaw, so the harnesses that reset the rec before compiling are
-// covered too. minFloat is the pre-negated clamp lower bound. Since SL-13
-// the clamp emitters no longer LOAD maxFloat/minFloat (the bounds live
-// broadcast in q25/q26, re-materialized from s8/s9 — see
-// cop2EnsureClampConsts below); the pack fields stay as the documented
-// canonical values (minFloat[i] == maxFloat[i] | 0x80000000 == -FLT_MAX is
-// the identity the s9 Dup relies on) and for any future dest-mask work.
+// covered too.
 void cop2RecWritePackConstants()
 {
 	EeCop2RecState& st = _cpuRegistersPack.cop2Rec;
-	memcpy(st.maxFloat, s_cop2MaxFloat, sizeof(st.maxFloat));
-	for (int i = 0; i < 4; i++)
-		st.minFloat[i] = s_cop2MaxFloat[i] | 0x80000000u;
+	for (int d = 0; d < 32; d++)
+		st.guardShift[d] = static_cast<s8>(d < 2 ? -32 : d < 25 ? d - 33 : 0);
+	st.mulScale[0] = -0x1p-48f;
+	st.mulScale[1] = -0x1p-31f;
 	memcpy(st.destMasks, s_cop2DestMasks, sizeof(st.destMasks));
 	memcpy(st.clipWeights, s_cop2ClipWeights, sizeof(st.clipWeights));
 	// cop2FlagRunClose: halfwords 0-3 test the MAC copy's Z, S, U and O
@@ -517,9 +512,7 @@ void cop2RecWritePackConstants()
 // no EE-block emission can clobber them. Re-materialization is 2 Dups from
 // the pinned s8 = +FLT_MAX / s9 = -FLT_MAX callee-saved scalars
 // (_DynGen_EnterRecompiledCode) — no memory access, and the sources survive
-// every C call by AAPCS64. minFloat[i] == maxFloat[i] | 0x80000000 ==
-// -FLT_MAX exactly (see cop2RecWritePackConstants), so s9 is the exact
-// broadcast source.
+// every C call by AAPCS64.
 //
 // Compile-time validity discipline (s_cop2ClampConstsValid):
 //  - false at block start; the first clamp site emits the 2 Dups.
@@ -608,10 +601,11 @@ static void cop2ClampOperandInto(const a64::VRegister& dst, const a64::VRegister
 	armAsm->Umin(dst.V4S(), dst.V4S(), a64::v26.V4S());
 }
 
-// From vuClampMode 2 up, bound both multiplicands of every product, as microVU's
+// At vuClampMode 2, bound both multiplicands of every product, as microVU's
 // mVUclamp3 does. Zero times an exponent-255 word is zero on the VU but NaN on
 // the host. Adder operands stay unbounded (see recCOP2_VSUB), and unlike
-// microVU's mode 2 the bound keeps the sign.
+// microVU's mode 2 the bound keeps the sign. Modes 3 and 4 bound nothing and
+// take the top of the range through their range check (cop2RangeChecked).
 static bool cop2ClampProducts()
 {
 	return CHECK_VU_EXTRA_OVERFLOW(0);
@@ -631,146 +625,103 @@ static void cop2ClampResult()
 	cop2ClampResultReg(RQSCRATCH);
 }
 
-// The FMAC's ceiling, where the host clamp above cannot reach it
-// (armEmitVuSaturateAtMax). `sign` is what cop2EmitAdd/Sub/Mul hand back
-// through their second out parameter. RQSCRATCH3 is the one scratch it needs:
-// the guard mask and both multiply predicates are done with it by here.
-static void cop2EmitSaturateAtMax(const a64::VRegister& result, const a64::VRegister& overflow,
-	const a64::VRegister& sign)
-{
-	if (!overflow.IsValid())
-		return;
-	const a64::VRegister k = RQSCRATCH3;
-	for (const a64::VRegister& r : {result, overflow, sign})
-		pxAssert(r.GetCode() != k.GetCode());
-
-	armEmitVuSaturateAtMax(result, overflow, sign, k);
-}
-
-// Defined with the flag update below. The guard mask is emitted for the value
-// and runs whatever they say; the MAC O bit it also produces does not.
+// Defined with the flag update below.
 static bool cop2StatusFlagLive();
 static bool cop2MacFlagLive();
+
+// The arithmetic of vuClampMode 0 to 2: the plain host op. Modes 3 and 4 run
+// theirs in cop2EmitRangeFmac.
+static void cop2EmitAdd(const a64::VRegister& dst, const a64::VRegister& a, const a64::VRegister& b)
+{
+	armAsm->Fadd(dst.V4S(), a.V4S(), b.V4S());
+}
+
+static void cop2EmitSub(const a64::VRegister& dst, const a64::VRegister& a, const a64::VRegister& b)
+{
+	armAsm->Fsub(dst.V4S(), a.V4S(), b.V4S());
+}
+
+static void cop2EmitMul(const a64::VRegister& dst, const a64::VRegister& a, const a64::VRegister& b)
+{
+	armAsm->Fmul(dst.V4S(), a.V4S(), b.V4S());
+}
 
 // ========================================================================
 //  The adder's guard bits
 // ========================================================================
 // armEmitVuGuardMask (VuFmacFlags-arm64.h) carries the rule; here it stands
 // between the operands and the add, which is what makes the sum the
-// interpreter's chopped exact one.
+// interpreter's chopped exact one. vuClampMode 4, from cop2EmitExactRangeFmac.
 //
-// The three temporaries are the file's per-op scratch trio (q27/q28/q29):
-// every FMAC body has all three dead across its arithmetic, and none of them
-// can be an operand or a destination there. VOPMSUB's rotated operands live in
-// q27/q28 and are consumed by its multiply before the subtract reaches this.
-// The MAC O bit below wants a fourth and takes RQSCRATCH2, free once the
-// masking has read both operands.
+// q27/q28/q29 hold the masks and q23/q24 hold the table. The caller has
+// evicted any allocator fallback in those two slots.
 //
-// Fifteen instructions on top of the add, so it is emitted at vuClampMode 4
-// only, read through CHECK_VU_EXACT on VU0 since COP2 macro is VU0's.
+// `cancel` is the subtract forms' rule that equal VU words give +0. The host
+// subtract gives a NaN for an exponent-255 pair and -0 under round toward
+// minus infinity, so the lanes the compare finds equal are cleared. MSUB
+// passes false, since its rounded product cannot establish operand equality.
 static void cop2EmitGuardedAddSub(const a64::VRegister& dst, const a64::VRegister& a,
-	const a64::VRegister& b, bool issub, a64::VRegister* ov, a64::VRegister* sgn)
+	const a64::VRegister& b, bool issub, bool cancel)
 {
-	const a64::VRegister mask = a64::VRegister(28, 128);
-	const auto emit = [&](const a64::VRegister& lhs, const a64::VRegister& rhs)
-	{
-		if (!issub)
-		{
-			armAsm->Fadd(dst.V4S(), lhs.V4S(), rhs.V4S());
-			return;
-		}
-
-		// Equal VU words cancel even when the host reads them as Inf or NaN.
-		// Compare before dst can overwrite a source. Only VSUB/VSUBA pass ov,
-		// since MSUB's rounded product can't establish operand equality.
-		if (ov)
-			armAsm->Cmeq(mask.V4S(), lhs.V4S(), rhs.V4S());
-		armAsm->Fsub(dst.V4S(), lhs.V4S(), rhs.V4S());
-		if (ov)
-			armAsm->Bic(dst.V16B(), dst.V16B(), mask.V16B());
-	};
-
-	if (!CHECK_VU_EXACT(0))
-	{
-		emit(a, b);
-		return;
-	}
-
 	const a64::VRegister sel = a64::VRegister(27, 128);
+	const a64::VRegister mask = a64::VRegister(28, 128);
 	const a64::VRegister tmp = RQSCRATCH3;
 	for (const a64::VRegister& r : {dst, a, b})
 		pxAssert(r.GetCode() < 27 || r.GetCode() > 29);
 
-	const bool wantO = ov && _XYZW_cop2 != 0;
-
-	// The saturated word's sign is the first addend's, and it has to be taken
-	// before the arithmetic: the O predicate reads the masked pair over the top
-	// of it, and `dst` may be its register. RQSCRATCH is the stash for that
-	// case -- no add-or-sub body puts anything of its own there.
-	if (wantO && sgn)
+	const auto& shift = _cpuRegistersPack.cop2Rec.guardShift;
+	armAsm->Ldr(a64::q23, armCpuRegMem(&shift[0]));
+	armAsm->Ldr(a64::q24, armCpuRegMem(&shift[16]));
+	armEmitVuGuardMask(sel, tmp, a, b, mask, a64::v23, a64::v24);
+	if (!issub)
 	{
-		if (dst.GetCode() == a.GetCode())
-		{
-			pxAssert(b.GetCode() != RQSCRATCH.GetCode());
-			armAsm->Mov(RQSCRATCH.V16B(), a.V16B());
-			*sgn = RQSCRATCH;
-		}
-		else
-		{
-			*sgn = a;
-		}
-	}
-
-	armEmitVuGuardMask(sel, tmp, a, b, mask);
-	emit(sel, tmp);
-	if (!wantO)
+		armAsm->Fadd(dst.V4S(), sel.V4S(), tmp.V4S());
 		return;
-
-	// The add reads the guard-masked addends, so its O does too. They are dead
-	// now and the O work runs in them; the mask register carries the answer
-	// out. RQSCRATCH2 is free for the constant, the destination never being
-	// that register.
-	pxAssert(dst.GetCode() != RQSCRATCH2.GetCode());
-	armEmitVuAddSubOverflow(mask, sel, tmp, issub, sel, tmp, RQSCRATCH2);
-	*ov = mask;
-}
-
-// The FMAC bodies below name their arithmetic as one of these three, so an add
-// and a sub carry the mask where a multiply is a plain Fmul. `ov` receives the
-// MAC O predicate where the op models one; a multiply's is taken from the
-// operands before the clamp (cop2EmitMulOverflow) and arrives already set.
-static void cop2EmitAdd(const a64::VRegister& dst, const a64::VRegister& a,
-	const a64::VRegister& b, a64::VRegister* ov = nullptr, a64::VRegister* sgn = nullptr)
-{
-	cop2EmitGuardedAddSub(dst, a, b, false, ov, sgn);
-}
-
-static void cop2EmitSub(const a64::VRegister& dst, const a64::VRegister& a,
-	const a64::VRegister& b, a64::VRegister* ov = nullptr, a64::VRegister* sgn = nullptr)
-{
-	cop2EmitGuardedAddSub(dst, a, b, true, ov, sgn);
+	}
+	if (cancel)
+		armAsm->Cmeq(mask.V4S(), sel.V4S(), tmp.V4S());
+	armAsm->Fsub(dst.V4S(), sel.V4S(), tmp.V4S());
+	if (cancel)
+		armAsm->Bic(dst.V16B(), dst.V16B(), mask.V16B());
 }
 
 // The multiplier's one-ULP deficit (armEmitVuDefectiveMul), on every product a
-// COP2 macro op forms. Emitted at vuClampMode 4, read through CHECK_VU_EXACT on
-// VU0, the mode the multiply's flag models are on.
-//
-// The model wants two scratch registers and every FMAC body has RQSCRATCH3
-// free across its arithmetic. The second is q28, which is also where a
-// multiply's MAC O predicate lands; that one is built before the operand clamp
-// and read after the arithmetic, so where it exists the deficit saves it to the
-// rec's own scratch for as long as it needs the register. q27 is
-// the multiply's MAC U predicate; every body that has no U model -- the MADD,
-// MSUB and A-forms -- has it free across its arithmetic.
-static const a64::VRegister kCop2MulDeficitScratch = a64::VRegister(27, 128);
+// COP2 macro op forms at vuClampMode 4, from cop2EmitExactRangeFmac. The model
+// wants two scratch registers: RQSCRATCH3 and `u`, which the caller names.
+
+#ifdef PCSX2_RECOMPILER_TESTS
+static u32 s_cop2MulBandCalls = 0;
+u32 cop2TestMulBandCalls()
+{
+	return s_cop2MulBandCalls;
+}
+#endif
 
 // The COP2 macro path keeps its operands in the recompiler's own state, which
 // the pinned base register addresses with a plain offset. VuMulBand.h explains
 // why microVU needs a separate area.
+//
+// A product at the host maximum of either sign is an overflow, or a product in
+// exponent 255, that the host's chop stopped there. The range check after the
+// multiply sends every such lane to the exact model, so it has to reach the
+// check as it is: one step lower it would pass as an ordinary number. The
+// helper decides each lane on its own, so it is given every lane and those
+// are put back.
 static EEFPU_MODEL_CALL void cop2MulShortTailBand()
 {
 	EeCop2RecState& st = _cpuRegistersPack.cop2Rec;
+	u32 top[4];
+	for (int i = 0; i < 4; i++)
+		top[i] = st.bandProduct[i];
 	vuMulShortTailBandLanes(st.bandFs, st.bandFt, st.bandProduct);
+	for (int i = 0; i < 4; i++)
+	{
+		if ((top[i] & 0x7FFFFFFFu) == 0x7F7FFFFFu)
+			st.bandProduct[i] = top[i];
+	}
+#ifdef PCSX2_RECOMPILER_TESTS
+	s_cop2MulBandCalls++;
+#endif
 }
 
 // The model seam is the same at every site (EeFpuModelCall-arm64.h), so it is
@@ -804,64 +755,35 @@ static EeFpuModelCallee cop2ModelCallee(int kind)
 	return {nullptr, 8};
 }
 
+static void cop2RangeForgetStubs();
+
 void cop2DynGenModelStubs()
 {
 	for (int kind = 0; kind < kCop2ModelStubCount; kind++)
 		s_cop2ModelStubs[kind] = armDynGenEeFpuModelStub(cop2ModelCallee(kind));
+	cop2RangeForgetStubs();
 }
 
-static void cop2EmitDefectiveMul(const a64::VRegister& dst, const a64::VRegister& a,
-	const a64::VRegister& b, const a64::VRegister& u, bool uLive)
+static void cop2EmitMulWithResidue(const a64::VRegister& dst, const a64::VRegister& a,
+	const a64::VRegister& b, const a64::VRegister& u)
 {
-	if (!CHECK_VU_EXACT(0))
-	{
-		armAsm->Fmul(dst.V4S(), a.V4S(), b.V4S());
-		return;
-	}
-
-	const a64::MemOperand park = armCpuRegMem(&_cpuRegistersPack.cop2Rec.deficitPark);
 	const a64::MemOperand bandFs = armCpuRegMem(&_cpuRegistersPack.cop2Rec.bandFs);
 	const a64::MemOperand bandFt = armCpuRegMem(&_cpuRegistersPack.cop2Rec.bandFt);
 	const a64::MemOperand bandProduct = armCpuRegMem(&_cpuRegistersPack.cop2Rec.bandProduct);
 	const a64::VRegister& t = RQSCRATCH3;
 
-	// The words saved here are the ones the multiply consumed, which are not
-	// always VU0.VF[fs] and VU0.VF[ft]: callers pass broadcast lanes, VI[REG_Q],
-	// VI[REG_I], the rotated operands of the OP instructions, and copies that
-	// cop2ClampOperandInto has bounded. For most forms there is no architectural
-	// register the helper could read instead.
-	//
-	// That only differs from the architectural word for operands with a biased
-	// exponent of 255. EeFpuModel::Mul, which the interpreter uses, reads the
-	// unclamped word, but a product formed from an exponent-255 operand is wrong
-	// here for an unrelated reason: single precision has no binade above
-	// FLT_MAX to represent it. vu_mul_deficit_tests.cpp scores those operands in
-	// a table of their own.
-	//
-	// Only an operand the model is about to overwrite has to be saved before it
-	// runs. The other is still in its register afterwards, so its store goes on
-	// the branch that calls the helper.
-	const bool aliasFs = dst.Is(a);
-	const bool aliasFt = dst.Is(b);
-	if (aliasFs)
-		armAsm->Str(a, bandFs);
-	if (aliasFt)
-		armAsm->Str(b, bandFt);
+	// The range check reads both operands after the multiply, so the product
+	// never sits in an operand's register here.
+	pxAssert(!dst.Is(a) && !dst.Is(b));
 
-	if (uLive)
-		armAsm->Str(u, park);
 	armEmitVuDefectiveMul(dst, a, b, t, u, false, &RWARG2);
 
 	// The condition below only has to avoid false negatives: eeMulOneUlpLow
 	// checks the tail itself, so a lane sent to it unnecessarily comes back
 	// unchanged. A lane the model already decremented has a residue of exactly
 	// one ULP, which the exponent difference rejects.
-	if (aliasFs)
-		armAsm->Ldr(u, bandFs);
-	else if (aliasFt)
-		armAsm->Ldr(u, bandFt);
 	armAsm->Mov(t.V16B(), dst.V16B());
-	armAsm->Fmls(t.V4S(), aliasFs ? u.V4S() : a.V4S(), aliasFt ? u.V4S() : b.V4S());
+	armAsm->Fmls(t.V4S(), a.V4S(), b.V4S());
 
 	armAsm->Shl(t.V4S(), t.V4S(), 1);
 	armAsm->Ushr(t.V4S(), t.V4S(), 24);       // the residue's exponent
@@ -874,46 +796,518 @@ static void cop2EmitDefectiveMul(const a64::VRegister& dst, const a64::VRegister
 	armAsm->Fmov(RWARG1, u.S());
 	armAsm->Orr(RWARG1, RWARG1, RWARG2); // plus the lanes the exponent test cut
 
+	// The words saved here are the ones the multiply consumed, which are not
+	// always VU0.VF[fs] and VU0.VF[ft]: callers pass broadcast lanes, VI[REG_Q],
+	// VI[REG_I] and the rotated operands of the OP instructions. For most forms
+	// there is no architectural register the helper could read instead. A lane
+	// with an exponent-255 operand has an infinity or a NaN for a product, and
+	// a lane that overflowed has the host maximum; the helper leaves both alone
+	// (cop2MulShortTailBand), so they reach the range check as they are.
 	a64::Label done;
 	armAsm->Cbz(RWARG1, &done);
-	if (!aliasFs)
-		armAsm->Str(a, bandFs);
-	if (!aliasFt)
-		armAsm->Str(b, bandFt);
+	armAsm->Str(a, bandFs);
+	armAsm->Str(b, bandFt);
 	armAsm->Str(dst, bandProduct);
 	armEmitCall(s_cop2ModelStubs[kCop2ModelStubMulShortTailBand]);
 	armAsm->Ldr(dst, bandProduct);
 	armAsm->Bind(&done);
-
-	if (uLive)
-		armAsm->Ldr(u, park);
 }
 
-static void cop2EmitMul(const a64::VRegister& dst, const a64::VRegister& a,
-	const a64::VRegister& b, a64::VRegister* ov = nullptr, a64::VRegister* sgn = nullptr)
+static void cop2EmitDefectiveMul(const a64::VRegister& dst, const a64::VRegister& a,
+	const a64::VRegister& b, const a64::VRegister& pass)
 {
-	// A product that saturates keeps the sign the host gave it, so the ceiling
-	// reads it back off the result.
-	if (sgn)
-		*sgn = dst;
-	cop2EmitDefectiveMul(dst, a, b, a64::VRegister(28, 128), ov && ov->IsValid());
+	const auto& fpcr = EmuConfig.Cpu.FPUFPCR;
+	if (fpcr.GetRoundMode() != FPRoundMode::ChopZero || !fpcr.GetFlushToZero())
+	{
+		cop2EmitMulWithResidue(dst, a, b, pass);
+		return;
+	}
+
+	pxAssert(!dst.Is(a) && !dst.Is(b));
+	armAsm->Ldr(a64::d24, armCpuRegMem(&_cpuRegistersPack.cop2Rec.mulScale));
+	armEmitVuDefectiveMul(dst, a, b, RQSCRATCH3, pass, a64::v23, a64::v24);
+	armAsm->Uminv(pass.S(), pass.V4S());
+	armAsm->Fmov(RWARG1, pass.S());
+
+	// The band helper expects the residue test's product, including the
+	// exponent floor. Even an unwritten lane can select that helper for
+	// the whole vector, so test and recompute all four together.
+	recEmitColdIslandCbz(RWARG1, [dst, a, b, pass]() {
+		cop2EmitMulWithResidue(dst, a, b, pass);
+	});
 }
 
-// MADD/MSUB accumulate: the same adder, with no O. Its addend is a product the
-// host has already saturated at FLT_MAX where the console accumulates the
-// unsaturated one, so a magnitude test on what arrives both misses overflows
-// the console raises and invents ones it does not -- a NaN product arrives as
-// +FLT_MAX too.
-static void cop2EmitAccAdd(const a64::VRegister& dst, const a64::VRegister& a,
-	const a64::VRegister& b, a64::VRegister* = nullptr, a64::VRegister* = nullptr)
+// ========================================================================
+//  vuClampMode 3 and 4: the host op, checked, and the exact model on a hit
+// ========================================================================
+// A PS2 float has no infinity and no NaN; exponent 255 holds ordinary numbers
+// up to 0x7FFFFFFF. Every input at the top of the range shows in the result of
+// the host add, subtract and multiply: an exponent-255 operand makes it an
+// infinity or a NaN, and an overflow makes it FLT_MAX. Away from the top,
+// under chop and flush-to-zero, the plain host word was the console's on every
+// in-range row the console has been asked about; the last-bit differences of
+// the adder's guard bits and the multiplier's deficit stay at mode 3, as at the
+// modes below. So from mode 3 the FMAC bodies run the host op on the words as
+// they are, with no operand or result clamp, and test the written lanes of the
+// result for a magnitude at or above FLT_MAX. A multiply-add rounds twice, and
+// a product that overflowed to FLT_MAX can be pulled back into range by the
+// accumulator, so its product is tested too. A hit branches to the cold arena,
+// which runs the instruction through the model the interpreter uses
+// (EeFpuModel) on the words the host op read and puts the model's word in the
+// lanes that failed the test, leaving the others as the host op wrote them.
+// The flag update and the dest-mask write that follow read the result from
+// there. At mode 3 MAC and STATUS carry sign and zero only, as at the modes
+// below.
+//
+// Mode 4 runs the same check after its own in-range arithmetic: the adder's
+// guard mask, the multiplier's deficit and the multiply's MAC U predicate
+// (cop2EmitExactRangeFmac). A lane that hits takes the model's word, its MAC O
+// bit, and for a multiply-add the sticky bits the model's product sets. A
+// lane that does not hit keeps what that arithmetic wrote, and an overflow is
+// never left to it. An overflowing lane always hits: its host result is FLT_MAX
+// or an infinity, the deficit never moves a product that is not exact, and the
+// short-tail band leaves the host maximum alone (cop2MulShortTailBand).
+//
+// The cold call passes its words through the pack: Fs in bandFs, Ft in bandFt,
+// ACC in deficitPark, and the result comes back in bandProduct, with the
+// model's overflow in bandFs and a multiply-add product's sticky bits in
+// bandFt. Mode 4's multiply deficit uses the same four fields on the fast
+// path, and is done with them before the check.
+static bool cop2RangeChecked()
 {
-	cop2EmitGuardedAddSub(dst, a, b, false, nullptr, nullptr);
+	return CHECK_VU_SIGN_OVERFLOW(0);
 }
 
-static void cop2EmitAccSub(const a64::VRegister& dst, const a64::VRegister& a,
-	const a64::VRegister& b, a64::VRegister* = nullptr, a64::VRegister* = nullptr)
+enum class Cop2RangeOp : u8
 {
-	cop2EmitGuardedAddSub(dst, a, b, true, nullptr, nullptr);
+	Add,
+	Sub,
+	Mul,
+	MAdd,
+	MSub,
+	Count
+};
+
+#ifdef PCSX2_RECOMPILER_TESTS
+static u32 s_cop2RangeExactCalls = 0;
+u32 cop2TestRangeExactCalls()
+{
+	return s_cop2RangeExactCalls;
+}
+#endif
+
+// A multiply-add's product sets sticky bits of its own (VU_STAT_UPDATE's
+// extraSticky), as MAC bits in the lane's own position, so that the flag run's
+// OR over lanes stays a sum: Z for a zero, S for its sign, U and Z for an
+// underflow, O for an overflow.
+static __fi u32 cop2ProductStickyLane(const EeFpuModel::Result& p, int lane)
+{
+	const u32 bit = 1u << (3 - lane);
+	u32 m = (p.bits >> 31) ? bit << 4 : 0;
+	if (p.overflow)
+		m |= bit << 12;
+	else if (p.underflow)
+		m |= bit | (bit << 8);
+	else if ((p.bits & 0x7FFFFFFFu) == 0)
+		m |= bit;
+	return m;
+}
+
+// All four lanes of the instruction, by the interpreter's arithmetic. The cold
+// body keeps the lanes that failed the range test. Besides the word, each lane
+// leaves its overflow as a lane mask in bandFs and, for a multiply-add, its
+// product's sticky bits in bandFt; mode 3 reads neither.
+template <Cop2RangeOp Op>
+static EEFPU_MODEL_CALL void cop2RangeExactLanes()
+{
+	EeCop2RecState& st = _cpuRegistersPack.cop2Rec;
+	for (int i = 0; i < 4; i++)
+	{
+		const u32 fs = st.bandFs[i], ft = st.bandFt[i];
+		EeFpuModel::Result r;
+		u32 sticky = 0;
+		if constexpr (Op == Cop2RangeOp::Add || Op == Cop2RangeOp::Sub)
+		{
+			r = EeFpuModel::AddSub(fs, ft, Op == Cop2RangeOp::Sub);
+		}
+		else if constexpr (Op == Cop2RangeOp::Mul)
+		{
+			r = EeFpuModel::Mul(fs, ft);
+		}
+		else
+		{
+			const EeFpuModel::Accumulate m = EeFpuModel::MulAccumulate(st.deficitPark[i], fs, ft, Op == Cop2RangeOp::MSub);
+			r = m.result;
+			sticky = cop2ProductStickyLane(m.product, i);
+		}
+		st.bandProduct[i] = r.bits;
+		st.bandFs[i] = r.overflow ? 0xFFFFFFFFu : 0u;
+		st.bandFt[i] = sticky;
+	}
+#ifdef PCSX2_RECOMPILER_TESTS
+	s_cop2RangeExactCalls++;
+#endif
+}
+
+static EeFpuModelCallee cop2RangeCallee(Cop2RangeOp op)
+{
+	using namespace EeFpuModelFrame;
+	switch (op)
+	{
+		case Cop2RangeOp::Add: return {reinterpret_cast<const void*>(&cop2RangeExactLanes<Cop2RangeOp::Add>), kVecPoly};
+		case Cop2RangeOp::Sub: return {reinterpret_cast<const void*>(&cop2RangeExactLanes<Cop2RangeOp::Sub>), kVecPoly};
+		case Cop2RangeOp::Mul: return {reinterpret_cast<const void*>(&cop2RangeExactLanes<Cop2RangeOp::Mul>), kVecPoly};
+		case Cop2RangeOp::MAdd: return {reinterpret_cast<const void*>(&cop2RangeExactLanes<Cop2RangeOp::MAdd>), kVecPoly};
+		case Cop2RangeOp::MSub: return {reinterpret_cast<const void*>(&cop2RangeExactLanes<Cop2RangeOp::MSub>), kVecPoly};
+		default: break;
+	}
+	pxFail("unknown range op");
+	return {nullptr, 8};
+}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+int cop2TestGetRangeCalleeCount()
+{
+	return static_cast<int>(Cop2RangeOp::Count);
+}
+const void* cop2TestGetRangeCallee(int kind)
+{
+	return cop2RangeCallee(static_cast<Cop2RangeOp>(kind)).fn;
+}
+int cop2TestGetRangeCalleeVecEnd(int kind)
+{
+	return cop2RangeCallee(static_cast<Cop2RangeOp>(kind)).vecEnd;
+}
+#endif
+
+// The stubs live in the cold arena, generated by the first cold body that
+// calls each one after a reset (cop2DynGenModelStubs forgets them), so the
+// dispatcher region and every block that follows it keep their addresses.
+static const u8* s_cop2RangeStubs[static_cast<int>(Cop2RangeOp::Count)];
+
+static void cop2RangeForgetStubs()
+{
+	for (const u8*& stub : s_cop2RangeStubs)
+		stub = nullptr;
+}
+
+#ifdef PCSX2_RECOMPILER_TESTS
+// Null until a cold body has made it since the last reset.
+const u8* cop2TestGetRangeStub(int kind)
+{
+	return s_cop2RangeStubs[kind];
+}
+#endif
+
+static const u8* cop2RangeStub(Cop2RangeOp op)
+{
+	const u8*& stub = s_cop2RangeStubs[static_cast<int>(op)];
+	if (!stub)
+	{
+		a64::Label over;
+		armAsm->B(&over);
+		stub = armDynGenEeFpuModelStub(cop2RangeCallee(op));
+		armAsm->Bind(&over);
+	}
+	return stub;
+}
+
+static bool cop2RangeAccumulates(Cop2RangeOp op)
+{
+	return op == Cop2RangeOp::MAdd || op == Cop2RangeOp::MSub;
+}
+
+// The cold body: the words the host op read, out through the pack, the model,
+// and its words into the lanes of `out` that `pass` has clear. The call spares
+// q8-q31, so `pass` and `out` are still what the fast path left.
+static void cop2EmitRangeExactCall(Cop2RangeOp op, const a64::VRegister& a, const a64::VRegister& b,
+	const a64::VRegister& acc, const a64::VRegister& out, const a64::VRegister& pass,
+	const a64::VRegister& tmp)
+{
+	EeCop2RecState& st = _cpuRegistersPack.cop2Rec;
+	armAsm->Str(a, armCpuRegMem(&st.bandFs));
+	armAsm->Str(b, armCpuRegMem(&st.bandFt));
+	if (cop2RangeAccumulates(op))
+		armAsm->Str(acc, armCpuRegMem(&st.deficitPark));
+	armEmitCall(cop2RangeStub(op));
+	armAsm->Ldr(tmp, armCpuRegMem(&st.bandProduct));
+	armAsm->Bif(out.V16B(), tmp.V16B(), pass.V16B());
+}
+
+// The OP ops' rotated operands, into a pair of registers the caller names:
+//
+//     fsRot = (fs.y, fs.z, fs.x, fs.w)
+//     ftRot = (ft.z, ft.x, ft.y, I)
+//
+// Lane w's second multiplicand is the I register, not ft.w.
+static void cop2EmitOpRotate(const a64::VRegister& fs, const a64::VRegister& ft,
+	const a64::VRegister& fsRot, const a64::VRegister& ftRot)
+{
+	armAsm->Ext(fsRot.V16B(), fs.V16B(), fs.V16B(), 4);  // [y,z,w,x]
+	armAsm->Ins(fsRot.V4S(), 2, fs.V4S(), 0);            // [y,z,x,x]
+	armAsm->Ins(fsRot.V4S(), 3, fs.V4S(), 3);            // [y,z,x,w]
+
+	armAsm->Ext(ftRot.V16B(), ft.V16B(), ft.V16B(), 8);  // [z,w,x,y]
+	armAsm->Ins(ftRot.V4S(), 1, ft.V4S(), 0);            // [z,x,x,y]
+	armAsm->Ins(ftRot.V4S(), 2, ft.V4S(), 1);            // [z,x,y,y]
+	// LD1 (single lane) drops an immediate offset, as LD1R does.
+	armAsm->Add(RSCRATCHADDR, RVU0, static_cast<int64_t>(
+		reinterpret_cast<const u8*>(&VU0.VI[REG_I]) - reinterpret_cast<const u8*>(&VU0)));
+	armAsm->Ld1(ftRot.V4S(), 3, a64::MemOperand(RSCRATCHADDR)); // [z,x,y,I]
+}
+
+// The test's verdict, `ok` (all ones in a lane whose result is below FLT_MAX),
+// reduced over the written lanes to a branch into the cold arena. One lane is
+// read out on its own; several have the others forced to pass before the
+// minimum, which goes to `p` so that `ok` survives for the cold body.
+static void cop2EmitRangeBranch(int xyzw, const a64::VRegister& ok, const a64::VRegister& p,
+	std::function<void()> cold)
+{
+	const int lane = cop2SingleLaneFromMask(xyzw);
+	if (lane >= 0)
+	{
+		armAsm->Umov(RWARG1, ok.V4S(), lane);
+	}
+	else
+	{
+		if (xyzw != 0xF)
+		{
+			armAsm->Ldr(p, armCpuRegMem(&_cpuRegistersPack.cop2Rec.destMasks[xyzw ^ 0xF]));
+			armAsm->Orr(ok.V16B(), ok.V16B(), p.V16B());
+		}
+		armAsm->Uminv(p.S(), ok.V4S());
+		armAsm->Fmov(RWARG1, p.S());
+	}
+	recEmitColdIslandCbz(RWARG1, std::move(cold));
+}
+
+// What the flag update after a checked FMAC reads: the result's register, and
+// at mode 4 the multiply's exact-zero predicate (MAC U) and the MAC O
+// predicate, NoVReg where the op or the mode has none.
+struct Cop2RangeResult
+{
+	a64::VRegister out;
+	a64::VRegister exactZero = a64::NoVReg;
+	a64::VRegister overflow = a64::NoVReg;
+};
+
+static void cop2EmitRangeFlagUpdate(int xyzw, const Cop2RangeResult& r);
+static a64::VRegister cop2EmitMulExactZero(int xyzw, const a64::VRegister& a, const a64::VRegister& b);
+static Cop2RangeResult cop2EmitExactRangeFmac(Cop2RangeOp op, const a64::VRegister& rd, const a64::VRegister& a,
+	const a64::VRegister& b, const a64::VRegister& acc, int xyzw, const a64::VRegister& rotFs,
+	const a64::VRegister& rotFt);
+
+// The checked FMAC: `a` op `b`, or acc +/- a * b, into `rd`. The result's
+// register is `rd` unless `rd` is also a source, which the cold body still has
+// to read after the host op: then the result goes to a scratch register and
+// the caller's dest-mask write moves it.
+//
+// `rotFs` and `rotFt` are given by the OP forms, whose `a` and `b` are the
+// rotation of those two (cop2RangeOpRotate). Mode 4 needs the rotated pair's
+// registers for its own arithmetic and builds it again in the cold body.
+//
+// At mode 3, q27 holds the product and then the test's minimum, and q29 the
+// per-lane pass mask, which the cold body reads. The sources and `rd` are
+// cache slots, RQSCRATCH or RQSCRATCH2, and q28 only as a rotated OP operand,
+// whose destination is never a source; a result moved off `rd` goes to q28.
+static Cop2RangeResult cop2EmitRangeFmac(Cop2RangeOp op, const a64::VRegister& rd, const a64::VRegister& a,
+	const a64::VRegister& b, const a64::VRegister& acc, int xyzw,
+	const a64::VRegister& rotFs = a64::NoVReg, const a64::VRegister& rotFt = a64::NoVReg)
+{
+	if (CHECK_VU_EXACT(0))
+		return cop2EmitExactRangeFmac(op, rd, a, b, acc, xyzw, rotFs, rotFt);
+
+	const a64::VRegister p = a64::VRegister(27, 128);
+	const a64::VRegister ok = RQSCRATCH3;
+	const bool accumulates = cop2RangeAccumulates(op);
+	for (const a64::VRegister& r : {rd, a, b})
+		pxAssert(!r.Is(p) && !r.Is(ok));
+	pxAssert(!accumulates || (!acc.Is(p) && !acc.Is(ok)));
+
+	a64::VRegister out = rd;
+	if (rd.Is(a) || rd.Is(b) || (accumulates && rd.Is(acc)))
+		out = a64::VRegister(28, 128);
+	pxAssert(out.Is(rd) || (!a.Is(out) && !b.Is(out) && !acc.Is(out)));
+
+	// Nothing written, nothing to compute: the flag update clears MAC without
+	// reading a result.
+	if (xyzw == 0)
+		return {out};
+
+	cop2EnsureClampConsts();
+	const a64::VRegister max = a64::v25;
+	switch (op)
+	{
+		case Cop2RangeOp::Add: armAsm->Fadd(out.V4S(), a.V4S(), b.V4S()); break;
+		case Cop2RangeOp::Sub: armAsm->Fsub(out.V4S(), a.V4S(), b.V4S()); break;
+		case Cop2RangeOp::Mul: armAsm->Fmul(out.V4S(), a.V4S(), b.V4S()); break;
+		default: armAsm->Fmul(p.V4S(), a.V4S(), b.V4S()); break;
+	}
+
+	// FACGT is true where |result| < FLT_MAX, and false for an infinity, a NaN
+	// and FLT_MAX itself.
+	if (accumulates)
+	{
+		armAsm->Facgt(ok.V4S(), max.V4S(), p.V4S());
+		if (op == Cop2RangeOp::MAdd)
+			armAsm->Fadd(out.V4S(), acc.V4S(), p.V4S());
+		else
+			armAsm->Fsub(out.V4S(), acc.V4S(), p.V4S());
+		armAsm->Facgt(p.V4S(), max.V4S(), out.V4S());
+		armAsm->And(ok.V16B(), ok.V16B(), p.V16B());
+	}
+	else
+	{
+		armAsm->Facgt(ok.V4S(), max.V4S(), out.V4S());
+	}
+
+	cop2EmitRangeBranch(xyzw, ok, p, [op, a, b, acc, out, ok, p]() { cop2EmitRangeExactCall(op, a, b, acc, out, ok, p); });
+	return {out};
+}
+
+// Mode 4's form of the checked FMAC. The arithmetic is the exact in-range one,
+// on the words as they are: the guard-masked add or subtract
+// (cop2EmitGuardedAddSub), the multiply with its deficit
+// (cop2EmitDefectiveMul), and for a multiply-add both in turn. Each of them
+// shows the top of the range as an infinity, a NaN or FLT_MAX, as the plain op
+// does. A multiply-add's product is tested before the accumulate and a lane
+// that fails is made a NaN there, so that the one test on the sum sees it.
+//
+// A lane that hits takes the model's word, and in place of the pass mask the
+// cold body leaves the complement of the model's overflow, so that after the
+// join the inverted mask is the MAC O predicate: zero in every lane that did
+// not hit, since a lane that overflows always does. A hit lane's U is zero:
+// no top-of-range operand or overflow gives a result below 2^-126, and a
+// multiply's exact-zero predicate already reads the zero operands that make
+// its product zero. Z and S are read off the word.
+//
+// A multiply-add's multiply stage sets sticky bits of its own from the product
+// (VU_STAT_UPDATE's extraSticky): SS for its sign, ZS for a zero, US and ZS for
+// an underflow, OS for an overflow. They go straight into the flag run's OR
+// (q21), which is opened here if this op starts the run: from the product the
+// host formed in a lane whose product is in range, where that product's sign
+// and zero are the model's and an underflow is a zero of nonzero operands,
+// and from the model in a lane that hits.
+//
+// Registers: q27 is the deficit's scratch and then an exact-zero predicate;
+// q28 the product's sticky bits or its test, then the minimum and the cold
+// body's scratch; q29 the product test, then the pass mask and then the O
+// predicate. A result moved off `rd`
+// goes to RQSCRATCH, which no source of these forms is. The guard mask takes
+// q27 to q29 for itself, so the OP forms' rotated pair, in RQSCRATCH2 and q28,
+// does not live past the arithmetic and the cold body rotates Fs and Ft again.
+static Cop2RangeResult cop2EmitExactRangeFmac(Cop2RangeOp op, const a64::VRegister& rd, const a64::VRegister& a,
+	const a64::VRegister& b, const a64::VRegister& acc, int xyzw, const a64::VRegister& rotFs,
+	const a64::VRegister& rotFt)
+{
+	const a64::VRegister q27 = a64::VRegister(27, 128);
+	const a64::VRegister q28 = a64::VRegister(28, 128);
+	const a64::VRegister ok = RQSCRATCH3;
+	const bool accumulates = cop2RangeAccumulates(op);
+	const bool rotated = rotFs.IsValid();
+	for (const a64::VRegister& r : {rd, a, b})
+		pxAssert(!r.Is(q27) && !r.Is(ok) && (rotated || !r.Is(q28)));
+	pxAssert(!accumulates || (!acc.Is(q27) && !acc.Is(q28) && !acc.Is(ok)));
+
+	Cop2RangeResult res{rd};
+	if (rd.Is(a) || rd.Is(b) || (accumulates && rd.Is(acc)))
+		res.out = RQSCRATCH;
+	const a64::VRegister out = res.out;
+	pxAssert(out.Is(rd) || (!a.Is(out) && !b.Is(out) && !acc.Is(out)));
+
+	if (xyzw == 0)
+		return res;
+
+	const bool flagsLive = cop2StatusFlagLive() || cop2MacFlagLive();
+	const bool productSticky = accumulates && cop2StatusFlagLive();
+	// q23/q24 are outside the VF cache and the flag run. As for the cache,
+	// evict any fallback FPR allocation before taking them as scratch.
+	_freeNEONreg(23);
+	_freeNEONreg(24);
+	const a64::VRegister all = a64::VRegister(NEON_RESERVED_COP2_FLAGRUN_ALL, 128);
+	if (productSticky && !s_cop2VfCache.flagRunOpen)
+	{
+		armAsm->Movi(all.V2D(), 0);
+		s_cop2VfCache.flagRunOpen = true;
+	}
+
+	cop2EnsureClampConsts();
+	const a64::VRegister max = a64::v25;
+	if (op == Cop2RangeOp::Add || op == Cop2RangeOp::Sub)
+	{
+		// The equal-operand cancel of the subtract forms keeps x - x at +0
+		// under every rounding mode.
+		cop2EmitGuardedAddSub(out, a, b, op == Cop2RangeOp::Sub, op == Cop2RangeOp::Sub);
+	}
+	else
+	{
+		cop2EmitDefectiveMul(out, a, b, q27);
+		if (op == Cop2RangeOp::Mul)
+			res.exactZero = cop2EmitMulExactZero(xyzw, a, b);
+	}
+	if (accumulates)
+	{
+		if (productSticky)
+		{
+			u128 weights;
+			for (int lane = 0; lane < 4; lane++)
+				weights._u32[lane] = armPackLaneWeight(lane, static_cast<u32>(xyzw), /*reverse=*/true, 0, true, false);
+			armEmitVuMulExactZero(q27, a, b, ok);
+			armEmitPackSignZeroLanes(out, ok, q28, ok,
+				[&](const a64::VRegister& w) { armLoadConstant128(w, &weights); }, q27);
+			armAsm->Facgt(ok.V4S(), max.V4S(), out.V4S());
+			armAsm->And(q28.V16B(), q28.V16B(), ok.V16B());
+			armAsm->Orr(all.V16B(), all.V16B(), q28.V16B());
+			armAsm->Orn(out.V16B(), out.V16B(), ok.V16B());
+		}
+		else
+		{
+			armAsm->Facgt(q28.V4S(), max.V4S(), out.V4S());
+			armAsm->Orn(out.V16B(), out.V16B(), q28.V16B());
+		}
+		cop2EmitGuardedAddSub(out, acc, out, op == Cop2RangeOp::MSub, false);
+	}
+	armAsm->Facgt(ok.V4S(), max.V4S(), out.V4S());
+
+	const a64::VRegister uz = res.exactZero;
+	cop2EmitRangeBranch(xyzw, ok, q28,
+		[op, a, b, acc, out, ok, q27, q28, rotated, rotFs, rotFt, xyzw, flagsLive, productSticky, all, uz]() {
+			EeCop2RecState& st = _cpuRegistersPack.cop2Rec;
+			a64::VRegister fa = a, fb = b;
+			if (rotated)
+			{
+				cop2EmitOpRotate(rotFs, rotFt, RQSCRATCH2, q28);
+				fa = RQSCRATCH2;
+				fb = q28;
+			}
+			cop2EmitRangeExactCall(op, fa, fb, acc, out, ok, q28);
+			if (productSticky)
+			{
+				// Only the written lanes that hit: `ok` has the unwritten ones
+				// forced to pass except where one lane was read on its own.
+				pxAssert(!uz.IsValid());
+				armAsm->Ldr(q28, armCpuRegMem(&st.bandFt));
+				if (cop2SingleLaneFromMask(xyzw) >= 0)
+				{
+					armAsm->Ldr(q27, armCpuRegMem(&st.destMasks[xyzw]));
+					armAsm->And(q28.V16B(), q28.V16B(), q27.V16B());
+				}
+				armAsm->Bic(q28.V16B(), q28.V16B(), ok.V16B());
+				armAsm->Orr(all.V16B(), all.V16B(), q28.V16B());
+			}
+			if (flagsLive)
+			{
+				armAsm->Ldr(q28, armCpuRegMem(&st.bandFs));
+				armAsm->Orn(ok.V16B(), ok.V16B(), q28.V16B());
+			}
+		});
+
+	if (flagsLive)
+	{
+		armAsm->Mvn(ok.V16B(), ok.V16B());
+		res.overflow = ok;
+	}
+	return res;
 }
 
 // ========================================================================
@@ -1034,12 +1428,10 @@ static void cop2EmitDenormalizeStatusFlag()
 // ZS/SS from denorm bits 0-7, and the whole D/I/O/U block (norm bits 2-5
 // current + 8-11 sticky) rides denorm bits 16+ shifted down by 14.
 //
-// Interp-divergence note: denorm bits 18-19 (current I/D) survive the FMAC
-// clear, so a DIV-unit result stays visible in the CURRENT field across later
-// FMACs — matching x86, diverging from the interpreter's SYNCMSFLAGS (which
-// preserves only 0xFC0, clearing current D/I/O/U on every macro FMAC). x86 JIT
-// is the flag oracle per the standing rule; pinned by
-// EeVu0Cop2MacroLazyStatus.DivCurrentDIBitsSurviveFmac.
+// Current D/I (denorm bits 18-19) belong to the divide unit and current
+// Z/S/U/O to the FMACs, as on the console: a divide's result stays in the
+// current field across later FMACs, here and in the interpreter's SYNCMSFLAGS.
+// Pinned by EeVu0Cop2MacroLazyStatus.DivCurrentDIBitsSurviveFmac.
 static void cop2EmitNormalizeStatusFlag()
 {
 	// Load denormalized flag — unless the RMW just stored it and the value
@@ -1226,46 +1618,26 @@ static void cop2EmitFlagUpdate(int xyzw, const a64::VRegister& result = RQSCRATC
 	s_cop2VfCache.flagRunOpen = true;
 }
 
+static void cop2EmitRangeFlagUpdate(int xyzw, const Cop2RangeResult& r)
+{
+	cop2EmitFlagUpdate(xyzw, r.out, r.exactZero, r.overflow);
+}
+
 // The MAC U bit of a multiply, as the per-lane predicate cop2EmitFlagUpdate
-// takes (armEmitVuMulExactZero). vuClampMode 4, read through CHECK_VU_EXACT on
-// VU0 -- the same mode as MAC O, which is where the flag models end up whether
-// they are three instructions or ten.
-//
-// It goes before the multiply, where both operands are still live: a full-mask
-// op computes into fd's cache slot, which may be Fs's, and a masked one writes
-// over the clamped Fs copy in RQSCRATCH. The predicate lands in q27, which
-// nothing between here and the flag update touches.
+// takes (armEmitVuMulExactZero). vuClampMode 4, from cop2EmitExactRangeFmac,
+// after the multiply: the result never sits in a source's register there, so
+// both operands are still live. The predicate lands in q27, which nothing
+// between here and the flag update touches.
 static a64::VRegister cop2EmitMulExactZero(int xyzw, const a64::VRegister& a,
 	const a64::VRegister& b)
 {
-	if (xyzw == 0 || !CHECK_VU_EXACT(0))
+	if (xyzw == 0)
 		return a64::NoVReg;
 	if (!cop2StatusFlagLive() && !cop2MacFlagLive())
 		return a64::NoVReg;
 
 	const a64::VRegister dst = a64::VRegister(27, 128);
 	armEmitVuMulExactZero(dst, a, b, RQSCRATCH3);
-	return dst;
-}
-
-// The MAC O bit of a multiply (armEmitVuMulOverflow), emitted before the FMAC
-// families' operand clamp -- which moves an exponent-255 operand a whole binade
-// down and leaves the product indistinguishable from an in-range one.
-//
-// The predicate lands in q28, which the flag pack leaves alone. `k` defaults to
-// q27, free until cop2EmitMulExactZero claims it after the clamp; VOPMULA
-// passes the register its rotated Ft came in, having nowhere else to put it.
-//
-// vuClampMode 4, the same mode as the multiply's MAC U.
-static a64::VRegister cop2EmitMulOverflow(int xyzw, const a64::VRegister& a,
-	const a64::VRegister& b, const a64::VRegister& k = a64::VRegister(27, 128),
-	const a64::VRegister& tmp = RQSCRATCH3)
-{
-	if (xyzw == 0 || !CHECK_VU_EXACT(0))
-		return a64::NoVReg;
-
-	const a64::VRegister dst = a64::VRegister(28, 128);
-	armEmitVuMulOverflow(dst, a, b, k, tmp);
 	return dst;
 }
 
@@ -2045,6 +2417,27 @@ void recCOP2_VABS()
 //  Pattern: VF[fd] = VF[fs] OP VF[ft] (masked by dest)
 // ========================================================================
 
+// The checked FMAC of vuClampMode 3 and 4 (cop2EmitRangeFmac) with its flag
+// update and its write, to VF[fd] and to ACC. Fs and Ft are read before the
+// destination is claimed, as everywhere in this file.
+static void cop2RangeToVF(Cop2RangeOp op, const a64::VRegister& a, const a64::VRegister& b)
+{
+	const a64::VRegister acc = cop2RangeAccumulates(op) ? cop2GetACC() : a64::NoVReg;
+	const a64::VRegister rd = cop2ResultReg(_Fd_cop2, _XYZW_cop2);
+	const Cop2RangeResult r = cop2EmitRangeFmac(op, rd, a, b, acc, _XYZW_cop2);
+	cop2EmitRangeFlagUpdate(_XYZW_cop2, r);
+	cop2ApplyDestMaskExplicit(_Fd_cop2, _XYZW_cop2, r.out);
+}
+
+static void cop2RangeToACC(Cop2RangeOp op, const a64::VRegister& a, const a64::VRegister& b)
+{
+	const a64::VRegister acc = cop2RangeAccumulates(op) ? cop2GetACC() : a64::NoVReg;
+	const a64::VRegister rd = cop2ResultRegACC(_XYZW_cop2);
+	const Cop2RangeResult r = cop2EmitRangeFmac(op, rd, a, b, acc, _XYZW_cop2);
+	cop2EmitRangeFlagUpdate(_XYZW_cop2, r);
+	cop2ApplyDestMaskACC(r.out);
+}
+
 void recCOP2_VADD()
 {
 	if (_Fd_cop2 == 0 && _XYZW_cop2 == 0) return;
@@ -2052,12 +2445,16 @@ void recCOP2_VADD()
 
 	const a64::VRegister fs = cop2GetVF(_Fs_cop2);
 	const a64::VRegister ft = cop2GetVF(_Ft_cop2);
+	if (cop2RangeChecked())
+	{
+		cop2RangeToVF(Cop2RangeOp::Add, fs, ft);
+		endMacroOp_arm64(0x110);
+		return;
+	}
 	const a64::VRegister rd = cop2ResultReg(_Fd_cop2, _XYZW_cop2);
-	a64::VRegister ov = a64::NoVReg, sgn = a64::NoVReg;
-	cop2EmitAdd(rd, fs, ft, &ov, &sgn);
+	cop2EmitAdd(rd, fs, ft);
 	cop2ClampResultReg(rd);
-	cop2EmitSaturateAtMax(rd, ov, sgn);
-	cop2EmitFlagUpdate(_XYZW_cop2, rd, a64::NoVReg, ov);
+	cop2EmitFlagUpdate(_XYZW_cop2, rd);
 	cop2ApplyDestMaskExplicit(_Fd_cop2, _XYZW_cop2, rd);
 
 	endMacroOp_arm64(0x110);
@@ -2082,7 +2479,6 @@ void recCOP2_VSUB()
 	// zero. This stays at x86's answer's expense until the operands can be held
 	// at their real magnitude.
 	a64::VRegister rd;
-	a64::VRegister ov = a64::NoVReg, sgn = a64::NoVReg;
 	if (_Fs_cop2 == _Ft_cop2)
 	{
 		// PS2 x - x is exactly +0 in every lane: VU floats have no inf/NaN,
@@ -2098,12 +2494,17 @@ void recCOP2_VSUB()
 	{
 		const a64::VRegister fs = cop2GetVF(_Fs_cop2);
 		const a64::VRegister ft = cop2GetVF(_Ft_cop2);
+		if (cop2RangeChecked())
+		{
+			cop2RangeToVF(Cop2RangeOp::Sub, fs, ft);
+			endMacroOp_arm64(0x110);
+			return;
+		}
 		rd = cop2ResultReg(_Fd_cop2, _XYZW_cop2);
-		cop2EmitSub(rd, fs, ft, &ov, &sgn);
+		cop2EmitSub(rd, fs, ft);
 		cop2ClampResultReg(rd);
 	}
-	cop2EmitSaturateAtMax(rd, ov, sgn);
-	cop2EmitFlagUpdate(_XYZW_cop2, rd, a64::NoVReg, ov);
+	cop2EmitFlagUpdate(_XYZW_cop2, rd);
 	cop2ApplyDestMaskExplicit(_Fd_cop2, _XYZW_cop2, rd);
 
 	endMacroOp_arm64(0x110);
@@ -2116,7 +2517,12 @@ void recCOP2_VMUL()
 
 	const a64::VRegister fs = cop2GetVF(_Fs_cop2);
 	const a64::VRegister ft = cop2GetVF(_Ft_cop2);
-	const a64::VRegister ov = cop2EmitMulOverflow(_XYZW_cop2, fs, ft);
+	if (cop2RangeChecked())
+	{
+		cop2RangeToVF(Cop2RangeOp::Mul, fs, ft);
+		endMacroOp_arm64(0x110);
+		return;
+	}
 	// Both multiplicands, at every dest field. Either one at exponent 255 is a
 	// NaN to the host multiply, and the result clamp folds that to +FLT_MAX
 	// where the VU returns the product of two numbers -- for a zero against it,
@@ -2125,13 +2531,10 @@ void recCOP2_VMUL()
 	// from `0 * q` with a Q of 0x7FFFFFFF at dest 0xE.
 	cop2ClampOperandInto(RQSCRATCH, fs);
 	cop2ClampOperandInto(RQSCRATCH2, ft);
-	const a64::VRegister mulB = RQSCRATCH2;
-	const a64::VRegister uz = cop2EmitMulExactZero(_XYZW_cop2, RQSCRATCH, mulB);
 	const a64::VRegister rd = cop2ResultReg(_Fd_cop2, _XYZW_cop2);
-	cop2EmitDefectiveMul(rd, RQSCRATCH, mulB, a64::VRegister(28, 128), ov.IsValid());
+	cop2EmitMul(rd, RQSCRATCH, RQSCRATCH2);
 	cop2ClampResultReg(rd);
-	cop2EmitSaturateAtMax(rd, ov, rd);
-	cop2EmitFlagUpdate(_XYZW_cop2, rd, uz, ov);
+	cop2EmitFlagUpdate(_XYZW_cop2, rd);
 	cop2ApplyDestMaskExplicit(_Fd_cop2, _XYZW_cop2, rd);
 
 	endMacroOp_arm64(0x110);
@@ -2178,15 +2581,19 @@ static void cop2LoadBroadcast(const a64::VRegister& qreg, int vfReg, int bc)
 // mulClamp=true bounds both FMAC operands (MUL family), for the reason
 // recCOP2_VMUL gives. ADD passes false because mVU_ADDx's clampType is 0; SUB
 // passes false against its table row, for the reason recCOP2_VSUB gives.
-#define COP2_BC_OP(name, emitOp, bc, mulClamp) \
+#define COP2_BC_OP(name, emitOp, rangeOp, bc, mulClamp) \
 	void recCOP2_V##name() \
 	{ \
 		if (_Fd_cop2 == 0 && _XYZW_cop2 == 0) return; \
 		setupMacroOp_arm64(0x110); \
 		const a64::VRegister fs = cop2GetVF(_Fs_cop2); \
 		cop2LoadBroadcast(RQSCRATCH2, _Ft_cop2, bc); \
-		a64::VRegister ov = mulClamp \
-			? cop2EmitMulOverflow(_XYZW_cop2, fs, RQSCRATCH2) : a64::NoVReg; \
+		if (cop2RangeChecked()) \
+		{ \
+			cop2RangeToVF(Cop2RangeOp::rangeOp, fs, RQSCRATCH2); \
+			endMacroOp_arm64(0x110); \
+			return; \
+		} \
 		a64::VRegister mulA = fs; \
 		if (mulClamp) \
 		{ \
@@ -2194,35 +2601,32 @@ static void cop2LoadBroadcast(const a64::VRegister& qreg, int vfReg, int bc)
 			mulA = RQSCRATCH; \
 			cop2ClampOperandInto(RQSCRATCH2, RQSCRATCH2); /* in place */ \
 		} \
-		const a64::VRegister uz = mulClamp \
-			? cop2EmitMulExactZero(_XYZW_cop2, mulA, RQSCRATCH2) : a64::NoVReg; \
 		const a64::VRegister rd = cop2ResultReg(_Fd_cop2, _XYZW_cop2); \
-		a64::VRegister sgn = a64::NoVReg; \
-		emitOp(rd, mulA, RQSCRATCH2, &ov, &sgn); \
+		emitOp(rd, mulA, RQSCRATCH2); \
 		cop2ClampResultReg(rd); \
-		cop2EmitSaturateAtMax(rd, ov, sgn); \
-		cop2EmitFlagUpdate(_XYZW_cop2, rd, uz, ov); \
+		cop2EmitFlagUpdate(_XYZW_cop2, rd); \
 		cop2ApplyDestMaskExplicit(_Fd_cop2, _XYZW_cop2, rd); \
 		endMacroOp_arm64(0x110); \
 	}
 
 // ADDx/y/z/w
-COP2_BC_OP(ADDx, cop2EmitAdd, 0, false)
-COP2_BC_OP(ADDy, cop2EmitAdd, 1, false)
-COP2_BC_OP(ADDz, cop2EmitAdd, 2, false)
-COP2_BC_OP(ADDw, cop2EmitAdd, 3, false)
+COP2_BC_OP(ADDx, cop2EmitAdd, Add, 0, false)
+COP2_BC_OP(ADDy, cop2EmitAdd, Add, 1, false)
+COP2_BC_OP(ADDz, cop2EmitAdd, Add, 2, false)
+COP2_BC_OP(ADDw, cop2EmitAdd, Add, 3, false)
 
 // SUBx/y/z/w
-COP2_BC_OP(SUBx, cop2EmitSub, 0, false)
-COP2_BC_OP(SUBy, cop2EmitSub, 1, false)
-COP2_BC_OP(SUBz, cop2EmitSub, 2, false)
-COP2_BC_OP(SUBw, cop2EmitSub, 3, false)
+COP2_BC_OP(SUBx, cop2EmitSub, Sub, 0, false)
+COP2_BC_OP(SUBy, cop2EmitSub, Sub, 1, false)
+COP2_BC_OP(SUBz, cop2EmitSub, Sub, 2, false)
+COP2_BC_OP(SUBw, cop2EmitSub, Sub, 3, false)
 
-// MULx/y/z/w — pre-clamp Fs (and Ft on full mask) per mVU_MULx cFs/cFt spec
-COP2_BC_OP(MULx, cop2EmitMul, 0, true)
-COP2_BC_OP(MULy, cop2EmitMul, 1, true)
-COP2_BC_OP(MULz, cop2EmitMul, 2, true)
-COP2_BC_OP(MULw, cop2EmitMul, 3, true)
+// MULx/y/z/w — both operands bounded at every dest mask. mVU_MULx's row bounds
+// Ft on a full mask only.
+COP2_BC_OP(MULx, cop2EmitMul, Mul, 0, true)
+COP2_BC_OP(MULy, cop2EmitMul, Mul, 1, true)
+COP2_BC_OP(MULz, cop2EmitMul, Mul, 2, true)
+COP2_BC_OP(MULw, cop2EmitMul, Mul, 3, true)
 
 // MAXx/y/z/w — PS2 integer comparison, not IEEE FMAX
 #define COP2_BC_MAX(name, bc) \
@@ -2285,15 +2689,19 @@ void recCOP2_VMINIi()
 //  ADDq/SUBq/MULq — broadcast Q register
 // ========================================================================
 
-#define COP2_Q_OP(name, emitOp, mulClamp) \
+#define COP2_Q_OP(name, emitOp, rangeOp, mulClamp) \
 	void recCOP2_V##name() \
 	{ \
 		if (_Fd_cop2 == 0 && _XYZW_cop2 == 0) return; \
 		setupMacroOp_arm64(0x111); \
 		const a64::VRegister fs = cop2GetVF(_Fs_cop2); \
 		armLd1rVU0(RQSCRATCH2.V4S(), &VU0.VI[REG_Q]); \
-		a64::VRegister ov = mulClamp \
-			? cop2EmitMulOverflow(_XYZW_cop2, fs, RQSCRATCH2) : a64::NoVReg; \
+		if (cop2RangeChecked()) \
+		{ \
+			cop2RangeToVF(Cop2RangeOp::rangeOp, fs, RQSCRATCH2); \
+			endMacroOp_arm64(0x111); \
+			return; \
+		} \
 		a64::VRegister mulA = fs; \
 		if (mulClamp) \
 		{ \
@@ -2301,32 +2709,32 @@ void recCOP2_VMINIi()
 			mulA = RQSCRATCH; \
 			cop2ClampOperandInto(RQSCRATCH2, RQSCRATCH2); /* in place */ \
 		} \
-		const a64::VRegister uz = mulClamp \
-			? cop2EmitMulExactZero(_XYZW_cop2, mulA, RQSCRATCH2) : a64::NoVReg; \
 		const a64::VRegister rd = cop2ResultReg(_Fd_cop2, _XYZW_cop2); \
-		a64::VRegister sgn = a64::NoVReg; \
-		emitOp(rd, mulA, RQSCRATCH2, &ov, &sgn); \
+		emitOp(rd, mulA, RQSCRATCH2); \
 		cop2ClampResultReg(rd); \
-		cop2EmitSaturateAtMax(rd, ov, sgn); \
-		cop2EmitFlagUpdate(_XYZW_cop2, rd, uz, ov); \
+		cop2EmitFlagUpdate(_XYZW_cop2, rd); \
 		cop2ApplyDestMaskExplicit(_Fd_cop2, _XYZW_cop2, rd); \
 		endMacroOp_arm64(0x111); \
 	}
 
-COP2_Q_OP(ADDq, cop2EmitAdd, false)
-COP2_Q_OP(SUBq, cop2EmitSub, false)
-COP2_Q_OP(MULq, cop2EmitMul, true)
+COP2_Q_OP(ADDq, cop2EmitAdd, Add, false)
+COP2_Q_OP(SUBq, cop2EmitSub, Sub, false)
+COP2_Q_OP(MULq, cop2EmitMul, Mul, true)
 
 // ADDi/SUBi/MULi — broadcast I register
-#define COP2_I_OP(name, emitOp, mulClamp) \
+#define COP2_I_OP(name, emitOp, rangeOp, mulClamp) \
 	void recCOP2_V##name() \
 	{ \
 		if (_Fd_cop2 == 0 && _XYZW_cop2 == 0) return; \
 		setupMacroOp_arm64(0x110); \
 		const a64::VRegister fs = cop2GetVF(_Fs_cop2); \
 		armLd1rVU0(RQSCRATCH2.V4S(), &VU0.VI[REG_I]); \
-		a64::VRegister ov = mulClamp \
-			? cop2EmitMulOverflow(_XYZW_cop2, fs, RQSCRATCH2) : a64::NoVReg; \
+		if (cop2RangeChecked()) \
+		{ \
+			cop2RangeToVF(Cop2RangeOp::rangeOp, fs, RQSCRATCH2); \
+			endMacroOp_arm64(0x110); \
+			return; \
+		} \
 		a64::VRegister mulA = fs; \
 		if (mulClamp) \
 		{ \
@@ -2334,21 +2742,17 @@ COP2_Q_OP(MULq, cop2EmitMul, true)
 			mulA = RQSCRATCH; \
 			cop2ClampOperandInto(RQSCRATCH2, RQSCRATCH2); /* in place */ \
 		} \
-		const a64::VRegister uz = mulClamp \
-			? cop2EmitMulExactZero(_XYZW_cop2, mulA, RQSCRATCH2) : a64::NoVReg; \
 		const a64::VRegister rd = cop2ResultReg(_Fd_cop2, _XYZW_cop2); \
-		a64::VRegister sgn = a64::NoVReg; \
-		emitOp(rd, mulA, RQSCRATCH2, &ov, &sgn); \
+		emitOp(rd, mulA, RQSCRATCH2); \
 		cop2ClampResultReg(rd); \
-		cop2EmitSaturateAtMax(rd, ov, sgn); \
-		cop2EmitFlagUpdate(_XYZW_cop2, rd, uz, ov); \
+		cop2EmitFlagUpdate(_XYZW_cop2, rd); \
 		cop2ApplyDestMaskExplicit(_Fd_cop2, _XYZW_cop2, rd); \
 		endMacroOp_arm64(0x110); \
 	}
 
-COP2_I_OP(ADDi, cop2EmitAdd, false)
-COP2_I_OP(SUBi, cop2EmitSub, false)
-COP2_I_OP(MULi, cop2EmitMul, true)
+COP2_I_OP(ADDi, cop2EmitAdd, Add, false)
+COP2_I_OP(SUBi, cop2EmitSub, Sub, false)
+COP2_I_OP(MULi, cop2EmitMul, Mul, true)
 
 // ========================================================================
 //  MADD/MSUB variants: VF[fd] = ACC ± VF[fs] * VF[ft]
@@ -2362,12 +2766,19 @@ void recCOP2_VMADD()
 	if (_Fd_cop2 == 0 && _XYZW_cop2 == 0) return;
 	setupMacroOp_arm64(0x110);
 
+	if (cop2RangeChecked())
+	{
+		const a64::VRegister fs = cop2GetVF(_Fs_cop2);
+		cop2RangeToVF(Cop2RangeOp::MAdd, fs, cop2GetVF(_Ft_cop2));
+		endMacroOp_arm64(0x110);
+		return;
+	}
 	const a64::VRegister fs = cop2ProductOperand(RQSCRATCH, cop2GetVF(_Fs_cop2));
 	const a64::VRegister ft = cop2ProductOperand(RQSCRATCH2, cop2GetVF(_Ft_cop2));
 	const a64::VRegister rd = cop2ResultReg(_Fd_cop2, _XYZW_cop2);
-	cop2EmitDefectiveMul(rd, fs, ft, kCop2MulDeficitScratch, false);
+	cop2EmitMul(rd, fs, ft);
 	const a64::VRegister acc = cop2GetACC();
-	cop2EmitAccAdd(rd, acc, rd);
+	cop2EmitAdd(rd, acc, rd);
 	cop2ClampResultReg(rd);
 	cop2EmitFlagUpdate(_XYZW_cop2, rd);
 	cop2ApplyDestMaskExplicit(_Fd_cop2, _XYZW_cop2, rd);
@@ -2382,12 +2793,18 @@ void recCOP2_VMSUB()
 	setupMacroOp_arm64(0x110);
 
 	const a64::VRegister fs = cop2GetVF(_Fs_cop2);
+	if (cop2RangeChecked())
+	{
+		cop2RangeToVF(Cop2RangeOp::MSub, fs, cop2GetVF(_Ft_cop2));
+		endMacroOp_arm64(0x110);
+		return;
+	}
 	const a64::VRegister ft = cop2ProductOperand(RQSCRATCH, cop2GetVF(_Ft_cop2));
 	cop2ClampOperandInto(RQSCRATCH2, fs);
 	const a64::VRegister rd = cop2ResultReg(_Fd_cop2, _XYZW_cop2);
-	cop2EmitDefectiveMul(rd, RQSCRATCH2, ft, kCop2MulDeficitScratch, false);
+	cop2EmitMul(rd, RQSCRATCH2, ft);
 	const a64::VRegister acc = cop2GetACC();
-	cop2EmitAccSub(rd, acc, rd);
+	cop2EmitSub(rd, acc, rd);
 	cop2ClampResultReg(rd);
 	cop2EmitFlagUpdate(_XYZW_cop2, rd);
 	cop2ApplyDestMaskExplicit(_Fd_cop2, _XYZW_cop2, rd);
@@ -2397,18 +2814,26 @@ void recCOP2_VMSUB()
 
 // MADD/MSUB broadcast variants: separate FMUL + FADD/FSUB.
 //
-// MADDx/y/z/w pre-clamp Fs before the multiply (clampFs=true): mVU_MADDx passes
-// cFs, and the interpreter routes Fs through vuDouble, so an Inf/NaN Fs against
-// a zero broadcast Ft must become FLT_MAX*0 = 0 rather than Inf*0 = NaN folded
-// to +/-FLT_MAX by the result clamp. MSUBx/y/z/w use mVU_FMACd (clampType=0,
-// no cFs) — that Fs divergence is shared/by-design, so MSUB keeps clampFs=false.
+// MADDx/y/z/w pre-clamp Fs before the multiply (clampFs=true, mVU_MADDx's cFs).
+// An exponent-255 Fs is a number to the VU, and zero times it is zero; to the
+// host it is an Inf or a NaN, and against a zero Ft it gives a NaN that the
+// result clamp turns into FLT_MAX. MSUBx/y/z/w leave Fs as it is
+// (clampFs=false), as mVU_MSUBx/y/z/w do, and differ from the VU there below
+// vuClampMode 2.
 // MADDw's set is cACC|cFt|cFs when isCOP2; the extra two ride the scratch pair.
-#define COP2_MADD_BC(name, emitOp, bc, clampFs, clampFtAcc) \
+#define COP2_MADD_BC(name, emitOp, rangeOp, bc, clampFs, clampFtAcc) \
 	void recCOP2_V##name() \
 	{ \
 		if (_Fd_cop2 == 0 && _XYZW_cop2 == 0) return; \
 		setupMacroOp_arm64(0x110); \
 		const a64::VRegister fs = cop2GetVF(_Fs_cop2); \
+		if (cop2RangeChecked()) \
+		{ \
+			cop2LoadBroadcast(RQSCRATCH2, _Ft_cop2, bc); \
+			cop2RangeToVF(Cop2RangeOp::rangeOp, fs, RQSCRATCH2); \
+			endMacroOp_arm64(0x110); \
+			return; \
+		} \
 		a64::VRegister mulA = fs; \
 		if (clampFs || cop2ClampProducts()) \
 		{ \
@@ -2419,7 +2844,7 @@ void recCOP2_VMSUB()
 		if (clampFtAcc || cop2ClampProducts()) \
 			cop2ClampOperandInto(RQSCRATCH2, RQSCRATCH2); /* in place */ \
 		const a64::VRegister rd = cop2ResultReg(_Fd_cop2, _XYZW_cop2); \
-		cop2EmitDefectiveMul(rd, mulA, RQSCRATCH2, kCop2MulDeficitScratch, false); \
+		cop2EmitMul(rd, mulA, RQSCRATCH2); \
 		const a64::VRegister acc = cop2GetACC(); \
 		if (clampFtAcc) \
 		{ \
@@ -2434,27 +2859,35 @@ void recCOP2_VMSUB()
 		endMacroOp_arm64(0x110); \
 	}
 
-COP2_MADD_BC(MADDx, cop2EmitAccAdd, 0, true, false)
-COP2_MADD_BC(MADDy, cop2EmitAccAdd, 1, true, false)
-COP2_MADD_BC(MADDz, cop2EmitAccAdd, 2, true, false)
-COP2_MADD_BC(MADDw, cop2EmitAccAdd, 3, true, true)
+COP2_MADD_BC(MADDx, cop2EmitAdd, MAdd, 0, true, false)
+COP2_MADD_BC(MADDy, cop2EmitAdd, MAdd, 1, true, false)
+COP2_MADD_BC(MADDz, cop2EmitAdd, MAdd, 2, true, false)
+COP2_MADD_BC(MADDw, cop2EmitAdd, MAdd, 3, true, true)
 
-COP2_MADD_BC(MSUBx, cop2EmitAccSub, 0, false, false)
-COP2_MADD_BC(MSUBy, cop2EmitAccSub, 1, false, false)
-COP2_MADD_BC(MSUBz, cop2EmitAccSub, 2, false, false)
-COP2_MADD_BC(MSUBw, cop2EmitAccSub, 3, false, false)
+COP2_MADD_BC(MSUBx, cop2EmitSub, MSub, 0, false, false)
+COP2_MADD_BC(MSUBy, cop2EmitSub, MSub, 1, false, false)
+COP2_MADD_BC(MSUBz, cop2EmitSub, MSub, 2, false, false)
+COP2_MADD_BC(MSUBw, cop2EmitSub, MSub, 3, false, false)
 
 // MADDq/MSUBq — broadcast Q
-#define COP2_MADD_Q(name, emitOp) \
+#define COP2_MADD_Q(name, emitOp, rangeOp) \
 	void recCOP2_V##name() \
 	{ \
 		if (_Fd_cop2 == 0 && _XYZW_cop2 == 0) return; \
 		setupMacroOp_arm64(0x111); \
+		if (cop2RangeChecked()) \
+		{ \
+			const a64::VRegister fs = cop2GetVF(_Fs_cop2); \
+			armLd1rVU0(RQSCRATCH2.V4S(), &VU0.VI[REG_Q]); \
+			cop2RangeToVF(Cop2RangeOp::rangeOp, fs, RQSCRATCH2); \
+			endMacroOp_arm64(0x111); \
+			return; \
+		} \
 		const a64::VRegister fs = cop2ProductOperand(RQSCRATCH, cop2GetVF(_Fs_cop2)); \
 		armLd1rVU0(RQSCRATCH2.V4S(), &VU0.VI[REG_Q]); \
 		const a64::VRegister ft = cop2ProductOperand(RQSCRATCH2, RQSCRATCH2); \
 		const a64::VRegister rd = cop2ResultReg(_Fd_cop2, _XYZW_cop2); \
-		cop2EmitDefectiveMul(rd, fs, ft, kCop2MulDeficitScratch, false); \
+		cop2EmitMul(rd, fs, ft); \
 		const a64::VRegister acc = cop2GetACC(); \
 		emitOp(rd, acc, rd); \
 		cop2ClampResultReg(rd); \
@@ -2463,20 +2896,28 @@ COP2_MADD_BC(MSUBw, cop2EmitAccSub, 3, false, false)
 		endMacroOp_arm64(0x111); \
 	}
 
-COP2_MADD_Q(MADDq, cop2EmitAccAdd)
-COP2_MADD_Q(MSUBq, cop2EmitAccSub)
+COP2_MADD_Q(MADDq, cop2EmitAdd, MAdd)
+COP2_MADD_Q(MSUBq, cop2EmitSub, MSub)
 
 // MADDi/MSUBi — broadcast I
-#define COP2_MADD_I(name, emitOp) \
+#define COP2_MADD_I(name, emitOp, rangeOp) \
 	void recCOP2_V##name() \
 	{ \
 		if (_Fd_cop2 == 0 && _XYZW_cop2 == 0) return; \
 		setupMacroOp_arm64(0x110); \
+		if (cop2RangeChecked()) \
+		{ \
+			const a64::VRegister fs = cop2GetVF(_Fs_cop2); \
+			armLd1rVU0(RQSCRATCH2.V4S(), &VU0.VI[REG_I]); \
+			cop2RangeToVF(Cop2RangeOp::rangeOp, fs, RQSCRATCH2); \
+			endMacroOp_arm64(0x110); \
+			return; \
+		} \
 		const a64::VRegister fs = cop2ProductOperand(RQSCRATCH, cop2GetVF(_Fs_cop2)); \
 		armLd1rVU0(RQSCRATCH2.V4S(), &VU0.VI[REG_I]); \
 		const a64::VRegister ft = cop2ProductOperand(RQSCRATCH2, RQSCRATCH2); \
 		const a64::VRegister rd = cop2ResultReg(_Fd_cop2, _XYZW_cop2); \
-		cop2EmitDefectiveMul(rd, fs, ft, kCop2MulDeficitScratch, false); \
+		cop2EmitMul(rd, fs, ft); \
 		const a64::VRegister acc = cop2GetACC(); \
 		emitOp(rd, acc, rd); \
 		cop2ClampResultReg(rd); \
@@ -2485,30 +2926,17 @@ COP2_MADD_Q(MSUBq, cop2EmitAccSub)
 		endMacroOp_arm64(0x110); \
 	}
 
-COP2_MADD_I(MADDi, cop2EmitAccAdd)
-COP2_MADD_I(MSUBi, cop2EmitAccSub)
+COP2_MADD_I(MADDi, cop2EmitAdd, MAdd)
+COP2_MADD_I(MSUBi, cop2EmitSub, MSub)
 
-// The OP ops' rotated operands, into a pair of registers the caller names:
-//
-//     fsRot = (fs.y, fs.z, fs.x, fs.w)
-//     ftRot = (ft.z, ft.x, ft.y, +0.0)
-//
-// Lane w's second multiplicand is a hard +0, not ft.w, so the product there is
-// a zero carrying fs.w's sign and nothing of ft.
-static void cop2EmitOpRotate(const a64::VRegister& fs, const a64::VRegister& ft,
-	const a64::VRegister& fsRot, const a64::VRegister& ftRot)
+// The OP rotation for vuClampMode 3 and 4, into RQSCRATCH2 and q28 so that q27
+// is left for the product. RQSCRATCH is the result, never a source.
+static void cop2RangeOpRotate(const a64::VRegister& fs, const a64::VRegister& ft)
 {
-	armAsm->Ext(fsRot.V16B(), fs.V16B(), fs.V16B(), 4);  // [y,z,w,x]
-	armAsm->Ins(fsRot.V4S(), 2, fs.V4S(), 0);            // [y,z,x,x]
-	armAsm->Ins(fsRot.V4S(), 3, fs.V4S(), 3);            // [y,z,x,w]
-
-	armAsm->Ext(ftRot.V16B(), ft.V16B(), ft.V16B(), 8);  // [z,w,x,y]
-	armAsm->Ins(ftRot.V4S(), 1, ft.V4S(), 0);            // [z,x,x,y]
-	armAsm->Ins(ftRot.V4S(), 2, ft.V4S(), 1);            // [z,x,y,y]
-	armAsm->Ins(ftRot.V4S(), 3, a64::wzr);               // [z,x,y,0]
+	cop2EmitOpRotate(fs, ft, RQSCRATCH2, a64::VRegister(28, 128));
 }
 
-// OPMSUB: VF[fd].<dest> = ACC - fs.yzxw * ft.zxy0
+// OPMSUB: VF[fd].<dest> = ACC - fs.yzxw * ft.zxyI
 void recCOP2_VOPMSUB()
 {
 	if (_Fd_cop2 == 0 && _XYZW_cop2 == 0) return;
@@ -2517,6 +2945,16 @@ void recCOP2_VOPMSUB()
 	const a64::VRegister fs = cop2GetVF(_Fs_cop2);
 	const a64::VRegister ft = cop2GetVF(_Ft_cop2);
 	const a64::VRegister acc = cop2GetACC();
+	if (cop2RangeChecked())
+	{
+		cop2RangeOpRotate(fs, ft);
+		const Cop2RangeResult r = cop2EmitRangeFmac(Cop2RangeOp::MSub, RQSCRATCH, RQSCRATCH2,
+			a64::VRegister(28, 128), acc, _XYZW_cop2, fs, ft);
+		cop2EmitRangeFlagUpdate(_XYZW_cop2, r);
+		cop2ApplyDestMask(_Fd_cop2);
+		endMacroOp_arm64(0x110);
+		return;
+	}
 
 	const a64::VRegister fsRot = a64::VRegister(28, 128);
 	const a64::VRegister ftRot = a64::VRegister(27, 128);
@@ -2524,10 +2962,9 @@ void recCOP2_VOPMSUB()
 	cop2ProductOperand(fsRot, fsRot);
 	cop2ProductOperand(ftRot, ftRot);
 
-	// Separate FMUL+FSUB for PS2 rounding. The rotated pair holds q27 and q28,
-	// so the deficit's second scratch is RQSCRATCH2, which this op never uses.
-	cop2EmitDefectiveMul(RQSCRATCH, fsRot, ftRot, RQSCRATCH2, false);
-	cop2EmitAccSub(RQSCRATCH, acc, RQSCRATCH);
+	// Separate FMUL+FSUB for PS2 rounding.
+	cop2EmitMul(RQSCRATCH, fsRot, ftRot);
+	cop2EmitSub(RQSCRATCH, acc, RQSCRATCH);
 	cop2ClampResult();
 	cop2EmitFlagUpdate(_XYZW_cop2);
 	cop2ApplyDestMask(_Fd_cop2);
@@ -2540,43 +2977,47 @@ void recCOP2_VOPMSUB()
 // ========================================================================
 
 // VADDA/VSUBA/VMULA: ACC = VF[fs] OP VF[ft]
-#define COP2_ACCUM_OP(name, emitOp, isMul) \
+#define COP2_ACCUM_OP(name, emitOp, rangeOp, isMul) \
 	void recCOP2_V##name() \
 	{ \
 		setupMacroOp_arm64(0x110); \
 		const a64::VRegister fs = cop2GetVF(_Fs_cop2); \
 		const a64::VRegister ft = cop2GetVF(_Ft_cop2); \
-		a64::VRegister ov = isMul \
-			? cop2EmitMulOverflow(_XYZW_cop2, fs, ft) : a64::NoVReg; \
+		if (cop2RangeChecked()) \
+		{ \
+			cop2RangeToACC(Cop2RangeOp::rangeOp, fs, ft); \
+			endMacroOp_arm64(0x110); \
+			return; \
+		} \
 		const a64::VRegister mulA = isMul ? cop2ProductOperand(RQSCRATCH, fs) : fs; \
 		const a64::VRegister mulB = isMul ? cop2ProductOperand(RQSCRATCH2, ft) : ft; \
-		const a64::VRegister uz = isMul \
-			? cop2EmitMulExactZero(_XYZW_cop2, mulA, mulB) : a64::NoVReg; \
 		const a64::VRegister rdA = cop2ResultRegACC(_XYZW_cop2); \
-		a64::VRegister sgn = a64::NoVReg; \
-		emitOp(rdA, mulA, mulB, &ov, &sgn); \
+		emitOp(rdA, mulA, mulB); \
 		cop2ClampResultReg(rdA); \
-		cop2EmitSaturateAtMax(rdA, ov, sgn); \
-		cop2EmitFlagUpdate(_XYZW_cop2, rdA, uz, ov); \
+		cop2EmitFlagUpdate(_XYZW_cop2, rdA); \
 		cop2ApplyDestMaskACC(rdA); \
 		endMacroOp_arm64(0x110); \
 	}
 
-COP2_ACCUM_OP(ADDA, cop2EmitAdd, false)
-COP2_ACCUM_OP(SUBA, cop2EmitSub, false)
-COP2_ACCUM_OP(MULA, cop2EmitMul, true)
+COP2_ACCUM_OP(ADDA, cop2EmitAdd, Add, false)
+COP2_ACCUM_OP(SUBA, cop2EmitSub, Sub, false)
+COP2_ACCUM_OP(MULA, cop2EmitMul, Mul, true)
 
 // Broadcast accumulator variants: ACC = VF[fs] OP VF[ft].bc
 // mulClamp=true bounds both FMAC operands, for the reason recCOP2_VMUL gives;
 // ADD/SUB pass false (clampType=0).
-#define COP2_ACCUM_BC(name, emitOp, bc, mulClamp) \
+#define COP2_ACCUM_BC(name, emitOp, rangeOp, bc, mulClamp) \
 	void recCOP2_V##name() \
 	{ \
 		setupMacroOp_arm64(0x110); \
 		const a64::VRegister fs = cop2GetVF(_Fs_cop2); \
 		cop2LoadBroadcast(RQSCRATCH2, _Ft_cop2, bc); \
-		a64::VRegister ov = mulClamp \
-			? cop2EmitMulOverflow(_XYZW_cop2, fs, RQSCRATCH2) : a64::NoVReg; \
+		if (cop2RangeChecked()) \
+		{ \
+			cop2RangeToACC(Cop2RangeOp::rangeOp, fs, RQSCRATCH2); \
+			endMacroOp_arm64(0x110); \
+			return; \
+		} \
 		a64::VRegister mulA = fs; \
 		if (mulClamp) \
 		{ \
@@ -2584,103 +3025,104 @@ COP2_ACCUM_OP(MULA, cop2EmitMul, true)
 			mulA = RQSCRATCH; \
 			cop2ClampOperandInto(RQSCRATCH2, RQSCRATCH2); /* in place */ \
 		} \
-		const a64::VRegister uz = mulClamp \
-			? cop2EmitMulExactZero(_XYZW_cop2, mulA, RQSCRATCH2) : a64::NoVReg; \
 		const a64::VRegister rdA = cop2ResultRegACC(_XYZW_cop2); \
-		a64::VRegister sgn = a64::NoVReg; \
-		emitOp(rdA, mulA, RQSCRATCH2, &ov, &sgn); \
+		emitOp(rdA, mulA, RQSCRATCH2); \
 		cop2ClampResultReg(rdA); \
-		cop2EmitSaturateAtMax(rdA, ov, sgn); \
-		cop2EmitFlagUpdate(_XYZW_cop2, rdA, uz, ov); \
+		cop2EmitFlagUpdate(_XYZW_cop2, rdA); \
 		cop2ApplyDestMaskACC(rdA); \
 		endMacroOp_arm64(0x110); \
 	}
 
 // ADDAx/y/z/w
-COP2_ACCUM_BC(ADDAx, cop2EmitAdd, 0, false)
-COP2_ACCUM_BC(ADDAy, cop2EmitAdd, 1, false)
-COP2_ACCUM_BC(ADDAz, cop2EmitAdd, 2, false)
-COP2_ACCUM_BC(ADDAw, cop2EmitAdd, 3, false)
+COP2_ACCUM_BC(ADDAx, cop2EmitAdd, Add, 0, false)
+COP2_ACCUM_BC(ADDAy, cop2EmitAdd, Add, 1, false)
+COP2_ACCUM_BC(ADDAz, cop2EmitAdd, Add, 2, false)
+COP2_ACCUM_BC(ADDAw, cop2EmitAdd, Add, 3, false)
 
 // SUBAx/y/z/w
-COP2_ACCUM_BC(SUBAx, cop2EmitSub, 0, false)
-COP2_ACCUM_BC(SUBAy, cop2EmitSub, 1, false)
-COP2_ACCUM_BC(SUBAz, cop2EmitSub, 2, false)
-COP2_ACCUM_BC(SUBAw, cop2EmitSub, 3, false)
+COP2_ACCUM_BC(SUBAx, cop2EmitSub, Sub, 0, false)
+COP2_ACCUM_BC(SUBAy, cop2EmitSub, Sub, 1, false)
+COP2_ACCUM_BC(SUBAz, cop2EmitSub, Sub, 2, false)
+COP2_ACCUM_BC(SUBAw, cop2EmitSub, Sub, 3, false)
 
-// MULAx/y/z/w — pre-clamp Fs (and Ft on full mask) before the multiply per
-// mVU_MULAx: `(_XYZW_PS)?(cFs|cFt):cFs` (TOTA, DoM). cFs catches an Inf/NaN
-// Fs against a zero broadcast (Inf*0 = NaN -> result-clamped ±FLT_MAX instead
-// of the interpreter's vuDouble(Fs)-clamped 0). MULAw uses the same path to
-// ensure the always-on cFs is applied.
-COP2_ACCUM_BC(MULAx, cop2EmitMul, 0, true)
-COP2_ACCUM_BC(MULAy, cop2EmitMul, 1, true)
-COP2_ACCUM_BC(MULAz, cop2EmitMul, 2, true)
-COP2_ACCUM_BC(MULAw, cop2EmitMul, 3, true)
+// MULAx/y/z/w — both operands bounded at every dest mask, as for MULx.
+// microVU's rows bound less: mVU_MULAx/y/z Fs only, mVU_MULAw Ft too on a full
+// mask.
+COP2_ACCUM_BC(MULAx, cop2EmitMul, Mul, 0, true)
+COP2_ACCUM_BC(MULAy, cop2EmitMul, Mul, 1, true)
+COP2_ACCUM_BC(MULAz, cop2EmitMul, Mul, 2, true)
+COP2_ACCUM_BC(MULAw, cop2EmitMul, Mul, 3, true)
 
 // ACCUMq variants
-#define COP2_ACCUM_Q(name, emitOp, isMul) \
+#define COP2_ACCUM_Q(name, emitOp, rangeOp, isMul) \
 	void recCOP2_V##name() \
 	{ \
 		setupMacroOp_arm64(0x111); \
 		const a64::VRegister fs = cop2GetVF(_Fs_cop2); \
 		armLd1rVU0(RQSCRATCH2.V4S(), &VU0.VI[REG_Q]); \
-		a64::VRegister ov = isMul \
-			? cop2EmitMulOverflow(_XYZW_cop2, fs, RQSCRATCH2) : a64::NoVReg; \
+		if (cop2RangeChecked()) \
+		{ \
+			cop2RangeToACC(Cop2RangeOp::rangeOp, fs, RQSCRATCH2); \
+			endMacroOp_arm64(0x111); \
+			return; \
+		} \
 		const a64::VRegister mulA = isMul ? cop2ProductOperand(RQSCRATCH, fs) : fs; \
 		const a64::VRegister mulB = isMul ? cop2ProductOperand(RQSCRATCH2, RQSCRATCH2) : RQSCRATCH2; \
-		const a64::VRegister uz = isMul \
-			? cop2EmitMulExactZero(_XYZW_cop2, mulA, mulB) : a64::NoVReg; \
 		const a64::VRegister rdA = cop2ResultRegACC(_XYZW_cop2); \
-		a64::VRegister sgn = a64::NoVReg; \
-		emitOp(rdA, mulA, mulB, &ov, &sgn); \
+		emitOp(rdA, mulA, mulB); \
 		cop2ClampResultReg(rdA); \
-		cop2EmitSaturateAtMax(rdA, ov, sgn); \
-		cop2EmitFlagUpdate(_XYZW_cop2, rdA, uz, ov); \
+		cop2EmitFlagUpdate(_XYZW_cop2, rdA); \
 		cop2ApplyDestMaskACC(rdA); \
 		endMacroOp_arm64(0x111); \
 	}
 
-COP2_ACCUM_Q(ADDAq, cop2EmitAdd, false)
-COP2_ACCUM_Q(SUBAq, cop2EmitSub, false)
-COP2_ACCUM_Q(MULAq, cop2EmitMul, true)
+COP2_ACCUM_Q(ADDAq, cop2EmitAdd, Add, false)
+COP2_ACCUM_Q(SUBAq, cop2EmitSub, Sub, false)
+COP2_ACCUM_Q(MULAq, cop2EmitMul, Mul, true)
 
 // ACCUMi variants
-#define COP2_ACCUM_I(name, emitOp, isMul) \
+#define COP2_ACCUM_I(name, emitOp, rangeOp, isMul) \
 	void recCOP2_V##name() \
 	{ \
 		setupMacroOp_arm64(0x110); \
 		const a64::VRegister fs = cop2GetVF(_Fs_cop2); \
 		armLd1rVU0(RQSCRATCH2.V4S(), &VU0.VI[REG_I]); \
-		a64::VRegister ov = isMul \
-			? cop2EmitMulOverflow(_XYZW_cop2, fs, RQSCRATCH2) : a64::NoVReg; \
+		if (cop2RangeChecked()) \
+		{ \
+			cop2RangeToACC(Cop2RangeOp::rangeOp, fs, RQSCRATCH2); \
+			endMacroOp_arm64(0x110); \
+			return; \
+		} \
 		const a64::VRegister mulA = isMul ? cop2ProductOperand(RQSCRATCH, fs) : fs; \
 		const a64::VRegister mulB = isMul ? cop2ProductOperand(RQSCRATCH2, RQSCRATCH2) : RQSCRATCH2; \
-		const a64::VRegister uz = isMul \
-			? cop2EmitMulExactZero(_XYZW_cop2, mulA, mulB) : a64::NoVReg; \
 		const a64::VRegister rdA = cop2ResultRegACC(_XYZW_cop2); \
-		a64::VRegister sgn = a64::NoVReg; \
-		emitOp(rdA, mulA, mulB, &ov, &sgn); \
+		emitOp(rdA, mulA, mulB); \
 		cop2ClampResultReg(rdA); \
-		cop2EmitSaturateAtMax(rdA, ov, sgn); \
-		cop2EmitFlagUpdate(_XYZW_cop2, rdA, uz, ov); \
+		cop2EmitFlagUpdate(_XYZW_cop2, rdA); \
 		cop2ApplyDestMaskACC(rdA); \
 		endMacroOp_arm64(0x110); \
 	}
 
-COP2_ACCUM_I(ADDAi, cop2EmitAdd, false)
-COP2_ACCUM_I(SUBAi, cop2EmitSub, false)
-COP2_ACCUM_I(MULAi, cop2EmitMul, true)
+COP2_ACCUM_I(ADDAi, cop2EmitAdd, Add, false)
+COP2_ACCUM_I(SUBAi, cop2EmitSub, Sub, false)
+COP2_ACCUM_I(MULAi, cop2EmitMul, Mul, true)
 
 // MADDA/MSUBA variants: ACC = ACC ± VF[fs] * VF[ft]
 // Separate FMUL+FADD/FSUB for PS2 intermediate rounding.
-#define COP2_MADDA_OP(name, emitOp) \
+#define COP2_MADDA_OP(name, emitOp, rangeOp) \
 	void recCOP2_V##name() \
 	{ \
 		setupMacroOp_arm64(0x110); \
+		if (cop2RangeChecked()) \
+		{ \
+			const a64::VRegister fs = cop2GetVF(_Fs_cop2); \
+			cop2RangeToACC(Cop2RangeOp::rangeOp, fs, cop2GetVF(_Ft_cop2)); \
+			endMacroOp_arm64(0x110); \
+			return; \
+		} \
 		const a64::VRegister fs = cop2ProductOperand(RQSCRATCH, cop2GetVF(_Fs_cop2)); \
 		const a64::VRegister ft = cop2ProductOperand(RQSCRATCH2, cop2GetVF(_Ft_cop2)); \
-		cop2EmitDefectiveMul(RQSCRATCH, fs, ft, kCop2MulDeficitScratch, false); \
+		cop2EmitMul(RQSCRATCH, fs, ft); \
 		const a64::VRegister acc = cop2GetACC(); \
 		const a64::VRegister rdA = (_XYZW_cop2 == 0xF) ? acc : RQSCRATCH; \
 		emitOp(rdA, acc, RQSCRATCH); \
@@ -2690,8 +3132,8 @@ COP2_ACCUM_I(MULAi, cop2EmitMul, true)
 		endMacroOp_arm64(0x110); \
 	}
 
-COP2_MADDA_OP(MADDA, cop2EmitAdd)
-COP2_MADDA_OP(MSUBA, cop2EmitSub)
+COP2_MADDA_OP(MADDA, cop2EmitAdd, MAdd)
+COP2_MADDA_OP(MSUBA, cop2EmitSub, MSub)
 
 // MADDA/MSUBA broadcast variants: ACC = ACC ± VF[fs] * VF[ft].bc
 //
@@ -2701,11 +3143,18 @@ COP2_MADDA_OP(MSUBA, cop2EmitSub)
 // must give clamped(Fs)*0 = 0, not the host's Inf*0 = NaN that the post-op
 // result clamp then folds to ±FLT_MAX. MSUBAx/y/z/w pass false because x86
 // gives them clampType 0 — that Fs divergence is shared and by design.
-#define COP2_MADDA_BC(name, emitOp, bc, clampFs) \
+#define COP2_MADDA_BC(name, emitOp, rangeOp, bc, clampFs) \
 	void recCOP2_V##name() \
 	{ \
 		setupMacroOp_arm64(0x110); \
 		const a64::VRegister fs = cop2GetVF(_Fs_cop2); \
+		if (cop2RangeChecked()) \
+		{ \
+			cop2LoadBroadcast(RQSCRATCH2, _Ft_cop2, bc); \
+			cop2RangeToACC(Cop2RangeOp::rangeOp, fs, RQSCRATCH2); \
+			endMacroOp_arm64(0x110); \
+			return; \
+		} \
 		a64::VRegister mulA = fs; \
 		if (clampFs || cop2ClampProducts()) \
 		{ \
@@ -2715,7 +3164,7 @@ COP2_MADDA_OP(MSUBA, cop2EmitSub)
 		cop2LoadBroadcast(RQSCRATCH2, _Ft_cop2, bc); \
 		if (cop2ClampProducts()) \
 			cop2ClampOperandInto(RQSCRATCH2, RQSCRATCH2); /* in place */ \
-		cop2EmitDefectiveMul(RQSCRATCH, mulA, RQSCRATCH2, kCop2MulDeficitScratch, false); \
+		cop2EmitMul(RQSCRATCH, mulA, RQSCRATCH2); \
 		const a64::VRegister acc = cop2GetACC(); \
 		const a64::VRegister rdA = (_XYZW_cop2 == 0xF) ? acc : RQSCRATCH; \
 		emitOp(rdA, acc, RQSCRATCH); \
@@ -2725,25 +3174,33 @@ COP2_MADDA_OP(MSUBA, cop2EmitSub)
 		endMacroOp_arm64(0x110); \
 	}
 
-COP2_MADDA_BC(MADDAx, cop2EmitAdd, 0, true)
-COP2_MADDA_BC(MADDAy, cop2EmitAdd, 1, true)
-COP2_MADDA_BC(MADDAz, cop2EmitAdd, 2, true)
-COP2_MADDA_BC(MADDAw, cop2EmitAdd, 3, true)
+COP2_MADDA_BC(MADDAx, cop2EmitAdd, MAdd, 0, true)
+COP2_MADDA_BC(MADDAy, cop2EmitAdd, MAdd, 1, true)
+COP2_MADDA_BC(MADDAz, cop2EmitAdd, MAdd, 2, true)
+COP2_MADDA_BC(MADDAw, cop2EmitAdd, MAdd, 3, true)
 
-COP2_MADDA_BC(MSUBAx, cop2EmitSub, 0, false)
-COP2_MADDA_BC(MSUBAy, cop2EmitSub, 1, false)
-COP2_MADDA_BC(MSUBAz, cop2EmitSub, 2, false)
-COP2_MADDA_BC(MSUBAw, cop2EmitSub, 3, false)
+COP2_MADDA_BC(MSUBAx, cop2EmitSub, MSub, 0, false)
+COP2_MADDA_BC(MSUBAy, cop2EmitSub, MSub, 1, false)
+COP2_MADDA_BC(MSUBAz, cop2EmitSub, MSub, 2, false)
+COP2_MADDA_BC(MSUBAw, cop2EmitSub, MSub, 3, false)
 
 // MADDAq/MSUBAq
-#define COP2_MADDA_Q(name, emitOp) \
+#define COP2_MADDA_Q(name, emitOp, rangeOp) \
 	void recCOP2_V##name() \
 	{ \
 		setupMacroOp_arm64(0x111); \
+		if (cop2RangeChecked()) \
+		{ \
+			const a64::VRegister fs = cop2GetVF(_Fs_cop2); \
+			armLd1rVU0(RQSCRATCH2.V4S(), &VU0.VI[REG_Q]); \
+			cop2RangeToACC(Cop2RangeOp::rangeOp, fs, RQSCRATCH2); \
+			endMacroOp_arm64(0x111); \
+			return; \
+		} \
 		const a64::VRegister fs = cop2ProductOperand(RQSCRATCH, cop2GetVF(_Fs_cop2)); \
 		armLd1rVU0(RQSCRATCH2.V4S(), &VU0.VI[REG_Q]); \
 		const a64::VRegister ft = cop2ProductOperand(RQSCRATCH2, RQSCRATCH2); \
-		cop2EmitDefectiveMul(RQSCRATCH, fs, ft, kCop2MulDeficitScratch, false); \
+		cop2EmitMul(RQSCRATCH, fs, ft); \
 		const a64::VRegister acc = cop2GetACC(); \
 		const a64::VRegister rdA = (_XYZW_cop2 == 0xF) ? acc : RQSCRATCH; \
 		emitOp(rdA, acc, RQSCRATCH); \
@@ -2753,18 +3210,26 @@ COP2_MADDA_BC(MSUBAw, cop2EmitSub, 3, false)
 		endMacroOp_arm64(0x111); \
 	}
 
-COP2_MADDA_Q(MADDAq, cop2EmitAdd)
-COP2_MADDA_Q(MSUBAq, cop2EmitSub)
+COP2_MADDA_Q(MADDAq, cop2EmitAdd, MAdd)
+COP2_MADDA_Q(MSUBAq, cop2EmitSub, MSub)
 
 // MADDAi/MSUBAi
-#define COP2_MADDA_I(name, emitOp) \
+#define COP2_MADDA_I(name, emitOp, rangeOp) \
 	void recCOP2_V##name() \
 	{ \
 		setupMacroOp_arm64(0x110); \
+		if (cop2RangeChecked()) \
+		{ \
+			const a64::VRegister fs = cop2GetVF(_Fs_cop2); \
+			armLd1rVU0(RQSCRATCH2.V4S(), &VU0.VI[REG_I]); \
+			cop2RangeToACC(Cop2RangeOp::rangeOp, fs, RQSCRATCH2); \
+			endMacroOp_arm64(0x110); \
+			return; \
+		} \
 		const a64::VRegister fs = cop2ProductOperand(RQSCRATCH, cop2GetVF(_Fs_cop2)); \
 		armLd1rVU0(RQSCRATCH2.V4S(), &VU0.VI[REG_I]); \
 		const a64::VRegister ft = cop2ProductOperand(RQSCRATCH2, RQSCRATCH2); \
-		cop2EmitDefectiveMul(RQSCRATCH, fs, ft, kCop2MulDeficitScratch, false); \
+		cop2EmitMul(RQSCRATCH, fs, ft); \
 		const a64::VRegister acc = cop2GetACC(); \
 		const a64::VRegister rdA = (_XYZW_cop2 == 0xF) ? acc : RQSCRATCH; \
 		emitOp(rdA, acc, RQSCRATCH); \
@@ -2774,39 +3239,35 @@ COP2_MADDA_Q(MSUBAq, cop2EmitSub)
 		endMacroOp_arm64(0x110); \
 	}
 
-COP2_MADDA_I(MADDAi, cop2EmitAdd)
-COP2_MADDA_I(MSUBAi, cop2EmitSub)
+COP2_MADDA_I(MADDAi, cop2EmitAdd, MAdd)
+COP2_MADDA_I(MSUBAi, cop2EmitSub, MSub)
 
-// OPMULA: ACC.<dest> = fs.yzxw * ft.zxy0
+// OPMULA: ACC.<dest> = fs.yzxw * ft.zxyI
 void recCOP2_VOPMULA()
 {
 	setupMacroOp_arm64(0x110);
 	const a64::VRegister fs = cop2GetVF(_Fs_cop2);
 	const a64::VRegister ft = cop2GetVF(_Ft_cop2);
+	if (cop2RangeChecked())
+	{
+		cop2RangeOpRotate(fs, ft);
+		const Cop2RangeResult r = cop2EmitRangeFmac(Cop2RangeOp::Mul, RQSCRATCH, RQSCRATCH2,
+			a64::VRegister(28, 128), a64::NoVReg, _XYZW_cop2, fs, ft);
+		cop2EmitRangeFlagUpdate(_XYZW_cop2, r);
+		cop2ApplyDestMaskACC(r.out);
+		endMacroOp_arm64(0x110);
+		return;
+	}
 
-	// Ft is rotated into RQSCRATCH2 rather than q27: the flag predicates end in
-	// q27 and q28, the only two the flag pack leaves standing, so neither can
-	// still hold an operand when the pack runs.
 	const a64::VRegister fsRot = a64::VRegister(28, 128);
 	const a64::VRegister ftRot = RQSCRATCH2;
 	cop2EmitOpRotate(fs, ft, fsRot, ftRot);
 	cop2ProductOperand(fsRot, fsRot);
 	cop2ProductOperand(ftRot, ftRot);
 
-	cop2EmitDefectiveMul(RQSCRATCH, fsRot, ftRot, kCop2MulDeficitScratch, false);
-	// After the multiply: the rotated operands are what both predicates read,
-	// and they exist only once it has run. The zero test goes first -- the
-	// overflow test's scale destroys the magnitudes it reads. The predicates
-	// want the words as they were, so a bounded pair is rotated again from fs
-	// and ft, which the model's call spares (EeFpuModelCall-arm64.h).
-	if (cop2ClampProducts() && CHECK_VU_EXACT(0))
-		cop2EmitOpRotate(fs, ft, fsRot, ftRot);
-	const a64::VRegister uz = cop2EmitMulExactZero(_XYZW_cop2, fsRot, ftRot);
-	const a64::VRegister ov = cop2EmitMulOverflow(_XYZW_cop2, fsRot, ftRot,
-		/*k=*/RQSCRATCH2);
+	cop2EmitMul(RQSCRATCH, fsRot, ftRot);
 	cop2ClampResult();
-	cop2EmitSaturateAtMax(RQSCRATCH, ov, RQSCRATCH);
-	cop2EmitFlagUpdate(_XYZW_cop2, RQSCRATCH, uz, ov);
+	cop2EmitFlagUpdate(_XYZW_cop2, RQSCRATCH);
 
 	cop2ApplyDestMaskACC(RQSCRATCH);
 	endMacroOp_arm64(0x110);
@@ -2943,11 +3404,9 @@ void recCOP2_VFTOI15()
 // results (VU0.statusflag bits 4-5) into the status chain.
 //
 // The D/I update goes through the DENORMALIZED scratch: denormalize VI,
-// RMW, normalize, every time. Denorm-space RMW mirrors x86 mVU_DIV's cop2 path (microVU_Lower.inl:
-// gprF &= ~0xc0000 clears CURRENT I/D only; gprF |= divFlag, where
-// divI/divD = 0x1040000/0x2080000 set current+sticky together). Sticky D/I
-// therefore ACCUMULATE across divides — x86 shape, diverging from interp's
-// SYNCFDIV (0x3CF preserve rebuilds sticky from current alone); pinned by
+// RMW, normalize, every time. It clears current I/D only and sets current and
+// sticky together, so a clean divide clears the current pair and the stickies
+// only grow, as on the console and in the interpreter's SYNCFDIV. Pinned by
 // EeVu0Cop2MacroLazyStatus.DivStickyAccumulatesAcrossDivs.
 static void cop2EmitSyncFDiv()
 {
@@ -3002,6 +3461,39 @@ static bool cop2ExactDivUnit()
 	return CHECK_VU_EXACT(0);
 }
 
+/*	From vuClampMode 3 the FMACs write words in exponent 255
+	(cop2RangeChecked), and the host's Fdiv and Fsqrt read those as infinities
+	and NaNs. The clamp after them turns a NaN into +FLT_MAX whatever its sign,
+	and an infinity in the divisor gives zero: 1/sqrt(2^128) comes out 0 where
+	the unit gives 2^-64. So at mode 3, after the host path has stored Q, an
+	operand whose exponent field is 255 sends the op to the cold arena, which
+	stores the model's word over it, as mode 4 does for every operand. Every
+	other operand keeps the host's Q, as at the modes below. The zero-divisor
+	arm answers for itself and is not checked.
+
+	`b` is null for VSQRT, whose one operand goes in `a`. Uses w1-w3. */
+static void cop2EmitDivUnitRangeCheck(int stub, const u32* a, const u32* b)
+{
+	// A word shifted left by one is at or above 0xFF000000 when its exponent
+	// field is 255, whatever its sign.
+	armAsm->Ldr(a64::w1, armVU0Mem(a));
+	armAsm->Mov(a64::w3, 0xFF000000u);
+	armAsm->Cmp(a64::w3, a64::Operand(a64::w1, a64::LSL, 1));
+	if (b)
+	{
+		armAsm->Ldr(a64::w2, armVU0Mem(b));
+		armAsm->Lsl(a64::w2, a64::w2, 1);
+		armAsm->Ccmp(a64::w3, a64::w2, a64::ZFlag, a64::hi);
+	}
+	recEmitColdIslandBranch(a64::ls, [stub, a, b]() {
+		armAsm->Ldr(RWARG1, armVU0Mem(a));
+		if (b)
+			armAsm->Ldr(RWARG2, armVU0Mem(b));
+		armEmitCall(s_cop2ModelStubs[stub]);
+		armAsm->Str(RWARG1, armVU0Mem(&VU0.q));
+	});
+}
+
 // VDIV: Q = VF[fs].fsf / VF[ft].ftf
 void recCOP2_VDIV()
 {
@@ -3034,9 +3526,11 @@ void recCOP2_VDIV()
 	{
 		armAsm->Ldr(a64::w1, armVU0Mem(&VU0.VF[_Fs_cop2].UL[fsf]));
 
-		// The console word goes out only where the FMAC models it (mVU_DIV's
-		// zero path). Written before the flag temps claim w1 and w2; RWSCRATCH
-		// is free until the statusflag load past the Csel.
+		// The console word goes out only at vuClampMode 4. Mode 3's FMACs could
+		// read it, but 0 * 0x7FFFFFFF takes the exact path where 0 * FLT_MAX
+		// stays on the host's, and Katamari Damacy does that about 333 times a
+		// field for the same zero. Written before the flag temps claim w1 and
+		// w2; RWSCRATCH is free until the statusflag load past the Csel.
 		armAsm->Eor(a64::w3, a64::w1, a64::w2);
 		armAsm->And(a64::w3, a64::w3, 0x80000000);
 		if (cop2ExactDivUnit())
@@ -3098,6 +3592,12 @@ void recCOP2_VDIV()
 		{
 			armAsm->Str(RSSCRATCH, armVU0Mem(&VU0.q));
 		}
+
+		if (cop2RangeChecked())
+		{
+			cop2EmitDivUnitRangeCheck(kCop2ModelStubDivide, &VU0.VF[_Fs_cop2].UL[fsf],
+				&VU0.VF[_Ft_cop2].UL[ftf]);
+		}
 	}
 
 	armAsm->Bind(&done);
@@ -3158,6 +3658,9 @@ void recCOP2_VSQRT()
 		{
 			armAsm->Str(RSSCRATCH, armVU0Mem(&VU0.q));
 		}
+
+		if (cop2RangeChecked())
+			cop2EmitDivUnitRangeCheck(kCop2ModelStubSqrtBits, &VU0.VF[_Ft_cop2].UL[ftf], nullptr);
 	}
 
 	cop2EmitSyncFDiv();
@@ -3260,6 +3763,12 @@ void recCOP2_VRSQRT()
 		else
 		{
 			armAsm->Str(RSSCRATCH, armVU0Mem(&VU0.q));
+		}
+
+		if (cop2RangeChecked())
+		{
+			cop2EmitDivUnitRangeCheck(kCop2ModelStubRecipSqrt, &VU0.VF[_Fs_cop2].UL[fsf],
+				&VU0.VF[_Ft_cop2].UL[ftf]);
 		}
 	}
 

@@ -9,7 +9,7 @@ from ios_source import SWIFT, block, read, swift, without_comments
 NATIVE = {
     "PerGameSettingsPanel.swift", "CheatsPatchesManagerView.swift", "GameListView.swift",
     "BIOSListView.swift", "StorageSettingsView.swift", "VirtualPadSkinsPage.swift",
-    "PadEditorView.swift",
+    "PadEditorView.swift", "ThemeNamePrompt.swift",
 }
 
 
@@ -36,6 +36,21 @@ class ControllerPromptDialogs(unittest.TestCase):
         self.assertIn("return .prompt(request.id)", root)
         self.assertIn("ControllerPrompt.shared.answer(index)", root)
         self.assertIn("ControllerPrompt.shared.answer(nil)", root)
+
+    def test_every_list_of_answers_has_one_for_circle(self):
+        """Circle, or a tap outside, runs the cancel action. Without one the question counts as still open."""
+        calls = []
+        for path in SWIFT.rglob("*.swift"):
+            text = without_comments(read(path))
+            for call in re.finditer(r"\.controllerPrompt\(|ControllerPrompt\.shared\.ask\(", text):
+                end, depth = call.end(), 1
+                while depth:
+                    depth += {"(": 1, ")": -1}.get(text[end], 0)
+                    end += 1
+                calls.append((path.name, text[call.start():end]))
+        lists = [(name, call) for name, call in calls if "actions: [" in call]
+        self.assertGreater(len(lists), 20)
+        self.assertEqual([], [name for name, call in lists if not re.search(r"isCancel: true|\.cancel\b|\.ok\b", call)])
 
 
 if __name__ == "__main__":

@@ -199,11 +199,12 @@ constexpr GSDrawRoad GSDecideDrawRoad(const GSDrawRoadDevice& dev, const GSDrawR
 /// True only on the in-tile read. It cannot serve another pixel, and the barrier the offset read
 /// would otherwise keep is framebuffer-local, which does not order a read of a different location
 /// on a tiler. The layout road samples through an ordinary sampler and the declared road is
-/// untiled, so both keep their one barrier and take no copy. Without texture barriers the backend
-/// already copies.
+/// untiled, so both keep their one barrier and take no copy. Without texture barriers the other
+/// backends already copy. Metal on iOS has fetch but no texture barrier and does not, so there
+/// the draw would sample its own attachment in the middle of the pass.
 constexpr bool GSOffsetSelfReadNeedsCopy(const GSDrawRoadDevice& dev)
 {
-	return dev.framebuffer_fetch && dev.texture_barrier && !dev.feedback_loop_layout;
+	return dev.framebuffer_fetch && !dev.feedback_loop_layout;
 }
 
 /// Whether a draw may drop its texture barriers because its in-pass read is ordered without them.
@@ -229,10 +230,10 @@ constexpr bool GSDrawDropsBarriers(const GSDrawRoadDevice& dev, bool samples_tar
 	return dev.fetch_orders_overlap || dev.declared_loop_orders_overlap || !prims_may_overlap;
 }
 
-// The in-tile read copies an offset read; nothing else does.
+// The in-tile read copies an offset read, with or without texture barriers; nothing else does.
 static_assert(GSOffsetSelfReadNeedsCopy({.texture_barrier = true, .framebuffer_fetch = true}));
 static_assert(!GSOffsetSelfReadNeedsCopy({.texture_barrier = true}));
-static_assert(!GSOffsetSelfReadNeedsCopy({.framebuffer_fetch = true}));
+static_assert(GSOffsetSelfReadNeedsCopy({.framebuffer_fetch = true}));
 static_assert(!GSOffsetSelfReadNeedsCopy(
 	{.texture_barrier = true, .feedback_loop_layout = true, .declared_loop_orders_overlap = true}));
 // The declared bit cannot release the in-tile read.

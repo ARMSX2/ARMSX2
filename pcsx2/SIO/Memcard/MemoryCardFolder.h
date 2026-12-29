@@ -223,6 +223,10 @@ public:
 	// returns true if any changes were made
 	static bool CleanMemcardFilename(char* name);
 
+	// Renames the files in a save directory that have the name the card gives them, as an import writes it, instead of
+	// the cleaned one they are opened by.
+	static void CleanHostFileNames(const std::string& dirPath);
+
 	static void WriteIndex(const std::string& baseFolderName, MemoryCardFileEntry* const entry, MemoryCardFileMetadataReference* const parent);
 
 private:

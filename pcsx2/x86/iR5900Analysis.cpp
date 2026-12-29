@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+// Defines ARCH_ARM64, which decides the header below. A build without precompiled headers has not seen it yet.
+#include "common/Pcsx2Defs.h"
+
 #ifdef ARCH_ARM64
 #include "arm64/iR5900Analysis.h"
 #else

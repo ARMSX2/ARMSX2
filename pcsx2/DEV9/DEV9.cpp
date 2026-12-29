@@ -330,6 +330,20 @@ void DEV9close()
 	isRunning = false;
 }
 
+// Ends the hard disk transfer that is in progress, for a game that did not start it: at a reset, and before a save state
+// is loaded. A state holds nothing of the disk or its registers, so a loaded game finds the registers as they are here.
+void DEV9reset()
+{
+	// The transfer belongs to the IOP's side. The disk's I/O thread only has writes that are complete.
+	IOP_SIDE_ASSERT();
+
+	dev9.dma_iop_ptr = nullptr;
+	dev9.fifo_bytes_read = 0;
+	dev9.fifo_bytes_write = 0;
+	dev9.irqcause &= ~(SPD_INTR_ATA_FIFO_DATA | SPD_INTR_ATA_FIFO_FULL | SPD_INTR_ATA_FIFO_EMPTY);
+	dev9.ata->CancelTransfer();
+}
+
 int DEV9irqHandler(void)
 {
 	//dev9Ru16(SPD_R_INTR_STAT)|= dev9.irqcause;
@@ -433,6 +447,8 @@ void IOPReadFIFO()
 	{
 		std::memcpy(dev9.dma_iop_ptr + dev9.dma_iop_transfered, dev9.fifo + base, read);
 	}
+	// The drive fills the FIFO over time, so this can be long after psxDma8 started the DMA.
+	iopMemClearCode(static_cast<u32>(dev9.dma_iop_ptr - iopMem->Main) + dev9.dma_iop_transfered, read);
 
 	dev9.dma_iop_transfered += read;
 	dev9.fifo_bytes_read += read;
@@ -461,7 +477,7 @@ void IOPWriteFIFO()
 		const int was = SPD_DBUF_AVAIL_MAX * 512 - base;
 
 		std::memcpy(dev9.fifo + base, dev9.dma_iop_ptr + dev9.dma_iop_transfered, was);
-		std::memcpy(dev9.fifo + base, dev9.dma_iop_ptr + dev9.dma_iop_transfered + was, write - was);
+		std::memcpy(dev9.fifo, dev9.dma_iop_ptr + dev9.dma_iop_transfered + was, write - was);
 	}
 	else
 	{

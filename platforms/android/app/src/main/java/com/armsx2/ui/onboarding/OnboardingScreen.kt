@@ -41,6 +41,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -49,12 +50,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.armsx2.SecondScreen
 import com.armsx2.i18n.str
 import com.armsx2.ui.common.ArmsBackdrop
 import com.armsx2.ui.common.ArmsLogo
@@ -65,7 +68,7 @@ import com.armsx2.ui.theme.Success
 @Composable
 fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
     val state = viewModel.state.value
-    val canContinue = viewModel.canContinue()
+    val canContinue = state.canContinue
     var swipeDistance by remember { mutableFloatStateOf(0f) }
     // Item 7: BIOS onboarding is folder-based (refresh parity) — pick a folder and
     // every valid BIOS inside is imported and made available here and in the BIOS
@@ -123,6 +126,19 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
     }
 
     LaunchedEffect(Unit) { viewModel.load() }
+    // A display can come or go while the setup is open, and ARMSX2 itself can move to another one.
+    DisposableEffect(LocalConfiguration.current) {
+        viewModel.followDisplays()
+        val listener = SecondScreen.watchDisplays(context, viewModel::followDisplays)
+        onDispose { listener?.let { SecondScreen.unwatchDisplays(context, it) } }
+    }
+    // The panel is on the second display while its switch is on, so the player sees what the choice is about.
+    if (state.step == SetupStep.SecondScreen) {
+        DisposableEffect(state.secondScreen) {
+            SecondScreen.tryOut(context.applicationContext, state.secondScreen)
+            onDispose { SecondScreen.endTryOut(context.applicationContext) }
+        }
+    }
 
     ArmsBackdrop {
         BoxWithConstraints(
@@ -160,7 +176,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                         PageIndicator(state.page, state.steps.size, Modifier.align(Alignment.CenterHorizontally))
                         Spacer(Modifier.height(8.dp))
                         AnimatedContent(
-                            targetState = state.page,
+                            targetState = state.step,
                             modifier = Modifier.weight(1f),
                             transitionSpec = {
                                 val direction = if (targetState > initialState) {
@@ -172,9 +188,9 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                                     (slideOutOfContainer(direction, tween(280)) + fadeOut(tween(180)))
                             },
                             label = "onboarding-landscape-page",
-                        ) { page ->
+                        ) { step ->
                             PageViewport(compact = false) {
-                                WizardPage(page, state, viewModel, biosPicker = {
+                                WizardPage(step, state, viewModel, biosPicker = {
                                     biosPicker.launch(null)
                                 }, folderPicker = { folderPicker.launch(null) }, onCustomStorage = onCustomStorage)
                             }
@@ -182,7 +198,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                         NavigationBar(
                             page = state.page,
                             isLast = state.page == state.steps.lastIndex,
-                            canContinue = viewModel.canContinue(),
+                            canContinue = canContinue,
                             busy = state.busy,
                             compact = false,
                             onBack = viewModel::previous,
@@ -201,7 +217,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                         PageIndicator(state.page, state.steps.size)
                     }
                     AnimatedContent(
-                        targetState = state.page,
+                        targetState = state.step,
                         modifier = Modifier.weight(1f),
                         transitionSpec = {
                             val direction = if (targetState > initialState) {
@@ -213,9 +229,9 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                                 (slideOutOfContainer(direction, tween(280)) + fadeOut(tween(180)))
                         },
                         label = "onboarding-portrait-page",
-                    ) { page ->
+                    ) { step ->
                         PageViewport(compact = true) {
-                            WizardPage(page, state, viewModel, biosPicker = {
+                            WizardPage(step, state, viewModel, biosPicker = {
                                 biosPicker.launch(null)
                             }, folderPicker = { folderPicker.launch(null) }, onCustomStorage = onCustomStorage)
                         }
@@ -223,7 +239,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                     NavigationBar(
                         page = state.page,
                         isLast = state.page == state.steps.lastIndex,
-                        canContinue = viewModel.canContinue(),
+                        canContinue = canContinue,
                         busy = state.busy,
                         compact = true,
                         onBack = viewModel::previous,
@@ -260,22 +276,22 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
 
 @Composable
 private fun WizardPage(
-    page: Int,
+    step: SetupStep,
     state: OnboardingUiState,
     viewModel: OnboardingViewModel,
     biosPicker: () -> Unit,
     folderPicker: () -> Unit,
     onCustomStorage: () -> Unit,
 ) {
-    // The page that is animating out was drawn for its own index, so map through the list rather than state.step.
-    when (state.steps.getOrNull(page)) {
+    when (step) {
         SetupStep.Welcome -> WelcomePage(compact = true)
         SetupStep.Storage -> StoragePage(state, compact = true, viewModel::selectStorage, onCustomStorage)
         SetupStep.Bios -> BiosPage(state, compact = true, onPick = biosPicker, onSelectBios = viewModel::selectBiosCandidate)
         SetupStep.Games -> GamesPage(state, folderPicker, viewModel::removeGameFolder, viewModel::setFolderSubfolders)
         SetupStep.Performance -> PerformancePage(state, viewModel::setAutoTune)
         SetupStep.Driver -> DriverPage(state, viewModel::installDriver, viewModel::retryDriverOffer)
-        else -> ReadyPage(state, compact = true)
+        SetupStep.SecondScreen -> SecondScreenPage(state.secondScreen, viewModel::setSecondScreen)
+        SetupStep.Ready -> ReadyPage(state, compact = true)
     }
 }
 
@@ -485,9 +501,9 @@ private fun BiosPage(state: OnboardingUiState, compact: Boolean, onPick: () -> U
             state.biosInfo == null -> {
                 ChoiceCard(
                     title = str("setup.bios.selectTitle"),
-                    detail = str("setup.step.bios.description"),
+                    detail = str(if (state.arcadeBios) "setup.bios.onlyArcade" else "setup.step.bios.description"),
                     glyph = "◉",
-                    selected = false,
+                    selected = state.arcadeBios,
                     onClick = onPick,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -508,7 +524,7 @@ private fun BiosPage(state: OnboardingUiState, compact: Boolean, onPick: () -> U
                             onClick = { onSelectBios(candidate) },
                         )
                     }
-                    OutlinedButton(onClick = onPick, modifier = Modifier.fillMaxWidth()) { Text(str("setup.button.pickDifferentFolder")) }
+                    OutlinedButton(onClick = onPick, modifier = Modifier.fillMaxWidth().padFocusRing()) { Text(str("setup.button.pickDifferentFolder")) }
                 }
             }
             else -> {
@@ -521,13 +537,13 @@ private fun BiosPage(state: OnboardingUiState, compact: Boolean, onPick: () -> U
                     if (compact) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             BiosDetails(state)
-                            OutlinedButton(onClick = onPick, modifier = Modifier.fillMaxWidth()) { Text(str("setup.button.pickDifferentFolder")) }
+                            OutlinedButton(onClick = onPick, modifier = Modifier.fillMaxWidth().padFocusRing()) { Text(str("setup.button.pickDifferentFolder")) }
                         }
                     } else {
                         Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) { BiosDetails(state) }
                             Spacer(Modifier.width(14.dp))
-                            OutlinedButton(onClick = onPick) { Text(str("setup.button.choose")) }
+                            OutlinedButton(onClick = onPick, modifier = Modifier.padFocusRing()) { Text(str("setup.button.choose")) }
                         }
                     }
                 }
@@ -548,7 +564,7 @@ private fun BiosPage(state: OnboardingUiState, compact: Boolean, onPick: () -> U
 private fun BiosOptionRow(candidate: BiosCandidate, selected: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padFocusRing(RoundedCornerShape(16.dp)),
         shape = RoundedCornerShape(16.dp),
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         border = BorderStroke(
@@ -635,11 +651,11 @@ private fun GamesPage(
                                 )
                             }
                         }
-                        TextButton(onClick = { onRemove(raw) }) { Text(str("setup.button.remove"), color = MaterialTheme.colorScheme.error) }
+                        TextButton(onClick = { onRemove(raw) }, modifier = Modifier.padFocusRing()) { Text(str("setup.button.remove"), color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
-            OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+            OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().padFocusRing(), shape = RoundedCornerShape(14.dp)) {
                 Text(if (state.gameFolders.isEmpty()) str("setup.button.pickRomsFolder") else str("setup.button.addAnotherFolder"))
             }
         }
@@ -650,29 +666,42 @@ private fun GamesPage(
 @Composable
 private fun PerformancePage(state: OnboardingUiState, onAutoTune: (Boolean) -> Unit) {
     SetupPage(str("setup.page.performance.title"), str("setup.step.performance.description")) {
-        Surface(
-            onClick = { onAutoTune(!state.autoTune) },
-            modifier = Modifier.fillMaxWidth().padFocusRing(RoundedCornerShape(20.dp)),
-            shape = RoundedCornerShape(20.dp),
-            color = if (state.autoTune) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(
-                if (state.autoTune) 2.dp else 1.dp,
-                if (state.autoTune) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.42f),
-            ),
-        ) {
-            Row(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(str("perf.autoTune.label"), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        str("setup.performance.autoTune.detail"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Switch(checked = state.autoTune, onCheckedChange = null)
+        SwitchCard(str("perf.autoTune.label"), str("setup.performance.autoTune.detail"), state.autoTune, onAutoTune)
+    }
+}
+
+/** Offers the panel for the second display. */
+@Composable
+private fun SecondScreenPage(on: Boolean, onChange: (Boolean) -> Unit) {
+    SetupPage(str("setup.page.secondScreen.title"), str("setup.step.secondScreen.description")) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SwitchCard(str("secondScreen.label"), str("setup.secondScreen.detail"), on, onChange)
+            Text(str("setup.secondScreen.laterHint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** A setting that is on or off, as a card that is pressed anywhere. */
+@Composable
+private fun SwitchCard(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Surface(
+        onClick = { onChange(!on) },
+        modifier = Modifier.fillMaxWidth().padFocusRing(RoundedCornerShape(20.dp)),
+        shape = RoundedCornerShape(20.dp),
+        color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(
+            if (on) 2.dp else 1.dp,
+            if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.42f),
+        ),
+    ) {
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(4.dp))
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            Spacer(Modifier.width(12.dp))
+            Switch(checked = on, onCheckedChange = null)
         }
     }
 }
@@ -748,17 +777,18 @@ private fun DriverPackCard(name: String, detail: String) {
 
 @Composable
 private fun ReadyPage(state: OnboardingUiState, compact: Boolean) {
+    val bios = state.biosInfo?.versionString ?: str(if (state.arcadeBios) "bios.arcade.badge" else "setup.status.notSelected")
     SetupPage(str("setup.button.applyFinish"), str(if (state.busy) "setup.copy.working" else "games.scanningRoms")) {
         if (compact) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SummaryCard(str("setup.step.appData.title"), when (state.systemLocation) { StorageLocation.Internal -> str("setup.storageChooser.internalShort"); StorageLocation.SdCard -> str("setup.systemDir.sdCard"); StorageLocation.Custom -> str("setup.storageChooser.customShort") })
-                SummaryCard(str("setup.step.bios.title"), state.biosInfo?.versionString ?: str("setup.status.notSelected"))
+                SummaryCard(str("setup.step.bios.title"), bios)
                 SummaryCard(str("setup.step.rom.title"), state.gameFolders.size.toString())
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SummaryCard(str("setup.step.appData.title"), when (state.systemLocation) { StorageLocation.Internal -> str("setup.storageChooser.internalShort"); StorageLocation.SdCard -> str("setup.systemDir.sdCard"); StorageLocation.Custom -> str("setup.storageChooser.customShort") }, Modifier.weight(1f))
-                SummaryCard(str("setup.step.bios.title"), state.biosInfo?.versionString ?: str("setup.status.notSelected"), Modifier.weight(1f))
+                SummaryCard(str("setup.step.bios.title"), bios, Modifier.weight(1f))
                 SummaryCard(str("setup.step.rom.title"), state.gameFolders.size.toString(), Modifier.weight(1f))
             }
         }
@@ -859,7 +889,7 @@ private fun NavigationBar(
             Button(
                 onClick = onBack,
                 enabled = !busy,
-                modifier = Modifier.defaultMinSize(minHeight = 56.dp),
+                modifier = Modifier.defaultMinSize(minHeight = 56.dp).padFocusRing(),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.filledTonalButtonColors(),
             ) { Text(str("action.back")) }
@@ -874,7 +904,7 @@ private fun NavigationBar(
         Button(
             onClick = onNext,
             enabled = canContinue && !busy,
-            modifier = Modifier.defaultMinSize(minHeight = 56.dp),
+            modifier = Modifier.defaultMinSize(minHeight = 56.dp).padFocusRing(),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
         ) {

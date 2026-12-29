@@ -1650,6 +1650,24 @@ namespace
 		ASSERT_TRUE(WaitEe([&] { return fake.applied_count.load(std::memory_order_acquire) == kE2IRingCapacity; }));
 	}
 
+	TEST_F(IopThreadObject, ResyncForgetsTheWindowsOfTheLagRules)
+	{
+		// A state from earlier in the game, or a reset, takes the EE's cycle back. A window opened before it ends at a cycle
+		// the EE then reaches only after it has played all that time again.
+		constexpr s64 kLoose = 4915200;
+		Params p = BaseParams();
+		p.rules.mask = LagRule::Bit(LagRule::Window);
+		StopOnExit stop_on_exit(*thread);
+		ASSERT_TRUE(thread->Start(p));
+		ScopedHold hold(*thread);
+		constexpr u64 kBefore = 10'000'000'000;
+		thread->NoteEeSifStart(kBefore, 1);
+		ASSERT_LT(thread->Rules().Bound(kBefore + 1, false, 0, 100, kLoose), kLoose);
+		ee_cycle = 800;
+		thread->Resync(800, 0);
+		EXPECT_EQ(thread->Rules().Bound(900, false, 0, 100, kLoose), kLoose);
+	}
+
 	TEST_F(IopThreadObject, ResyncDropsWhatWasQueuedBeforeIt)
 	{
 		StopOnExit stop_on_exit(*thread);
@@ -2532,6 +2550,153 @@ namespace
 		stats = thread->GetStats();
 		EXPECT_EQ(stats.hold_requests, 2u);
 		EXPECT_EQ(stats.emu_hold_requests, 1u) << "only a hold that went through the handshake as Emulation is counted";
+	}
+
+	// The processor time the calling thread used since this was made, and how much of it the thread reported as spinning.
+	// The rest is what the thread placement takes as its work.
+	class CpuAndSpin
+	{
+	public:
+		u64 Cpu() const { return Threading::ThreadCpuNs() - m_cpu; }
+		u64 Spin() const { return Counter() - m_spin; }
+
+	private:
+		static u64 Counter() { return Threading::GetSpinCounterOfCallingThread()->load(); }
+		u64 m_spin = Counter();
+		u64 m_cpu = Threading::ThreadCpuNs();
+	};
+
+	TEST_F(IopThreadObject, TheWaitForAnEmulationHoldIsSpinTimeAndNotWork)
+	{
+		if (Threading::ThreadCpuNs() == 0)
+			GTEST_SKIP() << "no thread clock";
+		Latch gate;
+		fake.in_slice_hook = [&](u64, u64) { gate.Wait(aborted); };
+		StopOnExit stop_on_exit(*thread);
+		ASSERT_TRUE(thread->Start(BaseParams()));
+		Publish(100);
+		ASSERT_TRUE(WaitEe([&] { return fake.slices_started.load() == 1; }));
+
+		std::thread releaser([&] {
+			std::this_thread::sleep_for(30ms);
+			gate.Open();
+		});
+		const CpuAndSpin used;
+		{
+			ScopedHold hold(*thread, HoldKind::Emulation);
+		}
+		const u64 spin = used.Spin(), cpu = used.Cpu();
+		releaser.join();
+		EXPECT_GT(spin, cpu * 3 / 4) << "the EE did nothing but wait";
+	}
+
+	TEST_F(IopThreadObject, ALifecycleHoldThatSleepsCountsOnlyTheTimeItHeldItsProcessor)
+	{
+		if (Threading::ThreadCpuNs() == 0)
+			GTEST_SKIP() << "no thread clock";
+		Latch gate;
+		fake.in_slice_hook = [&](u64, u64) { gate.Wait(aborted); };
+		StopOnExit stop_on_exit(*thread);
+		ASSERT_TRUE(thread->Start(BaseParams()));
+		Publish(100);
+		ASSERT_TRUE(WaitEe([&] { return fake.slices_started.load() == 1; }));
+
+		std::thread releaser([&] {
+			std::this_thread::sleep_for(100ms);
+			gate.Open();
+		});
+		const CpuAndSpin used;
+		{
+			ScopedHold hold(*thread, HoldKind::Lifecycle);
+		}
+		const u64 spin = used.Spin(), cpu = used.Cpu();
+		releaser.join();
+		EXPECT_GT(thread->GetStats().hold_sleeps, 0u);
+		EXPECT_GT(spin, 0u);
+		EXPECT_LT(spin, cpu + 1'000'000) << "the sleeps were counted as spinning";
+	}
+
+	TEST_F(IopThreadObject, WhatTheEeRunsForTheIopWhileItWaitsIsWorkAndNotSpinTime)
+	{
+		if (Threading::ThreadCpuNs() == 0)
+			GTEST_SKIP() << "no thread clock";
+		// The IOP asks the EE to run a thousand short functions one after the other, as it does with SIF pumps, while the EE
+		// waits: first for a hold, then for room in the ring. Together they take 10 ms of processor time each time.
+		constexpr u32 kCalls = 1000;
+		constexpr u64 kCallNs = 10'000;
+		constexpr u64 kAllCallsNs = kCalls * kCallNs;
+		std::atomic<u32> calls{0};
+		u32 rounds = 0;
+		fake.in_slice_hook = [&](u64, u64) {
+			if (rounds++ >= 2)
+				return;
+			for (u32 i = 0; i < kCalls; i++)
+			{
+				thread->CallOnEE([&] {
+					calls++;
+					const u64 begin = Threading::ThreadCpuNs();
+					while (Threading::ThreadCpuNs() - begin < kCallNs)
+					{
+					}
+				});
+			}
+		};
+		StopOnExit stop_on_exit(*thread);
+		ASSERT_TRUE(thread->Start(BaseParams()));
+		Publish(1);
+		ASSERT_TRUE(WaitEe([&] { return thread->MayHaveI2E(); })) << "the IOP never reached CallOnEE";
+		{
+			const CpuAndSpin used;
+			{
+				ScopedHold hold(*thread, HoldKind::Emulation);
+			}
+			const u64 spin = used.Spin(), cpu = used.Cpu();
+			ASSERT_EQ(calls.load(), kCalls);
+			EXPECT_GE(cpu - std::min(cpu, spin), kAllCallsNs * 3 / 4) << "the hold counted the functions as waiting";
+		}
+
+		Publish(1000);
+		ASSERT_TRUE(WaitEe([&] { return thread->MayHaveI2E(); })) << "the IOP never reached the second round";
+		for (u32 i = 0; i < static_cast<u32>(kE2IRingCapacity); i++)
+		{
+			ee_cycle = 1010 + 10 * i;
+			ASSERT_TRUE(thread->PostE2I(ee_cycle, 6, i));
+		}
+		ASSERT_EQ(calls.load(), kCalls);
+		const CpuAndSpin used;
+		ee_cycle += 10;
+		ASSERT_TRUE(thread->PostE2I(ee_cycle, 6, 0));
+		const u64 spin = used.Spin(), cpu = used.Cpu();
+		ASSERT_EQ(calls.load(), 2 * kCalls);
+		EXPECT_GE(cpu - std::min(cpu, spin), kAllCallsNs * 3 / 4) << "the wait for room counted the functions as waiting";
+	}
+
+	TEST_F(IopThreadObject, TheWaitForRoomInTheE2IRingIsSpinTimeAndNotWork)
+	{
+		if (Threading::ThreadCpuNs() == 0)
+			GTEST_SKIP() << "no thread clock";
+		Latch gate;
+		fake.in_slice_hook = [&](u64, u64) { gate.Wait(aborted); };
+		StopOnExit stop_on_exit(*thread);
+		ASSERT_TRUE(thread->Start(BaseParams()));
+		Publish(1);
+		ASSERT_TRUE(WaitEe([&] { return fake.slices_started.load() == 1; }));
+		for (u32 i = 0; i < static_cast<u32>(kE2IRingCapacity); i++)
+		{
+			ee_cycle = 10 + 10 * i;
+			ASSERT_TRUE(thread->PostE2I(ee_cycle, 6, i));
+		}
+
+		std::thread releaser([&] {
+			std::this_thread::sleep_for(30ms);
+			gate.Open();
+		});
+		const CpuAndSpin used;
+		ee_cycle += 10;
+		EXPECT_TRUE(thread->PostE2I(ee_cycle, 6, 0));
+		const u64 spin = used.Spin(), cpu = used.Cpu();
+		releaser.join();
+		EXPECT_GT(spin, cpu * 3 / 4) << "the EE did nothing but wait";
 	}
 
 	TEST_F(IopThreadObject, TheHoldHookRunsOnTheEeThreadWhenTheIopIsHeldAndForTheOutermostHoldOnly)

@@ -206,6 +206,9 @@ final class ChdConverter {
             notice = localized("Stop the game first, then delete the original.")
             return
         }
+        // A playlist lists its discs by their file names.
+        let key = jobs[index].oldKey
+        guard !GameLibraryModel.shared.games.contains(where: { $0.bootName != key && $0.discs.contains(key) }) else { return keepOriginal(id) }
         // The CHD could have been deleted from the library since it was checked.
         guard Self.fileSize(chdPath) == chdBytes else {
             notice = localized("The CHD is gone or has changed, so the original was kept.")
@@ -216,10 +219,14 @@ final class ChdConverter {
         notice = nil
         do {
             try ARMSX2Bridge.deleteGameFile(atPath: id)
-            // Favourite and custom name follow the game once the CHD is the only copy.
+            // Favourite, custom name and place follow the game once the CHD is the only copy.
             let newKey = Self.libraryKey(jobs[index], chdPath: chdPath)
             ARMSX2Bridge.moveGameKey(from: jobs[index].oldKey, to: newKey)
             GameDisplayNameStore.shared.moveDisplayName(from: jobs[index].oldKey, to: newKey)
+            GameLibraryModel.shared.arrangement.rename(
+                ISOEntry.libraryKey(jobs[index].oldKey, isExternal: jobs[index].isExternal),
+                to: ISOEntry.libraryKey(newKey, isExternal: jobs[index].isExternal)
+            )
             jobs[index].status = .deletedOriginal(savedBytes: max(0, jobs[index].sourceBytes - chdBytes))
             estimates[id] = nil
             savePendingChoices()
@@ -241,9 +248,10 @@ final class ChdConverter {
         NotificationCenter.default.post(name: Self.didChangeLibraryNotification, object: nil)
     }
 
-    /// Internal games are keyed by file name, external ones by full path.
+    /// Internal games are keyed by their name inside iso, external ones by full path.
     private static func libraryKey(_ job: Job, chdPath: String) -> String {
-        job.isExternal ? chdPath : URL(fileURLWithPath: chdPath).lastPathComponent
+        job.isExternal ? chdPath : ((job.oldKey as NSString).deletingLastPathComponent as NSString)
+            .appendingPathComponent((chdPath as NSString).lastPathComponent)
     }
 
     private static func fileSize(_ path: String) -> Int64? {
@@ -342,6 +350,7 @@ final class ChdConverter {
         case .success(let chdPath):
             update(job.id, .finished(chdPath: chdPath, chdBytes: Self.fileSize(chdPath) ?? estimate))
             savePendingChoices()
+            FileImportHandler.applyGamesInBackup()
             NotificationCenter.default.post(name: Self.didChangeLibraryNotification, object: nil)
         case .failure(let error) where error.domain == ARMSX2ChdErrorDomain && error.code == ARMSX2ChdError.cancelled.rawValue:
             jobs.removeAll { $0.id == job.id }
@@ -414,7 +423,7 @@ final class ChdConverter {
         }
     }
 
-    private static func freeBytes(at folder: URL) -> Int64? {
+    nonisolated static func freeBytes(at folder: URL) -> Int64? {
         let values = try? folder.resourceValues(forKeys: [
             .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey,
         ])

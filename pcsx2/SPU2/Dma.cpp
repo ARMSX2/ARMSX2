@@ -262,23 +262,6 @@ void V_Core::FinishDMAwrite()
 		buff1end = 0x100000;
 	}
 
-	const int cacheIdxStart = ActiveTSA / pcm_WordsPerBlock;
-	const int cacheIdxEnd = (buff1end + pcm_WordsPerBlock - 1) / pcm_WordsPerBlock;
-	PcmCacheEntry* cacheLine = &pcm_cache_data[cacheIdxStart];
-	PcmCacheEntry& cacheEnd = pcm_cache_data[cacheIdxEnd];
-
-	do
-	{
-		cacheLine->Validated = false;
-		cacheLine++;
-	} while (cacheLine != &cacheEnd);
-
-	//ConLog( "* SPU2: Cache Clear Range!  TSA=0x%x, TDA=0x%x (low8=0x%x, high8=0x%x, len=0x%x)\n",
-	//	ActiveTSA, buff1end, flagTSA, flagTDA, clearLen );
-
-
-	// First Branch needs cleared:
-	// It starts at TSA and goes to buff1end.
 
 	const u32 buff1size = (buff1end - ActiveTSA);
 	memcpy(GetMemPtr(ActiveTSA), DMAPtr, buff1size * 2);
@@ -290,10 +273,6 @@ void V_Core::FinishDMAwrite()
 		// second branch needs copied:
 		// It starts at the beginning of memory and moves forward to buff2end
 
-		// endpoint cache should be irrelevant, since it's almost certainly dynamic
-		// memory below 0x2800 (registers and such)
-		//const u32 endpt2 = (buff2end + roundUp) / indexer_scalar;
-		//memset( pcm_cache_flags, 0, endpt2 );
 		const u32 start = ActiveTSA;
 		TDA = buff1end;
 
@@ -378,6 +357,7 @@ void V_Core::FinishDMAread()
 		DMAPtr = (u16*)iopPhysMem(MADR);
 	}
 
+	const u16* const dest = DMARPtr;
 	const u32 buff1size = (buff1end - ActiveTSA);
 	memcpy(DMARPtr, GetMemPtr(ActiveTSA), buff1size * 2);
 	// Note on TSA's position after our copy finishes:
@@ -433,6 +413,9 @@ void V_Core::FinishDMAread()
 
 	DMARPtr += TDA - ActiveTSA;
 	ReadSize -= TDA - ActiveTSA;
+
+	// The data arrives here, after the delay, and not when the DMA was started.
+	iopMemClearCode(static_cast<u32>(reinterpret_cast<const u8*>(dest) - iopMem->Main), static_cast<u32>(DMARPtr - dest) * 2);
 
 	// DMA Reads are done AFTER the delay, so to get the timing right we need to scheule one last DMA to catch IRQ's
 	if (ReadSize)

@@ -129,7 +129,7 @@ GSVertexSW SetupOfTriangle(float height)
 	// renderer that computes no gradients at all.
 	data.draw_edge = nullptr;
 
-	isa_native::GSRasterizer r(nullptr, 0, 1);
+	isa_native::GSRasterizer r(0, 1);
 	r.Draw(data);
 
 	EXPECT_TRUE(g_setup_ran) << "the setup callback never ran, so nothing was measured";

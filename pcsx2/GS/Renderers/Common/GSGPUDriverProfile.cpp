@@ -942,7 +942,8 @@ VulkanDeviceRules GpuProfileDetector::ResolveVulkanDeviceRules(const GpuProfileS
 	};
 
 	VulkanDeviceRules rules;
-	rules.broken_timestamp_queries = mali && name_has("Mali-G615");
+	rules.broken_timestamp_queries = mali && name_has("Mali-G615") &&
+	                                 !(GpuProfileDetector::IsMaliSX2Driver(context.driver_info) && context.host_query_reset);
 	// Matched on the driverInfo string, not the parsed revision the rule table uses, and without the
 	// table's MT6897 exemption. MT6897's r44p1 does not advertise the layout extension, so the two
 	// agree on every r44p1 device seen.

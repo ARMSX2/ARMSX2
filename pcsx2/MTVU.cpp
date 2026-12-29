@@ -83,6 +83,16 @@ bool SaveStateBase::mtvuFreeze()
 	Freeze(gsInterrupts);
 	if (!IsSaving())
 	{
+		// A save waits for the VU1 thread, so VU1 is in no program in a state saved with the thread on: the program has
+		// ended, or stands at a T stop that gsInterrupts holds. VU1 is busy for the EE until the event VU_MTVU_BUSY.
+		// States of format 0x9A2C have no such event, and have VU1 busy in games that turn the T stop on.
+		if (m_vu1_thread && !(cpuRegs.interrupt & (1 << VU_MTVU_BUSY)))
+			VU0.VI[REG_VPU_STAT].UL &= ~0x0100;
+
+		// Saved with the thread off, the state may be from inside a program, and an end or a T stop in gsInterrupts is an
+		// older one's.
+		if (!m_vu1_thread)
+			gsInterrupts &= ~(VU_Thread::InterruptFlagVUEBit | VU_Thread::InterruptFlagVUTBit);
 		if (gsInterrupts & VU_Thread::InterruptFlagVUEBit)
 			vu1Thread.m_ends_seen = vu1Thread.m_ato_ends.load() - 1;
 		vu1Thread.mtvuInterrupts.store(gsInterrupts & ~VU_Thread::InterruptFlagVUEBit);
@@ -145,6 +155,8 @@ void VU_Thread::Reset()
 	for (size_t i = 0; i < 4; ++i)
 		vu1Thread.vuCycles[i] = 0;
 	vu1Thread.mtvuInterrupts = 0;
+	vu1Thread.gsSignal = 0;
+	vu1Thread.gsLabel = 0; // the next LABEL is merged with what is here
 	m_ato_ends = 0;
 	m_ends_seen = 0;
 }
@@ -484,7 +496,9 @@ void VU_Thread::Apply_MTVUChanges(u32 interrupts)
 	if (interrupts & InterruptFlagVUTBit)
 	{
 		mtvuInterrupts.fetch_and(~InterruptFlagVUTBit, std::memory_order_relaxed);
-		// Ends counted so far come before the stop, so they do not clear it.
+		// Takes in every end counted so far, so that none of them clears the stop. One may be of a program that VIF1
+		// started behind the stopped one. The stop still holds: the game's interrupt handler runs after the next event
+		// test and reads it from VPU_STAT.
 		ReadVU1Ends();
 		VU0.VI[REG_VPU_STAT].UL &= ~0xFF00;
 		VU0.VI[REG_VPU_STAT].UL |= 0x0400;

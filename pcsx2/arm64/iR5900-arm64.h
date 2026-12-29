@@ -37,14 +37,12 @@
 // code; armFlushCycleDelta/armReloadCycleDelta convert at the JIT↔C seams.
 // nextEventCycle is only written by C code (cpuSetNextEventDelta & co.),
 // which can only run inside those seams, so a fresh reload after every
-// cycle/event-touching call keeps the delta exact. (The one exception is
-// recSafeExitExecution's cross-thread `nextEventCycle = 0` exit poke: the
-// in-register delta doesn't see it, so the exit lands at the previously
-// scheduled event — worst case ~one hblank later — instead of the very
-// next block tail. recEventTest still observes eeRecExitRequested.)
+// cycle/event-touching call keeps the delta exact. Another thread must not
+// write either counter: an exit request (recSafeExitExecution) only sets
+// eeRecExitRequested, which recEventTest reads at the next event.
 #define RECCYCLE vixl::aarch64::x25
-// x22/x23/x29 + x26/x27/x21: Write-through pinned read-cache for the hottest
-// guest GPRs (kEEPinTable below is the single source of truth):
+// x22/x23/x29 + x26/x27/x21 + x12/x13/x11: pinned homes for the hottest guest
+// GPRs (kEEPinTable below is the single source of truth):
 //   x22 = cpuRegs.GPR.r[29].UD[0]  ($sp)
 //   x23 = cpuRegs.GPR.r[31].UD[0]  ($ra)
 //   x29 = cpuRegs.GPR.r[2].UD[0]   ($v0 — hottest EE reg: 20.3% of dynamic
@@ -438,9 +436,8 @@ void armMergeEEResidentIntoQuad(const vixl::aarch64::VRegister& q, int gpr);
 
 static __fi void armLoadEERegPtrRaw(const vixl::aarch64::CPURegister& reg, const void* field)
 {
-	// Pinned guest GPR: serve the read from the mirror register. Write-through
-	// keeps mirror == memory; lazy-dirty keeps the mirror NEWEST — either way
-	// the mirror is authoritative for the lower 64 bits.
+	// Pinned guest GPR: serve the read from the pin. It is authoritative for the
+	// lower 64 bits; memory can be older.
 	int off;
 	if (const EEPinnedGPR* pin = armEEPinForPtr(field, &off); pin && reg.IsRegister())
 	{
@@ -667,7 +664,7 @@ void LoadBranchState();
 // emits the inverted shape — branch OUT to a cold taken side exit, compile the
 // delay slot inline, and fall through into the rest of the block — instead of
 // the two-arm terminal fork. Side exits snapshot the compile state at the
-// branch and are outlined after the block tail (recEmitPendingSideExits),
+// branch and are outlined after the block tail (recEmitColdSideExits),
 // where each restores its snapshot, compiles the taken-path delay slot, and
 // emits the normal flush + event-check + linked-B tail.
 bool recSuperblockIsContSite(u32 branch_pc);
@@ -675,6 +672,8 @@ vixl::aarch64::Label* recSuperblockAddSideExit(u32 branch_target, bool need_dela
 
 // B.cond to an island whose body is emitted in the cold arena at block end.
 void recEmitColdIslandBranch(vixl::aarch64::Condition cond, std::function<void()> body);
+// The same, taken when `rt` is zero.
+void recEmitColdIslandCbz(const vixl::aarch64::Register& rt, std::function<void()> body);
 
 // After ERET's call: stop through recError when the pc it set is not a
 // multiple of 4. eret_pc is the ERET's own pc.

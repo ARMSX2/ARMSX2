@@ -20,7 +20,8 @@ struct ShaderPassReorderButton: View {
                 performTouchAction(onMoveUp)
             } label: {
                 Image(systemName: "chevron.up")
-                    .frame(width: 22, height: 32)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .disabled(!canMoveUp)
 
@@ -28,7 +29,8 @@ struct ShaderPassReorderButton: View {
                 performTouchAction(onMoveDown)
             } label: {
                 Image(systemName: "chevron.down")
-                    .frame(width: 22, height: 32)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .disabled(!canMoveDown)
         }

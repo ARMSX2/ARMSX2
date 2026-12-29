@@ -104,6 +104,109 @@ set(pcsx2Sources
 	FPU.cpp
 	GSPace.cpp
 	GameList.cpp
+	GamePanels/GamePanels.cpp
+	GamePanels/Copies.cpp
+	GamePanels/GamePanelArt.cpp
+	GamePanels/GrandTheftAuto.cpp
+	GamePanels/GodOfWar.cpp
+	GamePanels/GodOfWar2.cpp
+	GamePanels/SnakeEater.cpp
+	GamePanels/AceCombat5.cpp
+	GamePanels/SonsOfLiberty.cpp
+	GamePanels/ArmoredCore3.cpp
+	GamePanels/Jak.cpp
+	GamePanels/JakX.cpp
+	GamePanels/Katamari.cpp
+	GamePanels/Ultraman.cpp
+	GamePanels/Fifa.cpp
+	GamePanels/WarriorWithin.cpp
+	GamePanels/TekkenFour.cpp
+	GamePanels/HotPursuit.cpp
+	GamePanels/JustCause.cpp
+	GamePanels/GuitarHero.cpp
+	GamePanels/KungFuPanda.cpp
+	GamePanels/FatalFrame.cpp
+	GamePanels/SmackDown.cpp
+	GamePanels/Budokai.cpp
+	GamePanels/BurnoutRevenge.cpp
+	GamePanels/Nascar.cpp
+	GamePanels/Bully.cpp
+	GamePanels/Dokapon.cpp
+	GamePanels/WrathOfCortex.cpp
+	GamePanels/PaRappa.cpp
+	GamePanels/TekkenTag.cpp
+	GamePanels/Tenkaichi.cpp
+	GamePanels/Sly3.cpp
+	GamePanels/SlyCooper.cpp
+	GamePanels/UltimateAlliance.cpp
+	GamePanels/MidnightClub3.cpp
+	GamePanels/Burnout3.cpp
+	GamePanels/GranTurismo4.cpp
+	GamePanels/Colossus.cpp
+	GamePanels/RatchetClank.cpp
+	GamePanels/KingdomHearts2.cpp
+	GamePanels/RatchetClank3.cpp
+	GamePanels/ResidentEvil4.cpp
+	GamePanels/GodHand.cpp
+	GamePanels/FinalFantasyX.cpp
+	GamePanels/ShaolinMonks.cpp
+	GamePanels/RogueGalaxy.cpp
+	GamePanels/Scarface.cpp
+	GamePanels/SpiderMan2.cpp
+	GamePanels/UltimateSpiderMan.cpp
+	GamePanels/HalfLife.cpp
+	GamePanels/LegoBatman.cpp
+	GamePanels/CrashTwinsanity.cpp
+	GamePanels/SinTzu.cpp
+	GamePanels/ReturnOfTheKing.cpp
+	GamePanels/SpiderMan3.cpp
+	GamePanels/WipeoutFusion.cpp
+	GamePanels/DragonQuest8.cpp
+	GamePanels/Black.cpp
+	GamePanels/NeedForSpeed.cpp
+	GamePanels/NeedForSpeedUnderground.cpp
+	GamePanels/NeedForSpeedCarbon.cpp
+	GamePanels/NeedForSpeedUndercover.cpp
+	GamePanels/DevilMayCry3.cpp
+	GamePanels/DirgeOfCerberus.cpp
+	GamePanels/KingdomHearts.cpp
+	GamePanels/Okami.cpp
+	GamePanels/OutRun2006.cpp
+	GamePanels/Onimusha3.cpp
+	GamePanels/OnimushaDawn.cpp
+	GamePanels/OnimushaFiles.cpp
+	GamePanels/Persona4.cpp
+	GamePanels/Snowblind.cpp
+	GamePanels/ChampionsOfNorrath.cpp
+	GamePanels/DarkAlliance.cpp
+	GamePanels/ModernCombat.cpp
+	GamePanels/CallOfDuty3.cpp
+	GamePanels/ValkyrieProfile2.cpp
+	GamePanels/TalesOfTheAbyss.cpp
+	GamePanels/DevilMayCry.cpp
+	GamePanels/DevilMayCry2.cpp
+	GamePanels/FlatOut2.cpp
+	GamePanels/DigitalDevilSaga2.cpp
+	GamePanels/Driver3.cpp
+	GamePanels/TrueCrime.cpp
+	GamePanels/Godfather.cpp
+	GamePanels/BeyondGoodAndEvil.cpp
+	GamePanels/FatalFrame3.cpp
+	GamePanels/Xenosaga.cpp
+	GamePanels/Stuntman.cpp
+	GamePanels/MagnaCarta.cpp
+	GamePanels/DownhillDomination.cpp
+	GamePanels/Drakengard.cpp
+	GamePanels/SamuraiChamploo.cpp
+	GamePanels/BatmanBegins.cpp
+	GamePanels/SonicHeroes.cpp
+	GamePanels/SonicRidersZeroGravity.cpp
+	GamePanels/SpiderMan2002.cpp
+	GamePanels/EverybodysGolf4.cpp
+	GamePanels/ApeEscape2.cpp
+	GamePanels/Manhunt2.cpp
+	GamePanels/Sopranos.cpp
+	GamePanels/SonicUnleashed.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp
@@ -224,6 +327,7 @@ set(pcsx2Headers
 	EECycleRate.h
 	EECycleRateController.h
 	EECycleRateSampler.h
+	FastForwardResolution.h
 	EeFpuFormat.h
 	EeFpuModel.h
 	GameDatabase.h
@@ -231,6 +335,18 @@ set(pcsx2Headers
 	FW.h
 	GSPace.h
 	GameList.h
+	GamePanels/GamePanels.h
+	GamePanels/GamePanelArt.h
+	GamePanels/Enlarge.h
+	GamePanels/GuestMemory.h
+	GamePanels/ModelPicture.h
+	GamePanels/GodOfWarLevel.h
+	GamePanels/Snowblind.h
+	GamePanels/Atlus.h
+	GamePanels/NeedForSpeed.h
+	GamePanels/OnimushaFiles.h
+	GamePanels/NeedForSpeedLater.h
+	GamePanels/Panel.h
 	Gif.h
 	Gif_Unit.h
 	GS.h
@@ -255,6 +371,7 @@ set(pcsx2Headers
 	IopThread/OwnerAsserts.h
 	IopThread/SharedWord.h
 	LayeredSettingsInterface.h
+	LeaderboardEntries.h
 	PINE.h
 	PineWire.h
 	Mdec.h
@@ -660,6 +777,7 @@ set(pcsx2GSSources
 	GS/GSPerfMon.cpp
 	GS/GSPng.cpp
 	GS/GSRingHeap.cpp
+	GS/GSLateReads.cpp
 	GS/GSState.cpp
 	GS/GSTables.cpp
 	GS/GSUtil.cpp
@@ -749,6 +867,7 @@ set(pcsx2GSHeaders
 	GS/GSPng.h
 	GS/GSRingHeap.h
 	GS/GSSpriteCover.h
+	GS/GSLateReads.h
 	GS/GSState.h
 	GS/GSVertexKick.h
 	GS/GSVertexKickKernel.h
@@ -811,6 +930,7 @@ set(pcsx2GSHeaders
 	GS/Renderers/HW/GSDrawAlphaMask.h
 	GS/Renderers/HW/GSDrawLog.h
 	GS/Renderers/HW/GSHwHack.h
+	GS/Renderers/HW/GSDepthWindow.h
 	GS/Renderers/HW/GSLineRuns.h
 	GS/Renderers/HW/GSBurstMemo.h
 	GS/Renderers/HW/GSDrawRow.h
@@ -944,17 +1064,9 @@ if(USE_VULKAN)
 	)
 	# Frame generation ported from Eden (eden-emu PR #4263).
 	#
-	# Gated on ARMSX2_ENABLE_LSFG rather than on ARMSX2_HAVE_LSFG, and the difference matters:
 	# ARMSX2_ENABLE_LSFG arrives as a -D on the CMake command line from the Android gradle
-	# flavour, so it is in the cache before any subdirectory is processed. ARMSX2_HAVE_LSFG is
-	# set by 3rdparty/lsfg, which is added AFTER this file — testing it here would silently
-	# evaluate false and drop every source below, producing a build that succeeds with the
-	# feature missing. Desktop builds never define either, so they skip this entirely.
-	#
-	# Nothing here needs -fexceptions. The old lsfg-vk-android library reported failure by
-	# throwing, which cost GSLsfg.cpp a -fexceptions + no-PCH carve-out; the Eden port has zero
-	# throw sites and returns status enums, so the whole feature builds under the emulator's
-	# normal -fno-exceptions and GSLsfg.cpp is back on the PCH with everything else.
+	# flavours, so it is in the cache before any subdirectory is processed. Desktop builds never
+	# define it. There, tests/ctest/core compiles these files into its own test program.
 	if(ARMSX2_ENABLE_LSFG)
 		list(APPEND pcsx2GSSources
 			GS/Renderers/Vulkan/FrameGen/FrameGen.cpp
@@ -1629,10 +1741,12 @@ set(pcsx2arm64Sources
 	arm64/RecStubs.cpp
 	arm64/microVU-arm64.cpp
 	arm64/microVU_JumpTable-arm64.cpp
+	arm64/VuPackedAdd.cpp
 	arm64/vuaot/VuAotBackground.cpp
 	arm64/vuaot/VuAotDecode.cpp
 	arm64/vuaot/VuAotGraph.cpp
 	arm64/vuaot/VuAotIR.cpp
+	arm64/vuaot/VuAotKernels.cpp
 	arm64/vuaot/VuAotLower.cpp
 	arm64/vuaot/VuAotMvuTrace.cpp
 	arm64/vuaot/VuAotPipe.cpp
@@ -1662,11 +1776,13 @@ set(pcsx2arm64Headers
 	arm64/vuaot/microVU_VuAot-arm64.inl
 	arm64/microVU_Misc-arm64.h
 	arm64/VuFmacFlags-arm64.h
+	arm64/VuPackedAdd.h
 	arm64/microVU_JumpTable-arm64.h
 	arm64/vuaot/VuAotBackground.h
 	arm64/vuaot/VuAotDecode.h
 	arm64/vuaot/VuAotGraph.h
 	arm64/vuaot/VuAotIR.h
+	arm64/vuaot/VuAotKernels.h
 	arm64/vuaot/VuAotLive.h
 	arm64/vuaot/VuAotLower.h
 	arm64/vuaot/VuAotMvuTrace.h
@@ -1850,7 +1966,7 @@ if(ARMSX2_EMBED_RESOURCES OR ANDROID)
 	endforeach()
 	list(SORT ARMSX2_EMBEDDED_RESOURCE_FILES)
 
-	# Only Android has its patches.zip in the tree - the Qt, macOS and Windows workflows
+	# Only Android and iOS have a patches.zip in the tree - the Qt, macOS and Windows workflows
 	# download it from the pcsx2_patches releases when they package. Fetch it
 	# here too, so a core built on its own still has the widescreen and
 	# no-interlacing patches its core options offer. Best effort: no network, no
@@ -1859,7 +1975,7 @@ if(ARMSX2_EMBED_RESOURCES OR ANDROID)
 	set(ARMSX2_PATCHES_ZIP "" CACHE FILEPATH
 		"A patches.zip to embed instead of downloading one")
 	set(ARMSX2_PATCHES_ZIP_URL
-		"https://github.com/isztldav/pcsx2_patches/releases/latest/download/patches.zip"
+		"https://github.com/PCSX2/pcsx2_patches/releases/latest/download/patches.zip"
 		CACHE STRING "Where to fetch patches.zip when none is given")
 
 	# Android embeds its own copy, above.
@@ -2169,12 +2285,25 @@ set_source_files_properties(PrecompiledHeader.cpp PROPERTIES HEADER_FILE_ONLY TR
 if(NOT MSVC)
 	set_source_files_properties(VUops.cpp FPU.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-mno-implicit-float")
 endif()
+if(ARMSX2_LINUX_PGO_FLAG)
+	# Clang vectorizes the two counters in the divide loop with q0 and q1.
+	# The JIT keeps both live across this call.
+	set_property(SOURCE arm64/FPU-divunit-arm64.cpp APPEND PROPERTY COMPILE_OPTIONS -mno-implicit-float)
+	# Keep eeBoothPartial's switch visible to the model register check.
+	set_property(SOURCE FPU.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-jump-tables)
+endif()
 
 # The RAISR upscaler's scalar and NEON paths must round identically, so the only fused
 # multiply-adds are the ones it writes out (MulAdd / vfmaq). GSTextureUpscaler.cpp says so with a
 # pragma on clang; this covers GCC.
 if(NOT MSVC)
 	set_source_files_properties(GS/Renderers/HW/GSTextureUpscaler.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
+
+# The VU1 loops written by hand give microVU's results, and microVU rounds the product and the sum
+# of a multiply-add separately.
+if(NOT MSVC)
+	set_source_files_properties(arm64/vuaot/VuAotKernels.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 if(COMMAND target_precompile_headers)
 	message("Using precompiled headers.")

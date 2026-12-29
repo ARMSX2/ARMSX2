@@ -126,8 +126,28 @@ enum SkinManifestValidator {
             validateAssetPaths(assets.referencedPaths, location: "\(location).assets", packageRoot: packageRoot, into: &result)
         }
 
-        if representation.screen != nil {
-            result.warnings.append(Issue(location: "\(location).screen", message: "parsed but ignored in manifest v2.0 (screen-frame/bezel placement is not supported yet)"))
+        if let screen = representation.screen {
+            let screenLocation = "\(location).screen"
+            validateFrame(screen, location: screenLocation, requirePositiveSize: true, into: &result)
+            if let mappingSize = representation.mappingSize,
+               let mappingWidth = mappingSize.width,
+               let mappingHeight = mappingSize.height,
+               mappingWidth.isFinite, mappingHeight.isFinite,
+               mappingWidth > 0, mappingHeight > 0,
+               let x = screen.x, let y = screen.y,
+               let width = screen.width, let height = screen.height,
+               x.isFinite, y.isFinite, width.isFinite, height.isFinite,
+               width > 0, height > 0 {
+                let tolerance = 0.5
+                if x < -tolerance || y < -tolerance
+                    || x + width > mappingWidth + tolerance
+                    || y + height > mappingHeight + tolerance {
+                    result.warnings.append(Issue(
+                        location: screenLocation,
+                        message: "screen frame extends outside mappingSize (\(mappingWidth)x\(mappingHeight))"
+                    ))
+                }
+            }
         }
 
         guard let controls = representation.controls, !controls.isEmpty else {

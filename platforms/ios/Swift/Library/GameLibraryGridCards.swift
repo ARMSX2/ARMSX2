@@ -66,7 +66,7 @@ struct GameLibraryTouchGridCard: View {
                         ) {
                             if !style.hideGameName {
                                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                    Text(game.displayName)
+                                    Text(game.displayName.keepingDashes)
                                         .font(
                                             .system(
                                                 size: 15 * style.resolvedGameNameTextScale,
@@ -75,6 +75,7 @@ struct GameLibraryTouchGridCard: View {
                                         )
                                         .foregroundStyle(contentTextColour)
                                         .lineLimit(style.gameNameLineLimit)
+                                        .minimumScaleFactor(style.gameNameMinimumScale)
                                         .multilineTextAlignment(.center)
                                         .fixedSize(
                                             horizontal: false,
@@ -158,8 +159,7 @@ struct GameLibraryTouchGridCard: View {
                 focusedScale: 1
             )
         )
-        .accessibilityLabel(game.displayName)
-        .accessibilityValue(game.hasOwnSettings ? style.ownSettingsLabel : "")
+        .gameCardAccessibility(game, running: running, style: style, actions: actions)
         .registerGameplayLaunchCard(
             for: game.id,
             in: registry
@@ -243,23 +243,16 @@ struct GameLibraryControllerGridCard: View {
                             )
 
                             if !style.hideGameName {
-                            Text(game.displayName)
+                            Text(game.displayName.keepingDashes)
                                     .font(
                                         .system(
                                             size: 15 * style.resolvedGameNameTextScale,
                                             weight: .semibold
                                         )
                                     )
-                                    .foregroundStyle(
-                                        controllerFocused
-                                            ? style.cardFocusedColor
-                                            : contentTextColour
-                                    )
-                                    .animation(
-                                        ControllerFocusVisualAnimation.textFade,
-                                        value: controllerFocused
-                                    )
+                                    .foregroundStyle(contentTextColour)
                                     .lineLimit(style.gameNameLineLimit)
+                                    .minimumScaleFactor(style.gameNameMinimumScale)
                                     .multilineTextAlignment(.center)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .frame(
@@ -352,8 +345,7 @@ struct GameLibraryControllerGridCard: View {
         ) {
             actions.handleGameContextMenuLongPress(for: game)
         }
-        .accessibilityLabel(game.displayName)
-        .accessibilityValue(game.hasOwnSettings ? style.ownSettingsLabel : "")
+        .gameCardAccessibility(game, running: running, style: style, actions: actions)
         .registerGameplayLaunchCard(
             for: game.id,
             in: registry,

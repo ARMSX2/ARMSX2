@@ -21,6 +21,11 @@
 // wait spinning and counted late frames by another rule, does not read and is replaced at the next write. The PlacementSpinLate, PlacementSleepProbe, PlacementSleepOff and PlacementSleepStays lines of earlier test
 // builds are not read, nor is a PlacementNoVerdict line.
 //
+// PlacementForced.<layout>.<iop><split><vu1> is the plan kept while some of the three threads were forced: each is 1
+// (forced on), 0 (forced off) or x (free). It applies only while the same threads are forced the same way:
+//
+//   PlacementForced.1024x4_611x4.xx0 = iop=0 split=1 vu1=0 ee=1 gs=1 gsback=1 vu1m=0 iopm=0 helpers=2 waits=ssssss
+//
 // PlacementUndecided.<layout>.<iop|split|vu1> = <sessions>/<looks>/<sum of their gains, %> from <iop><split><vu1> is a
 // switch that came to no verdict in that many earlier sessions, tried from that structure: "2/3/9.75 from 001". Its
 // looks decide it after the second such session (PlacementController).
@@ -82,9 +87,19 @@ namespace Placement
 	/// Empty when the text does not parse or names a class the layout does not have.
 	std::optional<Plan> DecodePlan(const std::string& text, const std::vector<ProcessorClass>& classes);
 
+	/// A plan kept while `limits` forced one or more threads.
+	struct ForcedPlan
+	{
+		Limits limits;
+		Plan plan;
+	};
+
 	struct StoredRecord
 	{
+		/// Auto's plan.
 		std::optional<Plan> kept;
+		/// One for each set of forced threads a plan was kept under.
+		std::vector<ForcedPlan> kept_forced;
 		std::vector<Plan> rejected;
 		SleepCounts sleeps;
 		/// Switches that came to no verdict in earlier sessions.
@@ -94,6 +109,11 @@ namespace Placement
 	};
 
 	StoredRecord ReadStoredRecord(const SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes);
+	/// The record's plan that applies while `limits` hold: the one kept under the same forced threads, else Auto's. Empty
+	/// when it has neither, or they do not allow it (PlanAllowedBy).
+	std::optional<Plan> StoredPlanFor(const StoredRecord& record, const Limits& limits, const std::vector<ProcessorClass>& classes);
+	/// Writes the record's kept plans, and the IOP's work kept with Auto's.
+	void WriteKeptPlans(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const StoredRecord& record);
 	/// With `iop_work`, the PlacementIopWork line too.
 	void WriteKeptPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan,
 		std::optional<double> iop_work = {});

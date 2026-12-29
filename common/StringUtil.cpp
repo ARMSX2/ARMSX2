@@ -51,9 +51,9 @@ namespace StringUtil
 		return ret;
 	}
 
-	bool WildcardMatch(const char* subject, const char* mask, bool case_sensitive /*= true*/)
+	bool WildcardMatch(const char* subject, const char* mask, bool case_sensitive /*= false*/)
 	{
-		if (case_sensitive)
+		if (!case_sensitive)
 		{
 			const char* cp = nullptr;
 			const char* mp = nullptr;

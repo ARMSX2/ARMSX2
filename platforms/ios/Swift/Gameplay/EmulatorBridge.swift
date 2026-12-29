@@ -88,12 +88,33 @@ final class EmulatorBridge {
     @ObservationIgnored private var virtualRightMotionY: Float = 0
     /// Set while the pad editor's try mode lights the pad up, so none of it reaches the game.
     @ObservationIgnored var muted = false
+    /// Buttons a tap keeps pressed until the next one.
+    private(set) var heldButtons: Set<ARMSX2PadButton> = []
 
     private init() {}
 
     func setPadButton(_ button: ARMSX2PadButton, pressed: Bool) {
-        guard !muted else { return }
+        guard !muted, pressed || !heldButtons.contains(button) else { return }
         ARMSX2Bridge.setPadButton(button, pressed: pressed)
+    }
+
+    func touchPadButton(_ button: ARMSX2PadButton, down: Bool, holds: Bool) {
+        guard holds else { return setPadButton(button, pressed: down) }
+        guard down else { return }
+        let letsGo = heldButtons.remove(button) != nil
+        if !letsGo { heldButtons.insert(button) }
+        setPadButton(button, pressed: !letsGo)
+    }
+
+    func releaseHeldButtons() {
+        let buttons = heldButtons
+        heldButtons = []
+        for button in buttons { setPadButton(button, pressed: false) }
+    }
+
+    /// False where the game does not take it, as in Hardcore mode. 0 `repeats` plays until stopped.
+    func startMacro(_ name: String, phases: [ARMSX2PadMacroPhase], repeats: Int) -> Bool {
+        !muted && ARMSX2Bridge.startPadMacro(name, phases: phases, count: UInt(phases.count), repeats: UInt(repeats))
     }
 
     func setLeftStick(x: Float, y: Float) {
@@ -125,7 +146,8 @@ final class EmulatorBridge {
         applyVirtualRightStick()
     }
 
-    func resetVirtualPadAnalogInput() {
+    func resetVirtualPadInput() {
+        releaseHeldButtons()
         virtualRightTouchX = 0
         virtualRightTouchY = 0
         virtualRightMotionX = 0

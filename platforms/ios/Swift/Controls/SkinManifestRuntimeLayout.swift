@@ -1,15 +1,16 @@
 // SkinManifestRuntimeLayout.swift — Runtime layout for advanced (manifest v2) skins
 // SPDX-License-Identifier: GPL-3.0+
 
-// Converts a stored manifest-v2.json for an imported skin into a runtime layout
+// Converts a stored manifest-v2.json for a skin into a runtime layout
 // that VirtualControllerView can render: a background asset plus absolutely
 // positioned controls (single buttons, a composite D-pad, thumbsticks).
 
 // When a layout cannot be produced the caller falls back to the legacy
-// controller rendering, so built-in and legacy imported skins are unaffected.
+// controller rendering, so skins without a v2 manifest are unaffected.
 
-// Function/action controls are mapped to .inert and never execute; screen,
-// sound, animation, haptic, and asset.selected remain parsed/reserved.
+// Function action `pauseResume` maps to `.action(.pauseResume)`; other
+// function actions remain `.inert`. Sound, animation, haptic, and
+// asset.selected remain parsed/reserved.
 
 import Foundation
 import CoreGraphics
@@ -27,6 +28,39 @@ struct SkinManifestRuntimeLayout {
     /// shares this with control frames so the background and controls stay aligned.
     let mappingWidth: CGFloat
     let mappingHeight: CGFloat
+    /// The cutout for the game, if the skin has one.
+    let screenFrame: NormalizedFrame?
+    /// The controls follow the Opacity setting.
+    let translucent: Bool
+
+    /// Uniform transform from the manifest mapping size to the controller canvas.
+    struct V2CanvasTransform: Equatable {
+        let originX: CGFloat
+        let originY: CGFloat
+        let scaleX: CGFloat
+        let scaleY: CGFloat
+
+        static let zero = V2CanvasTransform(originX: 0, originY: 0, scaleX: 0, scaleY: 0)
+
+        func rect(_ frame: NormalizedFrame) -> CGRect {
+            CGRect(
+                x: originX + frame.x * scaleX,
+                y: originY + frame.y * scaleY,
+                width: frame.width * scaleX,
+                height: frame.height * scaleY
+            )
+        }
+    }
+
+    /// True when the skin's own pause button is on screen.
+    func showsPauseButton(in canvasSize: CGSize, fitsDeck: Bool) -> Bool {
+        let t = transform(canvasSize: canvasSize, fitsDeck: fitsDeck)
+        return controls.contains {
+            guard case .action(.pauseResume) = $0.placement else { return false }
+            let frame = t.rect($0.visualFrame)
+            return CGRect(origin: .zero, size: canvasSize).contains(CGPoint(x: frame.midX, y: frame.midY))
+        }
+    }
 
     struct Control: Identifiable {
         let id: String
@@ -55,6 +89,8 @@ struct SkinManifestRuntimeLayout {
         case dpad
         /// A thumbstick (left/right analog) placed at its frame.
         case thumbstick(side: Side, click: ARMSX2PadButton?)
+        /// A supported function-button action (e.g. pauseMenu).
+        case action(SkinAction)
         /// Function/unknown/unmappable control: parsed, never rendered or executed.
         case inert
     }
@@ -78,9 +114,68 @@ struct SkinManifestRuntimeLayout {
         let right: DirectionalAssetPath
     }
 
-    // MARK: - Factory
+    // MARK: - Making a layout
 
-    /// Builds a runtime layout for `descriptor` if it is an imported manifest v2
+    private struct CacheKey: Hashable {
+        let descriptorID: String
+        let manifestModTime: TimeInterval
+        let manifestFileSize: UInt64
+        let isLandscape: Bool
+        let device: SkinDevice
+        let screenClass: SkinScreenClass
+    }
+
+    @MainActor private static var layoutCache: [CacheKey: SkinManifestRuntimeLayout] = [:]
+
+    /// The manifest's date and size are part of the key: a skin can be replaced in place.
+    @MainActor static func cached(
+        for descriptor: VPadSkinDescriptor,
+        isLandscape: Bool,
+        device: SkinDevice,
+        screenClass: SkinScreenClass,
+        skinLibrary: VPadSkinLibraryStore = .shared
+    ) -> SkinManifestRuntimeLayout? {
+        guard descriptor.manifestVersion == 2,
+              let directory = skinLibrary.assetsDirectory(for: descriptor) else {
+            return nil
+        }
+
+        let manifestURL = directory.appendingPathComponent(SkinManifestImporter.storedManifestFileName)
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: manifestURL.path) else {
+            return nil
+        }
+        let modTime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? -1
+        let fileSize = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
+        let key = CacheKey(
+            descriptorID: descriptor.id,
+            manifestModTime: modTime,
+            manifestFileSize: fileSize,
+            isLandscape: isLandscape,
+            device: device,
+            screenClass: screenClass
+        )
+        if let hit = layoutCache[key] {
+            return hit
+        }
+
+        guard let built = make(
+            for: descriptor,
+            isLandscape: isLandscape,
+            device: device,
+            screenClass: screenClass,
+            skinLibrary: skinLibrary
+        ) else {
+            return nil
+        }
+        // A few skins at most are in use, so a full cache starts over.
+        if layoutCache.count >= 16 {
+            layoutCache.removeAll()
+        }
+        layoutCache[key] = built
+        return built
+    }
+
+    /// Builds a runtime layout for `descriptor` if it is a manifest v2
     /// skin with a valid representation for the supplied device/orientation.
     /// Returns nil for any non-v2 descriptor or parse failure (legacy fallback).
     /// Pure: device/screen-class detection is done by the caller so this stays
@@ -92,9 +187,8 @@ struct SkinManifestRuntimeLayout {
         screenClass: SkinScreenClass,
         skinLibrary: VPadSkinLibraryStore = .shared
     ) -> SkinManifestRuntimeLayout? {
-        guard descriptor.source == .imported,
-              descriptor.manifestVersion == 2,
-              let directory = skinLibrary.importedAssetsDirectory(for: descriptor) else {
+        guard descriptor.manifestVersion == 2,
+              let directory = skinLibrary.assetsDirectory(for: descriptor) else {
             return nil
         }
 
@@ -119,11 +213,23 @@ struct SkinManifestRuntimeLayout {
         guard let mappingSize = representation.mappingSize,
               let mappingWidth = mappingSize.width,
               let mappingHeight = mappingSize.height,
+              mappingWidth.isFinite, mappingHeight.isFinite,
               mappingWidth > 0, mappingHeight > 0 else {
-            NSLog("[ARMSX2 iOS Skins] v2 representation has no mapping size; using legacy controls.")
+            NSLog("[ARMSX2 iOS Skins] v2 representation has no valid mapping size; using legacy controls.")
             return nil
         }
         let defaultEdges = representation.extendedEdges
+        let screenFrame: NormalizedFrame? = {
+            guard let screen = representation.screen,
+                  let x = screen.x, let y = screen.y,
+                  let width = screen.width, let height = screen.height,
+                  x.isFinite, y.isFinite, width.isFinite, height.isFinite,
+                  width > 0, height > 0 else {
+                return nil
+            }
+            return screen.normalized(against: mappingSize)
+        }()
+        let translucent = representation.translucent ?? true
 
         var controls: [Control] = []
         for (index, raw) in (representation.controls ?? []).enumerated() {
@@ -146,7 +252,15 @@ struct SkinManifestRuntimeLayout {
 
             let placement: Placement
             switch kind {
-            case .function, .unknown:
+            case .function:
+                let trimmedAction = (raw.action ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmedAction == SkinAction.pauseResume.rawValue {
+                    placement = .action(.pauseResume)
+                } else {
+                    NSLog("[ARMSX2 iOS Skins] skipping unsupported function control '%@' (action '%@').", id, trimmedAction)
+                    placement = .inert
+                }
+            case .unknown:
                 NSLog("[ARMSX2 iOS Skins] skipping unsupported control '%@' (kind not rendered).", id)
                 placement = .inert
             case .thumbstick:
@@ -191,8 +305,68 @@ struct SkinManifestRuntimeLayout {
             debug: manifest.debug ?? false,
             controls: controls,
             mappingWidth: CGFloat(mappingWidth),
-            mappingHeight: CGFloat(mappingHeight)
+            mappingHeight: CGFloat(mappingHeight),
+            screenFrame: screenFrame,
+            translucent: translucent
         )
+    }
+
+    // MARK: - Canvas transform
+
+    /// A skin with a screen cutout fills the canvas, unless that cuts off the screen or a control.
+    func transform(canvasSize: CGSize, fitsDeck: Bool) -> V2CanvasTransform {
+        let canvasW = canvasSize.width
+        let canvasH = canvasSize.height
+        guard canvasW.isFinite, canvasH.isFinite,
+              mappingWidth.isFinite, mappingHeight.isFinite,
+              canvasW > 0, canvasH > 0, mappingWidth > 0, mappingHeight > 0 else {
+            return .zero
+        }
+
+        func makeTransform(scale: CGFloat) -> V2CanvasTransform {
+            let sx = mappingWidth * scale
+            let sy = mappingHeight * scale
+            return V2CanvasTransform(originX: (canvasW - sx) / 2, originY: (canvasH - sy) / 2, scaleX: sx, scaleY: sy)
+        }
+
+        let fillScale = max(canvasW / mappingWidth, canvasH / mappingHeight)
+        let fitScale = min(canvasW / mappingWidth, canvasH / mappingHeight)
+
+        guard let screenFrame else {
+            return makeTransform(scale: fitsDeck ? fitScale : fillScale)
+        }
+
+        let fillTransform = makeTransform(scale: fillScale)
+        let tolerance: CGFloat = 0.5
+        func clips(_ rect: CGRect) -> Bool {
+            rect.minX < -tolerance || rect.minY < -tolerance
+                || rect.maxX > canvasW + tolerance
+                || rect.maxY > canvasH + tolerance
+        }
+
+        if clips(fillTransform.rect(screenFrame)) {
+            return makeTransform(scale: fitScale)
+        }
+        for control in controls {
+            if case .inert = control.placement { continue }
+            if clips(fillTransform.rect(control.visualFrame)) {
+                return makeTransform(scale: fitScale)
+            }
+        }
+        return fillTransform
+    }
+
+    /// Where the game goes in the canvas, or nil when the skin has no cutout.
+    func resolvedScreenRect(in canvasSize: CGSize, fitsDeck: Bool) -> CGRect? {
+        guard let screenFrame else { return nil }
+        let t = transform(canvasSize: canvasSize, fitsDeck: fitsDeck)
+        guard t.scaleX > 0, t.scaleY > 0 else { return nil }
+        let bounds = CGRect(origin: .zero, size: canvasSize)
+        let clamped = t.rect(screenFrame).intersection(bounds)
+        guard !clamped.isNull, !clamped.isEmpty, clamped.width > 0, clamped.height > 0 else {
+            return nil
+        }
+        return clamped
     }
 
     // MARK: - Device detection (MainActor; UIKit singletons)

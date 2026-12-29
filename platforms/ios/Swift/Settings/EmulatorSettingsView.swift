@@ -109,7 +109,6 @@ struct EmulatorSettingsView: View {
                 ) {
                     settings.resetEmulatorDefaults()
                 }
-                .uiCriticalForegroundStyle()
             }
         }
         .navigationTitle(settings.localized("Emulator"))

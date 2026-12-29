@@ -376,7 +376,12 @@ void TexturePacksSettingsWidget::onInstallFinished()
 	// An install made from a game's own settings: if that game turns replacement off, the pack would do
 	// nothing for it. The window holds the game's settings open, so it changes them itself.
 	const bool started_here = std::exchange(m_install_started_here, false);
-	if (outcome.ok && started_here && m_per_game && Catalog::TexturePackEngine::EnableInGameLayer(*dialog()->getSettingsInterface()))
+	if (!outcome.ok || !started_here || !m_per_game)
+		return;
+
+	SettingsInterface* sif = dialog()->getSettingsInterface();
+	QtHost::RereadGameSettings(sif);
+	if (Catalog::TexturePackEngine::EnableInGameLayer(*sif))
 	{
 		dialog()->saveAndReloadGameSettings();
 		if (QCheckBox* box = dialog()->findChild<QCheckBox*>(QStringLiteral("loadTextureReplacements")))
@@ -866,7 +871,9 @@ void TexturePacksSettingsWidget::onInstallClicked()
 	if (!row || !row->pack)
 		return;
 
-	const std::string serial = installSerialFor(*row->pack);
+	// The list may be rebuilt, and the row freed, while the question below is open.
+	const Tex::TexturePack pack = *row->pack;
+	const std::string serial = installSerialFor(pack);
 
 	// An install over a replacements folder the installer did not make (textures the player made or copied)
 	// keeps that folder under another name; ask first.
@@ -880,7 +887,7 @@ void TexturePacksSettingsWidget::onInstallClicked()
 			return;
 	}
 
-	if (!m_service->startInstall(*row->pack, serial))
+	if (!m_service->startInstall(pack, serial))
 		QMessageBox::information(this, tr("Texture Packs"), tr("Another texture pack is being installed. Wait for it to finish, or cancel it."));
 	else
 		m_install_started_here = true;
@@ -892,6 +899,8 @@ void TexturePacksSettingsWidget::onDeleteClicked()
 	if (!row || !row->installed)
 		return;
 
+	// The list may be rebuilt, and the row freed, while the question below is open.
+	const std::string serial = row->installed->serial;
 	const QString name = row->pack ? QString::fromStdString(row->pack->name) :
 	                                 (row->installed->record ? QString::fromStdString(row->installed->record->name) : QString::fromStdString(row->installed->serial));
 	const QString message = tr("Delete the installed texture pack \"%1\"?\n\nThis removes %2 files (%3) from the textures folder. Texture dumps in the same folder are kept.")
@@ -901,7 +910,7 @@ void TexturePacksSettingsWidget::onDeleteClicked()
 	if (QMessageBox::question(this, tr("Delete Texture Pack"), message) != QMessageBox::Yes)
 		return;
 
-	m_service->removeInstalled(row->installed->serial);
+	m_service->removeInstalled(serial);
 }
 
 void TexturePacksSettingsWidget::showInstallStrip()

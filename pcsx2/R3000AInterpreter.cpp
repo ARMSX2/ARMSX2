@@ -402,10 +402,12 @@ static s32 intRunBlock(s32 eeCycles)
 			else
 #endif
 				execI();
+			// The next pass runs the delay slot of a branch that was not taken. A J that was not
+			// taken is an import call, which has returned.
+			iopIsDelaySlot = !branch2 && IOPHasDelaySlot(psxRegs.code) && (psxRegs.code >> 26) != 2;
 #ifdef ENABLE_PINE_DEBUGGER
 			if constexpr (guarded)
 			{
-				iopIsDelaySlot = false;
 				if ((s_changeWatch && CBreakPoints::CommitPineChanges(BREAKPOINT_IOP)) || (stepping && PineStep::Finish()))
 				{
 					stopped = true;
@@ -435,6 +437,7 @@ static s32 intRunBlock(s32 eeCycles)
 		}
 		if (stopped)
 		{
+			iopIsDelaySlot = false;
 			if (!PineStep::Stopped())
 				psxRegs.code = iopMemRead32(psxRegs.pc);
 			if (VMManager::HasValidVM())

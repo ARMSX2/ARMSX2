@@ -22,13 +22,22 @@ final class ControllerPrompt {
         let title: String
         let message: String
         let actions: [Action]
+        let stacked: Bool
     }
 
     static let shared = ControllerPrompt()
     private(set) var request: Request?
+    @ObservationIgnored private var waiting: [Request] = []
 
-    func ask(_ title: String, message: String, actions: [Action]) {
-        request = Request(title: title, message: message, actions: actions)
+    /// Shown once every question before it has its answer.
+    /// `stacked` puts two long actions under each other instead of side by side.
+    func ask(_ title: String, message: String, actions: [Action], stacked: Bool = false) {
+        waiting.append(Request(title: title, message: message, actions: actions, stacked: stacked))
+        showNext()
+    }
+
+    private func showNext() {
+        if request == nil, !waiting.isEmpty { request = waiting.removeFirst() }
     }
 
     /// Runs the chosen action, or the cancel action for nil (Circle, or a tap outside).
@@ -37,6 +46,7 @@ final class ControllerPrompt {
         self.request = nil
         let chosen = index.flatMap { request.actions.indices.contains($0) ? request.actions[$0] : nil }
         (chosen ?? request.actions.first(where: \.isCancel))?.run()
+        showNext()
     }
 }
 
@@ -111,7 +121,7 @@ struct ControllerButtonGlyph: View {
     private var chipTitle: String? {
         switch button {
         case .select: SettingsStore.shared.localized("Select")
-        case .pause, .start: SettingsStore.shared.localized("Start")
+        case .start: SettingsStore.shared.localized("Start")
         default: nil
         }
     }
@@ -119,7 +129,7 @@ struct ControllerButtonGlyph: View {
     private var element: GCControllerElement? {
         guard let gamepad = Self.connectedGamepad else { return nil }
         switch button {
-        case .select, .pause, .start: return nil
+        case .select, .start: return nil
         case .l3: return gamepad.leftThumbstickButton
         case .r3: return gamepad.rightThumbstickButton
         case .l1: return gamepad.leftShoulder

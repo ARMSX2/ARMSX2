@@ -25,6 +25,7 @@ public final class NativeApp {
 	public static native boolean loadStateFromSlot(int slot);
 
 	public static void vmSetPaused(boolean paused) { HostBridge.note("vmSetPaused " + paused); }
+	public static void onStateLoaded() { HostBridge.note("onStateLoaded"); }
 	public static void onDiscProgramStarted(String serial) { HostBridge.note("onDiscProgramStarted " + serial); }
 	public static void onAutoTuneCommitted(String serial, String section, String key, String value) {}
 }

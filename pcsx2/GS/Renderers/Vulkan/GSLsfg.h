@@ -12,18 +12,16 @@ class VKSwapChain;
 
 /// LSFG — Lossless Scaling frame generation, driven from our own Vulkan present path.
 ///
-/// The upstream consumer app captures the screen with MediaProjection and composites over the
-/// target process, because Android 12+ forbids injecting code into a non-debuggable app. That
-/// constraint is not ours: ARMSX2 owns its swapchain, so we hand the library our own images
-/// through its AHardwareBuffer entry points. No screen capture, no overlay, no accessibility
-/// service, and the interpolated frames never leave our process.
+/// The interpolation (FrameGen/, ported from Eden) is compute passes on the renderer's own VkDevice.
+/// PresentWithGeneration records them after the frame's own commands and presents the interpolated
+/// frames through the same swap chain, ahead of the real one.
 ///
 /// NOTHING PROPRIETARY IS BUNDLED. The interpolation shaders are read at runtime out of the
 /// user's own legitimately purchased Lossless.dll, which they supply through the Storage Access
 /// Framework exactly as they supply a PS2 BIOS. Absent that file the feature stays off.
 ///
-/// Every entry point is a no-op when ARMSX2_HAS_LSFG is undefined (the play flavour, and any
-/// build whose fetch did not produce the library), so call sites need no #ifdef of their own.
+/// Every entry point is a no-op when ARMSX2_HAS_LSFG is undefined (every build but the Android
+/// ones), so call sites need no #ifdef of their own.
 namespace GSLsfg
 {
 	/// Why frame generation is unavailable, for the UI to explain rather than just grey a row out.
@@ -31,26 +29,23 @@ namespace GSLsfg
 	enum class Unavailable : u8
 	{
 		Available = 0,   ///< usable right now
-		NotCompiledIn,   ///< play flavour, or the library was not fetched
-		NotVulkan,       ///< the OpenGL backend has no AHardwareBuffer path
+		NotCompiledIn,   ///< not an Android build
+		NotVulkan,       ///< the game that runs is on another renderer
 		GpuUnsupported,  ///< needs Adreno 7xx or newer, a 6xx on Turnip, or a Mali on malisx2
 		NoDll,           ///< the user has not supplied Lossless.dll
 		DllUnreadable,   ///< supplied, but not a PE we can read shaders out of
-		InitFailed,      ///< the library refused to initialise on this device
+		InitFailed,      ///< the device lacks something, or the DLL has no usable shaders
 		DeviceLost,      ///< the GPU was lost while it ran on this GPU and driver (NoteDeviceLost)
 	};
 
 	/// Why the feature cannot run, evaluated in the order above, except that DeviceLost is checked
 	/// right after GpuUnsupported (it is last so the ordinals the settings screen mirrors stay put).
-	/// Safe to call at any time and from any thread; it reads a cached capability verdict rather
-	/// than touching Vulkan.
+	/// Safe to call at any time and from any thread; it reads the API of the open device and a cached
+	/// capability verdict rather than touching Vulkan.
 	Unavailable GetUnavailableReason();
 
 	/// True only when GetUnavailableReason() == Available.
 	bool IsAvailable();
-
-	/// One-line explanation of the current reason, for the log and the settings row.
-	const char* GetUnavailableReasonString();
 
 	/// One line for the performance overlay, and the only place frame generation ever admits it
 	/// is not running. EMPTY ONLY when the user has not enabled it — every other state says
@@ -65,18 +60,12 @@ namespace GSLsfg
 	/// overlay is off.
 	bool StatusIsProblem();
 
-	/// Frames reaching the DISPLAY per second — real plus generated — over the last one-second
-	/// window. Deliberately not the emulator's FPS, which frame generation does not change: what
-	/// changes is how many frames get presented, and that is only visible if something counts it.
-	/// 0 before the first window closes and after Shutdown.
-	float GetDisplayFPS();
-
-	/// Record what the renderer that just came up can do. Called once from GSDeviceVK::Create so
+	/// Record what the Vulkan device that just came up can do. Called once from GSDeviceVK::Create so
 	/// the frontend can answer "is this supported" without a device, and so the verdict survives
 	/// into the settings screen after the game stops. `gpu_supported` is true for an Adreno 7xx or
 	/// newer, an Adreno 6xx on Turnip, and a Mali on malisx2. `device_id` names the GPU and the
 	/// driver build; NoteDeviceLost keeps its verdict against it.
-	void NoteRendererCapability(bool is_vulkan, bool gpu_supported, std::string device_id);
+	void NoteRendererCapability(bool gpu_supported, std::string device_id);
 
 	/// The GPU was lost while frame generation ran on it. Its compute passes are the likeliest
 	/// cause, so it stays off on this device id from now on, also after the app restarts: the id is
@@ -151,28 +140,51 @@ namespace GSLsfg
 	/// True while a successful Initialize() is in effect.
 	bool IsActive();
 
-	/// Frames displayed per rendered frame. 1 = passthrough, 2..4 = the multiplier in effect.
-	u32 GetMultiplier();
+	/// Active, and not leaving the generated pictures out for a while because the GPU was behind with them.
+	bool IsGenerating();
+
+	/// The GPU was still at the last picture and its generated ones when the next picture was ready to be presented.
+	/// When that happens again within a few pictures, generation rests: a generated picture must not make the game's own
+	/// ones late. It rests for longer each time it falls behind again soon after.
+	void NoteGpuBehind();
+	/// The GS thread has to wait for them in the middle of the next picture. A game that reads back waits there for the GPU
+	/// anyway, so it counts as the above only when the game runs below full speed.
+	void NoteWait();
+
+	/// A present that PresentWithGeneration is not called for, and whether it shows a new picture.
+	void NotePlainPresent(bool new_picture);
 
 	/// Present `multiplier - 1` interpolated frames followed by the real one, in place of the
-	/// caller's own vkQueuePresentKHR.
+	/// caller's own present, and acquire the next image.
+	///
+	/// All of them come from one submission, and Android's present waits for the GPU to finish the present before it. So
+	/// only the first is made here. The others are held, and the caller makes them with PresentHeld once the GPU is done,
+	/// or before its next present at the latest. Each has its time on the screen either way.
 	///
 	/// `render_finished` is the semaphore the frame's rendering signals; it is consumed here, so
 	/// the caller must NOT also wait on it. The swapchain's current image index is read at entry
-	/// and used for the final, real present — the extra images this acquires move the swapchain's
-	/// notion of "current", which is harmless because the caller re-acquires straight afterwards.
+	/// and used for the final, real present.
 	///
-	/// `frame_has_new_content` must be false when this present carries no freshly rendered game
-	/// frame — a pause-menu repaint of the previous one, a blank the GS produced nothing for, a
-	/// boot screen before any output exists. Interpolating those invents motion between two
-	/// frames the game never drew, and it costs the same GPU time as a real one. The frame
-	/// history is dropped when it is false, so the pair either side of the gap is never stitched
-	/// together into one bogus in-between frame.
+	/// Only for a picture the game has just drawn, not for a pause-menu repaint of the previous
+	/// one, a blank the GS produced nothing for, a boot screen before any output exists, or a field
+	/// that shows the last picture again. Interpolating those invents motion the game never drew, or
+	/// none at all, and it costs the same GPU time as a real one.
 	///
 	/// Returns false if generation could not run this frame, in which case NOTHING was presented
 	/// or consumed and the caller must fall through to its ordinary present path.
-	bool PresentWithGeneration(VkQueue present_queue, VKSwapChain* swap_chain, VkSemaphore render_finished,
-		bool frame_has_new_content);
+	bool PresentWithGeneration(VkQueue present_queue, VKSwapChain* swap_chain, VkSemaphore render_finished);
+
+	/// Presents of the last PresentWithGeneration are held.
+	bool IsPresentHeld();
+	/// Whether the GPU has finished the pictures of the held presents, or does within wait_ns.
+	bool IsHeldPresentDone(u64 wait_ns);
+	/// Makes the held presents, and acquires the next image.
+	void PresentHeld();
+	/// For a present that takes the place of the held real picture, with the image that one is in: the semaphore to wait for
+	/// before drawing into it, and then the present's time on the screen (0 for none). ReplaceHeldPresent makes the held
+	/// presents of generated pictures, which come first.
+	const VkSemaphore* GetHeldSemaphorePtr();
+	VkPresentTimeGOOGLE ReplaceHeldPresent();
 
 	/// The game's own frame, before it was scaled to the screen, and how the present drew it.
 	struct GameFrame

@@ -245,6 +245,15 @@ void DriverPacksSettingsWidget::refreshCurrent()
 				note = tr("The driver pack %1 is selected, but this device has no Adreno GPU, so it is not used.").arg(QString::fromStdString(applied.pack_id));
 			break;
 
+		case DriverPacks::ApplyOutcome::PackTooOld:
+			text = tr("Using the system Vulkan driver.");
+			if (DriverPacks::GetSelectedPack() == applied.pack_id)
+			{
+				note = tr("The driver pack %1 is too old for this device's Mali GPU, which needs malisx2 %2 or later, so it is not used.")
+				           .arg(QString::fromStdString(applied.pack_id), QString::fromStdString(applied.needed_release));
+			}
+			break;
+
 		case DriverPacks::ApplyOutcome::SystemDriver:
 		case DriverPacks::ApplyOutcome::Unsupported:
 			text = tr("Using the system Vulkan driver.");

@@ -15,11 +15,11 @@
 // an infinity, 0*Inf produces a NaN, and the result clamp (Fminnm/Fmaxnm) folds
 // that NaN to +FLT_MAX where the VU returns zero.
 //
-// The oracle here is the VU0 interpreter, which reads every operand through
-// vuDouble(). That makes it the right oracle for MUL, whose clamp moves both
-// engines the same way the console does, and the wrong one for SUB: clamping
-// displaces an exponent-0xFF operand by a whole binade, and on the console rows
-// in autocases_vusat.h that costs more than the NaN it avoids. The two SUB
+// The oracle here is the VU0 interpreter, which reads an exponent-0xFF operand
+// at its full value, as the console does. MUL's clamp gives the same answer
+// against a zero operand. SUB's does not pay: clamping displaces an
+// exponent-0xFF operand by a whole binade, and on the console rows in
+// autocases_vusat.h that costs more than the NaN it avoids. The two SUB
 // tests below are therefore DISABLED rather than deleted -- they say what x86
 // parity would assert, and they are what to re-enable if the operands ever get
 // held at their real magnitude.
@@ -31,6 +31,9 @@
 #include "Config.h"
 
 #include <gtest/gtest.h>
+
+// iCOP2-arm64.cpp: how many times the vuClampMode 3 exact path has run.
+u32 cop2TestRangeExactCalls();
 
 namespace recompiler_tests {
 
@@ -149,12 +152,15 @@ const Operands kMulFtCases[] = {
 } // namespace
 
 // Fatal Frame III clears a rotation by loading the same stack slot twice.
-// Even a slot full of exponent-255 words must cancel before the angle is set.
+// Even a slot full of exponent-255 words must cancel before the angle is set,
+// as it does on the console. Modes 3 and 4 give that zero; modes 0 to 2 do not
+// model it (the host subtraction of two such words is a NaN, which the result
+// clamp turns into FLT_MAX), and the game database places the game at mode 3.
 TEST(EeVu0Cop2SubMulClamp, TwoLoadsOfOneVectorCancel)
 {
 	constexpr u32 address = 0x00100100;
 	constexpr u32 words[] = {0xffffffffu, kPosInf, kNegInf, kPosNan};
-	for (int mode : {0, 1, 2, 3, 4})
+	for (int mode : {3, 4})
 	{
 		SCOPED_TRACE(mode);
 		EeRecTestHarness h;
@@ -182,9 +188,33 @@ TEST(EeVu0Cop2SubMulClamp, TwoLoadsOfOneVectorCancel)
 	}
 }
 
+// The game's own words, 0xFFFFFFFF in every lane of two registers, at mode 3:
+// the host subtraction is a NaN in every lane, the range check sends the
+// instruction to the exact model once, and the result is the console's zero.
+TEST(EeVu0Cop2SubMulClamp, FatalFrameThreeOperandsCancelThroughTheRangeCheck)
+{
+	EeRecTestHarness h;
+	h.EnableVu0Capture();
+	h.EnableCop1();
+	h.SetVu0ClampMode(3);
+	h.SeedVu0VfBits(12, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu);
+	h.SeedVu0VfBits(13, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu);
+	h.LoadProgram({VSUB_C2(0xF, 12, 12, 13)});
+	const u32 before = cop2TestRangeExactCalls();
+	h.Run();
+	EXPECT_EQ(cop2TestRangeExactCalls() - before, 1u);
+	for (char lane : {'x', 'y', 'z', 'w'})
+		EXPECT_EQ(h.GetVu0VfBitsJit(12, lane), 0u);
+	EXPECT_EQ(h.GetVu0ViJit(REG_MAC_FLAG), 0xFu);
+	EXPECT_EQ(h.GetVu0ViJit(REG_STATUS_FLAG) & 0xFFFu, 0x41u);
+}
+
+// Equal lanes cancel and the others do not, across the plain, partial,
+// accumulator and broadcast forms. Modes 3 and 4 model it; modes 0 to 2 do
+// not, for the reason TwoLoadsOfOneVectorCancel gives.
 TEST(EeVu0Cop2SubMulClamp, CancelOnlyEqualLanes)
 {
-	for (int mode : {0, 4})
+	for (int mode : {3, 4})
 	{
 		SCOPED_TRACE(mode);
 		EeRecTestHarness h;

@@ -106,11 +106,7 @@ internal object M3uPlaylist {
     fun grantedDiscs(context: Context, location: String): List<DocumentFile>? {
         val id = storageDocumentId(location) ?: return null
         val folderId = parentId(id) ?: return null
-        val tree = runCatching { context.contentResolver.persistedUriPermissions }.getOrDefault(emptyList())
-            .filter { it.isReadPermission && it.uri.authority == STORAGE && DocumentsContract.isTreeUri(it.uri) }
-            .map { it.uri }
-            .firstOrNull { holds(DocumentsContract.getTreeDocumentId(it), folderId) }
-            ?: return null
+        val tree = grantedTree(context, folderId) ?: return null
         val treeId = DocumentsContract.getTreeDocumentId(tree)
         fun document(documentId: String): DocumentFile? =
             DocumentFile.fromTreeUri(context, DocumentsContract.buildDocumentUriUsingTree(tree, documentId))
@@ -125,6 +121,21 @@ internal object M3uPlaylist {
             dir.parentFile ?: runCatching { DocumentsContract.getDocumentId(dir.uri) }.getOrNull()
                 ?.let(::parentId)?.takeIf { holds(treeId, it) }?.let(::document)
         })
+    }
+
+    private fun grantedTree(context: Context, folderId: String): Uri? =
+        runCatching { context.contentResolver.persistedUriPermissions }.getOrDefault(emptyList())
+            .filter { it.isReadPermission && it.uri.authority == STORAGE && DocumentsContract.isTreeUri(it.uri) }
+            .map { it.uri }
+            .firstOrNull { holds(DocumentsContract.getTreeDocumentId(it), folderId) }
+
+    /** A single-document grant for a CUE does not grant the BIN next to it. */
+    fun grantedSibling(context: Context, location: String, name: String): Uri? {
+        val parent = storageDocumentId(location)?.let(::parentId) ?: return null
+        val tree = grantedTree(context, parent) ?: return null
+        val id = parent + (if (parent.endsWith(':')) "" else "/") + name
+        val sibling = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+        return sibling.takeIf { DocumentFile.fromSingleUri(context, it)?.canRead() == true }
     }
 
     private const val STORAGE = "com.android.externalstorage.documents"

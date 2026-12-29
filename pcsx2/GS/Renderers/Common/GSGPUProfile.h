@@ -224,6 +224,8 @@ struct MobileDriverContext
 	/// VkPhysicalDevicePushDescriptorPropertiesKHR::maxPushDescriptors, or 0 when
 	/// VK_KHR_push_descriptor is not enabled on the device. Vulkan only.
 	u32 max_push_descriptors = 0;
+	/// VK_EXT_host_query_reset with its feature: a query can be reset from the CPU. Vulkan only.
+	bool host_query_reset = false;
 	std::string_view driver_name;
 	std::string_view driver_info;
 	std::string_view api_version_string;
@@ -317,7 +319,6 @@ static_assert(static_cast<u8>(DriverWorkaround::Count) <= 64);
 struct MobileGsTuning
 {
 	bool constrained = true;
-	bool prefer_new_textures = false;
 	u32 pooled_targets = 96;
 	u32 target_age = 8;
 	u32 pooled_textures = 96;
@@ -359,7 +360,9 @@ constexpr u32 VULKAN_PUSH_DESCRIPTORS_REQUIRED = 7;
 /// Mali on every driver but malisx2 and PanVK, where the database names Arm's.
 struct VulkanDeviceRules
 {
-	/// Mali-G615: timestamp queries never resolve, so GPU timing is off.
+	/// Mali-G615: GPU timing is off. Timestamp queries were seen never to resolve on Arm's driver. malisx2 answers them,
+	/// but without host query reset (before 0.6.0) each command buffer would begin with a reset that holds its vertex
+	/// work back until the pixels of the submit before it are finished.
 	bool broken_timestamp_queries = false;
 	/// The attachment-feedback-loop layout is not used, so the in-pass self-read is spelled as a
 	/// subpass input attachment instead.
@@ -457,15 +460,8 @@ class GpuProfileDetector
 public:
 	static GpuProfileOverride ParseOverride(std::string_view value);
 	static const char* OverrideToConfigString(GpuProfileOverride value);
-	static const char* OverrideToString(GpuProfileOverride value);
 	static const char* RuntimeProfileToString(RuntimeGpuProfile value);
 	static const char* ArchitectureToString(MobileGpuArchitecture value);
-
-	/// Arm's architecture number for a Valhall part, counted as Mesa's panfrost model table
-	/// counts it: 9 for G57/G68/G77/G78, 10 for G310/G510/G610/G710, 11 for G615/G715. 0 for
-	/// everything else. The 5th-gen parts are NOT v11: G620/G720 are 12 and G625/G725 are 13.
-	static u32 MaliValhallArch(MobileGpuArchitecture architecture);
-
 	static const char* ApiToString(MobileGpuApi value);
 	static const char* DriverToString(MobileGpuDriver value);
 	static const char* BugToString(DriverBug value);

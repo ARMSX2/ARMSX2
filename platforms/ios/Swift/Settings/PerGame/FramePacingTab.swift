@@ -24,7 +24,7 @@ struct FramePacingTab: View {
                 }
                 individualSettings
                 PerGameGroup {
-                    PerGameButton("Reset Frame Pacing", id: "per-game.frame-pacing.reset", role: .destructive) {
+                    PerGameButton("Reset Frame Pacing", id: "per-game.frame-pacing.reset", icon: "arrow.counterclockwise", role: .destructive) {
                         showResetConfirmation = true
                     }
                 }

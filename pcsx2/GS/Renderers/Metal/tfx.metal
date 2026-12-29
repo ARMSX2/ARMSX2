@@ -1378,7 +1378,7 @@ struct PSMain
 		else
 		{
 			// The dither matrix indexes by NATIVE pixel, so reduce the device pixel to the one
-			// that owns it on both axes -- same fix and same reasoning as the SCANMSK test below:
+			// that owns it on both axes:
 			// floor before dividing, because in.p.xy is coord + 0.5, and a true divide by S
 			// (cb.scale_factor.z, the RENDER TARGET's scale: the texture's, in scale_factor.x, is 1
 			// for a texture read from GS memory) rather than a reciprocal multiply, which can land a hair under an integer
@@ -1600,15 +1600,10 @@ struct PSMain
 
 		if (PS_SCANMSK & 2)
 		{
-			// SCANMSK masks NATIVE scanlines, so reduce the device row to the line that owns it --
-			// floor(row / S) -- before the parity test. Two traps, both silent: in.p.y is row + 0.5,
-			// and at a fractional scale that half puts some rows in the line above their owner; and
-			// a multiply by the reciprocal can land a hair under an integer where row / S is exactly
-			// integral. S is scale_factor.z, the render target's scale: scale_factor.x is the
-			// texture's, which is 1 for a texture read from GS memory.
-			// (The dither path above uses the same floor-then-divide fix.)
-			float scanmsk_scale = cb.scale_factor.z;
-			if ((uint(floor(in.p.y) / scanmsk_scale) & 1) == (PS_SCANMSK & 1))
+			// Fail the depth test on prohibited lines. A game masks one field's lines to weave two fields into
+			// one frame, so this counts device rows, as the deinterlace shaders do. With native lines the comb
+			// is S rows high above 1x and they leave it in the picture (Transformers, SLUS-20668).
+			if ((uint(in.p.y) & 1) == (PS_SCANMSK & 1))
 				discard();
 		}
 

@@ -327,11 +327,13 @@ void SPU2::InternalReset(bool psxmode)
 		memset(_spu2mem, 0, 0x200000);
 		memset(_spu2mem + 0x2800, 7, 0x10); // from BIOS reversal. Locks the voices so they don't run free.
 		memset(_spu2mem + 0xe870, 7, 0x10); // Loop which gets left over by the BIOS, Megaman X7 relies on it being there.
+		memset(VoiceSamples, 0, sizeof(VoiceSamples)); // Decoded from what the memory held before.
 
 		memset(DCFilterIn, 0, sizeof(DCFilterIn));
 		memset(DCFilterOut, 0, sizeof(DCFilterOut));
 
 		Spdif.Info = 0; // Reset IRQ Status if it got set in a previously run game
+		ClearIrqCallDMA();
 
 		Cores[0].Init(0);
 		Cores[1].Init(1);

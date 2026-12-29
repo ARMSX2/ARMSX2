@@ -10,6 +10,7 @@
 #include "GS.h"
 #include "Gif.h"
 #include "Gif_Unit.h"
+#include "IPU/IPU.h"
 #include "MTGS.h"
 #include "Memory.h"
 #include "R5900.h"
@@ -350,9 +351,11 @@ namespace GSPace
 			}
 		}
 
+		// Movies are not paced. A game can show another buffer while it uploads the next picture of a movie, and an end that is held back leaves
+		// that on the screen.
 		bool CanPace()
 		{
-			return g_configured && VMManager::GetLimiterMode() == LimiterModeType::Nominal &&
+			return g_configured && !FMVstarted && VMManager::GetLimiterMode() == LimiterModeType::Nominal &&
 				VMManager::GetTargetSpeed() == 1.0f && !VMManager::IsUsingVSyncForTiming() &&
 				!VMManager::IsTargetSpeedAdjustedToHost() && VMManager::Internal::GetLimiterTicksPerFrame() > 0;
 		}

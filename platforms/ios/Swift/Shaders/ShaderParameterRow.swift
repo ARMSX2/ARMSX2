@@ -10,8 +10,7 @@ struct ShaderParameterRow: View, ShaderWorkspaceTargetIDs {
     let settings: SettingsStore
     let onLivePreviewChange: (@MainActor (String) -> Void)?
 
-    @Environment(\.uiContextMenuSecondaryColour)
-    private var panelSecondaryTextColour
+    @Environment(\.uiSecondaryTextColour) private var secondaryTextColour
 
     var body: some View {
         if param.isAdjustable {
@@ -48,7 +47,7 @@ struct ShaderParameterRow: View, ShaderWorkspaceTargetIDs {
         } else {
             Text(param.label)
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(panelSecondaryTextColour)
+                .foregroundStyle(secondaryTextColour)
         }
     }
 

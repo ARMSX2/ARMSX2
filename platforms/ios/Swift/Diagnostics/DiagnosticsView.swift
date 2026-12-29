@@ -16,7 +16,7 @@ struct DiagnosticsView: View {
 
     var body: some View {
         SettingsForm(order: controllerTargetOrder) {
-            SettingsGroup("Sessions", note: "Tap a session to report it. The last 10 launches are kept.") {
+            SettingsGroup("Sessions", note: "Tap a session to report it. The last 10 with a game are kept.") {
                 if rows.isEmpty {
                     SettingsNote("No sessions yet.")
                 }
@@ -26,6 +26,12 @@ struct DiagnosticsView: View {
                     } label: {
                         sessionLabel(row)
                     }
+#if ARMSX2_PS2_MODE
+                    .ps2Row(nil, row.isNow || row.title.isEmpty ? settings.localized(row.isNow ? "Now" : "Menu") : row.title,
+                            value: row.started?.formatted(date: .abbreviated, time: .shortened)) { _ in
+                        .action { reportRequest = ReportSheetRequest(sessionID: row.id) }
+                    }
+#endif
                     .settingsRow("settings.diagnostics.session.\(row.id)")
                 }
             }

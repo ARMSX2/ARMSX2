@@ -248,19 +248,16 @@ TEST(IopThreadModeDevices, TheM2IsOn)
 	EXPECT_EQ(Resolve(true, false, true, kM2Max), IopThreadMode::Threaded);
 }
 
-TEST(IopThreadModeDevices, TheRk3562ResolvesThreadedOff)
+TEST(IopThreadModeDevices, TheRk3562ResolvesThreaded)
 {
-	// Four cores, all alike: 4 performance cores are enough for four threads, but there are no
-	// two spare cores for the OS, the GS back thread and the audio callback.
-	EXPECT_EQ(Resolve(true, false, true, kRk3562), IopThreadMode::Off);
-	// Without MTVU it needs 3 performance cores and 5 in total, and still has 4.
-	EXPECT_EQ(Resolve(true, false, false, kRk3562), IopThreadMode::Off);
+	// Four cores, all alike, and four threads with MTVU on: one core for each. The thread is worth it there, as the EE thread is what
+	// holds a game back and the others wait for a part of every frame.
+	EXPECT_EQ(Resolve(true, false, true, kRk3562), IopThreadMode::Threaded);
+	EXPECT_EQ(Resolve(true, false, false, kRk3562), IopThreadMode::Threaded);
 }
 
 TEST(IopThreadModeDevices, TheRk3562StillRunsLockstep)
 {
-	// The core rule protects a game from a thread it has no core for. Lockstep is not played on;
-	// it runs the two threads in strict turns, so it needs no spare core.
 	EXPECT_EQ(Resolve(true, true, true, kRk3562), IopThreadMode::Lockstep);
 	EXPECT_EQ(Resolve(true, true, false, kRk3562), IopThreadMode::Lockstep);
 }
@@ -273,11 +270,11 @@ TEST(IopThreadModeDevices, TheSd662ClassIsOnButUntested)
 
 TEST(IopThreadModeDevices, TheCoreRuleCountsTheVuThread)
 {
-	// threads = EE + GS + IOP, plus one when MTVU is on, and two cores more for the rest.
-	const HostCpuInfo five_cores = Host(true, 5, 3);
-	EXPECT_EQ(Resolve(true, false, false, five_cores), IopThreadMode::Threaded); // needs 5 cores in total
-	EXPECT_EQ(Resolve(true, false, true, five_cores), IopThreadMode::Off); // needs 6 in total
-	EXPECT_EQ(Resolve(true, false, true, Host(true, 6, 3)), IopThreadMode::Threaded);
+	// threads = EE + GS + IOP, plus one when MTVU is on.
+	const HostCpuInfo three_cores = Host(true, 3, 3);
+	EXPECT_EQ(Resolve(true, false, false, three_cores), IopThreadMode::Threaded);
+	EXPECT_EQ(Resolve(true, false, true, three_cores), IopThreadMode::Off);
+	EXPECT_EQ(Resolve(true, false, true, Host(true, 4, 3)), IopThreadMode::Threaded);
 }
 
 TEST(IopThreadModeDevices, ATierNarrowerThanTheThreadsDoesNotSwitchItOff)
@@ -310,9 +307,9 @@ TEST(IopThreadModeDevices, TheTierNeedsAtLeastTwoPerformanceCores)
 TEST(IopThreadModeDevices, TheTwoCoreTierDoesNotWaiveTheTotalCoreRule)
 {
 	// Two fast cores and too few cores in total is still Off: the two rules are independent.
-	EXPECT_EQ(Resolve(true, false, false, Host(true, 4, 2)), IopThreadMode::Off); // 3 threads need 5 cores
-	EXPECT_EQ(Resolve(true, false, true, Host(true, 5, 2)), IopThreadMode::Off); // 4 threads need 6 cores
-	EXPECT_EQ(Resolve(true, false, true, Host(true, 6, 2)), IopThreadMode::Threaded);
+	EXPECT_EQ(Resolve(true, false, false, Host(true, 2, 2)), IopThreadMode::Off); // 3 threads
+	EXPECT_EQ(Resolve(true, false, true, Host(true, 3, 2)), IopThreadMode::Off); // 4 threads
+	EXPECT_EQ(Resolve(true, false, true, Host(true, 4, 2)), IopThreadMode::Threaded);
 }
 
 TEST(IopThreadModeDevices, TheLockstepModeIgnoresTheTwoCoreTierToo)
@@ -325,35 +322,21 @@ TEST(IopThreadModeDevices, AHostWhoseCoresAreAllAlikeIsJudgedByItsCoreCountAlone
 {
 	// GetPerformanceCoresMask() puts every core of at least 0.75 of the fastest into the tier, so on a part with one
 	// core speed the tier is every core. It is only 0 when no core's speed can be read.
-	//
-	// RK3566 (4 x A55) and RK3562 (4 x A53): the tier holds four cores, but four cores leave nothing over once the
-	// threads have theirs (3 threads need 5 cores, 4 need 6).
-	EXPECT_EQ(Resolve(true, false, true, kRk3562), IopThreadMode::Off);
-	EXPECT_EQ(Resolve(true, false, false, kRk3562), IopThreadMode::Off);
-	// Five alike cores: enough without MTVU, not with it.
-	EXPECT_EQ(Resolve(true, false, false, Host(true, 5, 5)), IopThreadMode::Threaded);
-	EXPECT_EQ(Resolve(true, false, true, Host(true, 5, 5)), IopThreadMode::Off);
-	// Six and eight alike cores resolve, with MTVU on or off. The tier holds all four threads, so nothing is placed
-	// outside it.
+	EXPECT_EQ(Resolve(true, false, false, Host(true, 3, 3)), IopThreadMode::Threaded);
+	EXPECT_EQ(Resolve(true, false, true, Host(true, 3, 3)), IopThreadMode::Off);
+	// RK3566 (4 x A55) and RK3562 (4 x A53).
+	EXPECT_EQ(Resolve(true, false, true, kRk3562), IopThreadMode::Threaded);
 	EXPECT_EQ(Resolve(true, false, true, Host(true, 6, 6)), IopThreadMode::Threaded);
 	EXPECT_EQ(Resolve(true, false, true, kUniform8), IopThreadMode::Threaded);
 	EXPECT_EQ(Resolve(true, false, false, kUniform8), IopThreadMode::Threaded);
 }
 
-TEST(IopThreadModeDevices, ANarrowTierStillNeedsTheCoresForTheRest)
+TEST(IopThreadModeDevices, TheCoreRuleNeedsACoreForEachThread)
 {
-	// Two big and two little cores: the tier is fine to read, but four cores leave nothing for the OS, the GS back
-	// thread and the audio callback.
-	EXPECT_EQ(Resolve(true, false, false, Host(true, 4, 2)), IopThreadMode::Off);
-	EXPECT_EQ(Resolve(true, false, false, Host(true, 5, 2)), IopThreadMode::Threaded);
-}
-
-TEST(IopThreadModeDevices, TheCoreRuleNeedsTwoSpareCoresBeyondTheThreads)
-{
-	EXPECT_EQ(Resolve(true, false, true, Host(true, 5, 4)), IopThreadMode::Off); // 4 threads need 6 cores
-	EXPECT_EQ(Resolve(true, false, true, Host(true, 6, 4)), IopThreadMode::Threaded);
-	EXPECT_EQ(Resolve(true, false, false, Host(true, 4, 3)), IopThreadMode::Off); // 3 threads need 5 cores
-	EXPECT_EQ(Resolve(true, false, false, Host(true, 5, 3)), IopThreadMode::Threaded);
+	EXPECT_EQ(Resolve(true, false, true, Host(true, 3, 2)), IopThreadMode::Off);
+	EXPECT_EQ(Resolve(true, false, true, Host(true, 4, 4)), IopThreadMode::Threaded);
+	EXPECT_EQ(Resolve(true, false, false, Host(true, 2, 2)), IopThreadMode::Off);
+	EXPECT_EQ(Resolve(true, false, false, Host(true, 3, 2)), IopThreadMode::Threaded);
 }
 
 TEST(IopThreadModeDevices, AHostThatCannotReadItsCoreSpeedsIsOff)
@@ -383,8 +366,7 @@ TEST(IopThreadModeDevices, TheSameHostsAreOffForThreaded)
 {
 	// The counterpart of the test above: the hosts Lockstep accepts anyway really do fail the rule
 	// for Threaded, so the difference between the two modes is the mode and nothing else.
-	EXPECT_EQ(Resolve(true, false, true, Host(true, 4, 4)), IopThreadMode::Off);
-	EXPECT_EQ(Resolve(true, false, true, Host(true, 5, 4)), IopThreadMode::Off);
+	EXPECT_EQ(Resolve(true, false, true, Host(true, 3, 3)), IopThreadMode::Off);
 	EXPECT_EQ(Resolve(true, false, true, Host(true, 8, 0)), IopThreadMode::Off);
 	EXPECT_EQ(Resolve(true, false, true, Host(true, 1, 1)), IopThreadMode::Off);
 	EXPECT_EQ(Resolve(true, false, true, Host(true, 0, 0)), IopThreadMode::Off);

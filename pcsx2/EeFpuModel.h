@@ -60,7 +60,7 @@ namespace EeFpuModel
 	// An overflowing product ends the instruction where it is: `result` is then
 	// the saturated product and the accumulator is never read, so an addend of
 	// -0x7FFFFFFF does not cancel it.
-	Accumulate MulAccumulate(u32 acc, u32 fs, u32 ft, bool issub);
+	EEFPU_MODEL_CALL Accumulate MulAccumulate(u32 acc, u32 fs, u32 ft, bool issub);
 
 	// The divide unit: integer digit recurrences with no rounding step, which
 	// no host rounding mode reproduces. A zero divisor must be answered by the

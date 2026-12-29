@@ -599,6 +599,13 @@ void KotlinUI::OnVMResumed()
 	KotlinBridge::OnVMResumed();
 }
 
+void KotlinUI::OnStateLoaded()
+{
+	FPControlRegisterBackup fpcr(FPControlRegister::GetDefault());
+	if (JNIEnv* env = GetEnv())
+		KotlinBridge::OnStateLoaded(env);
+}
+
 void KotlinUI::OnGameChanged(const std::string& title, const std::string& elf_override, const std::string& disc_path,
 	const std::string& disc_serial, u32 disc_crc, u32 current_crc)
 {

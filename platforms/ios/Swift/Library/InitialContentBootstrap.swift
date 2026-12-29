@@ -27,6 +27,8 @@ final class InitialContentBootstrap {
         UserDefaults.standard.data(forKey: Self.bookmarkKey) != nil
     }
 
+    private var settings: SettingsStore { .shared }
+
     private init() {
         selectedFolderName = UserDefaults.standard.string(forKey: Self.displayNameKey)
     }
@@ -36,7 +38,7 @@ final class InitialContentBootstrap {
     /// PRESETS/logo.png and PRESETS/audiopack.zip.
     func selectARMSX2Folder(_ url: URL) async -> FolderScanResult {
         guard !isRunning else {
-            return FolderScanResult(message: "The selected ARMSX2 folder is already being scanned.")
+            return FolderScanResult(message: settings.localized("The folder is still being scanned."))
         }
         isRunning = true
         defer { isRunning = false }
@@ -77,17 +79,17 @@ final class InitialContentBootstrap {
                 accessing ? 1 : 0,
                 error.localizedDescription
             )
-            return FolderScanResult(message: "ARMSX2 folder access failed: \(error.localizedDescription)")
+            return FolderScanResult(message: settings.localized("The folder could not be opened. Choose it again.") + "\n" + settings.localized(error.localizedDescription))
         }
     }
 
     /// Resolves the saved bookmark and scans while its security scope is active.
     func scanSelectedFolder() async -> FolderScanResult {
         guard !isRunning else {
-            return FolderScanResult(message: "The selected ARMSX2 folder is already being scanned.")
+            return FolderScanResult(message: settings.localized("The folder is still being scanned."))
         }
         guard let bookmarkData = UserDefaults.standard.data(forKey: Self.bookmarkKey) else {
-            return FolderScanResult(message: "Select the ARMSX2 folder first.")
+            return FolderScanResult(message: settings.localized("Choose the ARMSX2 folder first."))
         }
 
         isRunning = true
@@ -129,7 +131,7 @@ final class InitialContentBootstrap {
             return await importContents(from: rootURL, importsLogoAndAudioPack: false)
         } catch {
             NSLog("[ARMSX2 iOS Folder] bookmark scan failed error=%@", error.localizedDescription)
-            return FolderScanResult(message: "The saved ARMSX2 folder could not be opened. Select it again to renew access.\n\(error.localizedDescription)")
+            return FolderScanResult(message: settings.localized("The folder could not be opened. Choose it again.") + "\n" + settings.localized(error.localizedDescription))
         }
     }
 
@@ -205,12 +207,15 @@ final class InitialContentBootstrap {
         let skinImport = await importSkinArchives(preparation.skinArchives)
         NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
 
-        let gameImport = await Task.detached(priority: .utility) {
-            InitialContentFileInstaller.importGames(
-                preparation.gameFiles,
-                into: gameDirectory
-            )
-        }.value
+        let gameImport = await FileImportHandler.shared.withCopyPanel { progress in
+            await Task.detached(priority: .utility) {
+                InitialContentFileInstaller.importGames(
+                    preparation.gameFiles,
+                    into: gameDirectory,
+                    progress: progress
+                )
+            }.value
+        }
         NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
         let coverDownload = await downloadMissingCovers(for: gameImport.importedGameFiles)
         if coverDownload.downloaded > 0 {
@@ -239,33 +244,40 @@ final class InitialContentBootstrap {
         )
 
         var summary = [
-            "ARMSX2 folder scan complete.",
-            "BIOS: \(preparation.biosCopied) imported, \(preparation.biosCandidates) found.",
-            "Games: \(gameImport.imported) imported, \(gameImport.skipped) already present.",
-            "Covers: \(coverDownload.downloaded) downloaded for newly imported games.",
-            "Skins: \(skinImport.imported) imported, \(skinImport.skipped) already present."
+            settings.localized("The folder is scanned."),
+            settings.localized(format: "BIOS: %d imported, %d found.", preparation.biosCopied, preparation.biosCandidates),
+            settings.localized(format: "Games: %d imported, %d already there.", gameImport.imported, gameImport.skipped),
+            settings.localized(format: "Covers added: %d", coverDownload.downloaded),
+            settings.localized(format: "Skins: %d imported, %d already there.", skinImport.imported, skinImport.skipped)
         ]
         if gameImport.failed > 0 {
-            summary.append("Games that could not be imported: \(gameImport.failed).")
+            summary.append(settings.localized(format: "Games that could not be imported: %d", gameImport.failed))
+        }
+        if gameImport.missingBytes > 0 {
+            let missing = ByteCountFormatter.string(fromByteCount: gameImport.missingBytes, countStyle: .file)
+            summary.append(String(format: settings.localized("Needs %@ more free space."), missing))
+        }
+        if preparation.hasPackedFiles {
+            summary.append(settings.localized(FileImportHandler.packedFileMessage))
         }
         if skinImport.failed > 0 {
-            summary.append("Skins that could not be imported: \(skinImport.failed).")
+            summary.append(settings.localized(format: "Skins that could not be imported: %d", skinImport.failed))
         }
         if let selectedDefaultName = skinImport.selectedDefaultName {
-            summary.append("Default skin and layout: \(selectedDefaultName).")
+            summary.append(settings.localized(format: "Skin for all games: %@", selectedDefaultName))
         }
         guard importsLogoAndAudioPack else {
             return FolderScanResult(message: summary.joined(separator: "\n"), presets: presets)
         }
         if logoImport.imported {
-            summary.append("Logo: PRESETS/logo.png imported.")
+            summary.append(settings.localized("Logo imported."))
         } else if let errorDescription = logoImport.errorDescription {
-            summary.append("Logo could not be imported: \(errorDescription)")
+            summary.append(settings.localized("The logo could not be imported.") + " " + settings.localized(errorDescription))
         }
         if audioPackImport.imported {
-            summary.append("Audio pack: PRESETS/audiopack.zip imported.")
+            summary.append(settings.localized("Menu sounds imported."))
         } else if let errorDescription = audioPackImport.errorDescription {
-            summary.append("Audio pack could not be imported: \(errorDescription)")
+            summary.append(settings.localized("The menu sounds could not be imported.") + " " + settings.localized(errorDescription))
         }
         return FolderScanResult(message: summary.joined(separator: "\n"), presets: presets)
     }
@@ -410,6 +422,9 @@ final class InitialContentBootstrap {
         guard !importedGameFiles.isEmpty else {
             return CoverDownloadSummary(downloaded: 0)
         }
+        if GameSession.shared.holdsDiscReader {
+            GameLibraryModel.shared.importsDuringGame.formUnion(importedGameFiles.map(\.lastPathComponent))
+        }
 
         let coverStore = CoverStore.shared
         let targets = importedGameFiles.map { fileURL in
@@ -438,7 +453,7 @@ private enum InitialContentAccessError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notDirectory:
-            return "The selected item is not a folder."
+            return "This is not a folder."
         }
     }
 }
@@ -447,6 +462,7 @@ private struct InitialContentPreparation: Sendable {
     let biosCandidates: Int
     let biosCopied: Int
     let gameFiles: [URL]
+    let hasPackedFiles: Bool
     let presetNames: Set<String>
     let skinArchives: [URL]
     let logoImage: URL?
@@ -469,6 +485,7 @@ private struct InitialGameImportResult: Sendable {
     var imported = 0
     var skipped = 0
     var failed = 0
+    var missingBytes: Int64 = 0
     var importedGameFiles: [URL] = []
 }
 
@@ -481,9 +498,6 @@ private struct InitialSkinImportResult {
 
 private enum InitialContentFileInstaller {
     private static let biosMaximumSize: UInt64 = 50 * 1024 * 1024
-    private static let supportedGameExtensions = Set([
-        "iso", "chd", "img", "bin", "cue", "mdf", "cso", "zso", "gz", "elf"
-    ])
 
     static func prepare(
         rootDirectory: URL,
@@ -570,7 +584,7 @@ private enum InitialContentFileInstaller {
         var seenGamePaths = Set<String>()
         for inputDirectory in gameInputDirectories {
             for source in regularFiles(in: inputDirectory, fileManager: fileManager)
-            where isSupportedGame(source, fileManager: fileManager) {
+            where ARMSX2Bridge.isGameImage(atPath: source.path) {
                 let sourceKey = source.standardizedFileURL.path
                 if seenGamePaths.insert(sourceKey).inserted {
                     gameFiles.append(source)
@@ -607,6 +621,11 @@ private enum InitialContentFileInstaller {
             biosCandidates: biosCandidates,
             biosCopied: biosCopied,
             gameFiles: gameFiles,
+            hasPackedFiles: (biosInputDirectories + gameInputDirectories).contains { directory in
+                regularFiles(in: directory, fileManager: fileManager).contains {
+                    FileImportHandler.packedExtensions.contains($0.pathExtension.lowercased())
+                }
+            },
             presetNames: presetNames,
             skinArchives: skinArchives,
             logoImage: logoImage,
@@ -614,23 +633,26 @@ private enum InitialContentFileInstaller {
         )
     }
 
-    static func importGames(_ sources: [URL], into destinationDirectory: URL) -> InitialGameImportResult {
+    static func importGames(_ sources: [URL], into destinationDirectory: URL, progress: Progress) -> InitialGameImportResult {
         let fileManager = FileManager.default
         var result = InitialGameImportResult()
         try? fileManager.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
 
-        for source in sources {
+        for source in sources where !progress.isCancelled {
             let destination = destinationDirectory.appendingPathComponent(source.lastPathComponent)
             if source.standardizedFileURL == destination.standardizedFileURL ||
                 fileManager.fileExists(atPath: destination.path) {
                 result.skipped += 1
                 continue
             }
-
             do {
-                try ImportFileCopier.copy(from: source, to: destination)
+                try ImportFileCopier.copy(from: source, to: destination, progress: progress)
                 result.imported += 1
                 result.importedGameFiles.append(destination)
+            } catch is ImportFileCopier.NoSpace {
+                result.failed += 1
+                result.missingBytes += Int64(fileSize(of: source, fileManager: fileManager))
+            } catch where progress.isCancelled {
             } catch {
                 result.failed += 1
                 NSLog(
@@ -639,6 +661,9 @@ private enum InitialContentFileInstaller {
                     error.localizedDescription
                 )
             }
+        }
+        if result.missingBytes > 0 {
+            result.missingBytes -= ChdConverter.freeBytes(at: destinationDirectory) ?? 0
         }
         return result
     }
@@ -706,15 +731,6 @@ private enum InitialContentFileInstaller {
             }
         }
         return files
-    }
-
-    private static func isSupportedGame(_ url: URL, fileManager: FileManager) -> Bool {
-        let ext = url.pathExtension.lowercased()
-        guard supportedGameExtensions.contains(ext) else { return false }
-        if ext == "bin" {
-            return fileSize(of: url, fileManager: fileManager) > biosMaximumSize
-        }
-        return true
     }
 
     private static func fileSize(of url: URL, fileManager: FileManager) -> UInt64 {

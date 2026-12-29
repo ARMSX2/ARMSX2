@@ -595,6 +595,37 @@ TEST(AutoTuneApplier, ExhaustedAndReportsSayTheBottleneck)
 	EXPECT_FALSE(f.env.logs.empty());
 }
 
+TEST(AutoTuneApplier, AVerdictsLogLineGivesTheFiguresItWasJudgedBy)
+{
+	Fixture f;
+	AutoTuneAction a;
+	a.kind = Kind::ReportBottleneck;
+	a.bottleneck = AutoTuneBottleneck::Iop;
+	a.evidence.windows = 4;
+	a.evidence.mean.speed_pct = 62.4;
+	a.evidence.mean.ee_pct = 65.0;
+	a.evidence.mean.mtgs_pct = 24.6;
+	a.evidence.mean.mtvu_pct = 52.0;
+	a.evidence.mean.iop_pct = 81.0;
+	a.evidence.mean.gpu_pct = 25.0;
+	a.evidence.mean.has_gpu_timer = true;
+	a.evidence.mean.ee_wait_gs_ratio = 0.0;
+	a.evidence.mean.ee_wait_iop_ratio = 0.31;
+	a.evidence.gs_wait_windows = 3;
+	a.evidence.iop_wait_windows = 3;
+	f.applier.Execute(a);
+	const std::string figures = "(4 windows: speed 62%, EE 65%, GS 25%, GS back 0%, VU1 52%, IOP 81%, GPU 25%, "
+								"GPU waits 0.00/vsync, EE waits for GS 0% (3), VU1 unmeasured, IOP 31% (3))";
+	EXPECT_EQ(f.env.logs.back(), "IOP is the bottleneck; none of the settings auto-tune changes can help " + figures);
+
+	a.kind = Kind::Unclassified;
+	a.evidence.mean.has_gpu_timer = false;
+	f.applier.Execute(a);
+	EXPECT_EQ(f.env.logs.back().rfind("running slow, but no thread or GPU stands out; nothing to try (4 windows: ", 0), 0u)
+		<< f.env.logs.back();
+	EXPECT_NE(f.env.logs.back().find("GPU unmeasured"), std::string::npos) << f.env.logs.back();
+}
+
 TEST(AutoTuneApplier, NothingIsAppliedForNoAction)
 {
 	Fixture f;
@@ -1096,4 +1127,24 @@ TEST(AutoTuneGameFile, AGameWhoseSettingsLiveInTheOldCrcFileIsFoundThere)
 	}
 	EXPECT_EQ(AutoTune::DescribeForGame(kSerial, kCrc).size(), 1u);
 	EXPECT_TRUE(AutoTune::ResetForGame(kSerial, kCrc).had_record);
+}
+
+// An arcade game runs with CRC 0, whatever program its board starts.
+TEST(AutoTuneGameFile, AutoTuneWritesTheFileTheGameReads)
+{
+	GameSettingsDir dir;
+	constexpr u32 elf_crc = 0x5678abcd;
+	EXPECT_EQ(AutoTune::GameFileCRC(0, elf_crc, true), 0u);
+	EXPECT_EQ(AutoTune::GameFileCRC(0, 0, true), 0u);
+	EXPECT_EQ(AutoTune::GameFileCRC(kCrc, elf_crc, false), kCrc);
+	EXPECT_EQ(AutoTune::GameFileCRC(0, elf_crc, false), elf_crc);
+
+	// So what was tuned is found again under the CRC the game list has for the game.
+	{
+		INISettingsInterface ini(VMManager::FindGameSettingsPath("NM00004", AutoTune::GameFileCRC(0, elf_crc, true)));
+		AutoTune::Commit(ini, AutoTuneLever::EeGovernor, 1.0, 0.18);
+		ASSERT_TRUE(ini.Save());
+	}
+	EXPECT_EQ(AutoTune::DescribeForGame("NM00004", 0).size(), 1u);
+	EXPECT_TRUE(AutoTune::ResetForGame("NM00004", 0).had_record);
 }

@@ -10,6 +10,19 @@ func selectVirtualPadSkin(id: String) {
     SettingsStore.shared.controller.virtualPadSkin = library.selectedDescriptor.virtualPadSkin
 }
 
+/// A skin made with its own layout brings that along. Without a game it is for all games.
+@MainActor
+func useImportedSkin(_ skin: VPadSkinDescriptor, for game: PadLayoutGameIdentity? = nil) {
+    let layouts = PadLayoutPresetStore.shared
+    if let game {
+        layouts.setSkin(skin.id, for: game, using: .shared)
+        if let layout = skin.linkedLayoutPresetID { layouts.setPreset(layout, for: game) }
+    } else {
+        selectVirtualPadSkin(id: skin.id)
+        if let layout = skin.linkedLayoutPresetID { layouts.globalPresetID = layout }
+    }
+}
+
 struct VirtualPadSettingsView: View {
     @State private var settings = SettingsStore.shared
     @State private var layoutPresets = PadLayoutPresetStore.shared
@@ -30,6 +43,7 @@ struct VirtualPadSettingsView: View {
         "settings.virtual-pad.skins",
         "settings.virtual-pad.buttons",
         "settings.virtual-pad.dynamic",
+        "settings.virtual-pad.macro-studio",
     ]
 
     var body: some View {
@@ -47,7 +61,7 @@ struct VirtualPadSettingsView: View {
                                    set: { layoutPresets.globalPresetID = $0 }
                                ),
                                options: [(nil as String?, "Current Layout")]
-                                   + layoutPresets.presets.map { (Optional($0.id), $0.displayName) },
+                                   + layoutPresets.presets.map { (Optional($0.id), $0.title) },
                                info: "The layout every game starts with. A game with its own layout keeps it.",
                                default: .some(nil))
             }
@@ -59,7 +73,7 @@ struct VirtualPadSettingsView: View {
                                    set: { selectVirtualPadSkin(id: $0) }
                                ),
                                options: skinLibrary.allDescriptors.map { ($0.id, $0.displayName) },
-                               line: selectedSkinDetail,
+                               line: selectedSkinLine,
                                info: "The look of the on-screen buttons. One game can use its own skin in its game settings.",
                                default: VPadSkinLibraryStore.defaultDescriptor.id)
                 NumberRow(.padOpacity, value: Bindable(settings.controller).padOpacity, settings: settings)
@@ -91,6 +105,7 @@ struct VirtualPadSettingsView: View {
                 SettingsLink(.virtualPadSkins, id: "settings.virtual-pad.skins")
                 SettingsLink(.virtualPadButtons, id: "settings.virtual-pad.buttons")
                 SettingsLink(.virtualPadDynamic, id: "settings.virtual-pad.dynamic")
+                SettingsLink(.macroStudio, id: "settings.virtual-pad.macro-studio")
             }
         }
         .navigationTitle(settings.localized("Virtual Pad"))
@@ -108,14 +123,10 @@ struct VirtualPadSettingsView: View {
         }
     }
 
-    private var selectedSkinDetail: String {
-        let descriptor = skinLibrary.selectedDescriptor
-        if descriptor.source == .imported {
-            if descriptor.linkedLayoutPresetID != nil {
-                return "Uses imported controller art. A recommended layout is saved separately and only applies when selected."
-            }
-            return "Uses imported controller art without changing the active layout."
-        }
-        return descriptor.virtualPadSkin.detail
+    /// Choosing a skin here leaves the layout alone.
+    private var selectedSkinLine: String? {
+        guard let layout = skinLibrary.selectedDescriptor.linkedLayoutPresetID,
+              layout != layoutPresets.globalPresetID else { return nil }
+        return "This skin has its own layout. Choose it above."
     }
 }

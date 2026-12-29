@@ -2,7 +2,24 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 import SwiftUI
-import UIKit
+import UIKit.UIGestureRecognizerSubclass
+
+/// When the app is busy the finger can be up before the timer fires. That is still a hold, not a tap.
+private final class HoldRecognizer: UILongPressGestureRecognizer {
+    private var start: TimeInterval = 0
+    private(set) var isLate = false
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        start = touches.first?.timestamp ?? 0
+        isLate = false
+        super.touchesBegan(touches, with: event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        isLate = state == .possible && (touches.first?.timestamp ?? 0) - start >= minimumPressDuration
+        if isLate { state = .ended } else { super.touchesEnded(touches, with: event) }
+    }
+}
 
 /// A single scroll-level long press for touch browsing. Card geometry already
 /// exists for the launch transition, so resolving the touched ID here avoids
@@ -66,14 +83,14 @@ struct GameLibraryTouchLongPressObserver: UIViewRepresentable {
         var onRecognized: (String) -> Void
         private weak var scrollView: UIScrollView?
         private var pendingGameID: String?
-        private lazy var recognizer: UILongPressGestureRecognizer = {
-            let recognizer = UILongPressGestureRecognizer(
+        private lazy var recognizer: HoldRecognizer = {
+            let recognizer = HoldRecognizer(
                 target: self,
                 action: #selector(handleLongPress(_:))
             )
             recognizer.minimumPressDuration = 0.42
             recognizer.allowableMovement = 10
-            recognizer.cancelsTouchesInView = false
+            recognizer.cancelsTouchesInView = true
             recognizer.delaysTouchesBegan = false
             recognizer.delaysTouchesEnded = false
             recognizer.delegate = self
@@ -114,8 +131,8 @@ struct GameLibraryTouchLongPressObserver: UIViewRepresentable {
         }
 
         @objc
-        private func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
-            guard recognizer.state == .began,
+        private func handleLongPress(_ recognizer: HoldRecognizer) {
+            guard recognizer.state == .began || recognizer.isLate,
                   let pendingGameID else { return }
             onRecognized(pendingGameID)
         }
@@ -210,14 +227,14 @@ struct GameLibraryCardLongPressObserver: UIViewRepresentable {
         var onRecognized: () -> Void
         weak var markerView: MarkerView?
         private weak var scrollView: UIScrollView?
-        private lazy var recognizer: UILongPressGestureRecognizer = {
-            let recognizer = UILongPressGestureRecognizer(
+        private lazy var recognizer: HoldRecognizer = {
+            let recognizer = HoldRecognizer(
                 target: self,
                 action: #selector(handleLongPress(_:))
             )
             recognizer.minimumPressDuration = 0.42
             recognizer.allowableMovement = 10
-            recognizer.cancelsTouchesInView = false
+            recognizer.cancelsTouchesInView = true
             recognizer.delaysTouchesBegan = false
             recognizer.delaysTouchesEnded = false
             recognizer.delegate = self
@@ -263,8 +280,8 @@ struct GameLibraryCardLongPressObserver: UIViewRepresentable {
         }
 
         @objc
-        private func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
-            guard recognizer.state == .began else { return }
+        private func handleLongPress(_ recognizer: HoldRecognizer) {
+            guard recognizer.state == .began || recognizer.isLate else { return }
             onRecognized()
         }
 

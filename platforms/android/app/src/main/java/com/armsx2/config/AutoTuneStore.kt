@@ -363,8 +363,8 @@ object AutoTuneStore {
 
     /**
      * Puts back what auto-tune changed for the game, in the core's file and then in the app's copy
-     * ([applyReset]), and re-applies the app's settings to a running game. Null when the game has no
-     * settings file, so there is no record.
+     * ([applyReset]), and re-applies the app's settings to a running game. Null when the core finds no
+     * settings file for the game, so there is no record.
      */
     suspend fun reset(settingsKey: String): ResetOutcome? {
         val raw = withContext(Dispatchers.IO) {

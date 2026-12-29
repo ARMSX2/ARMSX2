@@ -162,6 +162,78 @@ TEST(IopSmc, ClearOutsideCodeRegionLeavesActiveBlockIntact)
 	EXPECT_EQ(h.GetGprInterp(reg::v0), 42u);
 }
 
+// The next three write a run of bytes the way a cheat patch does (IOPMemoryInterface: compare, then write what
+// differs). The debugger and the file read the emulator does for the IOP use the same function underneath.
+// An ADDIU's constant is the low halfword of its word, so two bytes at the start of the word change it.
+
+TEST(IopSmc, BytesWrittenOverCompiledCodeTriggerRecompile)
+{
+	JitTestHarness h;
+	h.LoadProgram({
+		ADDIU(reg::v0, reg::zero, 100),
+	});
+	h.Run();
+	ASSERT_EQ(h.GetGprJit(reg::v0), 100u);
+
+	u32 patch = ADDIU(reg::v0, reg::zero, 200);
+	ASSERT_TRUE(IOPMemoryInterface().IdempotentWriteBytes(kProgramPc, &patch, sizeof(patch)));
+	h.SetPc(kProgramPc);
+	h.SetRa(kParkingPc);
+	h.RunResume();
+	EXPECT_EQ(h.GetGprJit(reg::v0), 200u);
+}
+
+TEST(IopSmc, UnalignedBytesThatEndInCompiledCodeTriggerRecompile)
+{
+	// Four bytes, starting two bytes before the program: they touch two words, and the program is the second.
+	// The first program is in the middle of a page, the other at the start of one, where the write is done in
+	// two parts.
+	for (const u32 pc : {kBlock2Pc + 0x204, kBlock2Pc + 0x1000})
+	{
+		SCOPED_TRACE(testing::Message() << "program at 0x" << std::hex << pc);
+		JitTestHarness h;
+		h.LoadProgramAt(pc, {
+			ADDIU(reg::v0, reg::zero, 100),
+		}, /*append_jr_ra_term=*/true);
+		h.SetPc(pc);
+		h.Run();
+		ASSERT_EQ(h.GetGprJit(reg::v0), 100u);
+
+		u16 patch[2] = {0, 200};
+		ASSERT_TRUE(IOPMemoryInterface().IdempotentWriteBytes(pc - 2, patch, sizeof(patch)));
+		ASSERT_EQ(iopMemRead32(pc), ADDIU(reg::v0, reg::zero, 200));
+		h.SetPc(pc);
+		h.SetRa(kParkingPc);
+		h.RunResume();
+		EXPECT_EQ(h.GetGprJit(reg::v0), 200u);
+	}
+}
+
+TEST(IopSmc, BytesWrittenAtAKernelSegmentAddressTriggerRecompile)
+{
+	// RAM is at 0x80000000 and 0xA0000000 as well, and patches use those addresses.
+	for (const u32 segment : {0x80000000u, 0xA0000000u})
+	{
+		SCOPED_TRACE(testing::Message() << "segment 0x" << std::hex << segment);
+		ASSERT_EQ(iopVirtMemW<u8>(segment | kProgramPc), iopPhysMem(kProgramPc));
+		EXPECT_EQ(iopVirtMemW<u8>(segment | 0x1FC00000), nullptr) << "the BIOS ROM is not writable";
+
+		JitTestHarness h;
+		h.LoadProgram({
+			ADDIU(reg::v0, reg::zero, 100),
+		});
+		h.Run();
+		ASSERT_EQ(h.GetGprJit(reg::v0), 100u);
+
+		u16 patch = 200;
+		ASSERT_TRUE(IOPMemoryInterface().IdempotentWriteBytes(segment | kProgramPc, &patch, sizeof(patch)));
+		h.SetPc(kProgramPc);
+		h.SetRa(kParkingPc);
+		h.RunResume();
+		EXPECT_EQ(h.GetGprJit(reg::v0), 200u);
+	}
+}
+
 TEST(IopSmc, OverwritePastCoverageGranuleBoundaryTriggersRecompile)
 {
 	// Regression coverage for the s_iopCodeCov fast path in psxRecClearMem

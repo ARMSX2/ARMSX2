@@ -71,7 +71,8 @@ struct ReportExtras: Sendable {
     var captureSummary = ""
 }
 
-/// The typed form, kept before a capture runs the game in case the game crashes.
+/// The form as last typed, kept until it is shared: closing the sheet, or a game that crashes on resume after a
+/// capture, must not take the tester's words with it. The next sheet for the same session gets them back.
 enum ReportDraft {
     private static let key = "ARMSX2ReportDraft"
     private struct Stored: Codable {
@@ -93,5 +94,7 @@ enum ReportDraft {
         return stored.form
     }
 
-    static func clear() { UserDefaults.standard.removeObject(forKey: key) }
+    static func clear(session: String) {
+        if restore(session: session) != nil { UserDefaults.standard.removeObject(forKey: key) }
+    }
 }

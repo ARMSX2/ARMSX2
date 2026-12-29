@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+class INISettingsInterface;
 class SettingsInterface;
 
 namespace AutoTune
@@ -61,6 +62,11 @@ namespace AutoTune
 	/// switch, which decides whether a game's file that says nothing is on. Returns true when it wrote. The caller
 	/// saves the file. What auto-tune already changed, and the record of it, stay.
 	bool DisableForManualChange(SettingsInterface& game_si, const char* section, const char* key, bool enabled_globally);
+
+	/// The same for a player who changed `section`/`key` in `game_ini`, the copy of a game's settings file that an open
+	/// settings window keeps. Auto-tune writes the file while the game runs, so `game_ini` first takes over what the file
+	/// holds now, except for this setting. The caller saves it. That fails when the file could not be read.
+	void NoteManualEdit(INISettingsInterface& game_ini, const char* section, const char* key, bool enabled_globally);
 
 	void WriteLeverValue(SettingsInterface& si, AutoTuneLever lever, double value);
 

@@ -11,9 +11,14 @@ import com.armsx2.AppDataCopy
 import com.armsx2.BiosInfo
 import com.armsx2.CustomDriver
 import com.armsx2.GpuInfo
+import com.armsx2.SecondScreen
+import com.armsx2.arcade.Arcade
 import com.armsx2.config.ConfigStore
 import com.armsx2.i18n.I18n
 import com.armsx2.runtime.MainActivityRuntime
+import com.armsx2.ui.bios.BiosDocument
+import com.armsx2.ui.bios.BiosImporter
+import com.armsx2.ui.bios.folderMessage
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -24,12 +29,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.co.iefriends.pcsx2.NativeApp
 
-private const val PS1_BIOS_ADVICE = "PS1 BIOS files don't work for the PlayStation 2: use a BIOS dumped from a PlayStation 2."
-
 /** One importable BIOS the user can pick from the setup list. */
 data class BiosCandidate(val name: String, val path: String, val info: BiosInfo)
 
-/** The pages of the setup, in order. [Driver] is only there when one of our GPU drivers is built for this device. */
+/**
+ * The pages of the setup, in order. [Driver] is only there when one of our GPU drivers is built for this device, and goes
+ * when its release list has none for it yet. [SecondScreen] is there while there is a second display that the panel can go on.
+ */
 enum class SetupStep(val titleKey: String) {
     Welcome("setup.page.welcome.title"),
     Storage("setup.step.appData.title"),
@@ -37,6 +43,7 @@ enum class SetupStep(val titleKey: String) {
     Games("setup.page.roms.title"),
     Performance("setup.page.performance.title"),
     Driver("setup.page.driver.title"),
+    SecondScreen("setup.page.secondScreen.title"),
     Ready("setup.button.applyFinish"),
 }
 
@@ -45,17 +52,19 @@ enum class DriverStage { Loading, Ready, Unreachable, Installing, Installed, Fai
 
 data class OnboardingUiState(
     val page: Int = 0,
-    val steps: List<SetupStep> = SetupStep.entries - SetupStep.Driver,
+    val steps: List<SetupStep> = SetupStep.entries - SetupStep.Driver - SetupStep.SecondScreen,
     val systemLocation: StorageLocation = StorageLocation.Internal,
     val selectedDir: String? = null,
     val askToCopy: Boolean = false,
     val biosName: String? = null,
     val biosInfo: BiosInfo? = null,
     val biosCount: Int = 0,
-    // Every BIOS a folder import turned up, so the user can pick right here (not
-    // just accept the auto-picked first one). Empty for a single-file import.
+    // Every console BIOS a folder import turned up, so the user can pick right here (not
+    // just accept the auto-picked first one).
     val biosOptions: List<BiosCandidate> = emptyList(),
     val selectedBiosPath: String? = null,
+    /** The BIOS folder has an arcade board's BIOS. It is never the chosen one, but arcade games need no other. */
+    val arcadeBios: Boolean = false,
     val gameFolders: List<String> = emptyList(),
     /** Automatic performance tuning (EmuCore/AutoTune). Off unless the player turned it on before. */
     val autoTune: Boolean = false,
@@ -68,10 +77,83 @@ data class OnboardingUiState(
     val driverPack: CustomDriver.RemoteDriver? = null,
     /** Name of the driver the page installed, for the confirmation. */
     val driverInstalledName: String? = null,
+    /** What the switch on the second screen's page says. It holds once the player moves on from there. */
+    val secondScreen: Boolean = true,
     val busy: Boolean = false,
     val error: String? = null,
 ) {
     val step: SetupStep get() = steps[page.coerceIn(0, steps.lastIndex)]
+
+    /** Whether the page shown has what it asks for. The last page needs what every page before it did. */
+    val canContinue: Boolean
+        get() = when (step) {
+            SetupStep.Welcome, SetupStep.Storage, SetupStep.Performance, SetupStep.Driver, SetupStep.SecondScreen -> true
+            SetupStep.Bios -> hasBios
+            SetupStep.Games -> gameFolders.isNotEmpty()
+            SetupStep.Ready -> hasBios && gameFolders.isNotEmpty()
+        }
+
+    private val hasBios: Boolean get() = biosInfo != null || arcadeBios
+
+    /** This state once the files of a folder were imported. The first console BIOS is chosen, so setup can go on. */
+    fun withBiosFolder(found: BiosImporter.Folder): OnboardingUiState {
+        val options = found.imported.mapNotNull { bios ->
+            bios.info?.takeIf { bios.selectable }?.let { BiosCandidate(bios.file.name, bios.file.absolutePath, it) }
+        }.sortedBy { it.name.lowercase() }
+        val arcade = found.imported.any { it.info != null && !it.selectable }
+        val next = copy(busy = false, arcadeBios = arcadeBios || arcade, error = folderMessage(found))
+        val chosen = options.firstOrNull() ?: return next.copy(
+            error = when {
+                arcade -> next.error ?: I18n.get("setup.bios.onlyArcade")
+                next.hasBios || found.imported.isEmpty() -> next.error
+                // Companions alone do not let a player without a BIOS go on.
+                else -> listOfNotNull(next.error, I18n.get("setup.bios.error.noneFound")).joinToString("\n\n")
+            },
+        )
+        return next.copy(
+            biosName = chosen.name,
+            biosInfo = chosen.info,
+            biosCount = options.size,
+            biosOptions = options,
+            selectedBiosPath = chosen.path,
+        )
+    }
+
+    /**
+     * This state once the release list of the offered driver was read, with the [packs] in it that are for this GPU, or null
+     * when it could not be read. Without any there is nothing to offer, and no driver page: a player who is on it goes on to
+     * the next one, and any other stays where they are.
+     */
+    fun withDriverPacks(packs: List<CustomDriver.RemoteDriver>?): OnboardingUiState {
+        if (packs == null) return copy(driverStage = DriverStage.Unreachable)
+        if (packs.isEmpty()) {
+            val others = steps - SetupStep.Driver
+            val next = if (step == SetupStep.Driver) steps[page + 1] else step
+            return copy(steps = others, page = others.indexOf(next), driverSource = "")
+        }
+        return copy(driverPack = packs.first(), driverStage = DriverStage.Ready)
+    }
+
+    /** The second screen's page comes and goes with the display, but never while the player is looking at it. */
+    fun withSecondDisplay(there: Boolean): OnboardingUiState {
+        val now = step
+        val steps = SetupStep.entries.filter { if (it == SetupStep.SecondScreen) there || it == now else it in this.steps }
+        return copy(steps = steps, page = steps.indexOf(now))
+    }
+
+    /** One page on, or back with -1, over the pages there are with or without a second display. */
+    fun moved(by: Int, secondDisplay: Boolean): OnboardingUiState {
+        val here = withSecondDisplay(secondDisplay)
+        return here.copy(page = (here.page + by).coerceIn(0, here.steps.lastIndex), error = null).withSecondDisplay(secondDisplay)
+    }
+
+    /** What moving on from this page sets for the second-screen panel, or null when it sets nothing. */
+    val secondScreenToSet: Boolean? get() = secondScreen.takeIf { step == SetupStep.SecondScreen }
+
+    companion object {
+        /** What the switch says at first: what the player has [set], and without that on in the first setup and off in a later one. */
+        fun offeredSecondScreen(set: Boolean?, setUpBefore: Boolean): Boolean = set ?: !setUpBefore
+    }
 }
 
 enum class StorageLocation { Internal, SdCard, Custom }
@@ -112,19 +194,36 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
             biosName = existingBios?.name,
             biosInfo = info,
             selectedBiosPath = existingBios?.absolutePath,
+            arcadeBios = Arcade.hasArcadeBios(getApplication()),
             gameFolders = MainActivityRuntime.romsDirs.value,
             autoTune = runCatching { ConfigStore.loadGlobal().emuCore.autoTune }.getOrDefault(false),
+            secondScreen = OnboardingUiState.offeredSecondScreen(
+                SecondScreen.choice,
+                // The app forgets for a session that it was set up when it cannot reach the games any more. This does not.
+                runCatching { MainActivityRuntime.prefs.getBoolean("setupComplete", false) }.getOrDefault(false),
+            ),
             page = if (MainActivityRuntime.setupComplete.value) 1 else 0,
-        )
+        ).withSecondDisplay(SecondScreen.hasDisplay(getApplication()))
         if (driverSource != null && driverOfferJob == null) lookUpDriverOffer(renderer)
     }
 
     fun next() {
-        if (canContinue()) state.value = state.value.copy(page = (state.value.page + 1).coerceAtMost(state.value.steps.lastIndex), error = null)
+        if (!state.value.canContinue) return
+        state.value.secondScreenToSet?.let { SecondScreen.set(getApplication(), it) }
+        state.value = state.value.moved(1, SecondScreen.hasDisplay(getApplication()))
     }
 
     fun previous() {
-        state.value = state.value.copy(page = (state.value.page - 1).coerceAtLeast(0), error = null)
+        state.value = state.value.moved(-1, SecondScreen.hasDisplay(getApplication()))
+    }
+
+    /** Looks again whether there is a second display. */
+    fun followDisplays() {
+        state.value = state.value.withSecondDisplay(SecondScreen.hasDisplay(getApplication()))
+    }
+
+    fun setSecondScreen(on: Boolean) {
+        state.value = state.value.copy(secondScreen = on)
     }
 
     fun goTo(page: Int) {
@@ -135,11 +234,8 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
     private fun lookUpDriverOffer(renderer: String?) {
         state.value = state.value.copy(driverStage = DriverStage.Loading)
         driverOfferJob = viewModelScope.launch {
-            val pack = withContext(Dispatchers.IO) { CustomDriver.fetchSetupOffer(renderer) }
-            state.value = state.value.copy(
-                driverPack = pack,
-                driverStage = if (pack != null) DriverStage.Ready else DriverStage.Unreachable,
-            )
+            val packs = withContext(Dispatchers.IO) { CustomDriver.fetchSetupPacks(renderer) }
+            state.value = state.value.withDriverPacks(packs)
             driverOfferJob = null
         }
     }
@@ -200,116 +296,31 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
         state.value = state.value.copy(systemLocation = StorageLocation.Custom, selectedDir = path, error = null)
     }
 
-    fun importBios(uri: Uri) {
-        state.value = state.value.copy(busy = true, error = null)
-        val context = getApplication<Application>()
-        runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        val imported = importBiosFile(context, uri)
-        state.value = if (imported != null) {
-            val (target, info) = imported
-            selectBios(context, target)
-            state.value.copy(
-                biosName = target.name,
-                biosInfo = info,
-                biosCount = 1,
-                biosOptions = listOf(BiosCandidate(target.name, target.absolutePath, info)),
-                selectedBiosPath = target.absolutePath,
-                busy = false,
-            )
-        } else {
-            state.value.copy(
-                busy = false,
-                error = if (isPs1Bios(context, uri)) {
-                    "This is a PlayStation 1 BIOS. $PS1_BIOS_ADVICE"
-                } else {
-                    "The selected file is not a valid PlayStation 2 BIOS."
-                },
-            )
-        }
-    }
-
-    // Item 7: point at a folder and import every valid BIOS inside it (refresh
-    // parity), instead of one file at a time. Runs off the main thread — copying
+    // Point at a folder and import every valid BIOS inside it, off the main thread: copying
     // dozens of BIOS files would otherwise freeze setup for ~10s / risk an ANR.
-    // Every valid BIOS is kept as a selectable option; we auto-pick the first so
+    // Every console BIOS is kept as a selectable option; we auto-pick the first so
     // setup can proceed, but the user can choose a different one right on this page
-    // (or later in BIOS settings).
+    // (or later in BIOS settings). An arcade board's BIOS is imported too, for arcade games.
     fun importBiosFolder(treeUri: Uri) {
         state.value = state.value.copy(busy = true, error = null)
         val context = getApplication<Application>()
         runCatching { context.contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         viewModelScope.launch {
-            var sawPs1 = false
-            val options = withContext(Dispatchers.IO) {
-                val children = DocumentFile.fromTreeUri(context, treeUri)?.listFiles()?.filter(DocumentFile::isFile).orEmpty()
-                // Source stem -> imported stem, so the .mec/.nvm companions below can follow
-                // whatever name the BIOS actually got after sanitising/de-duplication.
-                val importedStems = HashMap<String, String>()
-                val candidates = children.mapNotNull { child ->
-                    val (target, info) = importBiosFile(context, child.uri) ?: return@mapNotNull null
-                    child.name?.substringBeforeLast('.')?.lowercase()?.let { srcStem ->
-                        importedStems[srcStem] = target.name.substringBeforeLast('.')
-                    }
-                    BiosCandidate(target.name, target.absolutePath, info)
-                }.sortedBy { it.name.lowercase() }
-                // The BIOS's own NVRAM/mechacon files are not BIOS images, so importBiosFile
-                // rejects them and they were dropped — the .bin arrived without the console
-                // settings that belong to it. Requested by Rei Ayanami.
-                copyBiosSiblings(context, children, importedStems)
-                if (candidates.isEmpty()) sawPs1 = children.any { isPs1Bios(context, it.uri) }
-                candidates
-            }
-            val chosen = options.firstOrNull()
-            state.value = if (chosen != null) {
-                selectBios(context, File(chosen.path))
-                state.value.copy(
-                    biosName = chosen.name,
-                    biosInfo = chosen.info,
-                    biosCount = options.size,
-                    biosOptions = options,
-                    selectedBiosPath = chosen.path,
-                    busy = false,
-                )
-            } else {
-                state.value.copy(
-                    busy = false,
-                    error = if (sawPs1) {
-                        "Those are PlayStation 1 BIOS files. $PS1_BIOS_ADVICE"
-                    } else {
-                        "No PlayStation 2 BIOS files were found in that folder."
-                    },
+            val found = withContext(Dispatchers.IO) {
+                BiosImporter.importFolder(
+                    MainActivityRuntime.internalBiosDir(context),
+                    BiosDocument.inFolder(context, DocumentFile.fromTreeUri(context, treeUri)),
+                    gameRuns = NativeApp.hasActiveVM(),
                 )
             }
-        }
-    }
-
-    /** Copy .mec / .nvm companions in beside the BIOS they belong to, renamed to its final stem
-     *  (the core looks for them by stem). Folder import only — a single-document URI cannot see
-     *  its siblings. Mirrors BiosManagerViewModel.copyBiosSiblings. */
-    private fun copyBiosSiblings(
-        context: android.content.Context,
-        children: List<DocumentFile>,
-        importedStems: Map<String, String>,
-    ) {
-        if (importedStems.isEmpty()) return
-        val directory = MainActivityRuntime.internalBiosDir(context)
-        children.forEach { child ->
-            val name = child.name ?: return@forEach
-            val ext = name.substringAfterLast('.', "").lowercase()
-            if (ext != "mec" && ext != "nvm") return@forEach
-            val stem = importedStems[name.substringBeforeLast('.').lowercase()] ?: return@forEach
-            runCatching {
-                val target = File(directory, "$stem.$ext")
-                context.contentResolver.openInputStream(child.uri)?.use { input ->
-                    target.outputStream().use(input::copyTo)
-                }
-            }
+            state.value = state.value.withBiosFolder(found)
+            state.value.selectedBiosPath?.let { selectBios(File(it)) }
         }
     }
 
     /** Switch the active BIOS to one the user tapped in the setup list. */
     fun selectBiosCandidate(candidate: BiosCandidate) {
-        selectBios(getApplication(), File(candidate.path))
+        selectBios(File(candidate.path))
         state.value = state.value.copy(
             biosName = candidate.name,
             biosInfo = candidate.info,
@@ -317,33 +328,7 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
-    // Copy+validate a single BIOS into the internal BIOS dir. Returns the stored
-    // file and its parsed info, or null for anything that isn't a valid BIOS (so
-    // folder import can silently skip non-BIOS files).
-    private fun importBiosFile(context: Context, uri: Uri): Pair<File, BiosInfo>? = runCatching {
-        val name = DocumentFile.fromSingleUri(context, uri)?.name?.takeIf(String::isNotBlank) ?: "bios.bin"
-        val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return@runCatching null
-        val info = NativeApp.getBiosInfoFromFd(descriptor.detachFd()) ?: return@runCatching null
-        val directory = MainActivityRuntime.internalBiosDir(context).apply { mkdirs() }
-        val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val target = File(directory, safeName)
-        val temporary = File(directory, ".$safeName.import")
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            temporary.outputStream().use(input::copyTo)
-        } ?: return@runCatching null
-        if (temporary.length() == 0L) {
-            temporary.delete()
-            return@runCatching null
-        }
-        if (target.exists()) target.delete()
-        if (!temporary.renameTo(target)) {
-            temporary.copyTo(target, overwrite = true)
-            temporary.delete()
-        }
-        target to info
-    }.getOrNull()
-
-    private fun selectBios(context: Context, target: File) {
+    private fun selectBios(target: File) {
         MainActivityRuntime.bios.value = target.absolutePath
         MainActivityRuntime.biosDir.value = null
         MainActivityRuntime.prefs.edit().putString("bios", target.absolutePath).remove("biosDir").apply()
@@ -351,11 +336,9 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
 
     fun addGameFolder(uri: Uri) {
         val context = getApplication<Application>()
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
+        if (!com.armsx2.data.library.LaunchFiles.keepFolder(context, uri)) {
+            state.value = state.value.copy(error = I18n.get("boot.folderFailed"))
+            return
         }
         val updated = (state.value.gameFolders + uri.toString()).distinct()
         MainActivityRuntime.setRomsDirs(updated)
@@ -379,15 +362,8 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
         state.value = state.value.copy(autoTune = enabled)
     }
 
-    fun canContinue(): Boolean = when (state.value.step) {
-        SetupStep.Welcome, SetupStep.Storage, SetupStep.Performance, SetupStep.Driver -> true
-        SetupStep.Bios -> state.value.biosInfo != null
-        SetupStep.Games -> state.value.gameFolders.isNotEmpty()
-        SetupStep.Ready -> state.value.biosInfo != null && state.value.gameFolders.isNotEmpty()
-    }
-
     fun finish() {
-        if (!canContinue() || state.value.busy || state.value.askToCopy) return
+        if (!state.value.canContinue || state.value.busy || state.value.askToCopy) return
         if (state.value.selectedDir == MainActivityRuntime.systemDir.value) {
             completeSetup()
             return
@@ -463,7 +439,7 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
             ConfigStore.saveSetupChoices(autoTune = state.value.autoTune)
         }
         // The driver page was this version's driver offer, so the library does not make it again.
-        com.armsx2.DriverUpdateOffer.settle()
+        if (com.armsx2.DriverUpdateOffer.setupSettles(GpuInfo.rendererName())) com.armsx2.DriverUpdateOffer.settle()
         val previousRoot = MainActivityRuntime.currentInitDataRoot()
         MainActivityRuntime.finishSetup()
         // No folder chosen means app-private storage, which is what the pin holds in that case;
@@ -478,12 +454,6 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
     fun dismissError() {
         state.value = state.value.copy(error = null)
     }
-
-    /** Whether the document is a PS1 BIOS (a PS1's scph1001.bin, the PS3's ps1_rom.bin), so the error can say so. */
-    private fun isPs1Bios(context: Context, uri: Uri): Boolean = runCatching {
-        val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return@runCatching false
-        NativeApp.isPs1BiosFromFd(descriptor.detachFd())
-    }.getOrDefault(false)
 
     private fun probeFile(file: File): BiosInfo? = runCatching {
         val descriptor = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)

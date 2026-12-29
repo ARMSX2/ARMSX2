@@ -11,10 +11,15 @@
 
 #include "harness/EeRecTestHarness.h"
 
+#include "Memory.h"
+#include "R5900.h"
+
 #include <gtest/gtest.h>
 
 using namespace recompiler_tests;
 using namespace mips;
+
+extern bool recEeArenaExtent(bool cold, uptr* base, u32* used);
 
 namespace {
 constexpr u32 kProgramPc = RecompilerTestEnvironment::kProgramPc;
@@ -215,6 +220,56 @@ TEST(EeRecJump, JalrSwappableDelaySlotHoisted)
 	h.Run();
 	h.ExpectGpr64(reg::v0, 0x123ull);
 	h.ExpectGpr64(reg::v1, static_cast<u64>(kProgramPc + 8));
+}
+
+namespace {
+// Host code that a branch on $t0 with `slot` behind it takes. A slot that is
+// not hoisted is compiled twice, once for each way out of the branch.
+u32 HostBytesOfBranchWithSlot(u32 slot)
+{
+	recCpu.Reset();
+	mmap_ResetBlockTracking();
+	EeRecTestHarness h;
+	h.SetGpr64(reg::t0, 1);
+	h.SetGpr64(reg::t1, 0x8234567800000000ull);
+	h.LoadProgramNoTerm({BNE(reg::t0, reg::zero, 2), slot, NOP, JR(reg::ra), NOP});
+	h.Run();
+
+	uptr base = 0;
+	u32 hot = 0, cold = 0;
+	EXPECT_TRUE(recEeArenaExtent(false, &base, &hot));
+	EXPECT_TRUE(recEeArenaExtent(true, &base, &cold));
+	return hot + cold;
+}
+} // namespace
+
+TEST(EeRecJump, Dsra32IsHoistedLikeTheOtherShifts)
+{
+	const u32 hoisted = HostBytesOfBranchWithSlot(ee::DSRL32(reg::t2, reg::t1, 4));
+	ASSERT_GT(HostBytesOfBranchWithSlot(ee::DSRL32(reg::t0, reg::t1, 4)), hoisted)
+		<< "a slot that writes the branch's operand has to stay behind it";
+	EXPECT_EQ(HostBytesOfBranchWithSlot(ee::DSRA32(reg::t2, reg::t1, 4)), hoisted);
+}
+
+TEST(EeRecJump, Dsra32WritingTheBranchOperandStaysBehindIt)
+{
+	for (const bool taken : {false, true})
+	{
+		SCOPED_TRACE(taken);
+		EeRecTestHarness h;
+		h.SetGpr64(reg::t0, taken ? 1 : 0); // the slot inverts what the branch tested
+		h.SetGpr64(reg::t1, taken ? 0 : 0x0000000100000000ull);
+		h.LoadProgramNoTerm({
+			BNE(reg::t0, reg::zero, 3),
+			ee::DSRA32(reg::t0, reg::t1, 0),
+			ADDIU(reg::v0, reg::zero, 99), // only when not taken
+			NOP,
+			JR(reg::ra), NOP,
+		});
+		h.Run();
+		h.ExpectGpr64(reg::v0, taken ? 0ull : 99ull);
+		h.ExpectGpr64(reg::t0, taken ? 0ull : 1ull);
+	}
 }
 
 TEST(EeRecJump, JalrDelaySlotReadingLinkSeesNewValue)

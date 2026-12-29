@@ -32,4 +32,6 @@ enum UpscaleOptions {
 
     /// The menu entry that opens the free percentage. Not a scale: the core never stores 0.
     static let custom: Float = 0
+
+    static func isListed(_ scale: Float) -> Bool { all.contains { $0.id == scale } }
 }

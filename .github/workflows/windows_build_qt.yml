@@ -37,7 +37,7 @@ on:
       patchesUrl:
         required: false
         type: string
-        default: https://github.com/isztldav/pcsx2_patches/releases/download/latest
+        default: https://github.com/PCSX2/pcsx2_patches/releases/latest/download
       fetchTags:
         required: false
         type: boolean
@@ -106,7 +106,7 @@ jobs:
         shell: cmd
         run: |
           cd bin/resources
-          curl -L -o patches.zip "${{ inputs.patchesUrl }}/patches.zip"
+          curl -fL -o patches.zip "${{ inputs.patchesUrl }}/patches.zip"
 
       - name: Cache Dependencies
         id: cache-deps

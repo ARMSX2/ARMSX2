@@ -120,7 +120,7 @@ struct RootAppearanceEnvironment: ViewModifier {
             )
             .environment(
                 \.uiContextMenuFocusedColour,
-                coverPreviewAccentColor
+                coverPreviewContextMenuPrimaryTextColor
             )
             .environment(
                 \.uiImportActionColour,

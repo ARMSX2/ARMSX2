@@ -30,7 +30,7 @@ enum DynamicWallpaperResolution: String, CaseIterable, Identifiable, Hashable, S
     var title: String {
         switch self {
         case .minimum: return "Minimum (12.5%)"
-        case .sixth: return "Ultra Performance (16.7%)"
+        case .sixth: return "Extra Low (16.7%)"
         case .quarter: return "Very Low (25%)"
         case .third: return "Low (33.3%)"
         case .performance: return "Performance (50%)"
@@ -319,16 +319,6 @@ final class UIFrameRateSettings {
         return max(30, UIApplication.shared.appScreen.maximumFramesPerSecond)
     }
 
-    func wallpaperResolutionTitle(
-        _ resolution: DynamicWallpaperResolution
-    ) -> String {
-        _ = AppState.shared.sizeTransitions
-        let nativeSize = UIApplication.shared.appScreen.nativeBounds.size
-        let width = max(1, Int((nativeSize.width * resolution.renderScale).rounded()))
-        let height = max(1, Int((nativeSize.height * resolution.renderScale).rounded()))
-        return "\(resolution.title) · \(width) × \(height) px"
-    }
-
     var configuration: UIFrameRateConfiguration {
         configuration(usingLightweightLiveWallpaperQuality: false)
     }
@@ -380,8 +370,6 @@ final class UIFrameRateSettings {
         dynamicFaceButtonAmount = 0.75
         usesOriginalFullQualityLiveWallpapers = true
         usesLightweightQualityOnHotTemperature = true
-        asksBeforeControllerNavigation = true
-        asksBeforeTouchNavigation = true
         changesThemeWithTriggers = false
     }
 
@@ -498,6 +486,8 @@ extension EnvironmentValues {
         get { self[UIFrameRateConfigurationEnvironmentKey.self] }
         set { self[UIFrameRateConfigurationEnvironmentKey.self] = newValue }
     }
+
+    @Entry var dynamicBackgroundPaused = false
 }
 
 struct AdaptiveAnimationTimelineContext {
@@ -513,6 +503,7 @@ struct AdaptiveAnimationTimeline<Content: View>: View {
     @ViewBuilder let content: (Context) -> Content
 
     @Environment(\.uiFrameRateConfiguration) private var configuration
+    @Environment(\.dynamicBackgroundPaused) private var backgroundPaused
 
     init(
         domain: UIFrameRateDomain,
@@ -533,7 +524,7 @@ struct AdaptiveAnimationTimeline<Content: View>: View {
                     for: domain,
                     maximum: maximumFramesPerSecond
                 ),
-                paused: paused
+                paused: paused || backgroundPaused
             )
         ) { timeline in
             content(Context(date: timeline.date))

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <atomic>
 #include <array>
+#include <memory>
 #include <optional>
 #include <unordered_map>
 
@@ -91,7 +92,7 @@ private:
 	static QString formatTimespan(const time_t timespan);
 
 	float m_cover_scale = 0.0f;
-	std::atomic<u32> m_cover_scale_counter{0};
+	std::shared_ptr<std::atomic<u32>> m_cover_scale_counter = std::make_shared<std::atomic<u32>>(0); // the cover jobs may outlive the model
 	bool m_show_titles_for_covers = false;
 	bool m_show_full_titles_for_covers = false;
 	bool m_prefer_english_titles = false;

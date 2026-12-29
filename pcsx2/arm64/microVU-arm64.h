@@ -9,6 +9,7 @@
 #include <deque>
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -21,6 +22,8 @@
 #include "Gif_Unit.h"
 #include "iR5900-arm64.h"
 #include "EECycleRate.h"
+#include "VuPackedAdd.h"
+#include "vuaot/VuAotKernels.h"
 #include "R5900OpcodeTables.h"
 #include "common/Perf.h"
 
@@ -176,7 +179,7 @@
 //       carrying the block pointer and the resume PC, instead of the block
 //       pointer, a call and mVUendProgram(0) inline in every block.
 //  39+ — not recorded here; `git log -L` on the constant below lists every bump.
-static constexpr u32 kMvuCompilerAbiVersion = 75;
+static constexpr u32 kMvuCompilerAbiVersion = 80;
 
 // Hash/equality functors for XXH128_hash_t — let std::unordered_map<XXH128_hash_t, …>
 // work without a wrapping struct. low64 already carries the well-mixed half of
@@ -228,7 +231,10 @@ union alignas(16) microRegInfo
 				u8 xgkick;
 				u8 viBackUp;
 				u8 blockType;
-				u8 r;
+				u8 r : 7;
+				// The I register holds a packing limit that the code from here
+				// on reads (VuPackedAdd.h).
+				u8 packLimit : 1;
 			};
 			u64 quick64[1];
 			u32 quick32[2];
@@ -324,6 +330,31 @@ struct alignas(16) microBlock
 	std::vector<microJumpTarget>* jumpTargets;
 };
 
+// A block mVUcompile has emitted up to the branch it ends in, while the blocks the branch leads to are
+// compiled behind it. They are kept on a stack of microVU's own (microVU::openBlocks): a program
+// chains hundreds of blocks, each of which can be compiled once for every rotation of the flag queue,
+// and that is deeper than a thread's stack.
+struct microOpenBlock
+{
+	microBlock* block; // null when vu-aot emitted the code: nothing is recorded about it
+	u8* entry;
+	u32 startPC;
+	u32 guestPairs;
+
+	// The block the code runs straight into, entered in the state mVUregs holds. Compiled first.
+	bool follows;
+	u32 followPC;
+
+	// condBranch, when neither path was compiled: the taken path. The label is there while it is
+	// linked to and not bound.
+	bool taken;
+	bool takenDone; // takenEntry is known
+	u32 takenPC;
+	void* takenEntry;
+	microRegInfo takenState;
+	std::optional<vixl::aarch64::Label> takenLabel;
+};
+
 // microBlock::tierState.
 enum mVUtierState : u32
 {
@@ -403,6 +434,7 @@ struct microUpperOp
 	bool mBit;
 	bool tBit;
 	bool dBit;
+	bool packedAdd; // the add takes the PS2's adder at every clamp mode (VuPackedAdd.h)
 	microVFreg VF_write;
 	microVFreg VF_read[2];
 };
@@ -690,7 +722,11 @@ struct mVUChunkEpisode
 		microBlock* block;
 		u8* stub;
 		u32 startPC;
-		u8* body; // where the stub ends: links inside the chunk enter here
+		u8* body; // where the stub ends
+		// Where links inside the chunk enter: the body, or in a block with a
+		// call of a hand-written loop in front (mVUemitLoopCall) what follows
+		// that call. The loop's own branches do not pay for it.
+		u8* linked;
 	};
 	// First slot of the placement the compile itself runs as.
 	u32 slotBase;
@@ -730,6 +766,8 @@ struct mVUChunkEpisode
 	bool tiered;
 	// The compile ran on past the last pair of micro memory to pair 0.
 	bool wrapped;
+	// The code leaves sticky STATUS bits out (mVUemitLoopCall).
+	bool droppedSticky;
 	// The immediates of the FSAND, FSEQ and FSOR it compiled, OR'd.
 	u32 statusImm;
 	u8* codeStart;
@@ -796,8 +834,8 @@ struct mVUChunkBody
 	// The tier built no region from this root over these words: nothing to
 	// place, and no reason to ask again.
 	bool declined = false;
-	// Its regions leave the sticky byte of STATUS out: placed only while no
-	// reader of it is known.
+	// Its code leaves the sticky byte of STATUS out, in the tier's regions or
+	// in a hand-written loop: placed only while no reader of it is known.
 	bool droppedSticky = false;
 	// The JR/JALR targets its regions take as direct edges: the jumping
 	// block's distance from the root in bytes -> the targets' distances,
@@ -1073,10 +1111,9 @@ struct microVU
 	// the outermost mVUcompile started at.
 	u32 compileRoot;
 	u32 compileDepth;
-	// Set by a caller whose code runs straight into the block mVUcompile is
-	// about to emit; read and cleared by that mVUcompile.
-	bool compileFallsThrough;
 	mVUChunkEpisode chunk;
+	// Finds the packed adds of the blocks the outermost mVUcompile compiles.
+	VuPackedAdd::Finder packedAdds;
 
 	// VU1: the storage behind placeSlots and how many slots are handed out.
 	// Slots are not freed one by one; mVUreset starts again from zero.
@@ -1092,6 +1129,13 @@ struct microVU
 	// block objects that name a table go when the code cache resets, so the
 	// tables go there too (mVUreset, mVUclose), and nowhere else.
 	std::vector<void*> jumpTables;
+	// Compile-time only: the first openCount are the blocks whose successors are being compiled, in
+	// the order they were opened. The rest are kept for reuse. They do not move, as the assembler
+	// holds the address of a label that is not bound yet.
+	std::vector<std::unique_ptr<microOpenBlock>> openBlocks;
+	size_t openCount = 0;
+
+	microOpenBlock& lastOpenBlock() { return *openBlocks[openCount - 1]; }
 
 	VURegs& regs() const { return ::vuRegs[index]; }
 
@@ -1397,9 +1441,7 @@ alignas(16) extern microVU microVU1;
 extern void DumpVUState(u32 n, u32 pc);
 
 extern void mVUclear(mV, u32, u32);
-// `vu1Idle`: the caller is the thread that runs VU1, between two runs, so there is no program to
-// finish first (the MTVU branch of mVUreset finishes a VU1 run in progress, for resets from the EE thread).
-extern void mVUreset(microVU& mVU, bool resetReserve, bool vu1Idle = false);
+extern void mVUreset(microVU& mVU);
 extern void* mVUblockFetch(microVU& mVU, u32 startPC, uptr pState);
 extern void* mVUcompile(microVU& mVU, u32 startPC, uptr pState);
 _mVUt extern void* mVUcompileJIT(u32 startPC, uptr ptr);
@@ -1423,9 +1465,9 @@ extern void* mVUexecuteVU1(u32 startPC, u32 cycles);
 extern void* mVUlookupProg_VU0(u32 startPC, u32 cycles);
 extern void* mVUlookupProg_VU1(u32 startPC, u32 cycles);
 
-// vu-aot live tier (microVU_VuAot-arm64.inl). Every function here is inert
-// with EnableVUAot off: the dispatcher calls the plain lookup above, and the
-// compile hooks are never handed out.
+// vu-aot live tier (microVU_VuAot-arm64.inl). With EnableVUAot off the
+// dispatcher calls the plain lookup above, the compile hooks are never handed
+// out, and only the sticky tripwire and mVUvuAotLoopsOn do anything.
 //   - mVUvuAotSyncConfig(): decides, from the config, whether the tier runs.
 //     Called at init and at every reset, before the dispatchers are emitted.
 //   - mVUlookupProgTier_VU1: mVUlookupProg_VU1 plus the run counter; the
@@ -1440,7 +1482,8 @@ extern void* mVUlookupProg_VU1(u32 startPC, u32 cycles);
 extern void  mVUvuAotSyncConfig(microVU& mVU);
 extern bool  mVUvuAotEnabled();
 // Whether microVU0 emits the sticky tripwire's hook on VU1's STATUS quadword of its register window
-// (mVUaddrFix): the tier wanted by the config, latched at VU0's last init or reset.
+// (mVUaddrFix): the config wants the tier or allows the hand-written loops. Latched at VU0's last
+// init or reset.
 extern bool  mVUvuAotVU0WindowHook();
 extern bool  mVUvuAotPending();
 extern void* mVUlookupProgTier_VU1(u32 startPC, u32 cycles);
@@ -1451,11 +1494,16 @@ extern void  mVUvuAotLiveHooks(microVU& mVU, vuaot::VuAotRegionHook& region, voi
 extern bool  mVUvuAotBuilding(microVU& mVU);
 // The run count at which a routine's head first takes the slow path.
 extern u32   mVUvuAotTierUpRuns();
-// Whether a tiered body may be placed now: one that leaves the sticky byte of
-// STATUS out only while the tripwire is armed.
+// Whether a body may be placed now: one that leaves the sticky byte of STATUS
+// out only while the tripwire is armed.
 extern bool  mVUvuAotBodyAllowed(bool droppedSticky);
-// A tiered body was placed for a copy of its routine.
+// A body was placed for a copy of its routine, or code that leaves the sticky
+// byte out was emitted.
 extern void  mVUvuAotOnBodyPlaced(microVU& mVU, bool droppedSticky);
+// Whether blocks compiled now may call the hand-written loops
+// (vuaot/VuAotKernels.h): the config is one they are written for, with the
+// tier on or off, and no reader of the sticky bits is known.
+extern bool  mVUvuAotLoopsOn();
 // A tiered body, or the tier's "no region" mark, came back from the disk pack
 // for `head`'s routine: files it as the tier files one it built.
 extern void  mVUvuAotOnBodyLoaded(microVU& mVU, mVUChunkHead& head, std::unique_ptr<mVUChunkBody> body);

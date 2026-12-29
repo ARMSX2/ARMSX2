@@ -34,15 +34,15 @@ enum OrbitKeysGridPosition: Int, CaseIterable, Identifiable, Sendable {
 
     var spokenName: String {
         switch self {
-        case .topLeft: "top left"
-        case .top: "top"
-        case .topRight: "top right"
-        case .left: "center left"
-        case .center: "center"
-        case .right: "center right"
-        case .bottomLeft: "bottom left"
-        case .bottom: "bottom"
-        case .bottomRight: "bottom right"
+        case .topLeft: "Top Left"
+        case .top: "Top"
+        case .topRight: "Top Right"
+        case .left: "Left"
+        case .center: "Centre"
+        case .right: "Right"
+        case .bottomLeft: "Bottom Left"
+        case .bottom: "Bottom"
+        case .bottomRight: "Bottom Right"
         }
     }
 

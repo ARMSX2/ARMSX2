@@ -23,6 +23,8 @@
 using namespace recompiler_tests;
 using namespace mips;
 
+extern u32 recEeBlockGuestSize(u32 pc_query);
+
 namespace {
 // CP0 register indices (the CP0regs::n union).
 constexpr u32 kCp0Count    = 9;
@@ -103,6 +105,103 @@ TEST(EeRecCop0, DiClearsStatusEIE)
 	h.Run();
 	EXPECT_EQ(h.GetCp0Interp(kCp0Status) & (1u << 16), 0u);
 	EXPECT_EQ(h.GetCp0Jit(kCp0Status)    & (1u << 16), 0u);
+}
+
+// DI is compiled together with the instruction after it, so a block never ends
+// between the two.
+namespace {
+constexpr u32 kEie = 1u << 16;
+constexpr u32 kPage = 0x00019000; // a page of its own behind the program
+
+// Jumps to $t1.
+void LoadJumpToT1(EeRecTestHarness& h, u32 target)
+{
+	h.SetStatusBits(kEie);
+	h.SetGpr64(reg::t1, target);
+	h.LoadProgramNoTerm({JR(reg::t1), NOP});
+}
+} // namespace
+
+TEST(EeRecCop0, DiAtThePageEndTakesOneInstructionOfTheNextPage)
+{
+	constexpr u32 kStart = kPage - 8;
+	EeRecTestHarness h;
+	const u32 code[] = {
+		ADDIU(reg::v0, reg::zero, 5),
+		ee::DI,
+		ADDIU(reg::v0, reg::v0, 1), // first word of the next page
+		ADDIU(reg::v0, reg::v0, 10),
+		JR(reg::ra), NOP,
+	};
+	h.WriteBytes(kStart, code, sizeof(code));
+	LoadJumpToT1(h, kStart);
+	h.Run();
+	h.ExpectGpr64(reg::v0, 16ull);
+	EXPECT_EQ(h.GetCp0Jit(kCp0Status) & kEie, 0u);
+	EXPECT_EQ(recEeBlockGuestSize(kStart), 3u);
+	EXPECT_EQ(recEeBlockGuestSize(kPage + 4), 3u);
+}
+
+TEST(EeRecCop0, DiBeforeACompiledBlockTakesItsFirstInstruction)
+{
+	EeRecTestHarness h;
+	const u32 code[] = {
+		ADDIU(reg::v0, reg::zero, 5),
+		ee::DI,
+		ADDIU(reg::v0, reg::v0, 1),
+		ADDIU(reg::v0, reg::v0, 10),
+		JR(reg::ra), NOP,
+	};
+	h.WriteBytes(kPage, code, sizeof(code));
+	LoadJumpToT1(h, kPage + 8);
+	h.Run();
+	ASSERT_EQ(recEeBlockGuestSize(kPage + 8), 4u);
+	h.SetStatusBits(kEie);
+	h.SetGpr64(reg::t1, kPage);
+	h.Run(EeRecTestHarness::RunMode::PreserveCache);
+	h.ExpectGpr64(reg::v0, 16ull);
+	EXPECT_EQ(h.GetCp0Jit(kCp0Status) & kEie, 0u);
+	EXPECT_GE(recEeBlockGuestSize(kPage), 3u);
+}
+
+TEST(EeRecCop0, DiBeforeALoopStaysWithTheLoopsFirstInstruction)
+{
+	EeRecTestHarness h;
+	const u32 code[] = {
+		ADDIU(reg::t0, reg::zero, 3),
+		ee::DI,
+		ADDIU(reg::v0, reg::v0, 1), // loop head
+		ADDIU(reg::t0, reg::t0, -1),
+		BNE(reg::t0, reg::zero, -3), NOP,
+		JR(reg::ra), NOP,
+	};
+	h.WriteBytes(kPage, code, sizeof(code));
+	LoadJumpToT1(h, kPage);
+	h.Run();
+	h.ExpectGpr64(reg::v0, 3ull);
+	EXPECT_EQ(h.GetCp0Jit(kCp0Status) & kEie, 0u);
+	EXPECT_EQ(recEeBlockGuestSize(kPage), 1u);
+	EXPECT_EQ(recEeBlockGuestSize(kPage + 4), 5u);
+}
+
+TEST(EeRecCop0, DiInADelaySlotIsNotTiedToALoopBehindIt)
+{
+	EeRecTestHarness h;
+	const u32 code[] = {
+		BNE(reg::t2, reg::zero, 5),
+		ee::DI,
+		ADDIU(reg::v0, reg::v0, 1), // loop head
+		ADDIU(reg::t0, reg::t0, -1),
+		BNE(reg::t0, reg::zero, -3), NOP,
+		JR(reg::ra), NOP,
+	};
+	h.WriteBytes(kPage, code, sizeof(code));
+	h.SetGpr64(reg::t0, 3);
+	LoadJumpToT1(h, kPage);
+	h.Run();
+	h.ExpectGpr64(reg::v0, 3ull);
+	EXPECT_EQ(h.GetCp0Jit(kCp0Status) & kEie, 0u);
+	EXPECT_EQ(recEeBlockGuestSize(kPage), 2u);
 }
 
 TEST(EeRecCop0, EiSetsStatusEIE)

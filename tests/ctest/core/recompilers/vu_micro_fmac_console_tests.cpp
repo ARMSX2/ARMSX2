@@ -22,19 +22,15 @@
 // not reach the FMAC, or the flag read-back came out stale, the interpreter
 // would miss rows too.
 //
-// What the two emitters come to: 44 column-misses on vusat and 168 on vuflow,
-// the same totals as the COP2 macro path, and on vuflow row for row. On vusat
-// four rows land differently, all four of them the operand clamp microVU
-// applies and the macro path deliberately does not (recCOP2_VSUB says why):
+// What the two emitters come to: 168 column-misses on vuflow, the same total as
+// the COP2 macro path, and 41 on vusat against the macro path's 2. At
+// vuClampMode 4 the macro path sends every lane at the top of the range to the
+// exact model through its range check, which microVU does not have. Two of
+// microVU's vusat rows are the operand clamp it applies and the macro path
+// does not (recCOP2_VSUB says why):
 //
 //     4  max + -2^128    micro clamps both addends to +/-FLT_MAX and returns 0
 //     5  max - 2^128     with MAC Z; the console returns 7F7FFFFE
-//     6  2^128 + -2^128  the same clamp, and here 0 IS the console's answer
-//    27  1.0 + 0*2^128   the clamped product is a plain zero, so the value
-//                        survives where the macro path's NaN does not
-//
-// Which is one trade, taken twice each way. Both emitters need the operands
-// held at their real magnitude, and that is where all four rows go.
 
 #include "harness/VuTestHarness.h"
 
@@ -194,8 +190,8 @@ u8 Misses(const Case& c, const Observed& o)
 constexpr u8 kMicroBadSat[] = {
 	0, 0, 1, 1, 7, 7, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0,
 	1, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 4, 7, 7, 7, 7,
-	4, 4, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0,
-	0, 0, 0, 7, 7, 7, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1,
+	4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0,
+	0, 0, 0, 7, 7, 7, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1,
 	0, 0, 0, 0,
 };
 constexpr u8 kMicroBadFlow[] = {
@@ -212,7 +208,7 @@ constexpr u8 kMicroBadFlow[] = {
 // gets worse from 1 to 2 rather than better: mode 2 is where mVUclamp3 starts
 // clamping the addends, which costs the two rows the macro emitter keeps by
 // not clamping at all.
-constexpr int kMicroBadSatTotal = 44;
+constexpr int kMicroBadSatTotal = 41;
 constexpr int kMicroBadFlowTotal = 168;
 constexpr int kMicroBadSatBelow[] = {74, 76, 76};   // vuClampMode 1, 2, 3
 constexpr int kMicroBadFlowBelow[] = {180, 180, 180};

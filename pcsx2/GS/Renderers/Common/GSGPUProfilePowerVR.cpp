@@ -26,7 +26,7 @@ ResolvedGpuProfile ResolvePowerVRProfile(std::string_view lowered_hints)
 	{
 		resolved.gpu.recognized = true;
 		resolved.gpu.name = "PowerVR C-Series";
-		resolved.tuning = MakeMobileGsTuning(144, 10, 144, 8, true);
+		resolved.tuning = MakeMobileGsTuning(144, 10, 144, 8);
 		return resolved;
 	}
 

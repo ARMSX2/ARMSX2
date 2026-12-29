@@ -71,7 +71,8 @@ public:
 		return m_filename;
 	}
 
-	bool Open(std::string srcfile, Error* error);
+	/// `background` is for a reader that nothing in the game waits for (ThreadedFileReader::RunInBackground).
+	bool Open(std::string srcfile, Error* error, bool background = false);
 	/// Opens `image` with the given reader instead of the one its extension names.
 	bool Open(std::unique_ptr<ThreadedFileReader> reader, std::string image, Error* error);
 	bool Precache(ProgressCallback* progress, Error* error);
@@ -95,6 +96,10 @@ protected:
 	bool tryIsoType(u32 size, u32 offset, u32 blockofs);
 	void FindParts();
 };
+
+/// The sector where the second layer of a dual-layer disc starts. -1 when there is none, -2 when a sector that would tell
+/// cannot be read.
+s32 SearchLayer1Start(InputIsoFile& image);
 
 class OutputIsoFile final
 {

@@ -278,6 +278,11 @@ TEST(VuDivUnitConsole, OnlyDividedQuotientsSaturateABinadeLowOfTheConsole)
 // the clamp it replaces holds. Modes 1 to 3 are asserted alongside so the
 // counts are pinned as a step and not as a single reading -- an emitter that
 // took the model unconditionally would pass the mode-4 half on its own.
+//
+// At mode 3 the macro path takes the model where an operand is in exponent
+// 255, and keeps the host's divide everywhere else: 6 rows leave `sat` and 76
+// leave `unit`. What is left there is the zero divisor's ceiling, a quotient
+// of in-range operands that overflows, and the host's last bit.
 TEST(VuDivUnitConsole, TheDivideUnitsArithmeticLandsAtClampModeFour)
 {
 	for (int mode = 1; mode <= 4; ++mode)
@@ -294,9 +299,9 @@ TEST(VuDivUnitConsole, TheDivideUnitsArithmeticLandsAtClampModeFour)
 			// where mVUclamp2 bounds it back to a number sign-preservingly; the
 			// macro path's q-forms have no operand clamp, so its ceiling waits
 			// for the model.
-			EXPECT_EQ(s.macro.sat, 224);
+			EXPECT_EQ(s.macro.sat, mode < 3 ? 224 : 218);
 			EXPECT_EQ(s.micro.sat, mode < 3 ? 176 : 14);
-			EXPECT_EQ(s.macro.unit, 86);
+			EXPECT_EQ(s.macro.unit, mode < 3 ? 86 : 10);
 			EXPECT_EQ(s.micro.unit, 82);
 			continue;
 		}

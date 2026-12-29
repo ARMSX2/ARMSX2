@@ -23,19 +23,17 @@ struct BIOSRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(bios.fileName)
                         .font(.body)
-                    Text(bios.valid ? "\(bios.regionName) BIOS" : settings.localized("Not a boot BIOS"))
+                    Text(bios.valid ? regionLine(for: bios) : settings.localized("Not a boot BIOS"))
                         .font(.caption)
                         .foregroundStyle(secondaryTextColour)
                     if bios.valid && !bios.descriptionText.isEmpty {
                         Text(bios.descriptionText)
                             .font(.caption2)
-                            .foregroundStyle(secondaryTextColour.opacity(0.78))
-                            .lineLimit(1)
+                            .foregroundStyle(secondaryTextColour)
                     } else if !bios.valid {
                         Text(settings.localized("Companion ROM or unsupported BIOS dump"))
                             .font(.caption2)
-                            .foregroundStyle(secondaryTextColour.opacity(0.78))
-                            .lineLimit(1)
+                            .foregroundStyle(secondaryTextColour)
                     }
                 }
                 Spacer()
@@ -44,21 +42,27 @@ struct BIOSRow: View {
                         .foregroundStyle(accentColour)
                 }
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(contentTextColour)
         .opacity(bios.valid ? 1 : 0.65)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(biosControllerLabel(for: bios))
+        .accessibilityAddTraits(isDefault ? .isSelected : [])
         .controllerAccessibilityActionTarget(
             id: bios.filePath,
             label: biosControllerLabel(for: bios)
         ) { onSelect() }
     }
 
+    private func regionLine(for bios: BIOSLibraryEntry) -> String {
+        "BIOS · " + settings.localized(bios.regionName)
+    }
+
     private func biosControllerLabel(for bios: BIOSLibraryEntry) -> String {
         if bios.valid {
-            return "\(bios.fileName), \(bios.regionName) BIOS"
+            return "\(bios.fileName), \(regionLine(for: bios))"
         }
         return "\(bios.fileName), \(settings.localized("Not a boot BIOS"))"
     }

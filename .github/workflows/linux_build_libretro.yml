@@ -127,6 +127,11 @@ jobs:
             -DDISABLE_ADVANCE_SIMD=TRUE \
             -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
 
+      # CMake downloads patches.zip to compile it into the core, and only warns when it cannot. A
+      # core that is handed out has to have it.
+      - name: Check the patches were downloaded
+        run: test -f build/pcsx2/patches.zip
+
       - name: Build armsx2_libretro
         working-directory: build
         run: |

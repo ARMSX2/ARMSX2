@@ -4,11 +4,21 @@
 // Tests for the glue between the cover job and the game list and settings: which entries get a
 // cover job, and the INI keys (defaults, round trips, pins).
 
-#include "Catalog/CoverAutoDownload.h"
+#include "catalog_test_support.h"
 
+#include "Catalog/CoverAutoDownload.h"
+#include "Config.h"
+#include "GameList.h"
+
+#include "common/FileSystem.h"
 #include "common/MemorySettingsInterface.h"
+#include "common/Path.h"
+#include "common/ScopedGuard.h"
 
 #include <gtest/gtest.h>
+
+#include <string>
+#include <utility>
 
 using namespace Catalog;
 
@@ -52,6 +62,54 @@ TEST(CoverAutoDownloadTest, GameListEntriesBecomeWorkItems)
 	EXPECT_FALSE(AutoCovers::WorkItemForEntry(entry).has_value());
 	entry.serial = "../etc";
 	EXPECT_FALSE(AutoCovers::WorkItemForEntry(entry).has_value());
+}
+
+// A cover is looked for as <name>.jpg, .jpeg, .png and .webp.
+TEST(CoverAutoDownloadTest, ACoverAddedFromAFileInCapitalsIsTheOneTheGameShows)
+{
+	CatalogTest::ScopedTempDir dir;
+	const std::string old_covers = std::exchange(EmuFolders::Covers, dir.Dir());
+	const ScopedGuard restore = [&old_covers] { EmuFolders::Covers = old_covers; };
+
+	GameList::Entry entry;
+	entry.path = "/games/kuon.iso";
+	entry.serial = "SLUS-21007";
+	entry.title = "Kuon";
+
+	const std::string added = GameList::GetNewCoverImagePathForEntry(&entry, "/pictures/ART.JPG", true);
+	ASSERT_TRUE(FileSystem::WriteStringToFile(added.c_str(), "x"));
+	EXPECT_EQ(GameList::GetCoverImagePathForEntry(&entry), added);
+
+	// With a cover there already, a picture of the same kind takes its place under the same name.
+	EXPECT_EQ(GameList::GetNewCoverImagePathForEntry(&entry, "/pictures/ART.JPG", true), added);
+	EXPECT_EQ(GameList::GetNewCoverImagePathForEntry(&entry, "/pictures/art.jpg", true), added);
+	EXPECT_NE(GameList::GetNewCoverImagePathForEntry(&entry, "/pictures/ART.PNG", true), added);
+
+	// By serial only for a caller that asks for it.
+	EXPECT_EQ(GameList::GetNewCoverImagePathForEntry(&entry, "/pictures/ART.PNG", true), dir.File("SLUS-21007.png"));
+	EXPECT_EQ(GameList::GetNewCoverImagePathForEntry(&entry, "/pictures/ART.PNG", false), dir.File("Kuon.png"));
+}
+
+// An .elf has no serial. The picture that Set Cover Image adds must be found, because the old cover is removed after it.
+TEST(CoverAutoDownloadTest, ACoverAddedToAGameWithoutASerialIsTheOneItShows)
+{
+	CatalogTest::ScopedTempDir dir;
+	const std::string old_covers = std::exchange(EmuFolders::Covers, dir.Dir());
+	const ScopedGuard restore = [&old_covers] { EmuFolders::Covers = old_covers; };
+
+	GameList::Entry entry;
+	entry.type = GameList::EntryType::ELF;
+	entry.path = "/games/Homebrew.elf";
+	entry.title = "Homebrew";
+
+	const std::string old_cover = Path::Combine(EmuFolders::Covers, "Homebrew.jpg");
+	ASSERT_TRUE(FileSystem::WriteStringToFile(old_cover.c_str(), "x"));
+	ASSERT_EQ(GameList::GetCoverImagePathForEntry(&entry), old_cover);
+
+	const std::string added = GameList::GetNewCoverImagePathForEntry(&entry, "/pictures/art.png", true);
+	ASSERT_TRUE(FileSystem::WriteStringToFile(added.c_str(), "y"));
+	ASSERT_TRUE(FileSystem::DeleteFilePath(old_cover.c_str()));
+	EXPECT_EQ(GameList::GetCoverImagePathForEntry(&entry), added);
 }
 
 TEST(CoverAutoDownloadTest, AutomaticDownloadIsOnByDefault)

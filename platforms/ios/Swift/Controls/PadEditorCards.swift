@@ -10,6 +10,7 @@ struct PadEditorSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
         content
+            .contextMenuPanelTextAppearance(text: .white)
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             .tint(accent)
             .background(
@@ -49,7 +50,7 @@ struct PadEditorDropCard<Content: View>: View {
         PadEditorHeightCap(cap: maxHeight) {
             ViewThatFits(in: .vertical) {
                 stack
-                ScrollView { stack }
+                ScrollView { stack }.scrollIndicatorsFlash(onAppear: true)
             }
         }
         .modifier(PadEditorSurface())
@@ -115,6 +116,7 @@ struct PadEditorMoreCard: View {
     @Binding var mirror: Bool
     /// Per session, off when the editor opens.
     @Binding var touchAreas: Bool
+    let onAdd: () -> Void
     let onLayouts: () -> Void
     let onReset: () -> Void
     let onTry: () -> Void
@@ -143,12 +145,55 @@ struct PadEditorMoreCard: View {
                 OverlayToggleRow(label: settings.localized("Show Touch Areas"), systemImage: "square.dashed", isOn: $touchAreas)
             }
             OverlaySectionCard {
+                OverlayActionRow(label: settings.localized("Add Button…"), systemImage: "plus.circle", action: onAdd)
                 OverlayActionRow(label: settings.localized("Show Hidden Buttons"), systemImage: "eye") { editor.showHidden() }
                     .disabled(!editor.hasHidden)
             }
             OverlaySectionCard {
                 OverlayActionRow(label: settings.localized("Layouts…"), systemImage: "list.bullet", action: onLayouts)
                 OverlayActionRow(label: settings.localized("Reset…"), systemImage: "arrow.counterclockwise", action: onReset)
+            }
+        }
+    }
+}
+
+/// The extra buttons that are not on the pad yet, and new ones to make.
+struct PadEditorAddCard: View {
+    let editor: PadEditor
+    let maxHeight: CGFloat
+    let onNew: (PadCustomButton) -> Void
+    let onClose: () -> Void
+    private let settings = SettingsStore.shared
+
+    var body: some View {
+        PadEditorDropCard(maxHeight: maxHeight) {
+            let shortcuts = PadShortcut.allCases.filter { editor.isHidden($0.id) }
+            if !shortcuts.isEmpty {
+                OverlaySectionCard {
+                    ForEach(shortcuts) { shortcut in
+                        OverlayActionRow(label: settings.localized(shortcut.title), systemImage: shortcut.symbol) {
+                            editor.add(shortcut.id)
+                            onClose()
+                        }
+                    }
+                }
+            }
+            OverlaySectionCard(title: settings.localized("Your Own Buttons")) {
+                ForEach(editor.draft.customButtons.filter { editor.isHidden($0.id) }) { button in
+                    OverlayActionRow(controllerNavigationID: button.id, label: button.name, systemImage: button.symbol) {
+                        editor.add(button.id)
+                        onClose()
+                    }
+                }
+                Group {
+                    OverlayActionRow(label: settings.localized("New Rapid Fire Button…"), systemImage: "plus") {
+                        onNew(PadCustomButton(name: settings.localized("Rapid Fire"), action: .rapidFire(PadRapidFire())))
+                    }
+                    OverlayActionRow(label: settings.localized("New Macro Button…"), systemImage: "plus") {
+                        onNew(PadCustomButton(name: settings.localized("Macro"), symbol: "play.fill", action: .macros(PadMacroTrigger())))
+                    }
+                }
+                .disabled(editor.draft.customButtons.count >= PadCustomButton.limit)
             }
         }
     }
@@ -171,22 +216,18 @@ struct PadEditorLayoutsCard: View {
     private let settings = SettingsStore.shared
 
     var body: some View {
-        let current = settings.localized("Current Layout")
-        // An older version saved the layout as a preset with this same name, so the INI one says where it lives.
-        let clash = presets.contains { $0.displayName.localizedCaseInsensitiveCompare(current) == .orderedSame }
-        let trailing = [clash ? settings.localized("Settings File") : nil, openID == nil ? "✓" : nil].compactMap { $0 }
         PadEditorDropCard(maxHeight: maxHeight) {
             OverlaySectionCard {
                 OverlayActionRow(
-                    label: current,
-                    trailingValue: trailing.isEmpty ? nil : trailing.joined(separator: " "),
+                    label: settings.localized("Current Layout"),
+                    trailingValue: openID == nil ? "✓" : nil,
                     keepsTrailingValue: true
                 ) { onPick(nil) }
                 ForEach(presets) { preset in
                     // By id: two layouts can share a name.
                     OverlayActionRow(
                         controllerNavigationID: preset.id,
-                        label: preset.displayName,
+                        label: preset.title,
                         trailingValue: openID == preset.id ? "✓" : nil,
                         keepsTrailingValue: true
                     ) {
@@ -237,7 +278,7 @@ struct PadEditorResetCard: View {
             OverlaySectionCard {
                 if let id = editor.selection {
                     OverlayActionRow(
-                        label: String(format: settings.localized("Reset %@"), padPieceName(id)),
+                        label: String(format: settings.localized("Reset %@"), editor.name(of: id)),
                         systemImage: "arrow.counterclockwise"
                     ) { editor.resetPiece(id) }
                         .disabled(editor.isDefault(id))
@@ -249,11 +290,11 @@ struct PadEditorResetCard: View {
                 ) {
                     ask(
                         String(format: settings.localized("Reset the %@ layout?"), slot.title),
-                        String(format: settings.localized("Every button in %@ goes back to its default place and size. Undo brings it back."), slot.title),
+                        String(format: settings.localized("Every button in %@ goes back to its default place and size. Buttons you added come off the pad in every orientation. Undo brings it all back."), slot.title),
                         confirm: "Reset Layout", destructive: true
                     ) { editor.resetSlot() }
                 }
-                .disabled(editor.isDefault(slot))
+                .disabled(!editor.canResetSlot)
                 OverlayActionRow(
                     label: settings.localized("Reset All Orientations"),
                     systemImage: "arrow.counterclockwise",
@@ -287,7 +328,7 @@ struct PadEditorResetCard: View {
         ControllerPrompt.shared.ask(title, message: message, actions: [
             .init(title: settings.localized(confirm), isDestructive: destructive, run: run),
             .cancel,
-        ])
+        ], stacked: true)
     }
 }
 
@@ -336,7 +377,7 @@ struct PadEditorSaveCard: View {
                 }
                 .controllerAccessibilityActionTarget(label: settings.localized("Back"), action: onBack)
                 Button(action: onSave) {
-                    Text(settings.localized("Save Layout")).font(.headline).foregroundStyle(.white)
+                    Text(settings.localized("Save Layout")).font(.headline).onAccentText()
                         .frame(maxWidth: .infinity).frame(height: 44)
                         .background(accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
@@ -479,7 +520,7 @@ struct PadEditorBar: View {
 
     private var done: some View {
         Button(action: onDone) {
-            Text(settings.localized("Done")).font(.headline).foregroundStyle(.white)
+            Text(settings.localized("Done")).font(.headline).onAccentText()
                 .padding(.horizontal, 16).frame(height: 44).fixedSize()
                 .background(accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }

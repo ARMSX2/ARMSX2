@@ -1315,7 +1315,7 @@ EEFPU_MODEL_CALL Result Mul(u32 fs, u32 ft)
 	return MakeResult(product, COP1::eeMulRound(fs, ft, product));
 }
 
-Accumulate MulAccumulate(u32 acc, u32 fs, u32 ft, bool issub)
+EEFPU_MODEL_CALL Accumulate MulAccumulate(u32 acc, u32 fs, u32 ft, bool issub)
 {
 	const Result product = Mul(fs, ft);
 	if (product.overflow)

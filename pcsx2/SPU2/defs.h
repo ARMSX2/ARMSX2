@@ -332,7 +332,7 @@ struct V_Voice
 	// Last outputted audio value, used for voice modulation.
 	s32 OutX;
 
-	// SBuffer now points directly to an ADPCM cache entry.
+	// The voice's own block in VoiceSamples, or null while the block at NextA is not decoded.
 	s16* SBuffer;
 
 	// Each voice has a buffer of decoded samples
@@ -647,6 +647,7 @@ extern int PlayMode;
 
 extern void SetIrqCall(int core);
 extern void SetIrqCallDMA(int core);
+extern void ClearIrqCallDMA(); // Forgets the interrupts that wait for the end of a DMA.
 extern void StartVoices(int core, u32 value);
 extern void StopVoices(int core, u32 value);
 extern void CalculateADSR(V_Voice& vc);
@@ -661,38 +662,15 @@ namespace SPU2Savestate
 	extern s32 SizeIt();
 } // namespace SPU2Savestate
 
-// --------------------------------------------------------------------------------------
-//  ADPCM Decoder Cache
-// --------------------------------------------------------------------------------------
-//  the cache data size is determined by taking the number of adpcm blocks
-//  (2MB / 16) and multiplying it by the decoded block size (28 samples).
-//  Thus: pcm_cache_data = 7,340,032 bytes (ouch!)
-//  Expanded: 16 bytes expands to 56 bytes [3.5:1 ratio]
-//    Resulting in 2MB * 3.5.
-
-// The SPU2 has a dynamic memory range which is used for several internal operations, such as
-// registers, CORE 1/2 mixing, AutoDMAs, and some other fancy stuff.  We exclude this range
-// from the cache here:
+// Below this the SPU2 memory is written by the mixer itself: the output of voices, cores and AutoDMA.
 static constexpr s32 SPU2_DYN_MEMLINE = 0x2800;
 
 // 8 short words per encoded PCM block. (as stored in SPU2 ram)
 static constexpr int pcm_WordsPerBlock = 8;
 
-// number of cachable ADPCM blocks (any blocks above the SPU2_DYN_MEMLINE)
-static constexpr int pcm_BlockCount = 0x100000 / pcm_WordsPerBlock;
-
-// 28 samples per decoded PCM block (as stored in our cache)
+// 28 samples per decoded PCM block
 static constexpr int pcm_DecodedSamplesPerBlock = 28;
 
-struct PcmCacheEntry
-{
-	bool Validated;
-	s16 Sampledata[pcm_DecodedSamplesPerBlock];
-	s32 Prev1;
-	s32 Prev2;
-};
-
-extern PcmCacheEntry pcm_cache_data[pcm_BlockCount];
-extern int g_counter_cache_hits;
-extern int g_counter_cache_misses;
-extern int g_counter_cache_ignores;
+// The ADPCM block that each voice plays, decoded. Two voices in one block can have come to it with different samples before it, and
+// then it decodes to something else for each.
+extern s16 VoiceSamples[2][V_Core::NumVoices][pcm_DecodedSamplesPerBlock];

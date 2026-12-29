@@ -170,15 +170,11 @@ uint fld(uint v, int s, int n)
 // Turnip, applied to the other Adreno 6xx parts but the 613);
 // fetching avoids the sampler. A small row past its group's bound on sampled textures (GSRunsPolicy::PlaceRow), whose
 // texture has one level, is filtered here from texelFetch on level 0, with the sampler's address modes and filter. The filter is the Adreno 650's
-// as far as it was measured (one level off on about 2% of channel samples):
-//   RUN_FILTER_FRAC_BITS  bits of the position below a texel that the filter keeps; the weights have as many (1 to 11)
-//   RUN_FILTER_POS_ROUND  added to the position, in those steps, before the rest is dropped (0.5 rounds to the nearest
-//                         step, 0 truncates)
+// as far as it was measured (one level off on about 2% of channel samples).
 // The position is uv * size - 0.5, the multiply and the subtract each rounded to single precision, uv first wrapped
-// into [0, 1) on an axis that repeats. The four 8-bit texels times their integer weights are summed exactly, and the
-// sum, taken to 16 fraction bits, is returned as 16-bit unorm (times 257, truncated).
-#define RUN_FILTER_FRAC_BITS 8
-#define RUN_FILTER_POS_ROUND 0.0f
+// into [0, 1) on an axis that repeats. The filter keeps 8 bits of it below a texel and drops the rest; the weights have
+// as many bits. The four 8-bit texels times their integer weights are summed exactly, and the sum, which has 16
+// fraction bits, is returned as 16-bit unorm (times 257, truncated).
 
 #define RUN_FETCH_ROW 0x10000u
 #define RUN_FETCH_REPEAT_U 0x20000u
@@ -202,19 +198,18 @@ vec4 run_filter(uint ti, uint bits, vec2 uv)
 	const bvec2 repeat = bvec2((bits & RUN_FETCH_REPEAT_U) != 0u, (bits & RUN_FETCH_REPEAT_V) != 0u);
 	const vec2 u = vec2(repeat.x ? uv.x - floor(uv.x) : uv.x, repeat.y ? uv.y - floor(uv.y) : uv.y);
 	precise const vec2 t = u * vec2(size);
-	const int one = 1 << RUN_FILTER_FRAC_BITS;
 	if ((bits & RUN_FETCH_LINEAR) == 0u)
 	{
 		// Nearest: the texel under the position.
-		const ivec2 q = ivec2(floor(t * float(one) + RUN_FILTER_POS_ROUND));
-		return texelFetch(RunTextures[nonuniformEXT(ti)], run_wrap(q >> RUN_FILTER_FRAC_BITS, size, repeat), 0);
+		const ivec2 q = ivec2(floor(t * 256.0f));
+		return texelFetch(RunTextures[nonuniformEXT(ti)], run_wrap(q >> 8, size, repeat), 0);
 	}
 	// Bilinear: the four texels around the position half a texel back, weighted by its fraction.
 	precise const vec2 p = t - 0.5f;
-	const ivec2 q = ivec2(floor(p * float(one) + RUN_FILTER_POS_ROUND));
-	const ivec2 b = q >> RUN_FILTER_FRAC_BITS;
-	const ivec2 w = q & (one - 1);
-	const ivec2 v = one - w;
+	const ivec2 q = ivec2(floor(p * 256.0f));
+	const ivec2 b = q >> 8;
+	const ivec2 w = q & 255;
+	const ivec2 v = 256 - w;
 	const ivec2 i0 = run_wrap(b, size, repeat);
 	const ivec2 i1 = run_wrap(b + 1, size, repeat);
 	const ivec4 t00 = ivec4(round(texelFetch(RunTextures[nonuniformEXT(ti)], i0, 0) * 255.0f));
@@ -222,9 +217,7 @@ vec4 run_filter(uint ti, uint bits, vec2 uv)
 	const ivec4 t01 = ivec4(round(texelFetch(RunTextures[nonuniformEXT(ti)], ivec2(i0.x, i1.y), 0) * 255.0f));
 	const ivec4 t11 = ivec4(round(texelFetch(RunTextures[nonuniformEXT(ti)], i1, 0) * 255.0f));
 	const ivec4 sum = (t00 * v.x + t10 * w.x) * v.y + (t01 * v.x + t11 * w.x) * w.y;
-	const int shift = 2 * RUN_FILTER_FRAC_BITS;
-	const uvec4 s16 = (shift <= 16) ? (uvec4(sum) << uint(16 - shift)) : (uvec4(sum) >> uint(shift - 16));
-	return vec4((s16 * 257u) >> 16) / 65535.0f;
+	return vec4((uvec4(sum) * 257u) >> 16) / 65535.0f;
 }
 #endif
 

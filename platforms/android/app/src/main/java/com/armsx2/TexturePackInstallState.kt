@@ -28,8 +28,36 @@ object TexturePackInstallState {
         val format: String = "zip",
         val archiveRevision: Long = 0L,
         val sha256: String = "",
+        /** What the pack's folder held when it was installed ([TexturePackInstaller.contentsOf]). Empty in
+         *  state written before this was kept. */
+        val contents: String = "",
     ) {
         val isB2TarZstd: Boolean get() = schema >= 2 && format == "tar+zstd"
+
+        internal fun toJson(): JSONObject = JSONObject().apply {
+            put("serial", serial)
+            put("version", version)
+            put("name", name)
+            put("format", format)
+            put("schema", schema)
+            put("archiveRevision", archiveRevision)
+            put("sha256", sha256)
+            put("contents", contents)
+        }
+
+        companion object {
+            internal fun fromJson(packId: String, o: JSONObject) = Installed(
+                packId = packId,
+                serial = o.optString("serial"),
+                version = o.optString("version"),
+                name = o.optString("name"),
+                schema = o.optInt("schema", 1),
+                format = o.optString("format", "zip"),
+                archiveRevision = o.optLong("archiveRevision", 0L),
+                sha256 = o.optString("sha256"),
+                contents = o.optString("contents"),
+            )
+        }
     }
 
     /** What the catalog row offers relative to what is installed. */
@@ -115,42 +143,21 @@ object TexturePackInstallState {
         while (keys.hasNext()) {
             val id = keys.next()
             val o = root.optJSONObject(id) ?: continue
-            out[id] = Installed(
-                packId = id,
-                serial = o.optString("serial"),
-                version = o.optString("version"),
-                name = o.optString("name"),
-                schema = o.optInt("schema", 1),
-                format = o.optString("format", "zip"),
-                archiveRevision = o.optLong("archiveRevision", 0L),
-                sha256 = o.optString("sha256"),
-            )
+            out[id] = Installed.fromJson(id, o)
         }
         return out
     }
 
-    /** [format]/[schema]/[archiveRevision]/[sha256] describe the archive that was installed, not
-     *  the catalog entry that described it, so update eligibility survives a catalog outage. */
-    fun record(
-        packId: String,
-        serial: String,
-        version: String,
-        name: String,
-        format: String = "zip",
-        schema: Int = 1,
-        archiveRevision: Long = 0L,
-        sha256: String = "",
-    ) {
+    /** [Installed.contents] of every pack on record for [serial]. */
+    fun contentsFor(serial: String): Set<String> =
+        all().values.filter { it.serial.equals(serial, ignoreCase = true) }.map { it.contents }.toSet()
+
+    /** [Installed.format], [Installed.schema], [Installed.archiveRevision] and [Installed.sha256]
+     *  describe the archive that was installed, not the catalog entry that described it, so update
+     *  eligibility survives a catalog outage. */
+    fun record(installed: Installed) {
         val root = read()
-        root.put(packId, JSONObject().apply {
-            put("serial", serial)
-            put("version", version)
-            put("name", name)
-            put("format", format)
-            put("schema", schema)
-            put("archiveRevision", archiveRevision)
-            put("sha256", sha256)
-        })
+        root.put(installed.packId, installed.toJson())
         write(root)
     }
 

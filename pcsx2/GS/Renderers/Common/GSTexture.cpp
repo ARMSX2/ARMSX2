@@ -9,12 +9,16 @@
 #include "common/BitUtils.h"
 #include "common/StringUtil.h"
 
+#include <algorithm>
 #include <bit>
 #include <bitset>
 
 GSTexture::GSTexture() = default;
 
-GSTexture::~GSTexture() = default;
+GSTexture::~GSTexture()
+{
+	AssertNoQueuedObserver("a texture deleted with deferred draws queued against it");
+}
 
 bool GSTexture::Update(const GSVector4i& r, const void* data, int pitch, int layer)
 {
@@ -197,42 +201,6 @@ bool GSTexture::IsASTCFormat(Format format)
 	return format >= Format::ASTC4x4 && format <= Format::ASTC12x12;
 }
 
-bool GSTexture::IsBlockCompressedFormat(Format format)
-{
-	const BlockInfo bi = GetBlockInfo(format);
-	return bi.width != 1 || bi.height != 1;
-}
-
-u32 GSTexture::GetCompressedBytesPerBlock() const
-{
-	return GetCompressedBytesPerBlock(m_format);
-}
-
-u32 GSTexture::GetCompressedBytesPerBlock(Format format)
-{
-	switch (format)
-	{
-		default:
-			pxFailRel("Invalid texture format");
-			[[fallthrough]];
-		case Format::Invalid:      return 1;  // Invalid
-		case Format::Color:        return 4;  // Color/RGBA8
-		case Format::ColorHQ:      return 4;  // ColorHQ/RGB10A2
-		case Format::ColorHDR:     return 8;  // ColorHDR/RGBA16F
-		case Format::ColorClip:    return 8;  // ColorClip/RGBA16
-		case Format::DepthStencil: return 4;  // DepthStencil
-		case Format::DepthColor:   return 4;  // DepthColor/R32
-		case Format::UNorm8:       return 1;  // UNorm8/R8
-		case Format::UInt16:       return 2;  // UInt16/R16UI
-		case Format::UInt32:       return 4;  // UInt32/R32UI
-		case Format::PrimID:       return 4;  // PrimID/R32
-		case Format::BC1:          return 8;  // BC1 - 16 pixels in 64 bits
-		case Format::BC2:          return 16; // BC2 - 16 pixels in 128 bits
-		case Format::BC3:          return 16; // BC3 - 16 pixels in 128 bits
-		case Format::BC7:          return 16; // BC7 - 16 pixels in 128 bits
-	}
-}
-
 u32 GSTexture::GetCompressedBlockSize() const
 {
 	return GetCompressedBlockSize(m_format);
@@ -279,6 +247,18 @@ u32 GSTexture::CalcUploadSize(Format format, u32 height, u32 pitch)
 {
 	const BlockInfo bi = GetBlockInfo(format);
 	return pitch * ((static_cast<u32>(height) + bi.height - 1) / bi.height);
+}
+
+u64 GSTexture::GetMemUsage() const
+{
+	u64 bytes = 0;
+	for (int level = 0; level < m_mipmap_levels; level++)
+	{
+		const u32 width = static_cast<u32>(std::max(m_size.x >> level, 1));
+		const u32 height = static_cast<u32>(std::max(m_size.y >> level, 1));
+		bytes += CalcUploadSize(height, CalcUploadPitch(width));
+	}
+	return bytes;
 }
 
 bool GSTexture::IsFeedbackFormat(Format format)
@@ -366,15 +346,8 @@ bool GSDownloadTexture::ReadTexels(const GSVector4i& rc, void* out_ptr, u32 out_
 	if (!Map(rc))
 		return false;
 
-	const GSTexture::BlockInfo bi = GSTexture::GetBlockInfo(m_format);
-	const u32 tw = static_cast<u32>(rc.width());
-	const u32 tb = ((tw + bi.width - 1) / bi.width);
-
-	const u32 copy_offset = (((static_cast<u32>(rc.y) + bi.height - 1) / bi.height) * m_current_pitch) +
-							(((static_cast<u32>(rc.x) + bi.width - 1) / bi.width) * bi.bytes);
-	const u32 copy_size = tb * bi.bytes;
-	const u32 copy_rows = ((static_cast<u32>(rc.height()) + bi.height - 1) / bi.height);
-
-	StringUtil::StrideMemCpy(out_ptr, out_stride, m_map_pointer + copy_offset, m_current_pitch, copy_size, copy_rows);
+	u32 copy_offset, copy_row_bytes, copy_rows;
+	GetTransferSize(rc, &copy_offset, &copy_row_bytes, &copy_rows);
+	StringUtil::StrideMemCpy(out_ptr, out_stride, m_map_pointer + copy_offset, m_current_pitch, copy_row_bytes, copy_rows);
 	return true;
 }

@@ -126,9 +126,10 @@ TEST(EeVu0Cop2ExtraClamp, Ace3MaddaYKeepsTheAccumulator)
 	EXPECT_EQ(h.GetVu0AccBitsJit('x'), 0xC6800000u);
 	EXPECT_EQ(h.GetVu0AccBitsJit('z'), 0x80000000u);
 	EXPECT_EQ(h.GetVu0AccBitsJit('w'), 0x80000000u);
-	// 1.0 * 0xFFFFFFFF: the console keeps a magnitude the host has no binade
-	// for, so the bounded operand comes back as -FLT_MAX. The sign is the point.
-	EXPECT_EQ(h.GetVu0AccBitsJit('y'), 0xFF7FFFFFu);
+	// 1.0 * 0xFFFFFFFF: a magnitude the host has no binade for. Mode 3 sends the
+	// lane to the exact model, which keeps it, one step low from the
+	// multiplier's deficit; the sign was what the game needed.
+	EXPECT_EQ(h.GetVu0AccBitsJit('y'), 0xFFFFFFFEu);
 }
 
 } // namespace recompiler_tests

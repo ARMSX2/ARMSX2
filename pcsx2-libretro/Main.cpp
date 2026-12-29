@@ -31,6 +31,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -163,6 +164,10 @@ namespace LibretroCore
 	static std::string s_content_path;
 	static std::thread s_cpu_thread;
 	static std::atomic<bool> s_vm_thread_running{false};
+	// Why the CPU thread ended by itself, for the player. Empty when the game ended without a fault. Written by the CPU
+	// thread before it clears s_vm_thread_running.
+	static std::string s_end_reason;
+	static bool s_end_reported = false;
 
 	// M2 Vulkan HW-render state. The CPU thread parks the initial boot until
 	// the frontend has (a) negotiated the shared VkDevice (create_device,
@@ -174,7 +179,13 @@ namespace LibretroCore
 	// has to park on that reset all the same, since GSDeviceOGL cannot open
 	// before there is a context to open against.
 	static bool s_hw_render_gl = false;
-	static std::atomic<bool> s_cpu_thread_initialized{false};
+	enum class CPUThreadStart
+	{
+		Pending,
+		Ready,
+		Failed,
+	};
+	static std::atomic<CPUThreadStart> s_cpu_thread_start{CPUThreadStart::Pending};
 	static std::atomic<bool> s_context_ready{false};
 	// The CPU thread is in WaitForGLContext() with the GS closed. Under s_cpu_queue_lock, as the changes of
 	// s_context_ready are with GL.
@@ -270,8 +281,7 @@ bool LibretroCore::InitializeConfig()
 	const std::string secrets_path = Path::Combine(EmuFolders::Settings, "secrets.ini");
 	s_secrets_settings = std::make_unique<INISettingsInterface>(secrets_path);
 	Host::Internal::SetSecretsSettingsLayer(s_secrets_settings.get());
-	if (FileSystem::FileExists(secrets_path.c_str()))
-		s_secrets_settings->Load();
+	s_secrets_settings->Load();
 
 	// Libretro-core overrides: the shared-context Vulkan renderer, and SDL
 	// input/audio replaced by the libretro paths.
@@ -303,6 +313,7 @@ bool LibretroCore::InitializeConfig()
 
 void Host::CommitBaseSettingChanges()
 {
+	auto lock = Host::GetSettingsLock();
 	if (!s_base_settings)
 		return;
 	Error err;
@@ -499,6 +510,10 @@ void Host::OnSaveStateLoaded(const std::string_view filename, bool was_successfu
 {
 }
 
+void Host::OnSaveStateSaving(const std::string_view filename)
+{
+}
+
 void Host::OnSaveStateSaved(const std::string_view filename)
 {
 }
@@ -671,17 +686,7 @@ s32 Host::Internal::GetTranslatedStringImpl(
 
 std::string Host::TranslatePluralToString(const char* context, const char* msg, const char* disambiguation, int count)
 {
-	TinyString count_str = TinyString::from_format("{}", count);
-
-	std::string ret(msg);
-	for (;;)
-	{
-		std::string::size_type pos = ret.find("%n");
-		if (pos == std::string::npos)
-			break;
-		ret.replace(pos, 2, count_str.view());
-	}
-	return ret;
+	return Host::Internal::FormatPluralString(msg, count);
 }
 
 std::optional<u32> InputManager::ConvertHostKeyboardStringToCode(const std::string_view str)
@@ -749,7 +754,8 @@ void LibretroCore::WaitForGLContext()
 
 	if (!MTGS::WaitForOpen())
 	{
-		Console.Error("The GS could not open on the frontend's new GL context.");
+		s_end_reason = "The GS could not open on the frontend's new GL context.";
+		Console.Error(s_end_reason);
 		s_shutdown_requested.store(true, std::memory_order_release);
 		return;
 	}
@@ -768,13 +774,14 @@ void LibretroCore::CPUThreadMain(VMBootParameters initial_params)
 	{
 		Console.Error("CPU thread init failed.");
 		VMManager::Internal::CPUThreadShutdown();
+		s_cpu_thread_id.store(std::thread::id{}, std::memory_order_release);
 		s_vm_thread_running.store(false, std::memory_order_release);
-		s_cpu_thread_initialized.store(true, std::memory_order_release); // unblock load_game
+		s_cpu_thread_start.store(CPUThreadStart::Failed, std::memory_order_release);
 		return;
 	}
 
 	VMManager::ApplySettings();
-	s_cpu_thread_initialized.store(true, std::memory_order_release);
+	s_cpu_thread_start.store(CPUThreadStart::Ready, std::memory_order_release);
 
 	// With Vulkan HW render the boot has to wait for the frontend's context
 	// negotiation + context_reset; booting earlier would open MTGS before
@@ -829,6 +836,7 @@ void LibretroCore::CPUThreadMain(VMBootParameters initial_params)
 					{
 						Console.ErrorFmt("VMManager::Initialize failed (result {}): {}",
 							static_cast<int>(br), boot_error.GetDescription());
+						s_end_reason = boot_error.GetDescription();
 						s_shutdown_requested.store(true, std::memory_order_release);
 						break;
 					}
@@ -923,10 +931,16 @@ static bool RETRO_CALLCONV DiskReplaceImageIndex(unsigned index, const struct re
 {
 	if (index >= s_disk_images.size())
 		return false;
-	if (!info || !info->path)
-		s_disk_images.erase(s_disk_images.begin() + index);
-	else
+	if (info && info->path)
+	{
 		s_disk_images[index] = info->path;
+		return true;
+	}
+
+	// The images behind the removed one move down, and the selected one with them.
+	s_disk_images.erase(s_disk_images.begin() + index);
+	if (index < s_disk_index)
+		s_disk_index--;
 	return true;
 }
 
@@ -2134,6 +2148,8 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 			if (first.empty())
 			{
 				log_cb(RETRO_LOG_ERROR, "Empty or unreadable m3u playlist.\n");
+				// The frontend does not unload a game that did not load.
+				retro_unload_game();
 				return false;
 			}
 			params.filename = first;
@@ -2154,6 +2170,8 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 	// fast_boot stays unset: a value here would override the armsx2_fast_boot option.
 
 	s_shutdown_requested.store(false, std::memory_order_release);
+	LibretroCore::s_end_reason.clear();
+	LibretroCore::s_end_reported = false;
 
 	// Which hardware context to ask for.
 	//
@@ -2408,9 +2426,16 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 
 	// The negotiation callback (frontend thread, after we return) opens MTGS;
 	// global state it depends on comes from CPUThreadInitialize — wait for it.
-	while (!LibretroCore::s_cpu_thread_initialized.load(std::memory_order_acquire))
+	LibretroCore::CPUThreadStart start;
+	while ((start = LibretroCore::s_cpu_thread_start.load(std::memory_order_acquire)) == LibretroCore::CPUThreadStart::Pending)
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
+	if (start == LibretroCore::CPUThreadStart::Failed)
+	{
+		// The frontend does not unload a game that did not load.
+		retro_unload_game();
+		return false;
+	}
 	return true;
 }
 
@@ -2440,8 +2465,14 @@ RETRO_API void retro_unload_game(void)
 		LibretroCore::s_cpu_thread.join();
 	ReleaseCamera();
 
-	s_base_settings.reset();
-	s_secrets_settings.reset();
+	{
+		// The next game registers settings of its own. The per-game layer left with the VM.
+		const auto lock = Host::GetSettingsLock();
+		Host::Internal::SetBaseSettingsLayer(nullptr);
+		Host::Internal::SetSecretsSettingsLayer(nullptr);
+		s_base_settings.reset();
+		s_secrets_settings.reset();
+	}
 	LibretroCore::s_content_path.clear();
 	s_picture_width = s_picture_height = 0;
 	s_disk_images.clear();
@@ -2456,12 +2487,31 @@ RETRO_API void retro_unload_game(void)
 	GLLibretro::Active = false;
 #endif
 	LibretroCore::s_context_ready.store(false, std::memory_order_release);
-	LibretroCore::s_cpu_thread_initialized.store(false, std::memory_order_release);
+	LibretroCore::s_cpu_thread_start.store(LibretroCore::CPUThreadStart::Pending, std::memory_order_release);
+}
+
+// The CPU thread ends by itself when the game cannot start or go on, and when the console is switched off. The frontend
+// would show the last picture for ever, so it is asked, once, to end the game.
+static void ReportEndOfGame()
+{
+	if (LibretroCore::s_end_reported || LibretroCore::s_vm_thread_running.load(std::memory_order_acquire))
+		return;
+
+	LibretroCore::s_end_reported = true;
+	if (!LibretroCore::s_end_reason.empty())
+	{
+		// The first line says what is wrong. Those after it are about the menus of the desktop app.
+		const std::string reason = LibretroCore::s_end_reason.substr(0, LibretroCore::s_end_reason.find('\n'));
+		retro_message message = {reason.c_str(), 600};
+		environ_cb(RETRO_ENVIRONMENT_SET_MESSAGE, &message);
+	}
+	environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
 }
 
 RETRO_API void retro_run(void)
 {
 	input_poll_cb();
+	ReportEndOfGame();
 
 	bool options_updated = false;
 	if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &options_updated) && options_updated)
@@ -2680,15 +2730,9 @@ RETRO_API bool retro_serialize(void* data, size_t size)
 		if (!VMManager::HasValidVM())
 			return;
 		Error error;
-		std::unique_ptr<ArchiveEntryList> elist = SaveState_DownloadState(&error);
-		if (!elist)
-		{
-			Console.ErrorFmt("retro_serialize: DownloadState failed: {}", error.GetDescription());
-			return;
-		}
-		ok = SaveState_ZipToBuffer(std::move(elist), SaveState_SaveScreenshot(), &buffer, &error);
+		ok = VMManager::SaveStateToBuffer(&buffer, &error);
 		if (!ok)
-			Console.ErrorFmt("retro_serialize: ZipToBuffer failed: {}", error.GetDescription());
+			Console.ErrorFmt("retro_serialize failed: {}", error.GetDescription());
 	}, true);
 
 	SetFramePacing(true);
@@ -2722,12 +2766,12 @@ RETRO_API bool retro_unserialize(const void* data, size_t size)
 	SetFramePacing(false);
 
 	bool ok = false;
-	const u8* zip_data = static_cast<const u8*>(data) + sizeof(u64);
-	Host::RunOnCPUThread([zip_data, zip_size, &ok]() {
+	const std::span<const u8> state(static_cast<const u8*>(data) + sizeof(u64), static_cast<size_t>(zip_size));
+	Host::RunOnCPUThread([state, &ok]() {
 		if (!VMManager::HasValidVM())
 			return;
 		Error error;
-		ok = SaveState_UnzipFromBuffer(zip_data, static_cast<size_t>(zip_size), &error);
+		ok = VMManager::LoadStateFromBuffer(state, &error);
 		if (!ok)
 			Console.ErrorFmt("retro_unserialize failed: {}", error.GetDescription());
 	}, true);

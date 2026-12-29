@@ -1,12 +1,19 @@
 package com.armsx2
 
+import com.armsx2.config.FakeSharedPreferences
+import com.armsx2.runtime.MainActivityRuntime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class GpuInfoRecommendationTest {
+    @Before fun noReleaseListWasRead() {
+        MainActivityRuntime.prefs = FakeSharedPreferences()
+    }
+
     // The driver settings page recommends our Turnip on every Adreno 6xx and 7xx and on the 8xx parts its device table
     // lists (810, 825, 829, 830, 840, 845, 850), the range the first-run setup offers it on (CustomDriver.isArmsx2TurnipPart), so a
     // player is told the same thing in both places.
@@ -66,10 +73,32 @@ class GpuInfoRecommendationTest {
             assertEquals(r, "ARMSX2 · MaliSX2", GpuInfo.recommendation(r)?.sourceLabel)
     }
 
+    /** The driver list as it is with the malisx2 [releases], newest first, read on the GPU [renderer]. */
+    private fun readList(renderer: String, vararg releases: String) = CustomDriver.parseReleases(
+        CustomDriver.MALISX2_SOURCE, renderer,
+        releases.joinToString(",", "[", "]") { """{"tag_name":"v$it","assets":[{"name":"m.zip","browser_download_url":"https://example.com/$it.zip"}]}""" },
+    )
+
+    // malisx2 0.8.0 is the first one for the G720, G725 and G925. Until it is out the list has nothing to download there.
+    @Test
+    fun aFifthGenMaliIsRecommendedMaliSX2OnceThereIsAReleaseForIt() {
+        for (r in listOf("Mali-G720 MC7", "Mali-G720-Immortalis MC12", "Mali-G725 MC6", "Mali-G925-Immortalis MC12")) {
+            assertNull(r, GpuInfo.recommendation(r))
+            readList(r, "0.7.3", "0.7.2")
+            assertNull(r, GpuInfo.recommendation(r))
+            readList(r, "0.8.0", "0.7.3")
+            assertEquals(r, "ARMSX2 · MaliSX2", GpuInfo.recommendation(r)?.sourceLabel)
+            // It stays known when the list is empty the next time.
+            readList(r)
+            assertEquals(r, "ARMSX2 · MaliSX2", GpuInfo.recommendation(r)?.sourceLabel)
+            noReleaseListWasRead()
+        }
+    }
+
     @Test
     fun otherGpusGetNoRecommendation() {
         for (r in listOf(
-            null, "", "Mali", "Mali-G71 MP20", "Mali-G72 MP12", "Mali-G720 MC7", "Mali-T880 MP12",
+            null, "", "Mali", "Mali-G71 MP20", "Mali-G72 MP12", "Mali-G620 MC4", "Mali-G625 MC2", "Mali-T880 MP12",
             "PowerVR B-Series BXM-8-256", "Xclipse 940",
         ))
             assertNull(r.toString(), GpuInfo.recommendation(r))

@@ -10,6 +10,8 @@
 #include "pcsx2/Host.h"
 #include "pcsx2/INISettingsInterface.h"
 #include "common/Error.h"
+#include "common/Path.h"
+#include "common/ZipHelpers.h"
 
 #include <vector>
 
@@ -207,6 +209,27 @@ static void ARMSX2MutatePerGameINI(NSString* isoName, NSString* section, NSStrin
     return ARMSX2NSStringFromStdString(Patch::GetPnachFilename(serial, crc, asCheat));
 }
 
++ (nullable NSString *)bundledPatchesForISO:(nullable NSString *)isoName {
+    std::string serial;
+    u32 crc = 0;
+    if (!ARMSX2PerGameIdentityForISO(isoName, &serial, &crc))
+        return nil;
+
+    zip_error_t ze = {};
+    auto zip = zip_open_managed(Path::Combine(EmuFolders::Resources, "patches.zip").c_str(), ZIP_RDONLY, &ze);
+    if (!zip)
+        return nil;
+    // The names the core looks for, in its order.
+    char name[64];
+    std::snprintf(name, sizeof(name), "%s_%08X.pnach", serial.c_str(), crc);
+    std::optional<std::string> text = ReadFileInZipToString(zip.get(), name);
+    if (!text) {
+        std::snprintf(name, sizeof(name), "%08X.pnach", crc);
+        text = ReadFileInZipToString(zip.get(), name);
+    }
+    return text ? ARMSX2NSStringFromStdString(*text) : nil;
+}
+
 + (void)reloadPatches {
     std::string serial;
     u32 crc = 0;
@@ -214,9 +237,10 @@ static void ARMSX2MutatePerGameINI(NSString* isoName, NSString* section, NSStrin
         return;
 
     Host::RunOnCPUThread([serial, crc]() {
-        Patch::ReloadPatches(serial, crc, true, true, true, true);
-        Patch::UpdateActivePatches(true, true, true, true);
+        Patch::ReloadPatches(serial, crc, true, false, false, false);
     }, false);
+    // The names that are on are in the game's settings file, which the core reads only with this.
+    ARMSX2RequestPerGameSettingsReload();
 }
 
 + (NSArray<NSString *> *)patchEnableListForISO:(nullable NSString *)isoName section:(NSString *)section key:(NSString *)key {

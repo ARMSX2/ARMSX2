@@ -154,10 +154,9 @@ extension ReportSheet {
                 photoItem = nil
                 setPhoto { try? await item.loadTransferable(type: Data.self) }
             }
-            .fileImporter(
+            .filePicker(
                 isPresented: $showImporter,
-                allowedContentTypes: pickMode == .crash ? [UTType(filenameExtension: "ips") ?? .json, .json, .plainText] : [.image],
-                allowsMultipleSelection: false
+                types: pickMode == .crash ? [UTType(filenameExtension: "ips") ?? .json, .json, .plainText] : [.image]
             ) { result in
                 let mode = pickMode
                 pickMode = nil

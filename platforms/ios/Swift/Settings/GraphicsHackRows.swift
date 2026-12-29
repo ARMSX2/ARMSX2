@@ -51,7 +51,7 @@ struct GraphicsHackNote: View {
             SettingsNote(explanation, warning: true)
         }
         if Self.showsButton(key) {
-            SettingsButton("Use the game database value", id: Self.buttonID(key)) {
+            SettingsButton("Use the game database value", id: Self.buttonID(key), icon: "arrow.uturn.backward") {
                 // Reset first; the value write may pin again, so the unpin must come last.
                 settings.resetGraphicsHackValue(key)
                 settings.setGraphicsHackPinned(key, false)
@@ -67,7 +67,7 @@ struct GraphicsHackNote: View {
             guard let game = session.runningGameName else {
                 return "The game database is setting this for this game."
             }
-            return String(format: settings.localized("The game database is setting this for %@."), game)
+            return String(format: settings.localized("The game database is setting this for %@."), GameDisplayNameStore.shared.displayName(for: game))
         case .needsManualHacks:
             return "The automatic graphics fixes are in charge of this one."
         case .perGame:

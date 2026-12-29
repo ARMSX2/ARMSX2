@@ -48,104 +48,19 @@ struct RuntimeControllerSkinPicker: View {
     }
 
     var body: some View {
-        runtimeControllerSkinPicker
-            .onAppear { refreshCatalogProposals() }
-            .onDisappear { runtimeControllerSkinCatalogTask?.cancel() }
+        SkinPickerPanel(
+            controllerInput: controllerInput,
+            gameName: gameName ?? settings.localized("Current Game"),
+            proposals: runtimeControllerSkinProposals,
+            selection: $runtimeControllerSkinSelectionIndex,
+            setsLayout: $runtimeControllerSkinSetsLayout,
+            onApply: applyRuntimeControllerSkinSelection,
+            onCancel: { dismissRuntimeControllerSkinPicker(playsSound: false) },
+            onDismiss: { dismissRuntimeControllerSkinPicker(playsSound: true) }
+        )
+        .onAppear { refreshCatalogProposals() }
+        .onDisappear { runtimeControllerSkinCatalogTask?.cancel() }
     }
-
-    @ViewBuilder
-    private var runtimeControllerSkinPicker: some View {
-        if let proposal = selectedRuntimeControllerSkinProposal {
-            let usesDefaultText = settings.appearance.controllerUIThemePreset == .defaultTheme
-            let targetOrder = [
-                "alert.detail.skin",
-                "alert.detail.setCustomLayout",
-                "alert.action.apply",
-                "alert.action.cancel",
-            ]
-
-            ControllerNavigationAlert(
-                title: settings.localized("Set New Per-Game Custom Skin?"),
-                titleColour: usesDefaultText ? .white : settings.appearance.controllerContextMenuColor,
-                contentColour: usesDefaultText ? .white : settings.appearance.controllerContextMenuColor,
-                secondaryContentColour: usesDefaultText ? .white : settings.appearance.controllerContextMenuSecondaryColor,
-                detailValueColour: usesDefaultText
-                    ? settings.appearance.controllerNavigationAccentColor
-                    : nil,
-                previewImageURL: AutomaticCustomSkinManager.shared
-                    .previewURL(for: proposal),
-                previewSkinDescriptor: VPadSkinLibraryStore.shared
-                    .descriptor(id: proposal.skinID),
-                previewAccessibilityLabel:
-                    "\(settings.localized("Preview")): \(settings.localized(proposal.skinName))",
-                details: runtimeControllerSkinDetails(proposal: proposal),
-                emphasizesPreview: true,
-                usesClearGlass: false,
-                usesLargeLandscapePanel: true,
-                usesCompactPreviewPanel: true,
-                showsActionButtonBackgrounds: true,
-                dimsBackground: false,
-                message: settings.localized(
-                    "Choose the skin and optional linked controller layout for this game."
-                ),
-                actions: [
-                    .init(id: "apply", title: settings.localized("Apply")),
-                    .init(
-                        id: "cancel",
-                        title: settings.localized("Cancel"),
-                        activationFeedback: .back
-                    ),
-                ],
-                selectedIndex: 0,
-                onSelect: { index in
-                    if index == 0 {
-                        applyRuntimeControllerSkinSelection()
-                    } else {
-                        dismissRuntimeControllerSkinPicker(playsSound: false)
-                    }
-                },
-                onDismiss: {
-                    dismissRuntimeControllerSkinPicker(playsSound: true)
-                }
-            )
-            .controllerAccessibilityTargetOrder(targetOrder)
-            .controllerAccessibilityNavigation(
-                controllerInput: controllerInput,
-                scopeKey: "runtime.controller-skin",
-                priority: 360,
-                orbStyle: .plain,
-                onBack: {
-                    dismissRuntimeControllerSkinPicker(playsSound: true)
-                    return true
-                },
-                directionalLinks: Self.runtimeControllerSkinActionLinks,
-                prioritizesDirectionalLinks: true,
-                confinesHorizontalFocusMovement: true,
-                usesExplicitTargetGeometryOnly: true,
-                preferredInitialFocusLabel: "alert.detail.skin",
-                declaredTargetOrder: targetOrder
-            )
-            .environment(\.clearLiquidGlassUIEnabled, false)
-            .contextMenuPanelTextAppearance()
-        }
-    }
-
-    // Apply and Cancel sit side by side, so Left and Right move between them.
-    private static let runtimeControllerSkinActionLinks: [ControllerAccessibilityDirectionalLink] = [
-        .init(fromLabel: "alert.action.apply", direction: .right, toLabel: "alert.action.cancel"),
-        .init(fromLabel: "alert.action.cancel", direction: .left, toLabel: "alert.action.apply"),
-        .init(fromLabel: "alert.action.cancel", direction: .up, toLabel: "alert.detail.setCustomLayout"),
-        .init(
-            fromLabel: "alert.action.apply",
-            direction: .down,
-            toLabel: ControllerAccessibilityDirectionalLink.navigationBoundary
-        ),
-        .init(
-            fromLabel: "alert.action.cancel",
-            direction: .down,
-            toLabel: ControllerAccessibilityDirectionalLink.navigationBoundary
-        ),
-    ]
 
     private var selectedRuntimeControllerSkinProposal:
         AutomaticCustomSkinProposal? {
@@ -156,43 +71,6 @@ struct RuntimeControllerSkinPicker: View {
         }
         return runtimeControllerSkinProposals[
             runtimeControllerSkinSelectionIndex
-        ]
-    }
-
-    private func runtimeControllerSkinDetails(
-        proposal: AutomaticCustomSkinProposal
-    ) -> [ControllerNavigationAlertDetail] {
-        [
-            .init(
-                id: "skin",
-                label: settings.localized("Skin"),
-                value: settings.localized(proposal.skinName),
-                onPrevious: { selectRuntimeControllerSkin(offset: -1) },
-                onNext: { selectRuntimeControllerSkin(offset: 1) },
-                onActivate: { selectRuntimeControllerSkin(offset: 1) }
-            ),
-            .init(
-                id: "game",
-                label: settings.localized("Game"),
-                value: gameName.map {
-                    ($0 as NSString).deletingPathExtension
-                } ?? settings.localized("Current Game")
-            ),
-            .init(
-                id: "setCustomLayout",
-                label: settings.localized("Set custom layout"),
-                value: runtimeControllerSkinSetsLayout
-                    ? settings.localized("On")
-                    : settings.localized("Off"),
-                isOn: runtimeControllerSkinSetsLayout,
-                onPrevious: { setRuntimeControllerSkinLayout(false) },
-                onNext: { setRuntimeControllerSkinLayout(true) },
-                onActivate: {
-                    setRuntimeControllerSkinLayout(
-                        !runtimeControllerSkinSetsLayout
-                    )
-                }
-            ),
         ]
     }
 
@@ -211,19 +89,6 @@ struct RuntimeControllerSkinPicker: View {
             } ?? 0
             runtimeControllerSkinCatalogTask = nil
         }
-    }
-
-    private func selectRuntimeControllerSkin(offset: Int) {
-        guard runtimeControllerSkinProposals.count > 1 else { return }
-        let count = runtimeControllerSkinProposals.count
-        runtimeControllerSkinSelectionIndex = (
-            runtimeControllerSkinSelectionIndex + offset + count
-        ) % count
-    }
-
-    private func setRuntimeControllerSkinLayout(_ enabled: Bool) {
-        guard runtimeControllerSkinSetsLayout != enabled else { return }
-        runtimeControllerSkinSetsLayout = enabled
     }
 
     private func applyRuntimeControllerSkinSelection() {

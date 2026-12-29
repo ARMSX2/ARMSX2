@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "GS.h"
+#include "GS/GSLateReads.h"
 #include "GS/GSLzma.h"
 #include "GSDumpReplayer.h"
 #include "GameList.h"
@@ -375,6 +376,13 @@ void GSDumpReplayerCpuStep()
 		{
 			u32 size;
 			std::memcpy(&size, packet.data, sizeof(size));
+
+			// Nobody takes what a dump reads. Late reads are found by the EE's registers, which a dump does not set.
+			if (EmuConfig.GS.HWDownloadMode == GSHardwareDownloadMode::Asynchronous && GSIsHardwareRenderer())
+			{
+				MTGS::SendLateRead({.field = s_dump_frame_number}, false);
+				break;
+			}
 
 			// Allocate an extra quadword, some transfers write too much (e.g. Lego Racers 2 with Z24 downloads).
 			std::unique_ptr<u8[]> arr(new u8[(size + 1) * 16]);

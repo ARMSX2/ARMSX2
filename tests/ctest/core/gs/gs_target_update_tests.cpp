@@ -677,10 +677,11 @@ namespace
 				src.m_region.SetY(8, 32);
 			if (!direct)
 			{
-				// Model a converted source with its own texture and matching cache charge.
+				// Model a converted source: its texture is its own and is counted with the sources'.
 				auto* copy = input(512, 0);
 				ASSERT_NE(copy, nullptr);
 				src.m_texture = copy->m_texture;
+				ASSERT_TRUE(GSTextureCache::SourceTakesTargetTexture(&src, copy));
 				copy->m_texture = nullptr;
 				g_texture_cache->RemoveTarget(copy);
 			}
@@ -1289,7 +1290,7 @@ namespace
 		t->m_dirty.Mark(GSDirtyRect(t->m_valid, PSMZ32, 31, mask, false), PSMZ32, 31);
 		g_texture_cache->SetTemporaryZ(device.CreateDepthStencil(1984, 1192));
 		ASSERT_NE(g_texture_cache->GetTemporaryZ(), nullptr);
-		g_texture_cache->SetTemporaryZInfo(0, 0, 0);
+		g_texture_cache->SetTemporaryZInfo(0, 0, 0, GSVector2i(1984, 1192), {}, GSVector4i::zero());
 		Staging& staging = device.m_staging;
 		staging.writes.clear();
 		staging.fail_at = 2;

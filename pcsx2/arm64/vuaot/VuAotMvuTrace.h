@@ -39,7 +39,7 @@ namespace vuaot
 		s32 readQ = 0, writeQ = 0, readP = 0, writeP = 0;
 		MvuFlagInstTrace sFlag, mFlag, cFlag;
 		// microUpperOp
-		u8 eBit = 0, iBit = 0, mBit = 0, tBit = 0, dBit = 0;
+		u8 eBit = 0, iBit = 0, mBit = 0, tBit = 0, dBit = 0, packedAdd = 0;
 		MvuVFRegTrace uVFwrite, uVFread0, uVFread1;
 		// microLowerOp
 		MvuVFRegTrace lVFwrite, lVFread0, lVFread1;
@@ -86,6 +86,7 @@ namespace vuaot
 		bool softwareFlush = false;   // mVUneedsSoftwareFlush
 		bool xgkickHack = false;
 		bool ibitHack = false;
+		bool packedAdds = false;      // mVUwantPackedAdds
 		bool overflowHack = false;    // CHECK_VUOVERFLOWHACK
 		bool addSubHack = false;      // CHECK_VUADDSUBHACK
 		bool flagHack = false;
@@ -153,6 +154,11 @@ namespace vuaot
 		// the copy patches them. Null when the region is emitted in place.
 		void (*notePlaceStub)(const u8* at) = nullptr;
 		void (*noteSlotMovz)(const u8* at) = nullptr;
+		// Called from generated code in front of a block that starts a loop with a hand-written routine
+		// (VuAotKernels.h): takes the loop further in microVU's boundary state. `argument` is the
+		// routine's (kernels::RunArgument), `reserve` what has to be left of the cycle budget once
+		// the loop is done. Null while such a routine may not run.
+		void (*runLoop)(u32 argument, s32 reserve) = nullptr;
 	};
 
 #ifdef PCSX2_RECOMPILER_TESTS

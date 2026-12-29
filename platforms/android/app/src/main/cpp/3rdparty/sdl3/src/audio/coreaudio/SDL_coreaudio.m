@@ -463,8 +463,8 @@ static bool UpdateAudioSession(SDL_AudioDevice *device, bool open, bool allow_pl
             options |= AVAudioSessionCategoryOptionAllowBluetoothA2DP |
                        AVAudioSessionCategoryOptionAllowAirPlay;
         }
-        if (category == AVAudioSessionCategoryPlayback ||
-            category == AVAudioSessionCategoryPlayAndRecord) {
+        // ARMSX2: not for Playback, where it would keep the player's own music quiet for the whole game.
+        if (category == AVAudioSessionCategoryPlayAndRecord) {
             options |= AVAudioSessionCategoryOptionDuckOthers;
         }
 

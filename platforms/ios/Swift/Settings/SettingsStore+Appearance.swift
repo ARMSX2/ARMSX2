@@ -126,6 +126,9 @@ extension SettingsStore.Appearance {
             ?? controllerNavigationAccentPalette.semanticAccentColor
     }
 
+    /// The light themes, whose text is dark. Some dark themes have dark menu text too, but light text in the game list.
+    var usesDarkText: Bool { onAccent(controllerCardTitleColor) == .white }
+
     var controllerTextAppearance: ControllerTextAppearance {
         let presetText = controllerEffectiveThemePreset.textOverrides
         let readability = controllerEffectiveThemePreset.readabilityOverrides
@@ -248,12 +251,6 @@ extension SettingsStore.Appearance {
         controllerEffectiveThemePreset.readabilityOverrides?.cardSubtitle
             ?? controllerTabSubtitleColor
     }
-    var controllerCardFocusedColor: Color {
-        // A focused card uses the theme accent like buttons and focus artwork;
-        // the neutral card colour of several readability profiles made the
-        // focus change hard to see.
-        controllerNavigationAccentColor
-    }
     var controllerContextMenuColor: Color {
         customRoleColor("context-menu-colour") ?? controllerContextMenuPalette?.semanticInterfaceTextColor
             ?? controllerEffectiveThemePreset.readabilityOverrides?.contextPrimary
@@ -298,6 +295,10 @@ extension SettingsStore.Appearance {
     var controllerCriticalTextColor: Color {
         customRoleColor("critical-text-colour") ?? controllerCriticalTextPalette.semanticAccentColor
     }
+    /// The critical colour among light text, where a palette's first stop is too dark.
+    var criticalRowColor: Color {
+        customRoleColor("critical-text-colour") ?? controllerCriticalTextPalette.brightestColor
+    }
     func applyControllerUIThemePreset(
         _ preset: ControllerUIThemePreset,
         preservingCustomTheme: Bool = true
@@ -307,12 +308,15 @@ extension SettingsStore.Appearance {
             return
         }
         if preservingCustomTheme { ThemeGalleryStore.shared.preserveCustomTheme(self) }
+        // A theme picked while motion is off stays still.
+        let staysStill = !dynamicBackgroundsEnabled && backgroundPrimaryAsset == nil && backgroundLandscapeAsset == nil
         ThemeGalleryStore.shared.clearActiveSavedTheme()
         if (preset == .purpleMilk || preset == .enderPearlPul),
            ThemeGalleryStore.shared.applyBundledPreset(
                preset,
                to: self
            ) {
+            if staysStill { dynamicBackgroundsEnabled = false }
             backgroundDim = 0
             return
         }
@@ -387,9 +391,23 @@ extension SettingsStore.Appearance {
             // Default -> themed transitions otherwise mount the previous
             // background first and replace it again during the same input edge.
             dynamicAppearancePreferences = preferences
-            dynamicBackgroundsEnabled = true
+            dynamicBackgroundsEnabled = !staysStill
         }
         controllerUIThemePreset = preset
+    }
+
+    /// White text needs a light picture darker. A value the player picked stays.
+    func matchDimToPictures() {
+        let pictures = dynamicBackgroundsEnabled ? [] : [backgroundPrimaryAsset, backgroundLandscapeAsset].compactMap { $0 }
+        let light = pictures.contains(where: BackgroundStorage.isLight)
+        let addedKey = "ARMSX2iOSBackgroundDimAdded"
+        if light, backgroundDim == 0 {
+            backgroundDim = 0.5
+            UserDefaults.standard.set(true, forKey: addedKey)
+        } else if !light, backgroundDim == 0.5, UserDefaults.standard.bool(forKey: addedKey) {
+            backgroundDim = 0
+            UserDefaults.standard.removeObject(forKey: addedKey)
+        }
     }
 
     static func clampedBackgroundDim(_ value: Double) -> Double {

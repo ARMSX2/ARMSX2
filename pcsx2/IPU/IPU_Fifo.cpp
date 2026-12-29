@@ -59,21 +59,28 @@ std::string IPU_Fifo_Output::desc() const
 	return StringUtil::StdStringFromFormat("IPU Fifo Output: readpos = 0x%x, writepos = 0x%x, data = %p", readpos, writepos, data);
 }
 
+static void WriteFifo(u32 (&data)[32], int& writepos, const u32* value, uint size)
+{
+	if (size == 8 && writepos == 0)
+	{
+		std::memcpy(data, value, sizeof(data));
+		return;
+	}
+
+	const int words = size * 4;
+	const int first = std::min(32 - writepos, words);
+	std::memcpy(data + writepos, value, first * sizeof(u32));
+	if (first < words)
+		std::memcpy(data, value + first, (words - first) * sizeof(u32));
+	writepos = (writepos + words) & 31;
+}
+
 int IPU_Fifo_Input::write(const u32* pMem, int size)
 {
 	const int transfer_size = std::min(size, 8 - (int)g_BP.IFC);
 	if (!transfer_size) return 0;
 
-	const int first_words = std::min((32 - writepos), transfer_size << 2);
-	const int second_words = (transfer_size << 2) - first_words;
-
-	memcpy(&data[writepos], pMem, first_words << 2);
-	pMem += first_words;
-
-	if(second_words)
-		memcpy(&data[0], pMem, second_words << 2);
-
-	writepos = (writepos + (transfer_size << 2)) & 31;
+	WriteFifo(data, writepos, pMem, transfer_size);
 
 	g_BP.IFC += transfer_size;
 
@@ -114,15 +121,7 @@ int IPU_Fifo_Output::write(const u32 *value, uint size)
 	const int transfer_size = std::min(size, 8 - (uint)ipuRegs.ctrl.OFC);
 	if(!transfer_size) return 0;
 
-	const int first_words = std::min((32 - writepos), transfer_size << 2);
-	const int second_words = (transfer_size << 2) - first_words;
-
-	memcpy(&data[writepos], value, first_words << 2);
-	value += first_words;
-	if (second_words)
-		memcpy(&data[0], value, second_words << 2);
-
-	writepos = (writepos + (transfer_size << 2)) & 31;
+	WriteFifo(data, writepos, value, transfer_size);
 
 	ipuRegs.ctrl.OFC += transfer_size;
 
@@ -137,8 +136,11 @@ void IPU_Fifo_Output::read(void *value, uint size)
 	pxAssert(ipuRegs.ctrl.OFC >= size);
 	ipuRegs.ctrl.OFC -= size;
 
-	// Zeroing the read data is not needed, since the ringbuffer design will never read back
-	// the zero'd data anyway. --air
+	if (size == 8 && readpos == 0)
+	{
+		std::memcpy(value, data, sizeof(data));
+		return;
+	}
 
 	const int first_words = std::min((32 - readpos), static_cast<int>(size << 2));
 	const int second_words = static_cast<int>(size << 2) - first_words;

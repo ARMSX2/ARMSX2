@@ -20,8 +20,9 @@ import kotlinx.coroutines.withContext
  *
  * The release list is read only on the first launch of a new version, never in the background:
  * the newest driver then is the one this app version was released beside, so the offer cannot
- * run ahead of the emulator. A fresh install is asked by the setup wizard's driver page instead,
- * and finishing setup counts as the answer for that version.
+ * run ahead of the emulator. While no release is for this GPU yet, every launch looks for the first
+ * one. A fresh install is asked by the setup wizard's driver page instead, and finishing setup counts
+ * as the answer for that version ([setupSettles]).
  */
 object DriverUpdateOffer {
     /** The versionCode the offer was last settled for: answered, or nothing to offer. */
@@ -56,6 +57,11 @@ object DriverUpdateOffer {
     internal fun offers(globalId: String, newest: CustomDriver.RemoteDriver?): Boolean =
         newest != null && newest.id != globalId
 
+    /** Whether finishing the setup is the answer for this version. Not on a GPU with a first malisx2 release of
+     *  its own while no release list has shown one: the setup had nothing to offer. */
+    internal fun setupSettles(renderer: String?): Boolean =
+        !CustomDriver.offersMaliSX2(renderer) || CustomDriver.hasMaliSX2Release(renderer)
+
     /** Records that this version needs no more asking. */
     fun settle() {
         MainActivityRuntime.prefs.edit().putInt(KEY_SETTLED_VERSION, BuildConfig.VERSION_CODE).apply()
@@ -80,8 +86,8 @@ object DriverUpdateOffer {
             settle()
             return null
         }
-        // Null here is an unreachable release list, not "no driver": leave it unsettled.
-        val newest = CustomDriver.fetchSetupOffer(renderer) ?: return null
+        // The release list cannot be reached, or has nothing for this GPU yet: leave it unsettled.
+        val newest = CustomDriver.fetchSetupPacks(renderer)?.firstOrNull() ?: return null
         val globalId = runCatching { ConfigStore.loadGlobal().output.customDriverId }.getOrNull() ?: return null
         if (!offers(globalId, newest)) {
             settle()

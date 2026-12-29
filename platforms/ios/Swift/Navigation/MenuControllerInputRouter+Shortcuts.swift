@@ -10,6 +10,7 @@ extension MenuControllerInputRouter {
     /// keyboard, picker, or dialog. Keep them out of directional routing.
     var canChangeMainMenuTheme: Bool {
         isMenuActive
+            && !isMappingButton
             && AppState.shared.currentScreen == .menu
             && GameSession.shared.gameplayLaunchTransition == nil
             && launchInputInterceptor == nil
@@ -127,9 +128,10 @@ extension MenuControllerInputRouter {
         }
 
         let settings = SettingsStore.shared
+        let order = macroPressOrders[profileID, default: .init()]
         var active = Set<ControllerMacroAction>()
         for action in ControllerMacroAction.allCases
-        where settings.controller.controllerMacroBinding(for: action).isPressed(on: gamepad) {
+        where order.completes(settings.controller.controllerMacroBinding(for: action)) {
             active.insert(action)
         }
 
@@ -158,7 +160,7 @@ extension MenuControllerInputRouter {
         return !active.isEmpty
     }
 
-    private func publishControllerMacro(_ action: ControllerMacroAction) {
+    func publishControllerMacro(_ action: ControllerMacroAction) {
         if action == .quickMenu {
             sequence &+= 1
             latestQuickPauseRequest = MenuControllerQuickPauseRequest(

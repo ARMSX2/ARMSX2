@@ -10,6 +10,7 @@
 #include "common/Error.h"
 
 #include <QtCore/QPointer>
+#include <QtCore/QThreadPool>
 #include <QtWidgets/QMessageBox>
 
 AchievementLoginDialog::AchievementLoginDialog(QWidget* parent, Achievements::LoginRequestReason reason)
@@ -46,8 +47,9 @@ void AchievementLoginDialog::loginClicked()
 	m_ui.status->setText(tr("Logging in..."));
 	enableUI(false);
 
+	// Not on the CPU thread: the game would stop until the server answers.
 	const QPointer<AchievementLoginDialog> dialog(this);
-	Host::RunOnCPUThread([dialog, username = std::move(username), password = std::move(password)]() {
+	QThreadPool::globalInstance()->start([dialog, username = std::move(username), password = std::move(password)]() {
 		Error error;
 		const bool result = Achievements::Login(username.c_str(), password.c_str(), &error);
 		const QString message = QString::fromStdString(error.GetDescription());

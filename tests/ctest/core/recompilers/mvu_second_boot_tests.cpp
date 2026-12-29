@@ -3,28 +3,25 @@
 
 // A second VM boot in the same process, with MTVU on.
 //
-// mVUreset finishes a running VU1 program before it regenerates the
-// dispatchers, when MTVU is on and VPU_STAT bit 0x100 says VU1 is busy. That
-// flush is for MTVU being switched on while a game runs. VPU_STAT lives in
-// vuState, which outlives the VM: the next boot's vuMemReset (SysMemory::Reset)
-// zeroes it, but VM init runs ClearCPUExecutionCaches before SysMemory::Reset.
-// So a VM stopped while VU1 was busy leaves the bit set for the next boot.
+// VPU_STAT lives in vuState, which outlives the VM: the next boot's vuMemReset
+// (SysMemory::Reset) zeroes it, but VM init runs ClearCPUExecutionCaches before
+// SysMemory::Reset. So a VM stopped while VU1 was busy (bit 0x100) leaves the
+// bit set for the next boot's cache clear.
 //
 // On Android every game runs in its own CPU thread session: CPUThreadShutdown
 // shuts the recompilers down and releases the code memory, and the next boot
-// maps it again, zero-filled, at the same address. VU0's reset then sees the
-// stale bit and calls microVU1's dispatcher, which VU1's own reset (after
-// VU0's) has not regenerated yet. The zero bytes decode as UDF: SIGILL at the
-// start of the microVU1 code region (field reports, 2026-11).
+// maps it again, zero-filled, at the same address. Until VU1's own reset, the
+// last step of the cache clear, microVU1 has no dispatcher, so nothing in the
+// clear may run VU1 on the strength of the stale bit. The zero bytes decode as
+// UDF: SIGILL at the start of the microVU1 code region (field reports, 2026-11).
 //
-// The first two tests run that sequence in a child process: session one leaves
+// The tests run that sequence in a child process: session one leaves
 // VU1 busy, the test environment is shut down the way CPUThreadShutdown does it
 // (recompilers, then SysMemory::Release), and session two is brought up the way
 // CPUThreadInitialize and VMManager::Initialize do it, calling the production
 // VMManager::Internal::ClearCPUExecutionCaches before SysMemory::Reset. A
 // signal guard turns a fault into a test failure and reports where in the
-// microVU1 region it landed. The third test pins the flush the reset exists
-// for: MTVU switched on with a VU1 program genuinely mid-run still finishes it.
+// microVU1 region it landed.
 //
 // The child is this binary run again (a threadsafe death test), not a forked
 // copy of the process. CpuMicroVU1.Shutdown joins the VU1 thread, and a forked
@@ -41,15 +38,14 @@
 #include "VU.h"
 #include "VUmicro.h"
 
-#include <cstring>
-#include <gtest/gtest.h>
-
 #if defined(__linux__)
+
 #include <csetjmp>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
-#endif
+#include <cstring>
+#include <gtest/gtest.h>
 
 namespace mvu_test_hooks
 {
@@ -117,7 +113,6 @@ public:
 	~RecordingOffScope() { mVUPersist::SetRecordingEnabled(m_prev); }
 };
 
-#if defined(__linux__)
 // Turns SIGILL / SIGSEGV / SIGBUS raised inside Run() into a return value, so
 // the unfixed code fails the test instead of killing the test binary. The
 // previous handlers (the fastmem fault handler among them) are put back.
@@ -240,8 +235,8 @@ int SecondBoot(bool mtvu_session_one, bool parked_resume)
 		return EXIT_FAILURE;
 	}
 
-	const bool busy_cleared = Check(!Vu1Busy(), "the stale VU1-busy bit must not survive the cache clear");
 	SysMemory::Reset();
+	const bool busy_cleared = Check(!Vu1Busy(), "the stale VU1-busy bit must not survive the memory reset");
 
 	// The new session's VU1 runs a program to its end. (On MTVU the end does
 	// not clear VU0's busy bit; the VU_MTVU_BUSY event does, so read the
@@ -256,11 +251,8 @@ int SecondBoot(bool mtvu_session_one, bool parked_resume)
 	return (busy_cleared && program_ran) ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
-#endif // __linux__
-
 } // namespace
 
-#if defined(__linux__)
 // Session one on MTVU, VU1 marked busy (the MTVU busy window, Instant VU1 off),
 // no resume parked: a dispatch enters at startFunct, the region's first byte.
 // Unfixed, this faults at +0x0, the field reports' first address.
@@ -289,37 +281,6 @@ TEST(MvuSecondBoot, StaleParkedVu1ResumeDoesNotCallIntoReleasedCode)
 		::testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
-#endif // __linux__
-
-// What the flush is for: a VU1 program mid-run without MTVU, then MTVU
-// switched on (settings changes reach mVUreset through
-// ClearCPUExecutionCaches). VU0's reset must still run it to its end.
-TEST(MvuSecondBoot, MtvuSwitchedOnMidProgramStillFinishesVu1)
-{
-	ASSERT_TRUE(RecompilerTestEnvironment::IsReady());
-	RecordingOffScope recording_off;
-	BaseVUmicroCPU* const prev_vu1 = CpuVU1;
-	CpuVU1 = &CpuMicroVU1;
-
-	EmuConfig.Speedhacks.vuThread = false;
-	CpuMicroVU1.Reset();
-	VuTestHarness h(1);
-	LoadLoopProgram(h);
-	SeedVu1Dispatch(0);
-	CpuMicroVU1.Execute(1);
-	ASSERT_TRUE(Vu1Busy()) << "precondition: the starved dispatch must break mid-program";
-	ASSERT_NE(vuRegs[1].VI[vi::vi5].UL & 0xFFFFu, 4u) << "precondition: the loop has not finished";
-
-	EmuConfig.Speedhacks.vuThread = true;
-	CpuMicroVU0.Reset();
-	EXPECT_FALSE(Vu1Busy());
-	EXPECT_EQ(vuRegs[1].VI[vi::vi5].UL & 0xFFFFu, 4u) << "VU0's reset did not finish the running VU1 program";
-	EXPECT_EQ(vuRegs[1].VI[vi::vi2].UL & 0xFFFFu, 0x55u);
-
-	EmuConfig.Speedhacks.vuThread = false;
-	CpuMicroVU0.Reset();
-	CpuMicroVU1.Reset();
-	CpuVU1 = prev_vu1;
-}
-
 } // namespace recompiler_tests
+
+#endif // __linux__

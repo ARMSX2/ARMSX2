@@ -54,7 +54,7 @@ enum DynamicBackgroundStyle: String, CaseIterable, Identifiable, Codable {
     var title: String {
         switch self {
         case .multicolorAmbient:
-            return "Multicolor Ambient"
+            return "Multicolour Ambient"
         case .lightSpeed:
             return "Light Speed"
         case .spatialRetro:

@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <random>
+#include <vector>
 
 namespace
 {
@@ -54,6 +55,41 @@ namespace
 		EXPECT_TRUE(decoded.LoadFromBuffer("icon.png", png->data(), png->size()));
 		EXPECT_FALSE(decoded.LoadFromBuffer("icon.pn", png->data(), png->size()));
 		EXPECT_FALSE(image.SaveToBuffer("icon").has_value());
+	}
+
+	TEST(ImageFormat, RefusesAPngWithMorePixelsThanCanBeCounted)
+	{
+		// 65536x65536 in 1-bit grey, with the data of the first two rows.
+		constexpr u8 png[] = {
+			0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+			0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x44, 0xff, 0x0d,
+			0x4e, 0x00, 0x00, 0x00, 0x27, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0xed, 0xc1, 0x31, 0x01, 0x00,
+			0x00, 0x00, 0xc2, 0xa0, 0xf5, 0x4f, 0x6d, 0x0c, 0x1f, 0xa0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+			0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0xbf, 0x01, 0x40, 0x02, 0x00, 0x01,
+			0x59, 0xad, 0x81, 0xa8, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};
+		RGBA8Image decoded;
+		EXPECT_FALSE(decoded.LoadFromBuffer("large.png", png, sizeof(png)));
+		EXPECT_FALSE(decoded.IsValid());
+	}
+
+	TEST(ImageFormat, ReadsAPngOfTheLargestSize)
+	{
+		const RGBA8Image image(65535, 2, std::vector<u32>(65535 * 2, 0xff302010u));
+		const auto png = image.SaveToBuffer("wide.png");
+		ASSERT_TRUE(png.has_value());
+
+		RGBA8Image decoded;
+		ASSERT_TRUE(decoded.LoadFromBuffer("wide.png", png->data(), png->size()));
+		EXPECT_EQ(decoded.GetWidth(), 65535u);
+		EXPECT_EQ(decoded.GetHeight(), 2u);
+		EXPECT_EQ(decoded.GetPixel(65534, 1), 0xff302010u);
+
+		for (const RGBA8Image& larger : {RGBA8Image(65536, 1), RGBA8Image(1, 65536)})
+		{
+			const auto larger_png = larger.SaveToBuffer("larger.png");
+			ASSERT_TRUE(larger_png.has_value());
+			EXPECT_FALSE(decoded.LoadFromBuffer("larger.png", larger_png->data(), larger_png->size()));
+		}
 	}
 
 	u32 Rgba(u32 r, u32 g, u32 b, u32 a) { return r | (g << 8) | (b << 16) | (a << 24); }

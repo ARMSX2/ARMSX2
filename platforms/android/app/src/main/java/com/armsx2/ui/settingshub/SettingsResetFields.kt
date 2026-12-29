@@ -26,7 +26,7 @@ internal val SETTINGS_CATEGORY_FIELDS: Map<SettingsCategory, List<String>> = map
     // PerformanceTab.kt
     SettingsCategory.Performance to listOf(
         "autoTune", "dynamicEeCycleRate", "dynamicPacing", "panelSync",
-        "eeCycleRate", "eeCycleSkip", "eeFpuRoundMode",
+        "eeCycleRate", "eeCycleSkip", "eeFpuRoundMode", "fastForwardResolution",
         "fastCDVD", "fpsLimit", "frameLimitEnable", "gsSplitChoice", "frameSkip", "framerateNtsc", "frameratePal",
         "intcStat", "iopThreadChoice", "iopThreadLag", "vu1ThreadChoice", "vuAot", "nominalSpeedPercent", "skipDuplicateFrames", "vu0RoundMode",
         "vsyncQueueSize", "vu1Instant", "vu1RoundMode",
@@ -58,8 +58,9 @@ internal val SETTINGS_CATEGORY_FIELDS: Map<SettingsCategory, List<String>> = map
     ),
     // NetworkTab.kt
     SettingsCategory.Network to listOf(
-        "dev9Dns1", "dev9EthDevice", "dev9EthHosts", "dev9EthLogDhcp", "dev9EthLogDns",
-        "dev9ModeDns1", "dev9ModeDns2",
+        "dev9Dns1", "dev9EthApi", "dev9EthDevice", "dev9EthEnable", "dev9EthHosts", "dev9EthLogDhcp",
+        "dev9EthLogDns", "dev9ModeDns1", "dev9ModeDns2", "localLinkAddress", "localLinkHost",
+        "localLinkPeerId", "localLinkPort", "localLinkRoomCode",
     ),
     // OverlayTab.kt
     SettingsCategory.OnScreen to listOf(

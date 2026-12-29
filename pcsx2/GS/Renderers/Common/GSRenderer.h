@@ -34,8 +34,6 @@ private:
 	bool BeginPresentFrame(bool frame_skip);
 	void EndPresentFrame();
 
-	u64 m_shader_time_start = 0;
-
 	std::string m_snapshot;
 	/// What the queued request asked for, 0 for a screenshot only. Distinct from m_dump_frames on
 	/// purpose: a request must never reach into a recording that is already running.
@@ -58,6 +56,8 @@ private:
 	std::optional<GSFieldShow::Field> m_show_at_vsync;
 	/// A new picture was shown since the last vsync packet.
 	bool m_new_picture = false;
+	/// The field being shown will be presented.
+	bool m_presents_field = false;
 	/// A field with a new picture was shown since the last present.
 	bool m_picture_since_present = false;
 	/// The presented-FPS cap left out the last show.

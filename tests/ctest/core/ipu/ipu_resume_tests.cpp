@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
-// A save state taken while the IPU waits for input in the middle of a BDEC or IDEC command, loaded after the
-// decoder has run other commands, resumes to the same output as an uninterrupted decode. The streams are
-// synthetic MPEG-2 macroblocks built here.
+// Check that IPU commands resume with the same output after input and output stalls and save state loads.
+// The streams are synthetic MPEG-2 macroblocks and pixel data built here.
 
 #include "IPU/IPU_MultiISA.h"
 #include "IPU/IPUdma.h"
@@ -428,6 +427,132 @@ namespace
 	bool SameOutput(const std::vector<u128>& a, const std::vector<u128>& b)
 	{
 		return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(u128)) == 0;
+	}
+
+	void CheckConversion(SCE_IPU command, bool rgb16, int skip, int occupied)
+	{
+		SCOPED_TRACE(skip);
+		SCOPED_TRACE(occupied);
+		const bool pack = command == SCE_IPU_PACK;
+		const int input = pack ? 64 : 24;
+		const int output = rgb16 ? 32 : (pack ? 8 : 64);
+		tIPU_CMD_CSC cmd(0);
+		cmd.cmd = command;
+		cmd.OFM = rgb16;
+		cmd.DTE = 1;
+		cmd.MBC = 1;
+
+		// Convert each block separately at bit offset zero for the reference.
+		std::mt19937 rng(0xC5C);
+		BitWriter writer;
+		writer.Put(0, skip);
+		std::vector<u128> want;
+		for (int block = 0; block < 2; block++)
+		{
+			Stream single;
+			single.in.resize(input);
+			for (u128& q : single.in)
+			{
+				for (u8& byte : q._u8)
+				{
+					byte = static_cast<u8>(rng());
+					writer.Put(byte, 8);
+				}
+			}
+			ResetIpu();
+			ipu_cmd.current = cmd._u32;
+			ipuRegs.ctrl.BUSY = 1;
+			Decode ref{&single};
+			ASSERT_EQ(Run(ref, single.in.size()), Outcome::Done);
+			ASSERT_EQ(ref.out.size(), output);
+			want.insert(want.end(), ref.out.begin(), ref.out.end());
+		}
+
+		writer.Put(0xAABBCCDD, 32);
+		Stream stream;
+		stream.in = writer.Qwords();
+		Decode d{&stream};
+		ResetIpu();
+		cmd.MBC = 2;
+		ipu_cmd.current = cmd._u32;
+		ipuRegs.ctrl.BUSY = 1;
+		Feed(d, 3);
+		g_BP.Advance(skip);
+		ASSERT_EQ(Run(d, 3), Outcome::Stalled);
+		Snapshot snap;
+		Save(snap);
+		ResetIpu();
+		Load(snap);
+
+		// Leave either five slots or none for the first write.
+		u128 padding[8]{};
+		ASSERT_EQ(ipu_fifo.out.write(padding[0]._u32, occupied), occupied);
+		while (!IPUCoreStatus.WaitingOnIPUFrom && d.next < stream.in.size())
+		{
+			const size_t before = d.next;
+			Feed(d, stream.in.size());
+			ASSERT_GT(d.next, before);
+			IPUCoreStatus.WaitingOnIPUTo = false;
+			MULTI_ISA_SELECT(IPUWorker)();
+		}
+		ASSERT_TRUE(IPUCoreStatus.WaitingOnIPUFrom);
+		ASSERT_TRUE(ipuRegs.ctrl.BUSY);
+		ASSERT_EQ(ipu_cmd.index, 0);
+		ASSERT_EQ(ipu_cmd.pos[1], 8 - occupied);
+		ASSERT_EQ(ConsumedBits(d), input * 128 + skip);
+		ASSERT_EQ(g_BP.FP, 1u);
+		ASSERT_EQ(ipuRegs.ctrl.OFC, 8u);
+		ipu_fifo.out.read(padding, occupied);
+		Drain(d);
+		Save(snap);
+
+		// Once converted, draining the RGB block must not read its source again.
+		if (!pack)
+			std::memset(&decoder.mb8, 0, sizeof(decoder.mb8));
+		else if (rgb16)
+			std::memset(&decoder.rgb32, 0, sizeof(decoder.rgb32));
+		Decode live = d;
+		ASSERT_EQ(Run(live, stream.in.size()), Outcome::Done);
+		EXPECT_TRUE(SameOutput(live.out, want));
+
+		// Indexed PACK's scratch is outside the saved decoder.
+		ResetIpu();
+		std::memset(g_ipu_indx4, 0xFF, sizeof(g_ipu_indx4));
+		Load(snap);
+		ASSERT_EQ(Run(d, stream.in.size()), Outcome::Done);
+		EXPECT_TRUE(SameOutput(d.out, want));
+		EXPECT_EQ(ipu_cmd.index, 2);
+		EXPECT_EQ(ConsumedBits(d), 2 * input * 128 + skip);
+		EXPECT_EQ(g_BP.FP, 1u);
+		EXPECT_EQ(g_BP.IFC, 0u);
+		EXPECT_EQ(std::memcmp(g_BP.internal_qwc, &stream.in.back(), sizeof(u128)), 0);
+	}
+
+	TEST(IpuResume, CscKeepsConvertedPixelsAcrossOutputStalls)
+	{
+		for (bool rgb16 : {false, true})
+		{
+			SCOPED_TRACE(rgb16);
+			CheckConversion(SCE_IPU_CSC, rgb16, 0, 8);
+			CheckConversion(SCE_IPU_CSC, rgb16, 5, 3);
+		}
+	}
+
+	TEST(IpuResume, PackKeepsDitheredPixelsAcrossOutputStalls)
+	{
+		CheckConversion(SCE_IPU_PACK, true, 0, 8);
+		CheckConversion(SCE_IPU_PACK, true, 5, 3);
+	}
+
+	TEST(IpuResume, PackRestoresPendingPaletteIndices)
+	{
+		rgb16_t saved[16];
+		std::memcpy(saved, g_ipu_vqclut, sizeof(saved));
+		for (int i = 0; i < 16; i++)
+			g_ipu_vqclut[i].r = g_ipu_vqclut[i].g = g_ipu_vqclut[i].b = 2 * i;
+		CheckConversion(SCE_IPU_PACK, false, 0, 8);
+		CheckConversion(SCE_IPU_PACK, false, 5, 3);
+		std::memcpy(g_ipu_vqclut, saved, sizeof(saved));
 	}
 
 	struct Coverage

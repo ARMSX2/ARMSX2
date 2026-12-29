@@ -270,8 +270,6 @@ namespace
 	using namespace FullscreenUI;
 
 	constexpr const char* COVER_NOTIFICATION_KEY = "cover_download";
-	constexpr double COVER_LIST_QUIET_SECONDS = 3.0;
-	constexpr double COVER_POLL_SECONDS = 0.25;
 
 	// Callbacks on the cover worker thread add to this and queue a drain, which empties it on the
 	// GS thread. At most one drain is queued at a time, so a run that skips thousands of games a
@@ -292,15 +290,12 @@ namespace
 	std::atomic_bool s_cover_run_is_requested{false};
 
 	// AutoCovers is process-wide: under Qt the Qt controller may have started the run that is going, and
-	// leaving Big Picture must not cancel that. This is set while a run Big Picture started is going.
+	// leaving Big Picture must not cancel that. This is set while a run Big Picture started is going: from
+	// before it starts, because it can end at once, until the last thing its own thread does.
 	std::atomic_bool s_cover_run_started_here{false};
 
-	// When the game list last changed, as the poll sees it (GS thread).
-	u32 s_poll_count = 0;
-	const GameList::Entry* s_poll_first = nullptr;
-	bool s_poll_pending = false;
-	Common::Timer s_poll_timer;
-	Common::Timer s_poll_changed;
+	// Games without a cover are to be looked for as soon as no game runs and no other cover run is going.
+	std::atomic_bool s_cover_look_wanted{false};
 
 	void ShowCoverNotice(const std::string& title, const std::string& text, float seconds)
 	{
@@ -326,9 +321,6 @@ namespace
 			finished.swap(s_cover_handoff.finished);
 		}
 
-		if (finished.has_value())
-			s_cover_run_started_here.store(false);
-
 		if (!IsInitialized())
 			return;
 
@@ -348,13 +340,20 @@ namespace
 			switch (finished->end)
 			{
 				case Catalog::CoverJobEnd::Completed:
+				{
+					const std::string kept =
+						finished->kept_own > 0 ? fmt::format(FSUI_FSTR("Your own covers kept: {}"), finished->kept_own) : std::string();
 					if (downloaded > 0)
-						ShowCoverNotice(FSUI_STR("Covers Downloaded"), fmt::format(FSUI_FSTR("New covers: {}"), downloaded), 5.0f);
+						ShowCoverNotice(FSUI_STR("Covers Downloaded"),
+							fmt::format(FSUI_FSTR("New covers: {}"), downloaded) + (kept.empty() ? "" : "\n") + kept, 5.0f);
+					else if (!kept.empty())
+						ShowCoverNotice(FSUI_STR("Covers"), kept, 5.0f);
 					else if (requested)
 						ShowCoverNotice(FSUI_STR("Covers"), FSUI_STR("No covers were available to download."), 5.0f);
 					else
 						DismissCoverNotice();
 					break;
+				}
 
 				case Catalog::CoverJobEnd::RateLimited:
 					ShowCoverNotice(FSUI_STR("Covers Paused"),
@@ -371,6 +370,13 @@ namespace
 				case Catalog::CoverJobEnd::NetworkDown:
 					if (requested)
 						ShowCoverNotice(FSUI_STR("Covers"), FSUI_STR("Could not reach the cover server."), 8.0f);
+					else
+						DismissCoverNotice();
+					break;
+
+				case Catalog::CoverJobEnd::DiskError:
+					if (requested)
+						ShowCoverNotice(FSUI_STR("Covers"), FSUI_STR("Could not save to the covers folder."), 8.0f);
 					else
 						DismissCoverNotice();
 					break;
@@ -422,29 +428,34 @@ namespace
 				s_cover_handoff.finished = summary;
 			}
 			QueueCoverDrain();
+			s_cover_run_started_here.store(false);
 		};
 		return callbacks;
 	}
 
 	// Starts the cover job on the CPU thread (it reads the settings and the game list, and must not
 	// run on the GS thread, which holds the settings lock while a settings page draws).
-	//   missing_only: the covers games have none of, like after a refresh.
+	//   missing_only: the covers games have none of, like after a refresh. Stays wanted if it cannot be done now.
 	//   otherwise: every game in `paths` (every game in the list when `paths` is empty), replacing
 	//   what they have, because the user changed what a cover should look like.
 	void StartCoverJob(bool missing_only, std::vector<std::string> paths = {})
 	{
 		Host::RunOnCPUThread([missing_only, paths = std::move(paths)]() mutable {
+			// Games start on this thread, so one may have started since the GS thread queued this.
+			if (missing_only && (!IsInitialized() || VMManager::GetState() != VMState::Shutdown || AutoCovers::IsRunning()))
+			{
+				s_cover_look_wanted.store(true);
+				return;
+			}
+
 			if (!IsInitialized())
 				return;
 
 			if (AutoCovers::IsRunning())
 			{
-				if (!missing_only)
-				{
-					MTGS::RunOnGSThread([]() {
-						ShowCoverNotice(FSUI_STR("Covers"), FSUI_STR("A cover download is already running."), 5.0f);
-					});
-				}
+				MTGS::RunOnGSThread([]() {
+					ShowCoverNotice(FSUI_STR("Covers"), FSUI_STR("A cover download is already running."), 5.0f);
+				});
 				return;
 			}
 
@@ -460,10 +471,11 @@ namespace
 			}
 
 			s_cover_run_is_requested.store(!missing_only);
+			s_cover_run_started_here.store(true);
 			const bool started = missing_only ? AutoCovers::StartAfterRefresh(MakeCoverCallbacks()) :
 												AutoCovers::StartRedownload(paths, MakeCoverCallbacks());
-			if (started)
-				s_cover_run_started_here.store(true);
+			if (!started)
+				s_cover_run_started_here.store(false);
 			if (!started && !missing_only)
 			{
 				MTGS::RunOnGSThread([]() {
@@ -477,6 +489,8 @@ namespace
 	// Ask first, since that is a lot of downloading.
 	void OfferCoverRedownload(std::vector<std::string> paths, std::string message)
 	{
+		message += "\n\n";
+		message += FSUI_VSTR("Covers you chose yourself are kept. A cover that may be yours is first copied to the folder 'replaced' inside the covers folder.");
 		OpenConfirmMessageDialog(FSUI_ICONSTR(ICON_FA_IMAGE, "Download Covers Again?"), std::move(message),
 			[paths = std::move(paths)](bool yes) {
 				if (yes)
@@ -517,10 +531,7 @@ void FullscreenUI::DrawAutoCoverSettings(SettingsInterface* bsi)
 	{
 		// Turned on with a list that is not about to change: look at it now, not at the next scan.
 		if (AutoCovers::IsEnabled(*bsi))
-		{
-			s_poll_pending = true;
-			s_poll_changed.Reset();
-		}
+			s_cover_look_wanted.store(true);
 	}
 
 	const Catalog::CoverPreferences prefs = AutoCovers::LoadPreferences(*bsi);
@@ -631,38 +642,18 @@ void FullscreenUI::DrawCoverRegionPinSetting(const GameList::Entry& entry)
 	}
 }
 
+void FullscreenUI::OnGameListRefreshed()
+{
+	s_cover_look_wanted.store(true);
+}
+
 void FullscreenUI::PollAutoCovers()
 {
-	// Nothing tells Big Picture that a game list refresh has finished (the hosts scan on their own
-	// thread and report to nobody), but the list shows it: each refresh builds a new list and fills
-	// it entry by entry, so a list that has not changed for a few seconds is the end of one. A scan
-	// that pauses longer than that gets another look when it adds more.
-	if (VMManager::HasValidVM() || s_poll_timer.GetTimeSeconds() < COVER_POLL_SECONDS)
+	if (!s_cover_look_wanted.load(std::memory_order_relaxed) || VMManager::GetState() != VMState::Shutdown || AutoCovers::IsRunning())
 		return;
-	s_poll_timer.Reset();
 
-	u32 count;
-	const GameList::Entry* first;
-	{
-		auto lock = GameList::GetLock();
-		count = GameList::GetEntryCount();
-		first = count ? GameList::GetEntryByIndex(0) : nullptr;
-	}
-
-	if (count != s_poll_count || first != s_poll_first)
-	{
-		s_poll_count = count;
-		s_poll_first = first;
-		s_poll_pending = (count > 0);
-		s_poll_changed.Reset();
-		return;
-	}
-
-	if (s_poll_pending && s_poll_changed.GetTimeSeconds() >= COVER_LIST_QUIET_SECONDS && !AutoCovers::IsRunning())
-	{
-		s_poll_pending = false;
-		StartCoverJob(true);
-	}
+	s_cover_look_wanted.store(false);
+	StartCoverJob(true);
 }
 
 void FullscreenUI::ShutdownAutoCovers()
@@ -670,7 +661,10 @@ void FullscreenUI::ShutdownAutoCovers()
 	// Stops the worker first, so nothing is added to the hand-off after it is cleared. Only a run this file
 	// started: another UI's run (Qt's) has its own callbacks and carries on.
 	if (s_cover_run_started_here.exchange(false))
+	{
 		AutoCovers::Shutdown();
+		s_cover_look_wanted.store(true); // for the rest, when Big Picture is back
+	}
 
 	{
 		std::lock_guard<std::mutex> lock(s_cover_handoff.mutex);
@@ -680,9 +674,6 @@ void FullscreenUI::ShutdownAutoCovers()
 		s_cover_handoff.finished.reset();
 	}
 	s_cover_run_is_requested.store(false);
-	s_poll_count = 0;
-	s_poll_first = nullptr;
-	s_poll_pending = false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -717,6 +708,7 @@ TRANSLATE_NOOP("FullscreenUI", "Covers Paused");
 TRANSLATE_NOOP("FullscreenUI", "The cover server asked us to slow down. Downloads resume later.");
 TRANSLATE_NOOP("FullscreenUI", "The cover server is limiting requests. Try again later.");
 TRANSLATE_NOOP("FullscreenUI", "Could not reach the cover server.");
+TRANSLATE_NOOP("FullscreenUI", "Could not save to the covers folder.");
 TRANSLATE_NOOP("FullscreenUI", "Downloading Covers");
 TRANSLATE_NOOP("FullscreenUI", "A cover download is already running.");
 TRANSLATE_NOOP("FullscreenUI", "There are no games to download covers for.");
@@ -746,11 +738,13 @@ TRANSLATE_NOOP("FullscreenUI", "Downloads a cover for each game that has none af
 TRANSLATE_NOOP("FullscreenUI", "Flat scans of the box front, or 3D renders of the case. Applies to covers downloaded from now on.");
 TRANSLATE_NOOP("FullscreenUI", "Which release's cover to download: the disc's own, or the one from another region. Applies to covers downloaded from now on.");
 TRANSLATE_NOOP("FullscreenUI", "Use the cover of another region's release of this game. Without a choice here, the library setting applies.");
+TRANSLATE_NOOP("FullscreenUI", "Your own covers kept: {}");
 TRANSLATE_NOOP("FullscreenUI", "New covers: {}");
 TRANSLATE_NOOP("FullscreenUI", "{} of {}: {}");
 TRANSLATE_NOOP("FullscreenUI", "Off (Default)");
 TRANSLATE_NOOP("FullscreenUI", "RAISR 2x");
 TRANSLATE_NOOP("FullscreenUI", "RAISR 4x");
+TRANSLATE_NOOP("FullscreenUI", "Covers you chose yourself are kept. A cover that may be yours is first copied to the folder 'replaced' inside the covers folder.");
 TRANSLATE_NOOP("FullscreenUI", "Upscale Textures");
 TRANSLATE_NOOP("FullscreenUI", "OK");
 TRANSLATE_NOOP("FullscreenUI", "Which Games Work?");

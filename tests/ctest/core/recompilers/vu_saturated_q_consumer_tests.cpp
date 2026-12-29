@@ -94,10 +94,11 @@ TEST(VuSaturatedQConsumer, MicroMultiplyKeepsTheSaturatedQuotient)
 	}
 }
 
-// VMADDq, not VMULq: MULq's Q goes through cop2ClampOperandInto at every mode,
-// where MADDq's is bounded from mode 2 up (cop2ClampProducts). Mode 4's DIV
-// leaves Q at the 0xFFFFFFFF ceiling, which an unbounded multiply reads as a
-// NaN and returns as +FLT_MAX.
+// VMADDq, not VMULq: below mode 3 MULq's Q goes through cop2ClampOperandInto
+// at every mode, where MADDq's is bounded only at mode 2 (cop2ClampProducts).
+// From mode 3 the DIV leaves Q at the 0xFFFFFFFF ceiling, which an unbounded
+// multiply reads as a NaN and returns as +FLT_MAX unless the range check
+// sends it to the exact model.
 TEST(VuSaturatedQConsumer, MacroAccumulateKeepsTheSaturatedQuotient)
 {
 	for (int mode = 1; mode <= 4; ++mode)
@@ -114,18 +115,19 @@ TEST(VuSaturatedQConsumer, MacroAccumulateKeepsTheSaturatedQuotient)
 	}
 }
 
-// The macro accumulate has no ceiling model of its own. From mode 2 its Q is
-// bounded, so the quotient keeps its sign, but -FLT_MAX is a binade under the
-// console's 0xFFFFFFFF and the product lands a binade under the interpreter's.
-TEST(VuSaturatedQConsumer, MacroAccumulateCannotHoldTheCeilingAtClampModeFour)
+// At mode 4 the macro accumulate reads the ceiling as the number it is: the
+// range check sends the exponent-255 Q to the exact model, so the product is
+// the interpreter's. At mode 2 Q is bounded, so the quotient keeps its sign,
+// but -FLT_MAX is a binade under the console's 0xFFFFFFFF and the product
+// lands a binade under the interpreter's.
+TEST(VuSaturatedQConsumer, MacroAccumulateHoldsTheCeilingAtClampModeFour)
 {
 	EeRecTestHarness h;
 	h.SetVu0ClampMode(4);
 	BuildMacro(h, VMADDq_C2(kMacroLanes, kFd, kFm));
 	h.Run();
 
-	EXPECT_EQ(h.GetVu0VfBitsJit(kFd, 'x'), 0xCD7FFFFEu)
-		<< "the macro accumulate now holds the console ceiling";
+	EXPECT_EQ(h.GetVu0VfBitsJit(kFd, 'x'), 0xCDFFFFFEu);
 	EXPECT_EQ(h.GetVu0VfBitsInterp(kFd, 'x'), 0xCDFFFFFEu);
 }
 } // namespace recompiler_tests

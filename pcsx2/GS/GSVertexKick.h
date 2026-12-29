@@ -12,11 +12,7 @@
 
 // Pure kernels backing the fused GIF packed vertex handlers and the per-prim
 // accept/cull decision in GSState::VertexKick. Factored out of GSState.cpp so the
-// gs_vertex_tests oracle suite can drive them standalone. (During the GV campaign
-// the optimized kernels were additionally crosschecked against the legacy ones
-// per vertex/prim over live replays — that plumbing is gone; recover the
-// GS_VERTEX_CROSSCHECK machinery from git history if a divergence hunt ever
-// needs it again.)
+// gs_vertex_tests oracle suite can drive them standalone.
 //
 // Anything here must stay a pure function of its arguments: no GSState members,
 // no config reads. Behavioral contract for the legacy kernels is pinned by
@@ -133,16 +129,6 @@ namespace GSVertexKernels
 		m0 = GSVector4i(vreinterpretq_s32_u32(v0));
 		m1 = GSVector4i(vreinterpretq_s32_u64(v1));
 	}
-
-	__forceinline_odr void ParsePackedSTQRGBAXYZF2_Neon(const GIFPackedReg* RESTRICT r, u32 uv, GSVector4i& m0, GSVector4i& m1)
-	{
-		ParsePackedSTQRGBAXYZF2_Neon(r, uv, MakePackedParseConsts(false), m0, m1);
-	}
-
-	__forceinline_odr void ParsePackedSTQRGBAXYZ2_Neon(const GIFPackedReg* RESTRICT r, u64 uvfog, GSVector4i& m0, GSVector4i& m1)
-	{
-		ParsePackedSTQRGBAXYZ2_Neon(r, uvfog, MakePackedParseConsts(false), m0, m1);
-	}
 #else
 	struct PackedParseConsts
 	{
@@ -177,7 +163,7 @@ namespace GSVertexKernels
 	}
 
 	// ------------------------------------------------------------------------
-	// The packed layouts the fused handlers carry (stage 3c).
+	// The packed layouts the fused handlers carry.
 	//
 	// Every one of them is the same vertex build from the same three sources --
 	// {S, T}, the colour, and the position -- differing only in where those
@@ -186,9 +172,8 @@ namespace GSVertexKernels
 	// write latched, which is what the per-qword path leaves in m_v, so the
 	// parse takes it from a carried vector instead of from the stream.
 	//
-	// The two contiguous triples are the shipped layouts and their stride and
-	// offsets are compile-time, so their code is what it was; the rest read a
-	// GIFPackedLayout the tag classified once.
+	// The two contiguous triples have a compile-time stride and offsets; the rest
+	// read a GIFPackedLayout the tag classified once.
 	// ------------------------------------------------------------------------
 	enum class PackedLayout : u32
 	{

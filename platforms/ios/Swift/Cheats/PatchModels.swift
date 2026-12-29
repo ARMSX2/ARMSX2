@@ -11,6 +11,7 @@ enum CheatsPatchesLaunchContext: Equatable {
 enum PatchIdentityState: Equatable {
     case known(crc: String)
     case libraryAwaitingFirstLaunch
+    case libraryDuringGame
     case inGameLoading
     case inGameUnavailable
 
@@ -25,6 +26,8 @@ enum PatchIdentityState: Equatable {
             return nil
         case .libraryAwaitingFirstLaunch:
             return "Boot this game once so ARMSX2 can identify it, then return to manage patches."
+        case .libraryDuringGame:
+            return "Stop the running game first, then try again."
         case .inGameLoading:
             return "Game information is still loading. Try again in a moment."
         case .inGameUnavailable:
@@ -138,6 +141,18 @@ enum PatchSource: String, Codable {
     }
 }
 
+/// An entry a database has for this game, to add on its own.
+struct PatchOffer: Identifiable {
+    var id: String { name.lowercased() }
+    let name: String
+    let summary: String
+    let text: String
+    let source: String
+    let isCheat: Bool
+
+    func matches(_ entry: PatchEntry) -> Bool { entry.isCheat == isCheat && entry.name.lowercased() == id }
+}
+
 // A single user-facing patch/cheat entry shown in the manager. `enabled` reflects the
 // PCSX2 per-game enable list (source of truth), not a separate store.
 struct PatchEntry: Identifiable, Hashable {
@@ -156,6 +171,9 @@ struct PatchEntry: Identifiable, Hashable {
     var sourceDisplayName: String {
         source.displayName(detail: sourceDetail)
     }
+
+    /// Has its own place in the file, so it can be switched or removed alone.
+    var isNamed: Bool { !isLegacy && !name.isEmpty }
 
     var displayTitle: String {
         if name.isEmpty { return isCheat ? "Untitled Cheat" : "Untitled Patch" }

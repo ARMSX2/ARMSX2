@@ -109,16 +109,19 @@ final class OrbitKeysModel: ObservableObject {
 
     /// A password shows as dots.
     let masksText: Bool
+    let isMultiline: Bool
 
     init(
         initialText: String = "",
         startsControllerDiscovery: Bool = true,
         startsInNormalKeyboard: Bool = false,
         masksText: Bool = false,
+        isMultiline: Bool = false,
         onCommit: @escaping (String) -> Void = { _ in }
     ) {
         committedText = initialText
         self.masksText = masksText
+        self.isMultiline = isMultiline
         if startsInNormalKeyboard {
             // Rename always opens on the conventional QWERTY layout. The alternate
             // OrbitKeys grid remains available from keyboard Settings.
@@ -664,6 +667,10 @@ final class OrbitKeysModel: ObservableObject {
             fullQwertyFeedbackSequence += 1
         case .returnKey:
             lastActivatedFullQwertyPosition = fullQwertySelection
+            guard isMultiline else {
+                commitAndClose()
+                return
+            }
             insert("\n")
             characterSequence += 1
             feedbackSequence += 1

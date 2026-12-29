@@ -17,6 +17,7 @@
 #include "GS/GSAlignedClass.h"
 #include "GS/GSExtra.h"
 #include <array>
+#include <atomic>
 #include <span>
 #include <string>
 #include <vector>
@@ -390,33 +391,34 @@ public:
 		return ShaderEntryPoint(Shader());
 	}
 
-	constexpr ShaderConvertSelector SetShader(ShaderConvert shader = ShaderConvert::COPY)
+	// Each of these returns the changed selector and leaves this one as it is.
+	[[nodiscard]] constexpr ShaderConvertSelector SetShader(ShaderConvert shader = ShaderConvert::COPY) const
 	{
 		ShaderConvertSelector tmp = *this;
 		tmp.fields.shader = static_cast<u32>(shader);
 		return tmp;
 	}
 
-	constexpr ShaderConvertSelector SetMask(u8 mask = 0xf) const
+	[[nodiscard]] constexpr ShaderConvertSelector SetMask(u8 mask = 0xf) const
 	{
 		ShaderConvertSelector tmp = *this;
 		tmp.fields.mask = VariableWriteMask() ? (mask & 0xf) : DefaultMask();
 		return tmp;
 	}
 
-	constexpr ShaderConvertSelector SetMask(bool wr, bool wg, bool wb, bool wa) const
+	[[nodiscard]] constexpr ShaderConvertSelector SetMask(bool wr, bool wg, bool wb, bool wa) const
 	{
 		return SetMask((wr ? 1 : 0) | (wg ? 2 : 0) | (wb ? 4 : 0) | (wa ? 8 : 0));
 	}
 
-	constexpr ShaderConvertSelector SetDepthOutput(bool depth_out) const
+	[[nodiscard]] constexpr ShaderConvertSelector SetDepthOutput(bool depth_out) const
 	{
 		ShaderConvertSelector tmp = *this;
 		tmp.fields.depth_out = Float32Output() && depth_out;
 		return tmp;
 	}
 
-	constexpr ShaderConvertSelector SetFilter(Filter filter) const
+	[[nodiscard]] constexpr ShaderConvertSelector SetFilter(Filter filter) const
 	{
 		ShaderConvertSelector tmp = *this;
 		tmp.fields.filter = static_cast<u32>(SupportsBilinear() ? filter : Filter::Nearest);
@@ -616,8 +618,7 @@ struct alignas(16) DisplayConstantBuffer
 	GSVector2 RcpTargetResolution; // +56,zw
 	GSVector2 SourceResolution; // +64,xy
 	GSVector2 RcpSourceResolution; // +72,zw
-	GSVector4 TimeAndPad; // seconds since GS init +76,xyzw
-	// +96
+	// +80
 
 	// assumes that sRect is normalized
 	void SetSource(const GSVector4& sRect, const GSVector2i& sSize)
@@ -634,12 +635,8 @@ struct alignas(16) DisplayConstantBuffer
 		RcpTargetResolution = GSVector2(1.0f) / TargetResolution;
 		TargetSize = GSVector2(dRect.z - dRect.x, dRect.w - dRect.y);
 	}
-	void SetTime(float time)
-	{
-		TimeAndPad = GSVector4(time);
-	}
 };
-static_assert(sizeof(DisplayConstantBuffer) == 96, "DisplayConstantBuffer is correct size");
+static_assert(sizeof(DisplayConstantBuffer) == 80, "DisplayConstantBuffer is correct size");
 
 struct alignas(16) MergeConstantBuffer
 {
@@ -1644,7 +1641,6 @@ public:
 		bool provoking_vertex_last: 1; ///< Supports using the last vertex in a primitive as the value for flat shading.
 		bool point_expand         : 1; ///< Supports point expansion in hardware.
 		bool line_expand          : 1; ///< Supports line expansion in hardware.
-		bool prefer_new_textures  : 1; ///< Allocate textures up to the pool size before reusing them, to avoid render pass restarts.
 		bool dxt_textures         : 1; ///< Supports DXTn texture compression, i.e. S3TC and BC1-3.
 		bool bptc_textures        : 1; ///< Supports BC6/7 texture compression.
 		bool astc_textures        : 1; ///< Can create and sample every standard 2D ASTC LDR UNORM format used by the replacement loader.
@@ -1659,6 +1655,7 @@ public:
 		bool stencil_on_request   : 1; ///< Depth buffers carry a stencil aspect only when created for stencil use (GSTexture::Usage::Stencil), because the device compresses depth alone but not depth with stencil. Vulkan only (PanVK on Bifrost).
 		bool date_reads_without_depth : 1; ///< DATE on a draw without a depth buffer avoids what a temporary depth buffer costs a tiler: read-only and non-overlapping draws read the target, and the rest neither load nor store theirs. Vulkan only (PanVK on Bifrost).
 		bool cas_sharpening       : 1; ///< Supports sufficient functionality for contrast adaptive sharpening.
+		bool depth_base           : 1; ///< Can copy a depth buffer without its base (GSTexture::GetDepthBase, DoCopyDepthWithoutBase), so one may be given. Vulkan only.
 		bool test_and_sample_depth: 1; ///< Supports concurrently binding the depth-stencil buffer for sampling and depth testing.
 		bool no_ps2_z_quantization: 1; ///< Skip PS2 32-bit-fixed Z floor (saves SPIR-V DepthReplacing → re-enables early-ZS on tilers).
 		bool depth_feedback       : 1; ///< Depth feedback loops can be done with DS directly (otherwise need to copy to separate RT).  Implies `feedback_loops`.
@@ -1686,6 +1683,8 @@ public:
 		}
 		/// Supports feedback loops through either texture barriers or rt copies.
 		bool feedback_loops() const { return texture_barrier || multidraw_fb_copy; }
+		/// Supports reading the depth a draw also writes. Metal on iOS has framebuffer fetch without texture barriers.
+		bool depth_feedback_loops() const { return feedback_loops() || framebuffer_fetch; }
 	};
 
 	struct MultiStretchRect
@@ -1801,6 +1800,12 @@ protected:
 	WindowInfo m_window_info;
 	GSVSyncMode m_vsync_mode = GSVSyncMode::Disabled;
 	bool m_allow_present_throttle = false;
+	/// Between RecordPresentAhead and the end of that present: the commands recorded now run before the ones pending, so
+	/// they must not take a texture from the pool that the pending ones use.
+	bool m_recording_ahead = false;
+	/// See PresentHeld. Written by the thread that has the device; the GS thread also reads it while it has no work.
+	std::atomic<bool> m_present_held{false};
+
 	bool m_present_has_new_frame = false;
 	bool m_present_has_new_picture = false;
 	struct PresentGeometry
@@ -1863,11 +1868,31 @@ protected:
 	std::vector<GSTexture*> m_deferred_recycle;
 
 	void FlushDeferredDrawsImpl();
+	GSTexture* CopyPlainDepth(GSTexture* t);
+	void RemoveDepthBaseImpl(GSTexture* t);
+	void DrawMultiStretchRectsPlainDepth(const MultiStretchRect* rects, u32 num_rects, GSTexture* dTex, ShaderConvertSelector shader);
+
+	/// Before texels go from sTex to dTex. `raw`: stored depths are copied as they are, so dTex may take over sTex's base.
+	/// Returns the texture to read in place of sTex, for RecyclePlainDepth().
+	__fi GSTexture* MatchDepthBases(GSTexture* sTex, GSTexture* dTex, bool raw)
+	{
+		if ((sTex->GetDepthBase() | (dTex ? dTex->GetDepthBase() : 0)) != 0) [[unlikely]]
+			return MatchDepthBasesImpl(sTex, dTex, raw);
+		return sTex;
+	}
+	GSTexture* MatchDepthBasesImpl(GSTexture* sTex, GSTexture* dTex, bool raw);
 	bool DeferredDrawsReference(const GSTexture* tex) const;
 
 	bool AcquireWindow(bool recreate_window);
 
 	virtual GSTexture* CreateSurface(GSTexture::Usage usage, int width, int height, int levels, GSTexture::Format format) = 0;
+
+	/// Makes tex a colour texture of this size that a compute shader can write, unless it is one already. On failure
+	/// logs name, leaves tex null and returns false.
+	bool ResizeShaderWriteTexture(GSTexture*& tex, int width, int height, const char* name);
+
+	/// Deletes the pooled textures that have not been used for GetPoolMaxAge() frames.
+	void EvictOldPoolTextures();
 
 	virtual void DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex, GSVector4* dRect, const MergeTopBand* top_band, const GSRegPMODE& PMODE, const GSRegEXTBUF& EXTBUF, u32 c, const Filter filter) = 0;
 	virtual void DoInterlace(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect, ShaderInterlace shader, Filter filter, const InterlaceConstantBuffer& cb) = 0;
@@ -1934,11 +1959,6 @@ protected:
 	// Entry point to the renderer-specific StretchRect code.
 	virtual void DoStretchRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect,
 		ShaderConvertSelector shader, Filter filter) = 0;
-	virtual void DoStretchRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect,
-		PresentShader shader, Filter filter)
-	{
-		pxFailRel("Not implemented");
-	}
 	void DoStretchRectWithAssertions(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect,
 		ShaderConvertSelector shader, Filter filter);
 
@@ -1953,6 +1973,9 @@ protected:
 	/// FlushDeferredDraws() first — see that function for why the indirection exists.
 	/// Backends may call them directly on themselves to skip the (re-entrant) flush.
 	virtual void DoCopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r, u32 destX, u32 destY) = 0;
+	/// Copies all of sTex to dTex, of the same size and format, adding `base` to every stored depth but 0.
+	/// See FeatureSupport::depth_base.
+	virtual void DoCopyDepthWithoutBase(GSTexture* sTex, GSTexture* dTex, u32 base) {}
 	virtual void DoDrawMultiStretchRects(const MultiStretchRect* rects, u32 num_rects, GSTexture* dTex, ShaderConvertSelector shader);
 	virtual void DoUpdateCLUTTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, GSTexture* dTex, u32 dOffset, u32 dSize) = 0;
 	virtual void DoConvertToIndexedTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, u32 SBW, u32 SPSM, GSTexture* dTex, u32 DBW, u32 DPSM) = 0;
@@ -2063,20 +2086,15 @@ public:
 	__fi void SetRuntimeGPUProfile(RuntimeGpuProfile p) { m_runtime_gpu_profile = p; }
 	__fi void SetMobileGPUIdentity(const MobileGpuIdentity& identity) { m_mobile_gpu_identity = identity; }
 	__fi void SetMobileGSTuning(const MobileGsTuning& tuning) { m_mobile_gs_tuning = tuning; }
-	__fi const MobileGpuIdentity& GetMobileGPUIdentity() const { return m_mobile_gpu_identity; }
 	__fi const MobileGsTuning& GetMobileGSTuning() const { return m_mobile_gs_tuning; }
 	__fi void SetMobileDriverProfile(const MobileDriverProfile& profile) { m_mobile_driver_profile = profile; }
 	__fi const MobileDriverProfile& GetMobileDriverProfile() const { return m_mobile_driver_profile; }
-	/// The driver is *known* to have this defect. Diagnostics only — never gate rendering on it,
-	/// because a recorded bug whose mitigation is not integrated yet still has no workaround bit.
-	__fi bool HasMobileDriverBug(DriverBug bug) const { return m_mobile_driver_profile.HasBug(bug); }
-	/// The one call sites should use: "is this mitigation active for this driver". False for every
-	/// device the database has no rule for, so untouched hardware keeps its existing behaviour.
+	/// Whether this mitigation is active for this driver. False for every device the database has no
+	/// rule for, so untouched hardware keeps its existing behaviour.
 	__fi bool UsesMobileDriverWorkaround(DriverWorkaround workaround) const
 	{
 		return m_mobile_driver_profile.UsesWorkaround(workaround);
 	}
-	__fi bool IsConstrainedMobileGPUProfile() const { return m_mobile_gs_tuning.constrained; }
 	__fi RuntimeGpuProfile GetRuntimeGPUProfile() const { return m_runtime_gpu_profile; }
 	__fi bool IsMaliGPUProfile() const { return (m_runtime_gpu_profile == RuntimeGpuProfile::Mali); }
 	__fi bool IsAdrenoGPUProfile() const { return (m_runtime_gpu_profile == RuntimeGpuProfile::Adreno); }
@@ -2094,8 +2112,6 @@ public:
 	// ImGui DisplaySize). Other callers (GS Resize, viewport setup) want the
 	// raw physical dims and should keep using GetWindowWidth/Height.
 	GSVector2i GetPresentationSize() const;
-	__fi s32 GetPresentationWidth() const { return GetPresentationSize().x; }
-	__fi s32 GetPresentationHeight() const { return GetPresentationSize().y; }
 
 	/// Rotation the swap chain images were created with because the surface asked for it (see
 	/// VKSwapChain::GetPreRotation). Invisible to layout: the window size stays in the window's
@@ -2107,7 +2123,6 @@ public:
 	DisplayRotation GetPresentRotation() const;
 	__fi float GetWindowScale() const { return m_window_info.surface_scale; }
 	__fi GSVSyncMode GetVSyncMode() const { return m_vsync_mode; }
-	__fi bool IsPresentThrottleAllowed() const { return m_allow_present_throttle; }
 
 	__fi GSTexture* GetCurrent() const { return m_current; }
 	/// See m_chain_source. tex is null when the chain did not run on this vsync's frame.
@@ -2133,6 +2148,24 @@ public:
 
 	/// Returns the graphics API used by this device.
 	virtual RenderAPI GetRenderAPI() const = 0;
+
+	/// For a field that will be presented, called ahead of its Merge(). `shown` is what the merge reads. If the pending
+	/// commands did not use it, the field's picture was submitted before, and from here to the end of its present the
+	/// device may record into commands that it submits ahead of the pending ones. The field is then finished without
+	/// those, and the present after it does not wait for them.
+	virtual void RecordPresentAhead(GSTexture* const (&shown)[3]) {}
+
+	/// A present that is kept back because the GPU still works on the present before it, or, with frame generation, on the
+	/// picture itself.
+	bool IsPresentHeld() const { return m_present_held.load(std::memory_order_acquire); }
+
+	/// Makes that present if the GPU has finished the one before, or finishes it within wait_ns. With FOREVER it is
+	/// made in any case, and may itself wait for the GPU.
+	static constexpr u64 FOREVER = ~0ull;
+	virtual void PresentHeld(u64 wait_ns) {}
+
+	/// Whether commands that are recorded and not submitted use this texture.
+	virtual bool IsInPendingCommands(const GSTexture* tex) const { return false; }
 
 	/// A paced transfer may defer submission to a pass boundary or the end of queued work.
 	virtual void EndPacingChain() {}
@@ -2277,8 +2310,6 @@ public:
 	GSTexture* CreateRenderTarget(const GSVector2i& size, GSTexture::Format format, bool clear = true, bool prefer_reuse = true);
 	GSTexture* CreateFeedbackTarget(int w, int h, GSTexture::Format format, bool clear = true, bool prefer_reuse = true);
 	GSTexture* CreateFeedbackTarget(const GSVector2i& size, GSTexture::Format format, bool clear = true, bool prefer_reuse = true);
-	GSTexture* CreateShaderWriteTarget(int w, int h, GSTexture::Format format, bool clear = true, bool prefer_reuse = true);
-	GSTexture* CreateShaderWriteTarget(const GSVector2i& size, GSTexture::Format format, bool clear = true, bool prefer_reuse = true);
 	/// stencil: the caller draws with stencil on it (see FeatureSupport::stencil_on_request).
 	GSTexture* CreateDepthStencil(int w, int h, bool clear = true, bool prefer_reuse = true, bool stencil = false);
 	GSTexture* CreateDepthStencil(const GSVector2i& size, bool clear = true, bool prefer_reuse = true, bool stencil = false);
@@ -2304,10 +2335,33 @@ public:
 	/// sees what they wrote.
 	void FlushBeforeReadback() { FlushDeferredDraws(); }
 
+	/// A texture to read in place of t: t itself, or a copy counting from 0 if t is a depth buffer with a base
+	/// (GSTexture::GetDepthBase). t keeps its base, so that draws after this one still find equal depths equal. Hand the
+	/// result to RecyclePlainDepth() after use.
+	__fi GSTexture* GetPlainDepth(GSTexture* t)
+	{
+		return (t && t->GetDepthBase() != 0) ? CopyPlainDepth(t) : t;
+	}
+	__fi void RecyclePlainDepth(GSTexture* plain, const GSTexture* t)
+	{
+		if (plain != t) [[unlikely]]
+			Recycle(plain);
+	}
+
+	/// Makes a depth buffer itself count from 0 again, for a write that knows nothing of the base. Depths drawn before and
+	/// after this can differ by a rounding step where they were equal.
+	__fi void RemoveDepthBase(GSTexture* t)
+	{
+		if (t && t->GetDepthBase() != 0) [[unlikely]]
+			RemoveDepthBaseImpl(t);
+	}
+
 	void CopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r, u32 destX, u32 destY)
 	{
 		FlushDeferredDraws();
-		DoCopyRect(sTex, dTex, r, destX, destY);
+		GSTexture* const src = MatchDepthBases(sTex, dTex, true);
+		DoCopyRect(src, dTex, r, destX, destY);
+		RecyclePlainDepth(src, sTex);
 	}
 
 	// StretchRect - all options
@@ -2327,14 +2381,23 @@ public:
 	void StretchRectAutoMask(GSTexture* sTex, GSTexture* dTex, const GSVector4& dRect, bool red, bool green, bool blue, bool alpha, u32 src_bpp = 32, u32 dst_bpp = 32);
 	void StretchRectAutoMask(GSTexture* sTex, GSTexture* dTex, bool red, bool green, bool blue, bool alpha, u32 src_bpp = 32, u32 dst_bpp = 32);
 
-	/// Performs a screen blit for display. If dTex is null, it assumes you are writing to the system framebuffer/swap chain.
-	virtual void PresentRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect, PresentShader shader, float shaderTime, Filter filter) = 0;
+	/// Draws sTex to the window at dRect. Between BeginPresent and EndPresent only.
+	virtual void PresentRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect, PresentShader shader, Filter filter) = 0;
 
 	/// Same as doing StretchRect for each item, except tries to batch together rectangles in as few draws as possible.
 	/// The provided list should be sorted by texture, the implementations only check if it's the same as the last.
 	void DrawMultiStretchRects(const MultiStretchRect* rects, u32 num_rects, GSTexture* dTex, ShaderConvertSelector shader = ShaderConvert::COPY)
 	{
 		FlushDeferredDraws();
+		RemoveDepthBase(dTex);
+		for (u32 i = 0; i < num_rects; i++)
+		{
+			if (rects[i].src->GetDepthBase() != 0) [[unlikely]]
+			{
+				DrawMultiStretchRectsPlainDepth(rects, num_rects, dTex, shader);
+				return;
+			}
+		}
 		DoDrawMultiStretchRects(rects, num_rects, dTex, shader);
 	}
 
@@ -2345,21 +2408,27 @@ public:
 	void UpdateCLUTTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, GSTexture* dTex, u32 dOffset, u32 dSize)
 	{
 		FlushDeferredDraws();
-		DoUpdateCLUTTexture(sTex, sScale, offsetX, offsetY, dTex, dOffset, dSize);
+		GSTexture* const src = GetPlainDepth(sTex);
+		DoUpdateCLUTTexture(src, sScale, offsetX, offsetY, dTex, dOffset, dSize);
+		RecyclePlainDepth(src, sTex);
 	}
 
 	/// Converts a colour format to an indexed format texture.
 	void ConvertToIndexedTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, u32 SBW, u32 SPSM, GSTexture* dTex, u32 DBW, u32 DPSM)
 	{
 		FlushDeferredDraws();
-		DoConvertToIndexedTexture(sTex, sScale, offsetX, offsetY, SBW, SPSM, dTex, DBW, DPSM);
+		GSTexture* const src = GetPlainDepth(sTex);
+		DoConvertToIndexedTexture(src, sScale, offsetX, offsetY, SBW, SPSM, dTex, DBW, DPSM);
+		RecyclePlainDepth(src, sTex);
 	}
 
 	/// Uses box downsampling to resize a texture.
 	void FilteredDownsampleTexture(GSTexture* sTex, GSTexture* dTex, u32 downsample_factor, const GSVector2i& clamp_min, const GSVector4& dRect)
 	{
 		FlushDeferredDraws();
-		DoFilteredDownsampleTexture(sTex, dTex, downsample_factor, clamp_min, dRect);
+		GSTexture* const src = GetPlainDepth(sTex);
+		DoFilteredDownsampleTexture(src, dTex, downsample_factor, clamp_min, dRect);
+		RecyclePlainDepth(src, sTex);
 	}
 
 	/// Submits a hardware draw. With the render-pass scheduler active this may hold the
@@ -2373,6 +2442,7 @@ public:
 	/// it like any other.
 	/// The twin of the base drawn just before it may be held back (GSRowEmitter.h) and recorded when something could
 	/// observe it, after later bases on the same targets.
+	/// With CoalesceRenderPasses on this is RenderHW, and the render-pass scheduler may hold the draw.
 	void DrawRow(GSHWDrawConfig& config, GSRowDeviceCache& cache);
 
 
@@ -2421,8 +2491,6 @@ public:
 		return (m_deferred_draw_count != 0 && !m_flushing && DeferredDrawsReference(tex));
 	}
 #endif
-
-	virtual void ClearSamplerCache() = 0;
 
 	void ClearCurrent();
 	void Merge(GSTexture* sTex[3], GSVector4* sRect, GSVector4* dRect, const MergeTopBand* top_band, const GSVector2i& fs, const GSRegPMODE& PMODE, const GSRegEXTBUF& EXTBUF, u32 c);

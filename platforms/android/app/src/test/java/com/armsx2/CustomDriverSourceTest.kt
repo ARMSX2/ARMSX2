@@ -1,15 +1,22 @@
 package com.armsx2
 
+import com.armsx2.config.FakeSharedPreferences
+import com.armsx2.runtime.MainActivityRuntime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class CustomDriverSourceTest {
-    // Every Mali of arch 7, 9, 10 and 11, as malisx2 0.5.0 accepts them. v9: G57, G68, G77, G78
+    @Before fun freshPreferences() {
+        MainActivityRuntime.prefs = FakeSharedPreferences()
+    }
+
+    // Every Mali of arch 7 and 9 to 13 that malisx2 accepts whatever its product id. v9: G57, G68, G77, G78
     // (G78AE included). v10: G310, G510, G610, G710. v11: G615, G715 (Immortalis-G715 included).
-    // Bifrost v7: G31, G51, G52, G76. Each part is listed bare, with MC<n>, and with MP<n> where
+    // v12: G720 (Immortalis-G720 included). v13: G725, G925. Bifrost v7: G31, G51, G52, G76. Each part is listed bare, with MC<n>, and with MP<n> where
     // Arm's blobs use it. The app reads the GL_RENDERER string
     // (GpuInfo), so these are GL strings; the bare and MC<n> forms are also what malisx2 reports
     // as its Vulkan deviceName.
@@ -31,6 +38,12 @@ class CustomDriverSourceTest {
         "Mali-G715", "Mali-G715 MC7", "Mali-G715-Immortalis MC11",
         "Immortalis-G715 MC11",
     )
+    private val fifthGen = listOf(
+        "Mali-G720", "Mali-G720 MC7", "Mali-G720-Immortalis MC12",
+        "Immortalis-G720 MC12",
+        "Mali-G725", "Mali-G725 MC6", "Mali-G925-Immortalis MC12",
+        "Immortalis-G925 MC11",
+    )
     private val bifrostV7 = listOf(
         "Mali-G31", "Mali-G31 MP2",
         "Mali-G51", "Mali-G51 MP4",
@@ -39,20 +52,19 @@ class CustomDriverSourceTest {
     )
 
     // Everything that must not list malisx2: the arch 6 Bifrost parts (G71, G72, which sit a digit
-    // away from G710/G715 and G720), Midgard and Utgard, the 5th-gen parts (G620, G720, G625, G725,
-    // G925, G1), and non-Mali GPUs.
+    // away from G710/G715 and G720), the G620 and G625 (malisx2 drives only one of the two chips of each
+    // name), Midgard and Utgard, arch 14 (G1), and non-Mali GPUs.
     private val notOffered = listOf(
         null, "", "Mali", "Immortalis",
         "Mali-G71", "Mali-G71 MP2", "Mali-G71 MP20", "Mali-G72", "Mali-G72 MP3", "Mali-G72 MP12",
-        "Mali-T880 MP12", "Mali-T830 MP2", "Mali-T760 MP4", "Mali-T720", "Mali-450 MP", "Mali-400 MP",
-        "Mali-G620 MC4", "Mali-G720-Immortalis MC12", "Mali-G625 MC6", "Mali-G725 MC11",
-        "Mali-G925-Immortalis MC12", "Mali-G1-Ultra MC12",
+        "Mali-G620", "Mali-G620 MC4", "Mali-T620", "Mali-T880 MP12", "Mali-T830 MP2", "Mali-T760 MP4", "Mali-T720", "Mali-450 MP", "Mali-400 MP",
+        "Mali-G625", "Mali-G625 MC2", "Mali-G1-Ultra MC12",
         "Adreno (TM) 650", "Adreno (TM) 615", "PowerVR B-Series BXM-8-256",
     )
 
     @Test
     fun maliSX2ListsOnTheSupportedMalisOnly() {
-        for (r in valhallV9 + valhallV10 + valhallV11 + bifrostV7)
+        for (r in valhallV9 + valhallV10 + valhallV11 + fifthGen + bifrostV7)
             assertTrue(r, CustomDriver.isMaliSX2Supported(r))
         for (r in notOffered)
             assertFalse(r.toString(), CustomDriver.isMaliSX2Supported(r))
@@ -61,16 +73,16 @@ class CustomDriverSourceTest {
     @Test
     fun supportedMatchIgnoresCase() {
         for (r in listOf("mali-g57 mc2", "MALI-G78AE MC20", "immortalis-g715 mc11", "mali-g76 mc4", "mali-g710 mc10",
-                "mali-g310 mc1", "MALI-G510 MC2", "mali-g31 mp2"))
+                "mali-g310 mc1", "MALI-G510 MC2", "mali-g31 mp2", "MALI-G720 MC7", "immortalis-g925 mc12"))
             assertTrue(r, CustomDriver.isMaliSX2Supported(r))
-        for (r in listOf("mali-g71 mp20", "MALI-G720 MC7", "mali-t880 mp12"))
+        for (r in listOf("mali-g71 mp20", "MALI-G625 MC2", "mali-t880 mp12"))
             assertFalse(r, CustomDriver.isMaliSX2Supported(r))
     }
 
     @Test
     fun theListOffersMaliSX2OnTheSupportedMalis() {
         // The wrong-driver notice shares the predicate, so it covers exactly the same parts.
-        for (r in valhallV9 + valhallV10 + valhallV11 + bifrostV7)
+        for (r in valhallV9 + valhallV10 + valhallV11 + fifthGen + bifrostV7)
             assertTrue(r, CustomDriver.offersMaliSX2(r))
         // Telling these users to download a driver that is not listed for them would be wrong.
         for (r in notOffered)
@@ -113,13 +125,13 @@ class CustomDriverSourceTest {
 
     @Test
     fun setupOffersOurDriverForTheGpuAndNothingElse() {
-        for (r in valhallV9 + valhallV10 + valhallV11 + bifrostV7)
+        for (r in valhallV9 + valhallV10 + valhallV11 + fifthGen + bifrostV7)
             assertEquals(r, "ARMSX2 · MaliSX2", CustomDriver.setupOfferLabel(r))
         for (r in adrenoTurnipTarget)
             assertEquals(r, "ARMSX2 · turnip", CustomDriver.setupOfferLabel(r))
         val nothingOffered = listOf(
             null, "", "Adreno", "Adreno (TM) 506", "Adreno (TM) 812", "Adreno (TM) 900", "Adreno (TM) 6500",
-            "Mali-G72 MP3", "Mali-G720 MC7", "PowerVR B-Series BXM-8-256", "Xclipse 940",
+            "Mali-G72 MP3", "Mali-G620 MC4", "Mali-G625 MC2", "PowerVR B-Series BXM-8-256", "Xclipse 940",
         )
         for (r in nothingOffered)
             assertNull(r.toString(), CustomDriver.setupOfferLabel(r))
@@ -151,7 +163,7 @@ class CustomDriverSourceTest {
 
     @Test
     fun maliIsOfferedMaliSX2AndNoAdrenoPack() {
-        for (r in valhallV9 + valhallV10 + valhallV11 + bifrostV7)
+        for (r in valhallV9 + valhallV10 + valhallV11 + fifthGen + bifrostV7)
             assertEquals(r, listOf("ARMSX2 · MaliSX2"), CustomDriver.sourceLabelsFor(r))
     }
 
@@ -159,8 +171,25 @@ class CustomDriverSourceTest {
     fun aMaliWithoutAMalisx2PartIsOfferedNothing() {
         // The Turnip and Adreno Tools packs load on Qualcomm's driver only, and the Xclipse packs on
         // Samsung's: none of them is worth a download here, so the system driver is the answer.
-        for (r in listOf("Mali", "Immortalis", "Mali-G71 MP20", "Mali-G72 MP12", "Mali-G720 MC7", "Mali-G1-Ultra MC12", "Mali-T880 MP12"))
+        for (r in listOf("Mali", "Immortalis", "Mali-G71 MP20", "Mali-G72 MP12", "Mali-G620 MC4", "Mali-G625 MC2", "Mali-G1-Ultra MC12", "Mali-T880 MP12"))
             assertEquals(r, emptyList<String>(), CustomDriver.sourceLabelsFor(r))
+    }
+
+    // malisx2 up to 0.5.0 finds no G720, and 0.5.1 to 0.7.3 let it write past the end of a table. Up to 0.7.3 it finds no
+    // G725 or G925.
+    @Test
+    fun aFifthGenMaliIsListedOnlyTheReleasesThatDriveItWell() {
+        val json = listOf("0.10.0", "0.8.0", "0.7.3", "0.5.0", "0.4.1").joinToString(",", "[", "]") {
+            """{"tag_name":"v$it","name":"malisx2 $it","assets":[
+                {"name":"malisx2-$it-0123abcdef.zip","browser_download_url":"https://example.com/$it.zip"},
+                {"name":"malisx2-$it-aarch64.tar.gz","browser_download_url":"https://example.com/$it.tar.gz"}]}"""
+        }
+        fun listed(renderer: String) =
+            CustomDriver.parseReleases(CustomDriver.MALISX2_SOURCE, renderer, json).orEmpty().map { it.tagName }
+        for (r in fifthGen)
+            assertEquals(r, listOf("v0.10.0", "v0.8.0"), listed(r))
+        for (r in valhallV9 + valhallV10 + valhallV11 + bifrostV7)
+            assertEquals(r, listOf("v0.10.0", "v0.8.0", "v0.7.3", "v0.5.0", "v0.4.1"), listed(r))
     }
 
     @Test

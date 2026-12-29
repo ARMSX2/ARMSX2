@@ -17,6 +17,9 @@
 // Rides gs_vertex_tests through gs_hw_draw_harness.h, the renderer on the deviceless None backend.
 
 #include "gs_hw_draw_harness.h"
+#include "GS/Renderers/HW/GSDrawRow.h"
+
+#include <array>
 
 using namespace GSHWDrawHarness;
 
@@ -33,6 +36,7 @@ namespace
 		u8 alpha_min = 0x40;
 		u8 alpha_max = 0xE0;
 		u32 fpsm = PSMCT32;
+		u32 fbmask = 0;
 		u32 ztst = ZTST_ALWAYS;
 		bool zwe = false;
 		u32 clamp = 1;
@@ -40,7 +44,16 @@ namespace
 		bool dthe = false;
 		bool alpha_test_keep = false;
 		bool alpha_test_split = false;
+		bool paletted = false; ///< modulate by a PSMT8 texture, alpha from the vertices
+		u32 palette_entry = 0; ///< one entry of its palette; the rest are black
+		u32 cbp = 0x3000;
+		std::array<u8, 3> rgb = {0x40, 0x60, 0x20};
 	};
+
+	Draw BlackPalette()
+	{
+		return {.a = 0, .b = 1, .d = 1, .paletted = true};
+	}
 
 	class GSOverOneTwoPass : public Fixture
 	{
@@ -69,7 +82,7 @@ namespace
 		void Strip(const Draw& dr)
 		{
 			Packet p;
-			Environment(p, kFBP, dr.fpsm);
+			Environment(p, kFBP, dr.fpsm, dr.fbmask);
 
 			GIFReg r = {};
 			r.ZBUF.ZBP = 0x100;
@@ -118,14 +131,33 @@ namespace
 				p.Reg(GIF_A_D_REG_DTHE, r);
 			}
 
+			if (dr.paletted)
+			{
+				m_gs->m_mem.WritePixel32(3, 0, dr.palette_entry, dr.cbp, 1);
+				Texture(p, 0x2000, PSMT8);
+				r.U64 = 0;
+				r.TEX0.TBP0 = 0x2000;
+				r.TEX0.TBW = 8;
+				r.TEX0.PSM = PSMT8;
+				r.TEX0.TW = 9;
+				r.TEX0.TH = 9;
+				r.TEX0.TFX = TFX_MODULATE;
+				r.TEX0.CBP = dr.cbp;
+				r.TEX0.CPSM = PSMCT32;
+				r.TEX0.CLD = 1;
+				p.Reg(GIF_A_D_REG_TEX0_1, r);
+			}
+
 			const u8 lo = dr.alpha_min, hi = dr.alpha_max;
 			for (int i = 0; i < 6; i++)
-				p.VertexRGBA((i / 2) * 32 * 16, (i & 1) * 64 * 16, 1, 0, 0, 0x40, 0x60, 0x20, (i & 1) ? hi : lo);
+				p.VertexRGBA((i / 2) * 32 * 16, (i & 1) * 64 * 16, 1, 0, 0, dr.rgb[0], dr.rgb[1], dr.rgb[2], (i & 1) ? hi : lo);
 
 			GIFRegPRIM prim = {};
 			prim.PRIM = GS_TRIANGLESTRIP;
 			prim.IIP = 1;
 			prim.ABE = 1;
+			prim.TME = dr.paletted;
+			prim.FST = dr.paletted;
 			const u32 before = m_device->m_draws;
 			p.Send(*m_gs, prim);
 			ASSERT_EQ(m_device->m_draws, before + 1) << "the draw never reached the backend";
@@ -484,4 +516,100 @@ TEST(GSBlendMultiPass, ApplyToLeavesTheSoftwareBlendBitsUnlessAskedTo)
 	// As or Af for the multiplier.
 	EXPECT_EQ(cleared.blend_c, 1u);
 	EXPECT_TRUE(cleared.key_lo != kept.key_lo || cleared.key_hi != kept.key_hi);
+}
+
+// (Cs - Cd) * As + Cd with a texture whose palette is all black: Cd * (1 - As), which the blend unit clamps to
+// the right answer for any As. Kingdom Hearts' pool of darkness, layers over each other in one draw.
+TEST_F(GSOverOneTwoPass, ABlackPaletteNeedsNoDestinationRead)
+{
+	BringUp();
+	CopyRoad();
+	Strip(BlackPalette());
+	EXPECT_TRUE(m_device->m_blend.enable);
+	EXPECT_EQ(m_device->m_blend.src_factor, GSDevice::CONST_ZERO);
+	EXPECT_EQ(m_device->m_blend.dst_factor, GSDevice::INV_SRC1_COLOR);
+	EXPECT_EQ(m_device->m_blend.op, GSDevice::OP_ADD);
+	EXPECT_FALSE(m_device->m_require_one_barrier);
+	EXPECT_FALSE(m_device->m_blend_multi_pass.enable);
+}
+
+// One entry with a colour, and the source counts again.
+TEST_F(GSOverOneTwoPass, APaletteWithAColourKeepsItsBlend)
+{
+	BringUp();
+	CopyRoad();
+	Draw dr = BlackPalette();
+	dr.palette_entry = 0x00000100;
+	Strip(dr);
+	ExpectPromoted();
+}
+
+TEST_F(GSOverOneTwoPass, BlackPaletteWritesBlackOnBothSidesOfThePerPixelCutoff)
+{
+	BringUp();
+	CopyRoad();
+	Draw dr = BlackPalette();
+	dr.pabe = true;
+	Strip(dr);
+	EXPECT_FALSE(m_device->m_blend.enable);
+	EXPECT_FALSE(m_device->m_require_one_barrier);
+	EXPECT_FALSE(m_device->m_require_full_barrier);
+	EXPECT_FALSE(m_device->m_ps.blend_a || m_device->m_ps.blend_b || m_device->m_ps.blend_d);
+
+	// With wrapping, negative results above 128 can be nonzero.
+	dr.clamp = 0;
+	Strip(dr);
+	EXPECT_TRUE(m_device->m_ps.colclip_hw);
+	EXPECT_EQ(m_device->m_blend.src_factor, GSDevice::SRC1_COLOR);
+
+	// A non-black palette still needs the per-pixel test.
+	dr.clamp = 1;
+	dr.cbp += 4;
+	dr.palette_entry = 1;
+	Strip(dr);
+	ExpectPromoted();
+	EXPECT_TRUE(m_device->m_ps.pabe);
+}
+
+TEST_F(GSOverOneTwoPass, BlackPaletteKeepsProtectedColourBitsAfterBlending)
+{
+	BringUp();
+	CopyRoad();
+	Draw dr = BlackPalette();
+	dr.fbmask = 0x80;
+	for (const auto rgb : {dr.rgb, std::array<u8, 3>{}})
+	{
+		dr.rgb = rgb;
+		Strip(dr);
+		ExpectPromoted();
+		EXPECT_TRUE(m_device->m_ps.fbmask);
+		EXPECT_EQ(m_device->m_cb_ps.FbMask.r, 0x80);
+	}
+}
+
+TEST_F(GSOverOneTwoPass, ReusesBlendStateOnlyForMatchingPaletteColours)
+{
+	BringUp();
+	CopyRoad();
+	Draw black = BlackPalette();
+	black.palette_entry = 0x80000000; // Alpha alone leaves the palette black.
+	Draw coloured = black;
+	coloured.cbp += 4;
+	coloured.palette_entry |= 1;
+
+	// CBP is absent from the register key. Keep the texture and alpha range fixed.
+	const bool old_stats = GSDrawRows::s_stats;
+	GSDrawRows::s_stats = true;
+	for (int i = 0; i < 4; i++)
+	{
+		const u64 before = GSDrawRows::stats.hits;
+		Strip(black);
+		EXPECT_TRUE(m_device->m_blend.enable);
+		EXPECT_FALSE(m_device->m_require_one_barrier);
+		Strip(coloured);
+		ExpectPromoted();
+		if (i == 3)
+			EXPECT_EQ(GSDrawRows::stats.hits - before, 2u);
+	}
+	GSDrawRows::s_stats = old_stats;
 }

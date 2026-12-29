@@ -5,6 +5,7 @@ import android.util.Log
 import kr.co.iefriends.pcsx2.NativeApp
 import org.json.JSONArray
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -188,8 +189,17 @@ object ShaderParams {
      *  up as a real file, and a name is whatever the user typed. */
     private val UNSAFE_NAME = Regex("[^A-Za-z0-9 _.-]")
 
+    /** The file [savePreset] writes for [name] under the shaders [root], or null when nothing is left of the name. */
+    private fun presetFile(root: File, name: String): File? =
+        name.trim().replace(UNSAFE_NAME, "_").ifEmpty { null }?.let { File(ShaderRepo.userPresetDir(root), "$it.slangp") }
+
+    /** Whether saving under [name] would replace a preset saved before. */
+    fun isPresetNameTaken(context: Context, name: String): Boolean =
+        runCatching { presetFile(ShaderRepo.shadersRoot(context), name)?.exists() }.getOrNull() == true
+
     /** Write [overrides] over [basePreset] as a new preset named [name], returning its
-     *  path, or null if it couldn't be written.
+     *  path, or null if it couldn't be written. A preset of that name is replaced: ask first
+     *  when [isPresetNameTaken].
      *
      *  The file is a RetroArch "simple preset" — a `#reference` to the base plus the
      *  changed parameters — which is the same form the stock pack ships by the hundred
@@ -197,6 +207,9 @@ object ShaderParams {
      *  loads it with no special handling and the preset picker lists it like any other.
      *  That's why saving needs no .slangp WRITER: we are not serialising a shader
      *  chain, we are naming a delta on one that already exists.
+     *
+     *  Saving over [basePreset] itself, or over a preset it is built on, keeps what that
+     *  file says and changes the values in it: a file that refers to itself loads nothing.
      *
      *  Two consequences worth knowing:
      *   - reading the saved preset back reports the overridden values as each
@@ -210,13 +223,20 @@ object ShaderParams {
         name: String,
         basePreset: String,
         overrides: Map<String, Float>,
+    ): String? = savePreset(ShaderRepo.shadersRoot(context), name, basePreset, overrides)
+
+    /** [savePreset] under the shaders folder [root]. */
+    internal fun savePreset(
+        root: File,
+        name: String,
+        basePreset: String,
+        overrides: Map<String, Float>,
     ): String? {
-        val safe = name.trim().replace(UNSAFE_NAME, "_")
-        if (safe.isEmpty() || basePreset.isBlank()) return null
+        if (basePreset.isBlank()) return null
 
         return try {
-            val dir = ShaderRepo.userPresetDir(context)
-            val out = File(dir, "$safe.slangp")
+            val out = presetFile(root, name) ?: return null
+            val dir = ShaderRepo.userPresetDir(root)
             val base = File(basePreset)
 
             // Relative where possible so the pair survives the data folder moving (a
@@ -226,22 +246,64 @@ object ShaderParams {
             val reference = runCatching { base.relativeTo(dir).invariantSeparatorsPath }
                 .getOrDefault(base.absolutePath)
 
-            val text = buildString {
-                append("#reference \"").append(reference).append("\"\n\n")
-                // Locale.US is not cosmetic: a locale with a comma decimal separator
-                // would emit `1,5` and the preset parser would read it as garbage.
-                overrides.forEach { (param, value) ->
-                    append(param).append(" = \"")
-                        .append(String.format(Locale.US, "%.6f", value)).append("\"\n")
+            // Locale.US is not cosmetic: a locale with a comma decimal separator
+            // would emit `1,5` and the preset parser would read it as garbage.
+            val values = overrides.mapValues { (_, value) -> String.format(Locale.US, "%.6f", value) }
+            val text = textSavedOver(out, base, values)
+                ?: values.entries.joinToString("", "#reference \"$reference\"\n\n") { (param, value) -> valueLine(param, value) + "\n" }
+            // Through the index so the picker lists the new preset without a full rescan.
+            // Written beside and renamed, so that a full disk leaves the preset saved before.
+            ShaderIndex.changeFiles(root, listOf(out)) {
+                val part = File(out.path + ".part")
+                try {
+                    part.writeText(text)
+                    if (!part.renameTo(out)) throw IOException("could not move ${part.name} into place")
+                } finally {
+                    part.delete()
                 }
             }
-            // Through the index so the picker lists the new preset without a full rescan.
-            ShaderIndex.changeFiles(ShaderRepo.shadersRoot(context), listOf(out)) { out.writeText(text) }
             out.absolutePath
         } catch (t: Throwable) {
             Log.w(TAG, "could not save preset '$name'", t)
             null
         }
+    }
+
+    /** `NAME = "1.5"` or `NAME = 1.5`, with or without a comment after it. */
+    private val VALUE_LINE = Regex("""^\s*([^\s=]+)\s*=\s*(?:"([^"]*)"|(\S+))""")
+
+    private fun valueLine(name: String, value: String) = "$name = \"$value\""
+
+    private fun valuesIn(text: String): Map<String, String> =
+        text.lines().mapNotNull { VALUE_LINE.find(it)?.groupValues }.associate { it[1] to it[2] + it[3] }
+
+    /** The text of the preset [target] with [values] put in, or null when [preset] is neither [target] nor
+     *  built on it. The values of the presets from [preset] down to [target] go in as well, as they are part of
+     *  what [preset] shows; where two give the same one, the one nearer to [preset] counts. */
+    private fun textSavedOver(
+        target: File,
+        preset: File,
+        values: Map<String, String>,
+        seen: MutableSet<String> = HashSet(),
+    ): String? {
+        val path = preset.canonicalPath
+        if (!seen.add(path) || !preset.isFile) return null
+        val text = preset.readText()
+        // Storage on a phone takes names that differ only in case for one file.
+        if (path.equals(target.canonicalPath, ignoreCase = true)) return withValues(text, values)
+        val all = valuesIn(text) + values
+        return text.lines().mapNotNull(ShaderIndex::referenceIn)
+            .firstNotNullOfOrNull { textSavedOver(target, preset.resolveSibling(it), all, seen) }
+    }
+
+    /** [text] with each of [values] in place of the one it gives for that name, or at the end when it gives none. */
+    private fun withValues(text: String, values: Map<String, String>): String {
+        val left = LinkedHashMap(values)
+        val lines = text.trimEnd().lines().mapNotNull { line ->
+            val name = VALUE_LINE.find(line)?.groupValues?.get(1)
+            if (name == null || name !in values) line else left.remove(name)?.let { valueLine(name, it) }
+        }
+        return (lines + left.map { (name, value) -> valueLine(name, value) }).joinToString("\n", postfix = "\n")
     }
 
     /** Saved presets, newest-looking first (name order). Blocking IO. */

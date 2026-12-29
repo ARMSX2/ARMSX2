@@ -1,7 +1,8 @@
 // BackgroundStorage.swift — Library background file storage and import
 // SPDX-License-Identifier: GPL-3.0+
 
-import Foundation
+import ImageIO
+import UIKit
 
 enum BackgroundStorage {
     static let storageDirectoryName = "backgrounds"
@@ -79,6 +80,20 @@ enum BackgroundStorage {
         if FileManager.default.fileExists(atPath: url.path) {
             try? FileManager.default.removeItem(at: url)
         }
+    }
+
+    /// Whether white text is hard to read on the picture.
+    static func isLight(_ asset: BackgroundAsset) -> Bool {
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 64] as CFDictionary
+        guard asset.kind != .video,
+              let source = CGImageSourceCreateWithURL(fileURL(for: asset) as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options),
+              let context = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 16,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        else { return false }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+        guard let pixels = context.data else { return false }
+        return UnsafeRawBufferPointer(start: pixels, count: 256).reduce(0) { $0 + Int($1) } / 256 > 128
     }
 
     static func assetKind(for url: URL) -> BackgroundAssetKind { assetKind(for: url.pathExtension) }

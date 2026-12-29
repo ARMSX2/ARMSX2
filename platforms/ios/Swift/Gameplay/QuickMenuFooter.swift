@@ -62,17 +62,14 @@ struct LandscapeCommandBar: View {
                     )
                 }
                 Button(action: onResume) {
-                    if iconOnly {
-                        Image(systemName: resumeImage)
-                            .foregroundStyle(.white)
-                    } else {
-                        Label {
-                            Text(resumeTitle ?? settings.localized("Resume"))
-                        } icon: {
+                    Group {
+                        if iconOnly {
                             Image(systemName: resumeImage)
-                                .foregroundStyle(.white)
+                        } else {
+                            Label(resumeTitle ?? settings.localized("Resume"), systemImage: resumeImage)
                         }
                     }
+                    .onAccentText()
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.regular)
@@ -168,12 +165,8 @@ struct QuickMenuFooter: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Button(action: onResume) {
-                Label {
-                    Text(resumeTitle ?? settings.localized("Resume"))
-                } icon: {
-                    Image(systemName: resumeImage)
-                        .foregroundStyle(.white)
-                }
+                Label(resumeTitle ?? settings.localized("Resume"), systemImage: resumeImage)
+                    .onAccentText()
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -211,9 +204,9 @@ private struct QuickMenuStopButton: View {
                 .foregroundStyle(.white)
                 .frame(width: diameter, height: diameter)
                 .background(ejects ? OverlayTheme.separator : Color.red, in: Circle())
+                .contentShape(Circle().inset(by: min(0, (diameter - 44) / 2)))
         }
         .buttonStyle(.plain)
-        .contentShape(Circle())
         .stopConfirmationSource()
         .accessibilityLabel(accessibilityLabel)
         .controllerAccessibilityActionTarget(

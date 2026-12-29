@@ -180,7 +180,7 @@ bool armIsCalleeSavedRegister(int reg);
 // kEEPinTable in iR5900-arm64.h). Out-of-line bridges for emission contexts
 // that can't include the EE rec header — currently only mVU macro-mode emit
 // bodies that emit C calls inline into EE blocks (mVUaddrFix's waitMTVU).
-// The flush is a lazy-dirty-mode no-op (EE_PIN_LAZY_DIRTY).
+// The flush is needed because a pin can be newer than memory.
 void armEmitEEClobberedPinFlushForCOP2();
 void armEmitEEClobberedPinReloadForCOP2();
 
@@ -415,9 +415,6 @@ public:
 	void Reset();
 
 	u8* GetJumpTrampoline(const void* target);
-	// Contiguous 8-aligned copy of an arbitrary-length blob (no dedup).
-	// Returns nullptr when the pool is full — callers must have a fallback.
-	u8* GetBlob(const u8* bytes, size_t len);
 
 private:
 	std::unordered_map<const void*, u32> m_jump_targets;

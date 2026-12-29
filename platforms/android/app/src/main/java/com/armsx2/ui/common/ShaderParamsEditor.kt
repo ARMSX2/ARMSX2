@@ -26,9 +26,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,8 +80,8 @@ internal sealed interface ParamLine {
  *    is this one. Do NOT reintroduce onPreviewKeyEvent here.
  *
  * Text entry (naming a preset) hands off to [LibraryKeyboard], which already sits ahead of
- * this editor in both routing chains — so while it's up it owns input, and no coordination
- * is needed beyond noticing when it closes.
+ * this editor in both routing chains — so while it's up it owns input. It hands the name over
+ * on Done only.
  */
 object ShaderParamsEditor {
 
@@ -112,8 +114,9 @@ object ShaderParamsEditor {
      *  button is highlighted (0 = Cancel, 1 = Reset). An in-layout card rather than an
      *  AlertDialog: a Dialog is its own focused window and would swallow the pad. */
     internal val confirmReset = mutableStateOf<Int?>(null)
-    /** True while the keyboard is up FOR US, so its close means "save with this name". */
-    internal val saving = mutableStateOf(false)
+    /** The name to save the preset under, set when Done is pressed on the keyboard. The host saves
+     *  it and sets this back to null. */
+    internal var nameToSave by mutableStateOf<String?>(null)
 
     /** Indices the cursor may land on — captions are skipped. Derived once per [lines]. */
     private val stops: List<Int> get() = lines.value.indices.filter { lines.value[it] !is ParamLine.Caption }
@@ -129,17 +132,18 @@ object ShaderParamsEditor {
         lines.value = emptyList()
         selected.intValue = 0
         confirmReset.value = null
-        saving.value = false
+        nameToSave = null
         request.value = Request(preset, onChange, onPresetSaved)
     }
 
     fun close() {
-        if (saving.value) LibraryKeyboard.close()
+        // Nothing else opens the keyboard while the editor is up.
+        if (visible) LibraryKeyboard.close()
         request.value = null
         params.value = null
         lines.value = emptyList()
         confirmReset.value = null
-        saving.value = false
+        nameToSave = null
     }
 
     /** Called by the host once the (IO) enumeration lands. */
@@ -229,10 +233,9 @@ object ShaderParamsEditor {
 
     internal fun beginSave() {
         if (overrides.value.isEmpty()) return
-        saving.value = true
         // The keyboard is ahead of us in the routing chain, so it owns input from here
-        // until it closes — which the host watches for to perform the save.
-        LibraryKeyboard.open("", onChange = {}, placeholder = str_presetName())
+        // until it closes.
+        LibraryKeyboard.open("", placeholder = str_presetName(), onDone = { nameToSave = it.trim().ifEmpty { null } })
     }
 
     /** i18n lookup from a non-composable — [str] is @Composable, so the placeholder is
@@ -262,24 +265,36 @@ fun ShaderParamsEditorHost() {
         ShaderParamsEditor.setParams(list)
     }
 
-    // The keyboard closing is the "done" signal for a save — it has no callback of its own.
-    LaunchedEffect(LibraryKeyboard.visible.value) {
-        if (ShaderParamsEditor.saving.value && !LibraryKeyboard.visible.value) {
-            ShaderParamsEditor.saving.value = false
-            val name = LibraryKeyboard.text.value.trim()
-            if (name.isNotEmpty()) {
-                val path = withContext(Dispatchers.IO) {
-                    ShaderParams.savePreset(context, name, req.preset, ShaderParamsEditor.overrides.value)
-                }
-                if (path != null) {
-                    // Select the saved preset and get out: the editor is now showing the
-                    // wrong preset's parameters, and the saved one's ARE these values.
-                    req.onPresetSaved(path)
-                    ShaderParamsEditor.close()
-                }
-            }
+    val name = ShaderParamsEditor.nameToSave
+    // A preset saved before under this name is replaced only when the player agrees.
+    var asking by remember(name) { mutableStateOf(false) }
+    var agreed by remember(name) { mutableStateOf(false) }
+    LaunchedEffect(name, agreed) {
+        if (name == null) return@LaunchedEffect
+        if (!agreed && withContext(Dispatchers.IO) { ShaderParams.isPresetNameTaken(context, name) }) {
+            asking = true
+            return@LaunchedEffect
+        }
+        val path = withContext(Dispatchers.IO) {
+            ShaderParams.savePreset(context, name, req.preset, ShaderParamsEditor.overrides.value)
+        }
+        ShaderParamsEditor.nameToSave = null
+        if (path != null) {
+            // Select the saved preset and get out: the editor is now showing the
+            // wrong preset's parameters, and the saved one's ARE these values.
+            req.onPresetSaved(path)
+            ShaderParamsEditor.close()
         }
     }
+    if (asking && name != null) ConfirmOverlay(
+        title = str("memcard.import.clash.title").format(name),
+        message = str("renderer.shaderChain.params.replaceBody"),
+        confirmLabel = str("memcard.import.replace"),
+        destructive = true,
+        idPrefix = "shader-preset-replace",
+        onConfirm = { asking = false; agreed = true },
+        onDismiss = { ShaderParamsEditor.nameToSave = null },
+    )
 
     // Keep the cursor on screen, a few rows in from the edge.
     LaunchedEffect(selected) {

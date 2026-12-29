@@ -40,6 +40,8 @@ struct SettingsRootView: View {
     /// Clearance above RootView's tab bar, the same for the root List and every pushed page.
     @Environment(\.menuTabBarContentMargin) private var tabBarContentMargin
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.layoutDirection) private var layoutDirection
 #if targetEnvironment(macCatalyst)
     @State private var selectedPane: SettingsPane? = .emulator
 #endif
@@ -122,18 +124,21 @@ struct SettingsRootView: View {
             } else {
                 ForEach(SettingsPane.rootGroups, id: \.panes) { group in
                     SettingsGroup(group.title) {
-                        ForEach(group.panes) { pane in
-                            SettingsLink(
-                                pane,
-                                id: Self.rootControllerID(pane),
-                                value: rootValue(for: pane),
-                                icon: pane.icon
-                            )
+                        ForEach(rows(of: group.panes), id: \.self) { row in
+                            if row.count > 1 {
+                                HStack(spacing: SettingsCardBackground.rowSpacing) { ForEach(row, content: paneLink) }
+                                    .settingsRowsSideBySide()
+                            } else {
+                                ForEach(row, content: paneLink)
+                            }
                         }
                         if group.panes.contains(.licenses) {
                             versionRow
                         }
                     }
+                }
+                SettingsGroup {
+                    SettingsNote("A dot beside a setting means you changed it.")
                 }
             }
 
@@ -148,7 +153,7 @@ struct SettingsRootView: View {
         // The tail row clears the tab bar. Zero keeps RootView's library margin
         // from adding a second, empty scroll range below it.
         // The bar above the list is empty on a portrait phone, so the title takes its place.
-        .contentMargins(.top, showsPageOwnedLargeTitle ? -22 : nil, for: .scrollContent)
+        .contentMargins(.top, showsPageOwnedLargeTitle ? -22 : verticalSizeClass == .compact ? 0 : nil, for: .scrollContent)
         .listSectionSpacing(16)
         .listRowSpacing(SettingsCardBackground.rowSpacing)
         .contentMargins(.bottom, 0, for: .scrollContent)
@@ -213,9 +218,7 @@ struct SettingsRootView: View {
             for: .navigationBar
         )
         .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .top) {
-            Color.clear.frame(height: 6)
-        }
+        .modifier(TopSpacer())
         .navigationDestination(for: SettingsPane.self) { pane in
             presentedSettingsDetail(for: pane)
                 // The safe area spacer already clears the tab bar.
@@ -295,7 +298,7 @@ struct SettingsRootView: View {
                     direction: .up,
                     toLabel: rootControllerTargetOrder.last ?? ""
                 ),
-            ] : [],
+            ] + twoColumnLinks : [],
             wrapsAtListEnds: !navigationPath.isEmpty,
             // Long lazy Lists use the ordered target graph; each root row has one full-row
             // target, so no second focusable control comes from the Button style.
@@ -392,6 +395,48 @@ struct SettingsRootView: View {
             : SettingsPane.rootCases.map(Self.rootControllerID))
     }
 
+    /// Pairs on a phone held sideways, where one long column shows two rows.
+    private var usesTwoColumns: Bool {
+        verticalSizeClass == .compact && !dynamicTypeSize.isAccessibilitySize
+    }
+
+    private func rows(of panes: [SettingsPane]) -> [[SettingsPane]] {
+        let size = usesTwoColumns ? 2 : 1
+        return stride(from: 0, to: panes.count, by: size).map { Array(panes[$0..<min($0 + size, panes.count)]) }
+    }
+
+    @ViewBuilder
+    private func paneLink(_ pane: SettingsPane) -> some View {
+        if pane == .language {
+            SettingsPicker(pane.title, id: Self.rootControllerID(pane), selection: Bindable(settings).appLanguage,
+                           options: AppLanguage.options, icon: pane.icon)
+        } else {
+            SettingsLink(pane, id: Self.rootControllerID(pane), value: rootValue(for: pane), icon: pane.icon)
+        }
+    }
+
+    private var twoColumnLinks: [ControllerAccessibilityDirectionalLink] {
+        guard usesTwoColumns, !isSearching else { return [] }
+        let rows = [[SettingsSearchField.controllerID]]
+            + SettingsPane.rootGroups.flatMap { self.rows(of: $0.panes) }.map { $0.map(Self.rootControllerID) }
+        let sideways: (MenuControllerCommand, MenuControllerCommand) =
+            layoutDirection == .rightToLeft ? (.left, .right) : (.right, .left)
+        var links: [ControllerAccessibilityDirectionalLink] = []
+        for row in rows where row.count > 1 {
+            links.append(.init(fromLabel: row[0], direction: sideways.0, toLabel: row[1]))
+            links.append(.init(fromLabel: row[1], direction: sideways.1, toLabel: row[0]))
+        }
+        for (upper, lower) in zip(rows, rows.dropFirst()) {
+            for (column, id) in upper.enumerated() {
+                links.append(.init(fromLabel: id, direction: .down, toLabel: lower[min(column, lower.count - 1)]))
+            }
+            for (column, id) in lower.enumerated() {
+                links.append(.init(fromLabel: id, direction: .up, toLabel: upper[min(column, upper.count - 1)]))
+            }
+        }
+        return links
+    }
+
     private func rootValue(for pane: SettingsPane) -> String? {
         switch pane {
         case .settingsPresets:
@@ -408,13 +453,13 @@ struct SettingsRootView: View {
 
     private var versionRow: some View {
         HStack(spacing: 10) {
-            Image(systemName: "info.circle")
-                .frame(width: 28)
-                .accessibilityHidden(true)
-            SettingsLabel("Version")
-            Text(SettingsStaticInfo.buildVersion)
-                .font(.caption)
-                .opacity(SettingsCardBackground.quietText)
+            SettingsRowIcon(name: "info.circle")
+            SettingsRowStack {
+                SettingsLabel("Version")
+                Text(SettingsStaticInfo.buildVersion)
+                    .font(.caption)
+                    .opacity(SettingsCardBackground.quietText)
+            }
         }
         .accessibilityElement(children: .combine)
     }
@@ -449,6 +494,17 @@ struct SettingsRootView: View {
                     .accessibilityHidden(true)
             }
             .settingsPageSurface()
+            .toolbar {
+                // The bar's own title is always white.
+                if let pane, backgroundActive, settings.appearance.usesDarkText {
+                    ToolbarItem(placement: .principal) {
+                        Text(settings.localized(pane.title))
+                            .font(.headline)
+                            .foregroundStyle(settings.appearance.controllerTextAppearance.contentColor ?? .primary)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                }
+            }
             .environment(\.openSettingsPane, openPane)
     }
 
@@ -469,5 +525,19 @@ struct SettingsRootView: View {
             navigationPath.append(pane)
         }
 #endif
+    }
+}
+
+/// Room above the list. On iOS 26 it also blurs what scrolls under the status bar, as the sub pages do.
+private struct TopSpacer: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            // With the clock hidden, a bar without text blurs nothing.
+            content.safeAreaBar(edge: .top, spacing: 8) {
+                Text(verbatim: " ").font(.system(size: 1)).frame(height: 6).accessibilityHidden(true)
+            }
+        } else {
+            content.safeAreaInset(edge: .top) { Color.clear.frame(height: 6) }
+        }
     }
 }

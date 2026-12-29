@@ -326,6 +326,13 @@ enum class LimiterModeType : u8
 	Unlimited,
 };
 
+enum class FastForwardResolutionMode : u8
+{
+	Auto,
+	Keep,
+	Native,
+};
+
 enum class GSRendererType : s8
 {
 	Auto = -1,
@@ -498,7 +505,7 @@ constexpr bool IsHardwareDownloadReadbackEnabled(GSHardwareDownloadMode mode)
 /// True when the EE thread services the readback itself instead of waiting on the GS thread.
 /// Both modes therefore need the GS thread synchronized around anything that reopens the
 /// renderer underneath them. NOTE: this says nothing about *what* gets read — Unsynchronized
-/// takes live local memory, Asynchronous takes the mutex-guarded CPU shadow — so it is not the
+/// takes live local memory, Asynchronous takes a copy of an earlier read — so it is not the
 /// right question to ask about the pipelined front-object split, which cares only about live
 /// reads. GS.cpp tests that directly.
 constexpr bool IsHardwareDownloadEEThreadRead(GSHardwareDownloadMode mode)
@@ -1071,6 +1078,7 @@ struct Pcsx2Config
 
 		// Android: time the game to the panel.
 		bool PanelSync = true;
+		FastForwardResolutionMode FastForwardResolution = FastForwardResolutionMode::Auto;
 
 		float FramerateNTSC = DEFAULT_FRAME_RATE_NTSC;
 		float FrameratePAL = DEFAULT_FRAME_RATE_PAL;
@@ -1162,14 +1170,14 @@ struct Pcsx2Config
 		// LSFG — Lossless Scaling frame generation, inserted into the Vulkan present path.
 		// Off unless the user both enables it AND supplies their own Lossless.dll: the
 		// interpolation shaders are read out of that file at runtime and nothing about them
-		// ships with ARMSX2. Vulkan + Adreno 7xx and newer only, and compiled out entirely
-		// in the play flavour, so every one of these is inert in a build without it.
+		// ships with ARMSX2. Only the Android builds have it, on the Vulkan renderer and the GPUs
+		// GSDeviceVK::NoteFrameGenerationCapability lists. Elsewhere every one of these is inert.
 		bool LsfgEnabled = false;
 		u8 LsfgMultiplier = 2; // frames displayed per rendered frame: 2 = one interpolated
 		std::string LsfgDllPath;
-		// LSFG 3.1p, a lighter shader family than 3.1. Default on: this runs on a phone GPU
-		// that is already presenting the game, and the cheaper pipeline is what makes the
-		// feature pay for itself there. Falls back to 3.1 when the user's DLL predates 3.1p.
+		// LSFG 4 only: measure motion at a smaller size and one level fewer (FrameGen::Process). Default
+		// on, because this runs on a phone GPU that is already presenting the game. LSFG 3.1 always
+		// runs its light shaders, 3.1p.
 		bool LsfgPerformance = true;
 		// LSFG's half-precision shader family. On by default, as in ARMSX3: phone GPUs run fp16 about
 		// twice as fast. It needs shaderFloat16 on the device, which is asked for only while this is
@@ -1178,8 +1186,8 @@ struct Pcsx2Config
 		// Frame generation model: 0 = LSFG 3.1, 1 = LSFG 4. LSFG 4 needs a Lossless.dll from
 		// Lossless Scaling 3.3 or later; with an older one LSFG 3.1 runs.
 		u8 LsfgModel = 0;
-		// Optical-flow resolution, as a percentage of the presented image (25..100). Lower is
-		// cheaper and blurrier. Handed to the library as a DIVISOR — see GSLsfg.cpp.
+		// Optical-flow resolution, as a percentage of the image frames are generated from (25..100).
+		// Lower is cheaper and blurrier. 100 picks it by the game's resolution (FrameGen.cpp).
 		u8 LsfgFlowScale = 100;
 		// Target OUTPUT rate in Hz for the adaptive pacer; 0 holds LsfgMultiplier fixed.
 		//
@@ -1315,7 +1323,6 @@ struct Pcsx2Config
 			MsgVoiceOff : 1,
 			MsgDMA : 1,
 			MsgAutoDMA : 1,
-			MsgCache : 1,
 			AccessLog : 1,
 			DMALog : 1,
 			WaveLog : 1,
@@ -1828,6 +1835,8 @@ struct Pcsx2Config
 	// Fall back aspect ratio for games that have patches (when AspectRatioType::RAuto4_3_3_2) is active.
 	float CurrentCustomAspectRatio = 0.f;
 	bool IsPortableMode = false;
+	// VMManager::ToggleTextureDumping()'s choice, while the stored one differs from it.
+	std::optional<bool> TextureDumpingChoice;
 
 	// Where the resolved EE cycle rate came from; the resolved integer cannot say. The same
 	// -1 can be the global default, a game database entry, or a key the player wrote for

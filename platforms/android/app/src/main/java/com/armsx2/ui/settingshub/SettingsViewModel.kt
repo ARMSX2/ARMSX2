@@ -63,39 +63,14 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 if (pruned == null) ConfigStore.clearOverrides(serial)
                 else ConfigStore.saveOverrides(serial, pruned)
             }
-            settings.value = ConfigStore.resolveForDisplay(serial)
         } else {
-            settings.value = ConfigStore.loadGlobal().resetCategory(category)
-            ConfigStore.saveGlobal(settings.value)
+            ConfigStore.saveGlobal(ConfigStore.loadGlobal().resetCategory(category))
         }
-        // Push the reset into the emulator's native config + per-game INI. Pruning the override
-        // JSON above only updates the on-screen values and the store; the native per-game INI
-        // (gamesettings/<serial>_<CRC>.ini) still holds the pruned keys, and VMManager reloads the
-        // game layer from it on every commit/boot so the stale keys keep winning — which is why
-        // Reset "did nothing". Rewriting that INI clears the tab's keys while preserving the
-        // [Patches]/[Cheats] enable lists.
+        // The game's file (gamesettings/<serial>_<CRC>.ini) still holds the pruned keys, and the core
+        // reads it on every commit and boot, so it has to be written again too.
+        InGameOverlay.applyStored(serial, pacingOnly)
         val running = MainActivityRuntime.nativeReady.value &&
             MainActivityRuntime.eState.value != EmuState.STOPPED
-        val gameSerial = serial?.takeIf { it.isNotBlank() }
-        runCatching {
-            when {
-                gameSerial != null && running ->
-                    ConfigStore.resolveForGame(gameSerial).applyToRunningGame(gameSerial, pacingOnly)
-                // From the library (no VM): the INI can't be reached through a running game, so
-                // rewrite it by serial. A no-op when the game never wrote one — then the pruned
-                // JSON alone already resolves to global at the next boot.
-                gameSerial != null -> ConfigStore.resolveForGame(gameSerial)
-                    .writeGameSettingsIni(ConfigStore.loadGlobal(), gameSerial)
-                // Global reset must regenerate the running game's sparse layer too. Keep the
-                // global base and game overrides separate even when the VM is paused.
-                running -> {
-                    val active = MainActivityRuntime.currentGame.value?.settingsKey
-                    if (active != null) ConfigStore.resolveForGame(active)
-                        .applyToRunningGame(active, base = settings.value)
-                    else settings.value.applyTo()
-                }
-            }
-        }
         if (running && !pacingOnly) {
             if (category == SettingsCategory.Performance) InGameOverlay.refreshFrameLimit()
             if (category == SettingsCategory.Graphics) MainActivityRuntime.surface.value?.applyOutputScale()

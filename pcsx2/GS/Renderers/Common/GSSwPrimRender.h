@@ -13,10 +13,8 @@
 #include <memory>
 #include <vector>
 
-class GSRenderer;
-
-// Per-renderer scratch for running a draw through the software scanline core. Each renderer that
-// uses the path owns one.
+// GSRendererHW's scratch for running a draw through the software scanline core
+// (GSSwPrimRenderFunctions).
 //
 // The rasterizer is type-erased on purpose: GSSingleRasterizer is declared inside
 // MULTI_ISA_UNSHARED_START, and this header is included by translation units compiled ONCE in the
@@ -96,13 +94,3 @@ inline GSVector4i GSSwPrimRenderBBox(const GSVertexTrace& vt, const GSVector4i& 
 
 	return bbox.rintersect(scissor);
 }
-
-MULTI_ISA_DEF(class GSSwPrimRenderFunctions;)
-
-// Run the current draw through the software scanline core, writing native-resolution PS2 bytes
-// into the renderer's GSLocalMemory. Returns false when the draw writes nothing (24-bit DATE, or
-// neither colour nor depth survives the masks); the caller then owes no bookkeeping.
-//
-// Renderer-agnostic: reads only GSState. It does not report which bytes landed; the callers do
-// that bookkeeping themselves.
-MULTI_ISA_DEF(bool GSSwPrimRenderRun(GSRenderer& renderer, GSSwPrimRenderState& sw, const GSVector4i& bbox);)

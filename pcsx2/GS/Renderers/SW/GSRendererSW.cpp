@@ -21,10 +21,6 @@ GSRenderer* CURRENT_ISA::makeGSRendererSW(int threads)
 	return new GSRendererSW(threads);
 }
 
-#define LOG 0
-
-[[maybe_unused]] static FILE* s_fp = LOG ? fopen("c:\\temp1\\_.txt", "w") : nullptr;
-
 static constexpr GSVector4 s_pos_scale = GSVector4::cxpr(1.0f / 16, 1.0f / 16, 1.0f, 128.0f);
 
 GSRendererSW::GSRendererSW(int threads)
@@ -48,9 +44,7 @@ GSRendererSW::GSRendererSW(int threads)
 	std::fill(std::begin(m_fzb_pages), std::end(m_fzb_pages), 0);
 	std::fill(std::begin(m_tex_pages), std::end(m_tex_pages), 0);
 
-	// The GSState constructor armed the parse handlers with the base GetAutoFlushLevel
-	// (virtual calls in a base constructor resolve to the base). Re-arm now that the
-	// override is live. Matters when this engine is a hardware renderer's fallback.
+	// The GSState constructor armed the parse handlers before m_keep_gif_q was set.
 	ResetHandlers();
 }
 
@@ -64,7 +58,7 @@ GSRendererSW::~GSRendererSW()
 
 void GSRendererSW::Reset(bool hardware_reset)
 {
-	Sync(-1);
+	Sync();
 
 	m_tc->RemoveAll();
 
@@ -101,36 +95,18 @@ void GSRendererSW::ReleaseDeviceObjects()
 
 void GSRendererSW::VSync(u32 field, bool registers_written, bool idle_frame)
 {
-	Sync(0); // IncAge might delete a cached texture in use
-
-	/*
-	int draw[8], sum = 0;
-
-	for(size_t i = 0; i < std::size(draw); i++)
-	{
-		draw[i] = m_perfmon.CPU(GSPerfMon::WorkerDraw0 + i);
-		sum += draw[i];
-	}
-
-	printf("CPU %d Sync %d W %d %d %d %d %d %d %d %d (%d)\n",
-		m_perfmon.CPU(GSPerfMon::Main),
-		m_perfmon.CPU(GSPerfMon::Sync),
-		draw[0], draw[1], draw[2], draw[3], draw[4], draw[5], draw[6], draw[7], sum);
-
-	//
-	*/
+	Sync(); // IncAge might delete a cached texture in use
 
 	GSRenderer::VSync(field, registers_written, idle_frame);
 
 	m_tc->IncAge();
 
 	m_draw_transfers.clear();
-	// if ((m_perfmon.GetFrame() & 255) == 0) m_rl->PrintStats();
 }
 
 GSTexture* GSRendererSW::GetOutput(int i, float& scale, int& y_offset)
 {
-	Sync(1);
+	Sync();
 
 	int index = i >= 0 ? i : 1;
 	GSPCRTCRegs::PCRTCDisplay& curFramebuffer = PCRTCDisplays.PCRTCDisplays[index];
@@ -453,7 +429,6 @@ void GSRendererSW::Draw()
 
 	sd->scissor = scissor;
 	sd->bbox = bbox;
-	sd->frame = g_perfmon.GetFrame();
 
 	m_stq_applied = stq_need;
 
@@ -464,27 +439,6 @@ void GSRendererSW::Draw()
 			PineDraw::OmitSubmission(s_n, true);
 #endif
 		return;
-	}
-
-	if constexpr (LOG && false)
-	{
-		int n = GSUtil::GetVertexCount(PRIM->PRIM);
-
-		for (u32 i = 0, j = 0; i < m_index->tail; i += n, j++)
-		{
-			for (int k = 0; k < n; k++)
-			{
-				GSVertex* v = &m_vertex->buff[m_index->buff[i + k]];
-				GSVertex* vn = &m_vertex->buff[m_index->buff[i + n - 1]];
-
-				fprintf(s_fp, "%d:%d %f %f %f %f\n",
-					j, k,
-					(float)(v->XYZ.X - context->XYOFFSET.OFX) / 16,
-					(float)(v->XYZ.Y - context->XYOFFSET.OFY) / 16,
-					PRIM->FST ? (float)(v->U) / 16 : v->ST.S / (PRIM->PRIM == GS_SPRITE ? vn->RGBAQ.Q : v->RGBAQ.Q),
-					PRIM->FST ? (float)(v->V) / 16 : v->ST.T / (PRIM->PRIM == GS_SPRITE ? vn->RGBAQ.Q : v->RGBAQ.Q));
-			}
-		}
 	}
 
 	//
@@ -546,12 +500,12 @@ void GSRendererSW::Draw()
 	if (PineDraw::Selected() && (PineDraw::Wants("texture") ||
 		PineDraw::Wants("target") || PineDraw::Wants("depth") || PineDraw::Wants("alpha"))) [[unlikely]]
 	{
-		Sync(2);
+		Sync();
 		const auto& tex = m_context->TEX0;
 		PineDraw::Local("texture", m_mem, tex.TBP0, tex.TBW, tex.PSM, 1 << tex.TW, 1 << tex.TH);
 
 		Queue(data);
-		Sync(3);
+		Sync();
 		const auto& fb = m_context->FRAME;
 		const auto& zb = m_context->ZBUF;
 		PineDraw::Local("target", m_mem, fb.Block(), fb.FBW, fb.PSM, r.z, r.w);
@@ -560,7 +514,7 @@ void GSRendererSW::Draw()
 	}
 	else if (GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
 	{
-		Sync(2);
+		Sync();
 
 		std::string s;
 
@@ -605,7 +559,7 @@ void GSRendererSW::Draw()
 
 		Queue(data);
 
-		Sync(3);
+		Sync();
 
 		if (GSConfig.SaveRT)
 		{
@@ -631,17 +585,6 @@ void GSRendererSW::Draw()
 	{
 		Queue(data);
 	}
-
-	/*
-	if(0)//stats.ticks > 5000000)
-	{
-		printf("* [%lld | %012llx] ticks %lld prims %d (%d) pixels %d (%d)\n",
-			m_perfmon.GetFrame(), gd->sel.key,
-			stats.ticks,
-			stats.prims, stats.prims > 0 ? (int)(stats.ticks / stats.prims) : -1,
-			stats.pixels, stats.pixels > 0 ? (int)(stats.ticks / stats.pixels) : -1);
-	}
-	*/
 }
 
 void GSRendererSW::Queue(GSRingHeap::SharedPtr<GSRasterizerData>& item)
@@ -650,7 +593,7 @@ void GSRendererSW::Queue(GSRingHeap::SharedPtr<GSRasterizerData>& item)
 
 	if (sd->m_syncpoint == SharedData::SyncSource)
 	{
-		Sync(4);
+		Sync();
 	}
 
 	// update previously invalidated parts
@@ -659,21 +602,7 @@ void GSRendererSW::Queue(GSRingHeap::SharedPtr<GSRasterizerData>& item)
 
 	if (sd->m_syncpoint == SharedData::SyncTarget)
 	{
-		Sync(5);
-	}
-
-	if constexpr (LOG)
-	{
-		GSScanlineGlobalData& gd = ((SharedData*)item.get())->global;
-
-		fprintf(s_fp, "[%d] queue %05x %d (%d) %05x %d (%d) %05x %d %dx%d (%d %d %d) | %u %d %d\n",
-			sd->counter,
-			m_context->FRAME.Block(), m_context->FRAME.PSM, gd.sel.fwrite,
-			m_context->ZBUF.Block(), m_context->ZBUF.PSM, gd.sel.zwrite,
-			PRIM->TME ? m_context->TEX0.TBP0 : 0xfffff, m_context->TEX0.PSM, (int)m_context->TEX0.TW, (int)m_context->TEX0.TH, m_context->TEX0.CSM, m_context->TEX0.CPSM, m_context->TEX0.CSA,
-			PRIM->PRIM, sd->vertex_count, sd->index_count);
-
-		fflush(s_fp);
+		Sync();
 	}
 
 #ifdef ENABLE_PINE_DEBUGGER
@@ -796,54 +725,15 @@ void GSRendererSW::ApplyStqRule(SharedData* sd, const GSVertexSW* converted)
 	}
 }
 
-void GSRendererSW::Sync(int reason)
+void GSRendererSW::Sync()
 {
-	//printf("sync %d\n", reason);
-
-	u64 t = LOG ? GetCPUTicks() : 0;
-
 	m_rl->Sync();
 
-	if constexpr (LOG && false)
-	{
-		std::string s;
-
-		if (GSConfig.SaveRT)
-		{
-			s = GetDrawDumpPath("%05lld_f%05lld_rt1_%05x_%s.bmp", s_n, g_perfmon.GetFrame(), m_context->FRAME.Block(), GSUtil::GetPSMName(m_context->FRAME.PSM));
-
-			m_mem.SaveBMP(s, m_context->FRAME.Block(), m_context->FRAME.FBW, m_context->FRAME.PSM, PCRTCDisplays.GetFramebufferRect(-1).width(), 512);
-		}
-
-		if (GSConfig.SaveDepth)
-		{
-			s = GetDrawDumpPath("%05lld_f%05lld_zb1_%05x_%s.bmp", s_n, g_perfmon.GetFrame(), m_context->ZBUF.Block(), GSUtil::GetPSMName(m_context->ZBUF.PSM));
-
-			m_mem.SaveBMP(s, m_context->ZBUF.Block(), m_context->FRAME.FBW, m_context->ZBUF.PSM, PCRTCDisplays.GetFramebufferRect(-1).width(), 512);
-		}
-	}
-
-	t = LOG ? (GetCPUTicks() - t) : 0;
-
-	int pixels = m_rl->GetPixels();
-
-	if constexpr (LOG)
-	{
-		fprintf(s_fp, "sync n=%" PRIu64 " r=%d t=%" PRIu64 " p=%d %c\n", s_n, reason, t, pixels, t > 10000000 ? '*' : ' ');
-		fflush(s_fp);
-	}
-
-	g_perfmon.Put(GSPerfMon::Fillrate, pixels);
+	g_perfmon.Put(GSPerfMon::Fillrate, m_rl->GetPixels());
 }
 
 void GSRendererSW::InvalidateVideoMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r)
 {
-	if constexpr (LOG)
-	{
-		fprintf(s_fp, "w %05x %u %u, %d %d %d %d\n", BITBLTBUF.DBP, BITBLTBUF.DBW, BITBLTBUF.DPSM, r.x, r.y, r.z, r.w);
-		fflush(s_fp);
-	}
-
 	GSOffset off = m_mem.GetOffset(BITBLTBUF.DBP, BITBLTBUF.DBW, BITBLTBUF.DPSM);
 	GSOffset::PageLooper pages = off.pageLooperForRect(r);
 
@@ -855,24 +745,18 @@ void GSRendererSW::InvalidateVideoMem(const GIFRegBITBLTBUF& BITBLTBUF, const GS
 		{
 			if (m_fzb_pages[page] | m_tex_pages[page])
 			{
-				Sync(6);
+				Sync();
 				return false;
 			}
 			return true;
 		});
 	}
 
-	m_tc->InvalidatePages(pages, off.psm()); // if texture update runs on a thread and Sync(5) happens then this must come later
+	m_tc->InvalidatePages(pages, off.psm()); // if texture update runs on a thread and the sync after UpdateSource happens then this must come later
 }
 
 bool GSRendererSW::InvalidateLocalMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r, bool clut)
 {
-	if constexpr (LOG)
-	{
-		fprintf(s_fp, "%s %05x %u %u, %d %d %d %d\n", clut ? "rp" : "r", BITBLTBUF.SBP, BITBLTBUF.SBW, BITBLTBUF.SPSM, r.x, r.y, r.z, r.w);
-		fflush(s_fp);
-	}
-
 	if (!m_rl->IsSynced())
 	{
 		GSOffset off = m_mem.GetOffset(BITBLTBUF.SBP, BITBLTBUF.SBW, BITBLTBUF.SPSM);
@@ -882,7 +766,7 @@ bool GSRendererSW::InvalidateLocalMem(const GIFRegBITBLTBUF& BITBLTBUF, const GS
 		{
 			if (m_fzb_pages[page])
 			{
-				Sync(7);
+				Sync();
 				return false;
 			}
 			return true;
@@ -1002,16 +886,8 @@ bool GSRendererSW::CheckTargetPages(const GSOffset::PageLooper* fb_pages, const 
 		{
 			if (used)
 			{
-				if constexpr (LOG)
-				{
-					fprintf(s_fp, "syncpoint 0\n");
-					fflush(s_fp);
-				}
-
 				res = true;
 			}
-
-			//if(LOG) {fprintf(s_fp, "no syncpoint *\n"); fflush(s_fp);}
 		}
 	}
 	else
@@ -1062,12 +938,6 @@ bool GSRendererSW::CheckTargetPages(const GSOffset::PageLooper* fb_pages, const 
 			{
 				if (used)
 				{
-					if constexpr (LOG)
-					{
-						fprintf(s_fp, "syncpoint 1\n");
-						fflush(s_fp);
-					}
-
 					res = true;
 				}
 			}
@@ -1084,12 +954,6 @@ bool GSRendererSW::CheckTargetPages(const GSOffset::PageLooper* fb_pages, const 
 				{
 					if (m_fzb_pages[page] & 0xffff0000)
 					{
-						if constexpr (LOG)
-						{
-							fprintf(s_fp, "syncpoint 2\n");
-							fflush(s_fp);
-						}
-
 						res = true;
 						return false;
 					}
@@ -1104,12 +968,6 @@ bool GSRendererSW::CheckTargetPages(const GSOffset::PageLooper* fb_pages, const 
 				{
 					if (m_fzb_pages[page] & 0x0000ffff)
 					{
-						if constexpr (LOG)
-						{
-							fprintf(s_fp, "syncpoint 3\n");
-							fflush(s_fp);
-						}
-
 						res = true;
 						return false;
 					}
@@ -1761,14 +1619,6 @@ bool GSRendererSW::BuildsConsolePlane()
 #endif
 }
 
-// The SW engine's flush rule, even when it runs as a hardware renderer's fallback: the
-// parse-time flush decision must follow the engine that consumes the draws, or
-// self-texturing draws diverge. SpritesOnly is a hardware notion; SW is all-or-nothing.
-GSHWAutoFlushLevel GSRendererSW::GetAutoFlushLevel() const
-{
-	return GSConfig.AutoFlushSW ? GSHWAutoFlushLevel::Enabled : GSHWAutoFlushLevel::Disabled;
-}
-
 GSRendererSW::SharedData::SharedData()
 	: m_fpsm(0)
 	, m_zpsm(0)
@@ -1791,16 +1641,6 @@ GSRendererSW::SharedData::~SharedData()
 		GSRingHeap::free(global.clut);
 	if (global.dimx)
 		GSRingHeap::free(global.dimx);
-
-	if constexpr (LOG)
-	{
-		fprintf(s_fp, "[%d] done t=%" PRId64 " p=%d | %d %d %d | %08x_%08x\n",
-			counter,
-			GetCPUTicks() - start, pixels,
-			primclass, vertex_count, index_count,
-			global.sel.hi, global.sel.lo);
-		fflush(s_fp);
-	}
 }
 
 //static TransactionScope::Lock s_lock;

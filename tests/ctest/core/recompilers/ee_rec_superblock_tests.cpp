@@ -41,6 +41,33 @@ void ResetRecAndPageProtection()
 }
 } // namespace
 
+// A block keeps to the page it starts on, because only that page is watched
+// for new code. A branch in its last word takes just the delay slot along.
+TEST(EeRecSuperblock, BranchAtThePageEndTakesOnlyItsSlotAlong)
+{
+	ResetRecAndPageProtection();
+	constexpr u32 kPage = 0x00019000;
+	constexpr u32 kStart = kPage - 8;
+	for (const bool taken : {false, true})
+	{
+		SCOPED_TRACE(taken);
+		EeRecTestHarness h;
+		const u32 code[] = {
+			ADDIU(reg::t1, reg::zero, 5),
+			BNE(reg::t0, reg::zero, 2),
+			ADDIU(reg::t1, reg::t1, 1), // delay slot, first word of the next page
+			ADDIU(reg::t1, reg::t1, 10), // skipped when taken
+			JR(reg::ra), NOP,
+		};
+		h.WriteBytes(kStart, code, sizeof(code));
+		h.SetGpr64(reg::t0, taken);
+		h.LoadProgramNoTerm({J(kStart), NOP});
+		h.Run();
+		h.ExpectGpr64(reg::t1, taken ? 6ull : 16ull);
+		EXPECT_EQ(recEeBlockGuestSize(kStart), 3u);
+	}
+}
+
 // A forward BNE no longer ends the block: the compiled range spans the branch,
 // its delay slot, both the skipped and merge instructions, and the terminal J.
 TEST(EeRecSuperblock, ForwardBranchFusesBlock)

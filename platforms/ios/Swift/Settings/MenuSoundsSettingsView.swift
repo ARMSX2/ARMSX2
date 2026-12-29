@@ -32,12 +32,7 @@ struct MenuSoundsSettingsView: View {
         }
         .navigationTitle(settings.localized("Menu Sounds"))
         .navigationBarTitleDisplayMode(.inline)
-        .fileImporter(
-            isPresented: $isAudioFilePickerPresented,
-            allowedContentTypes: audioFilePickerContentTypes,
-            allowsMultipleSelection: false,
-            onCompletion: handleAudioFileSelection
-        )
+        .filePicker(isPresented: $isAudioFilePickerPresented, types: audioFilePickerContentTypes, onComplete: handleAudioFileSelection)
         .controllerPrompt(
             settings.localized("Remove Audio Pack?"),
             isPresented: $isRemoveConfirmationPresented,
@@ -55,7 +50,7 @@ struct MenuSoundsSettingsView: View {
                 get: { audioPackMessage != nil },
                 set: { if !$0 { audioPackMessage = nil } }
             ),
-            message: audioPackMessage?.detail ?? "",
+            message: settings.localized(audioPackMessage?.detail ?? ""),
             actions: [.ok]
         )
         .onChange(of: audioPackMessage?.id) { _, messageID in
@@ -97,20 +92,16 @@ struct MenuSoundsSettingsView: View {
 
             if let installedPackName = audioPack.installedPackName {
                 LabeledContent(settings.localized("Installed")) {
-                    Text(installedPackName)
+                    Text(settings.localized(installedPackName))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+#if ARMSX2_PS2_MODE
+                .ps2Line(settings.localized("Installed"), installedPackName)
+#endif
 
                 if !audioPack.usesBundledDefault {
-                    Button(settings.localized("Remove Audio Pack"), role: .destructive) {
-                        presentRemoveAudioPackConfirmation()
-                    }
-                    .controllerAccessibilityActionTarget(
-                        id: "settings.audio.remove-pack",
-                        label: settings.localized("Remove Audio Pack"),
-                        activationFeedback: .silent
-                    ) {
+                    SettingsButton("Remove Audio Pack", id: "settings.audio.remove-pack", icon: "trash", role: .destructive) {
                         presentRemoveAudioPackConfirmation()
                     }
                     .disabled(audioPack.isWorking)
@@ -122,12 +113,8 @@ struct MenuSoundsSettingsView: View {
     private var interfaceAudioSection: some View {
         SettingsGroup("Interface Audio") {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    SettingsLabel("Menu Sound Volume", changed: audioPack.uiAudioVolume != 1)
-                    Text(volumeDescription(audioPack.uiAudioVolume))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
+                SettingsLabel("Menu Sound Volume", changed: audioPack.uiAudioVolume != 1,
+                              value: volumeDescription(audioPack.uiAudioVolume))
                 Slider(
                     value: Binding(
                         get: { audioPack.uiAudioVolume },
@@ -175,15 +162,9 @@ struct MenuSoundsSettingsView: View {
     }
 
     private func customSoundRow(_ sound: MenuAudioPackManager.Sound) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(settings.localized(sound.displayName))
-                    Text(sound.name.rawValue)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 0) {
+                Text(settings.localized(sound.displayName))
 
                 Spacer(minLength: 8)
 
@@ -191,7 +172,8 @@ struct MenuSoundsSettingsView: View {
                     previewSound(sound)
                 } label: {
                     Image(systemName: "play.fill")
-                        .frame(width: 24, height: 24)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .controllerAccessibilityActionTarget(
@@ -199,6 +181,7 @@ struct MenuSoundsSettingsView: View {
                     activationFeedback: .silent
                 ) { previewSound(sound) }
                 .disabled(!audioPack.hasSound(sound))
+                .opacity(audioPack.hasSound(sound) ? 1 : 0.5)
                 .accessibilityLabel(
                     soundText("Play %@", sound)
                 )
@@ -211,7 +194,8 @@ struct MenuSoundsSettingsView: View {
                             ? "doc.badge.arrow.up"
                             : "doc.badge.plus"
                     )
-                    .frame(width: 24, height: 24)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .controllerAccessibilityActionTarget(
@@ -227,18 +211,20 @@ struct MenuSoundsSettingsView: View {
                 )
 
                 Button(role: .destructive) {
-                    removeCustomSound(sound)
+                    confirmRemoval(of: sound)
                 } label: {
                     Image(systemName: "trash")
-                        .frame(width: 24, height: 24)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .controllerAccessibilityActionTarget(
                     id: Self.soundTarget(sound, "delete"), label: soundText("Delete %@ Audio", sound)
-                ) { removeCustomSound(sound) }
+                ) { confirmRemoval(of: sound) }
                 .disabled(
                     audioPack.isWorking || !audioPack.customSounds.contains(sound)
                 )
+                .opacity(audioPack.customSounds.contains(sound) ? 1 : 0.5)
                 .accessibilityLabel(
                     soundText("Delete %@ Audio", sound)
                 )
@@ -265,7 +251,8 @@ struct MenuSoundsSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
-                    .frame(width: 42, alignment: .trailing)
+                    .fixedSize()
+                    .frame(minWidth: 42, alignment: .trailing)
             }
             .controllerAccessibilityAdjustableTarget(
                 id: Self.soundTarget(sound, "volume"), label: soundText("%@ Volume", sound),
@@ -427,6 +414,17 @@ struct MenuSoundsSettingsView: View {
         }
     }
 
+    private func confirmRemoval(of sound: MenuAudioPackManager.Sound) {
+        ControllerPrompt.shared.ask(
+            soundText("Delete your own sound for %@?", sound),
+            message: settings.localized("The sound of the audio pack comes back in its place."),
+            actions: [
+                .cancel,
+                .init(title: settings.localized("Delete"), isDestructive: true) { removeCustomSound(sound) },
+            ]
+        )
+    }
+
     private func removeCustomSound(_ sound: MenuAudioPackManager.Sound) {
         Task { @MainActor in
             do {
@@ -441,7 +439,7 @@ struct MenuSoundsSettingsView: View {
     }
 
     private func soundText(_ format: String, _ sound: MenuAudioPackManager.Sound) -> String {
-        String(format: settings.localized(format), sound.displayName)
+        String(format: settings.localized(format), settings.localized(sound.displayName))
     }
 
     private func volumeDescription(_ volume: Double) -> String {
@@ -488,29 +486,29 @@ private extension MenuAudioPackManager.Sound {
         case .startup:
             return "Startup"
         case .background:
-            return "Background"
+            return "Menu Music"
         case .pauseMusic:
-            return "Pause Music"
+            return "Pause Menu Music"
         case .navigation:
             return "Navigation"
         case .select:
-            return "Select"
+            return "Choose"
         case .switchToggleOn:
-            return "Switch Toggle On"
+            return "Switch On"
         case .switchToggleOff:
-            return "Switch Toggle Off"
+            return "Switch Off"
         case .return:
-            return "Return"
+            return "Back"
         case .stoppingGame:
             return "Stopping Game"
         case .contextMenu:
-            return "Context Menu"
+            return "Opening a Menu"
         case .achievementToast:
-            return "Achievement Toast"
+            return "Achievement Message"
         case .uiToast:
-            return "UI Toast"
+            return "App Message"
         case .tabTransition:
-            return "Tab Transition"
+            return "Changing Tabs"
         case .launchGame:
             return "Launch Game"
         case .noJIT:

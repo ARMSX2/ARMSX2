@@ -102,7 +102,7 @@ struct GameLibraryCoverFlowCard: View {
                         )
 
                         if !style.hideGameName {
-                            Text(game.displayName)
+                            Text(game.displayName.keepingDashes)
                                 .font(
                                     .system(
                                         size: (metrics.isCompact ? 15 : 17)
@@ -110,17 +110,10 @@ struct GameLibraryCoverFlowCard: View {
                                         weight: .semibold
                                     )
                                 )
-                                .foregroundStyle(
-                                    controllerFocused
-                                        ? style.cardFocusedColor
-                                        : contentTextColour
-                                )
-                                .animation(
-                                    ControllerFocusVisualAnimation.textFade,
-                                    value: controllerFocused
-                                )
+                                .foregroundStyle(contentTextColour)
                                 .multilineTextAlignment(.center)
                                 .lineLimit(style.gameNameLineLimit)
+                                .minimumScaleFactor(style.gameNameMinimumScale)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(
                                     width: metrics.textWidth,
@@ -218,8 +211,7 @@ struct GameLibraryCoverFlowCard: View {
         ) {
             actions.handleGameContextMenuLongPress(for: game)
         }
-        .accessibilityLabel(game.displayName)
-        .accessibilityValue(game.hasOwnSettings ? style.ownSettingsLabel : "")
+        .gameCardAccessibility(game, running: running, style: style, actions: actions)
         .registerGameplayLaunchCard(
             for: game.id,
             in: registry,

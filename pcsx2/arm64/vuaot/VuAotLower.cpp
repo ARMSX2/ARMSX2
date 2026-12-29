@@ -14,6 +14,7 @@
 #include "common/Assertions.h"
 #include "arm64/AsmHelpers.h"
 #include "arm64/microVU_Misc-arm64.h"
+#include "arm64/VuFmacFlags-arm64.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -2441,6 +2442,23 @@ namespace vuaot
 				else
 					emit(DefV(id));
 			};
+			// The add or subtract step, through the guard mask for an add that
+			// packs an integer (mVUemitAddSub).
+			const auto add = [&](int a, int b) {
+				if (in.imm & 2)
+				{
+					const int ma = TempV(), mb = TempV(), t = TempV();
+					armEmitVuGuardMask(V(ma), V(mb), V(a), V(b), V(t));
+					a = ma;
+					b = mb;
+				}
+				finish([&](int d) {
+					if (u.kind == FmacKind::Sub || u.kind == FmacKind::Msub)
+						armAsm->Fsub(V(d).V4S(), V(a).V4S(), V(b).V4S());
+					else
+						armAsm->Fadd(V(d).V4S(), V(a).V4S(), V(b).V4S());
+				});
+			};
 			if (u.kind == FmacKind::Madd || u.kind == FmacKind::Msub)
 			{
 				const u32 l2 = vLock_;
@@ -2460,20 +2478,15 @@ namespace vuaot
 				else if (E)
 					prod = SignClampInto(prod); // mode 3: the accumulate step clamps it
 				KeepOnly(l3, prod);
-				finish([&](int d) {
-					if (u.kind == FmacKind::Msub)
-						armAsm->Fsub(V(d).V4S(), V(acc).V4S(), V(prod).V4S());
-					else if (u.cls == UClass::FmacB)
-						armAsm->Fadd(V(d).V4S(), V(acc).V4S(), V(prod).V4S());
-					else
-						armAsm->Fadd(V(d).V4S(), V(prod).V4S(), V(acc).V4S());
-				});
+				if (u.kind == FmacKind::Msub || u.cls == UClass::FmacB)
+					add(acc, prod);
+				else
+					add(prod, acc);
 				return;
 			}
 			switch (u.kind)
 			{
-				case FmacKind::Add: finish([&](int d) { armAsm->Fadd(V(d).V4S(), V(fs).V4S(), V(ft).V4S()); }); break;
-				case FmacKind::Sub: finish([&](int d) { armAsm->Fsub(V(d).V4S(), V(fs).V4S(), V(ft).V4S()); }); break;
+				case FmacKind::Add: case FmacKind::Sub: add(fs, ft); break;
 				case FmacKind::Mul: finish([&](int d) { mul(d); }); break;
 				case FmacKind::Max:
 				case FmacKind::Mini:
@@ -2507,7 +2520,7 @@ namespace vuaot
 
 		void Lowerer::Opmul(ValueId id)
 		{
-			// mVU_OPMULA / mVU_OPMSUB: {Fs.y, Fs.z, Fs.x, Fs.w} * {Ft.z, Ft.x, Ft.y, +0},
+			// mVU_OPMULA / mVU_OPMSUB: {Fs.y, Fs.z, Fs.x, Fs.w} * {Ft.z, Ft.x, Ft.y, I},
 			// through NEON_MULPS (and NEON_SUBPS): the clampE steps take the
 			// rotated multiplicands.
 			const Inst& in = I(id);
@@ -2538,7 +2551,9 @@ namespace vuaot
 				return t;
 			};
 			const int fs = VecOperand(in.args, 0);
-			const int ft = VecOperand(in.args, 4);
+			// args[7] is I, a general-register value: it goes into lane w below.
+			const ArgVec ftLanes{in.args[4], in.args[5], in.args[6], 0};
+			const int ft = VecOperand(ftLanes, 0);
 			int a = TempV(), b = TempV();
 			// The w lane of the product is only needed when the field writes it
 			// (its flags and its value are masked off otherwise).
@@ -2548,11 +2563,11 @@ namespace vuaot
 			armAsm->Ins(V(a).V4S(), 2, V(fs).V4S(), 0);                 // y z x x
 			if (wLive)
 				armAsm->Ins(V(a).V4S(), 3, V(fs).V4S(), 3);             // y z x w
-			// b = Ft.zxy0
+			// b = Ft.zxyI
 			armAsm->Ext(V(b).V16B(), V(ft).V16B(), V(ft).V16B(), 12);   // w x y z
 			armAsm->Ins(V(b).V4S(), 0, V(ft).V4S(), 2);                 // z x y z
 			if (wLive)
-				armAsm->Ins(V(b).V4S(), 3, a64::wzr);                   // z x y 0
+				armAsm->Ins(V(b).V4S(), 3, W(UseReg(in.args[7])));      // z x y I
 			if (E)
 			{
 				a = clampMul(a);

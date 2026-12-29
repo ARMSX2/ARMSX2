@@ -57,7 +57,7 @@ enum ShaderManagedDownloadError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .protectedLocation:
-            return "Only downloaded shader packs and presets can be deleted."
+            return "Only shaders and presets you downloaded can be deleted."
         }
     }
 }
@@ -151,21 +151,21 @@ enum ShaderPresetLibrary {
             .first { resolve($0) != nil }
     }
 
-    /// A preset saved from a built-in one names it by absolute path, which every install moves.
+    /// Saved presets and workspaces name files by absolute path, which every install moves.
     static func repairSavedReferences() {
-        let head = "#reference \""
         guard let saved = savedPresetRoot, let files = try? FileManager.default.contentsOfDirectory(
             at: saved, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return }
         for url in files where url.pathExtension.lowercased() == presetExtension {
-            guard let text = try? String(contentsOf: url, encoding: .utf8),
-                  let end = text.firstIndex(of: "\n") else { continue }
-            let line = text[..<end]
-            guard line.hasPrefix(head + "/"), line.hasSuffix("\"") else { continue }
-            let old = String(line.dropFirst(head.count).dropLast())
-            guard !FileManager.default.fileExists(atPath: old),
-                  let token = token(forLegacyPath: old), let base = resolve(token) else { continue }
-            try? (head + base.path + "\"" + String(text[end...]))
-                .write(to: url, atomically: true, encoding: .utf8)
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            let repaired = text.replacing(/"(\/[^"\n]+)"/) { match in
+                let old = String(match.1)
+                guard !FileManager.default.fileExists(atPath: old),
+                      let token = token(forLegacyPath: old), let moved = resolve(token) else { return String(match.0) }
+                return "\"" + moved.path + "\""
+            }
+            if repaired != text {
+                try? repaired.write(to: url, atomically: true, encoding: .utf8)
+            }
         }
     }
 
@@ -193,7 +193,8 @@ enum ShaderPresetLibrary {
 
     private static func pathBelowRootFolder(_ path: String) -> String? {
         let components = URL(fileURLWithPath: path).pathComponents
-        guard let root = components.lastIndex(of: rootFolderName),
+        // The first one: slang-shaders nests its own shaders/ folders inside each family.
+        guard let root = components.firstIndex(of: rootFolderName),
               root + 1 < components.count else { return nil }
         return components[(root + 1)...].joined(separator: "/")
     }

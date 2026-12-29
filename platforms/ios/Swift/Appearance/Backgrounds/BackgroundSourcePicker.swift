@@ -35,7 +35,7 @@ struct BackgroundSourcePicker: ViewModifier {
                 selectedPhotoItem = nil
                 Task { @MainActor in await importPhotoItem(item) }
             }
-            .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.image, .audiovisualContent], allowsMultipleSelection: false) { handleFileImport($0) }
+            .filePicker(isPresented: $showFilePicker, types: [.image, .audiovisualContent], onComplete: handleFileImport)
             .controllerPrompt(
                 settings.localized("Large Background File"),
                 isPresented: $showLargeFileWarning,
@@ -54,19 +54,18 @@ struct BackgroundSourcePicker: ViewModifier {
 
     private var sourceActions: [ControllerPrompt.Action] {
         var actions: [ControllerPrompt.Action] = [
-            .cancel,
             .init(title: settings.localized("Choose from Photos")) { showPhotoPicker = true },
             .init(title: settings.localized("Choose from Files")) { showFilePicker = true },
         ]
         if currentAsset != nil {
             actions.append(.init(title: settings.localized("Remove"), isDestructive: true) { onImport(nil) })
         }
-        return actions
+        return actions + [.cancel]
     }
 
     private var dialogTitle: String {
         switch role {
-        case .primary: return settings.localized("Library Background")
+        case .primary: return settings.localized("Own Picture")
         case .landscape: return settings.localized("Landscape Background")
         }
     }

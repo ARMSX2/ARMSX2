@@ -53,7 +53,7 @@ struct SkinBrowserView: View {
 
             if let error = catalog.lastError {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(error)
+                    Text(settings.localized(error))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Button(settings.localized("Retry")) { Task { await catalog.fetch(force: true) } }
@@ -149,6 +149,7 @@ struct SkinBrowserView: View {
             .presentationBackground(.clear)
             .appStatusBarHidden()
         }
+        .contextMenuPanelTextAppearance(text: .white)
     }
 
     /// Out of body, and in two steps. A format string wrapped around a
@@ -233,10 +234,14 @@ struct SkinBrowserView: View {
             if SkinCatalog.previewURL(for: skin) != nil {
                 previews.append("skin.preview.\(skin.file)")
             }
-            if !installer.installing.contains(skin.file), !installed.contains(skin.file) {
-                actions.append("skin.get.\(skin.file)")
+            if !installer.installing.contains(skin.file) {
+                if !installed.contains(skin.file) {
+                    actions.append("skin.get.\(skin.file)")
+                } else if installedSkin(skin)?.id != skinLibrary.selectedSkinID {
+                    actions.append("skin.use.\(skin.file)")
+                }
             }
-            if installer.errors[skin.file] != nil || installer.notices[skin.file] != nil {
+            if installer.notices[skin.file] != nil {
                 actions.append("skin.detail.\(skin.file)")
             }
         }
@@ -256,6 +261,10 @@ struct SkinBrowserView: View {
             header.append("skin.filter")
         }
         return (header + previews + actions, links)
+    }
+
+    private func installedSkin(_ skin: CatalogSkin) -> VPadSkinDescriptor? {
+        skinLibrary.importedDescriptors.first { $0.catalogID == skin.file }
     }
 
     private func subtitle(for skin: CatalogSkin) -> String? {
@@ -310,6 +319,9 @@ struct SkinBrowserView: View {
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
+                if let error = installer.errors[skin.file] {
+                    Text(error).font(.caption).foregroundStyle(.orange)
+                }
             }
 
             Spacer()
@@ -317,6 +329,19 @@ struct SkinBrowserView: View {
             if installer.installing.contains(skin.file) {
                 ProgressView()
             } else if isInstalled {
+                if let installed = installedSkin(skin) {
+                    if installed.id == skinLibrary.selectedSkinID {
+                        Text(settings.localized("Active")).font(.subheadline).foregroundStyle(.secondary)
+                    } else {
+                        Button(settings.localized("Use")) { useImportedSkin(installed) }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .accessibilityLabel(String(format: settings.localized("Use %@"), skin.name))
+                            .controllerAccessibilityActionTarget(
+                                id: "skin.use.\(skin.file)", label: String(format: settings.localized("Use %@"), skin.name)
+                            ) { useImportedSkin(installed) }
+                    }
+                }
                 Menu {
                     Button {
                         Task { await installer.reinstall(skin) }
@@ -334,40 +359,17 @@ struct SkinBrowserView: View {
                 }
                 .accessibilityLabel(String(format: settings.localized("%@ is installed. Reinstall or remove it."), skin.name))
             } else {
-                Button(settings.localized("Get")) {
+                Button(settings.localized(installer.errors[skin.file] == nil ? "Get" : "Try Again")) {
                     Task { await installer.install(skin) }
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .controllerAccessibilityActionTarget(id: "skin.get.\(skin.file)", label: "Get \(skin.name)") {
+                .controllerAccessibilityActionTarget(id: "skin.get.\(skin.file)", label: settings.localized("Get") + ", " + skin.name) {
                     Task { await installer.install(skin) }
                 }
             }
 
-            if let error = installer.errors[skin.file] {
-                Button {
-                    detailAlert = error
-                } label: {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(
-                    String(
-                        format: settings.localized("Show the error from %@"),
-                        skin.name
-                    )
-                )
-                .controllerAccessibilityActionTarget(
-                    id: "skin.detail.\(skin.file)",
-                    label: String(
-                        format: settings.localized("Show the error from %@"),
-                        skin.name
-                    )
-                ) {
-                    detailAlert = error
-                }
-            } else if let notice = installer.notices[skin.file] {
+            if let notice = installer.notices[skin.file] {
                 Button {
                     detailAlert = notice
                 } label: {

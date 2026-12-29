@@ -290,6 +290,7 @@ void GSTextureVK::SwapImages(GSTextureVK* o)
 	std::swap(m_layout, o->m_layout);
 	std::swap(m_uncompressed, o->m_uncompressed);
 	std::swap(m_use_fence_counter, o->m_use_fence_counter);
+	std::swap(m_write_fence_counter, o->m_write_fence_counter);
 	std::swap(m_state, o->m_state);
 	std::swap(m_clear_value, o->m_clear_value);
 	std::swap(m_needs_mipmaps_generated, o->m_needs_mipmaps_generated);
@@ -492,6 +493,7 @@ void GSTextureVK::FinishUpload(const GSVector4i& r, int level, u32 upload_pitch,
 	// if we're an rt and have been cleared, and the full rect isn't being uploaded, do the clear
 	if (IsRenderTarget())
 	{
+		SetWriteFenceCounter(GSDeviceVK::GetInstance()->GetCurrentFenceCounter());
 		if (!r.eq(GSVector4i(0, 0, m_size.x, m_size.y)))
 			CommitClear(cmdbuf);
 		else
@@ -668,6 +670,7 @@ void GSTextureVK::CommitClear()
 
 void GSTextureVK::CommitClear(VkCommandBuffer cmdbuf)
 {
+	SetWriteFenceCounter(GSDeviceVK::GetInstance()->GetCurrentFenceCounter());
 	TransitionToLayout(cmdbuf, Layout::ClearDst);
 
 	if (IsDepthStencil())
@@ -1067,6 +1070,7 @@ void GSDownloadTextureVK::DoCopyFromTexture(
 	g_perfmon.Put(GSPerfMon::Readbacks, 1);
 	GSDeviceVK::GetInstance()->EndRenderPass();
 	vkTex->CommitClear();
+	vkTex->SetUseFenceCounter(GSDeviceVK::GetInstance()->GetCurrentFenceCounter());
 
 	const VkCommandBuffer cmdbuf = GSDeviceVK::GetInstance()->GetCurrentCommandBuffer();
 	GL_INS("GSDownloadTextureVK::DoCopyFromTexture: {%d,%d} %ux%u", src.left, src.top, src.width(), src.height());
@@ -1169,9 +1173,9 @@ bool GSDownloadTextureVK::Poll()
 	if (!m_needs_flush)
 		return true;
 
-	// Purely a fence-counter test — no submit, no wait. If the copy is still sitting in the
-	// current (unsubmitted) command buffer this just stays pending until the frame is
-	// submitted, which is exactly the intended behaviour.
+	// Asks the driver for the fences of what was submitted, without a wait and without a submit. A copy that is still
+	// in the command buffer being recorded stays pending until that is submitted, which is what is wanted.
+	GSDeviceVK::GetInstance()->ScanForCommandBufferCompletion();
 	if (GSDeviceVK::GetInstance()->GetCompletedFenceCounter() < m_copy_fence_counter)
 		return false;
 

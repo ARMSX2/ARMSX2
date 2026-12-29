@@ -15,9 +15,11 @@
 #include "Placement/PlacementStore.h"
 #include "Placement/ThreadObserver.h"
 #include "VMManager.h"
+#include "storage_out.h"
 
 #include "common/FileSystem.h"
 #include "common/MemorySettingsInterface.h"
+#include "common/Path.h"
 
 #include <algorithm>
 #include <chrono>
@@ -194,6 +196,45 @@ TEST(PlacementStore, ARecordOfLossesOnlyIsDescribedSoTheResetIsOffered)
 	ASSERT_EQ(lines.size(), 1u);
 	EXPECT_NE(lines[0].find(sig), std::string::npos) << lines[0];
 	EXPECT_NE(lines[0].find("2 plan(s) tried without benefit"), std::string::npos) << lines[0];
+}
+
+TEST(PlacementStore, APlanKeptUnderForcedThreadsHasALineThatNamesThem)
+{
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	const Limits limits{Choice::On, Choice::Free, Choice::Off};
+	Plan forced = StandingMasks(StandingLayout(host, Fixed(true, true, false)), classes);
+	forced.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
+	StoredRecord record;
+	record.kept = StandingMasks(StandingLayout(host, Fixed(false, true, true)), classes);
+	record.kept_forced.push_back({limits, forced});
+	MemorySettingsInterface game;
+	WriteKeptPlans(game, sig, classes, record);
+	std::string line;
+	ASSERT_TRUE(game.GetStringValue(kRecordSection, ("PlacementForced." + sig + ".1x0").c_str(), &line));
+	EXPECT_EQ(line, EncodePlan(forced, classes));
+
+	// Lines that name no forced thread, or not in this way, or another layout's.
+	for (const char* name : {"xxx", "1x", "1x02", "1x2", "--0"})
+		game.SetStringValue(kRecordSection, ("PlacementForced." + sig + "." + name).c_str(), line.c_str());
+	game.SetStringValue(kRecordSection, "PlacementForced.100x8.xx0", line.c_str());
+	StoredRecord read = ReadStoredRecord(game, sig, classes);
+	EXPECT_EQ(read.kept, record.kept);
+	ASSERT_EQ(read.kept_forced.size(), 1u);
+	EXPECT_EQ(read.kept_forced[0].limits, limits);
+	EXPECT_EQ(read.kept_forced[0].plan, forced);
+
+	// A sleep ruled off since is read as spinning here too.
+	SleepCounts counts;
+	SleepEntry off;
+	off.waits[static_cast<size_t>(WaitGroup::FrameLimiter)] = Wait::Sleep;
+	off.verdict = SleepVerdict::Off;
+	counts.sleeps.push_back(off);
+	WriteSleepCounts(game, sig, counts);
+	read = ReadStoredRecord(game, sig, classes);
+	ASSERT_EQ(read.kept_forced.size(), 1u);
+	EXPECT_EQ(read.kept_forced[0].plan.WaitOf(WaitGroup::FrameLimiter), Wait::Spin);
 }
 
 TEST(PlacementStore, TheIopRuleRemovesALossOfItsStructureAndLeavesTheRest)
@@ -485,6 +526,60 @@ TEST(PlacementRecordFile, AWriteIsQueuedAndReachesTheFileAtTheFlush)
 	EXPECT_EQ(*r.kept, kept);
 	ASSERT_EQ(r.undecided.size(), 1u);
 	EXPECT_EQ(r.undecided[0].thread, Thread::GSBack);
+}
+
+TEST(PlacementRecordFile, ARecordThatCannotBeReadIsNotReplaced)
+{
+	ScratchFolders folders;
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	const std::string path = RecordFilePath(kSerial, kCrc);
+	const Plan kept = StandingMasks(StandingLayout(host, Fixed(true, false, true)), classes);
+	QueueRecordEdit(path, [=](SettingsInterface& si) { WriteKeptPlan(si, sig, classes, kept); });
+	FlushRecordWrites();
+
+	std::filesystem::permissions(path, std::filesystem::perms::none);
+	if (FileSystem::ReadFileToString(path.c_str()).has_value())
+		GTEST_SKIP() << "this user may read every file";
+	const UndecidedSwitch split{true, false, true, Thread::GSBack, 1, 1, 0.04};
+	QueueRecordEdit(path, [=](SettingsInterface& si) { WriteUndecided(si, sig, split); });
+	FlushRecordWrites();
+
+	std::filesystem::permissions(path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+	StoredRecord r;
+	ReadRecordFile(path, [&](const SettingsInterface& si) { r = ReadStoredRecord(si, sig, classes); });
+	EXPECT_TRUE(r.kept.has_value());
+	EXPECT_TRUE(r.undecided.empty());
+}
+
+TEST(PlacementRecordFile, ARecordOnACardThatIsTakenOutIsNotReplaced)
+{
+	const HostView host = View(kSd865);
+	const std::vector<ProcessorClass> classes = DeriveClasses(host);
+	const std::string sig = LayoutSignature(host);
+	const Plan kept = StandingMasks(StandingLayout(host, Fixed(true, false, true)), classes);
+	const UndecidedSwitch split{true, false, true, Thread::GSBack, 1, 1, 0.04};
+	for (const StorageOut how : TakenOut::Ways())
+	{
+		SCOPED_TRACE(StorageOutName(how));
+		ScratchFolders folders;
+		const std::string path = RecordFilePath(kSerial, kCrc);
+		QueueRecordEdit(path, [=](SettingsInterface& si) { WriteKeptPlan(si, sig, classes, kept); });
+		FlushRecordWrites();
+		QueueRecordEdit(path, [=](SettingsInterface& si) { WriteUndecided(si, sig, split); });
+		{
+			TakenOut out(std::string(Path::GetDirectory(EmuFolders::Cache)), how);
+			FlushRecordWrites();
+			EXPECT_FALSE(out.SomethingWasMade());
+		}
+		QueueRecordEdit(path, [=](SettingsInterface& si) { WriteUndecided(si, sig, split); });
+		FlushRecordWrites();
+		StoredRecord r;
+		ReadRecordFile(path, [&](const SettingsInterface& si) { r = ReadStoredRecord(si, sig, classes); });
+		EXPECT_TRUE(r.kept.has_value());
+		EXPECT_EQ(r.undecided.size(), 1u);
+	}
 }
 
 // The VM's last writes are queued before the observer stops; its stop does them.

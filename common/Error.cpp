@@ -28,6 +28,7 @@ Error::~Error() = default;
 
 void Error::Clear()
 {
+	m_type = Type::None;
 	m_description = {};
 }
 
@@ -45,6 +46,7 @@ void Error::SetErrno(int err)
 void Error::SetErrno(std::string_view prefix, int err)
 {
 	m_type = Type::Errno;
+	m_errno = err;
 
 #ifdef _MSC_VER
 	char buf[128];
@@ -85,10 +87,13 @@ void Error::SetStringView(std::string_view description)
 	m_description = std::string(description);
 }
 
-void Error::SetString(Error* errptr, std::string description)
+void Error::SetString(Error* errptr, std::string description, Type type)
 {
 	if (errptr)
-		errptr->SetString(std::move(description));
+	{
+		errptr->m_type = type;
+		errptr->m_description = std::move(description);
+	}
 }
 
 void Error::SetStringView(Error* errptr, std::string_view description)

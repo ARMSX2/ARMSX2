@@ -70,7 +70,6 @@ GSDevice11::GSDevice11()
 	m_features.provoking_vertex_last = false;
 	m_features.point_expand = false;
 	m_features.line_expand = false;
-	m_features.prefer_new_textures = false;
 	m_features.dxt_textures = false;
 	m_features.bptc_textures = false;
 	m_features.framebuffer_fetch = false;
@@ -1685,27 +1684,16 @@ void GSDevice11::DoStretchRect(GSTexture* sTex, const GSVector4& sRect, GSTextur
 	DrawPrimitive();
 }
 
-void GSDevice11::PresentRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect, PresentShader shader, float shaderTime, Filter filter)
+void GSDevice11::PresentRect(GSTexture* sTex, const GSVector4& sRect, const GSVector4& dRect, PresentShader shader, Filter filter)
 {
 	g_perfmon.Put(GSPerfMon::TextureCopies, 1);
 
 	CommitClear(sTex);
 
-	GSVector2i ds;
-	if (dTex)
-	{
-		ds = dTex->GetSize();
-		OMSetRenderTargets(dTex, nullptr, nullptr);
-	}
-	else
-	{
-		ds = GSVector2i(m_window_info.surface_width, m_window_info.surface_height);
-	}
-
+	const GSVector2i ds(GetWindowSize());
 	DisplayConstantBuffer cb;
 	cb.SetSource(sRect, sTex->GetSize());
 	cb.SetTarget(dRect, ds);
-	cb.SetTime(shaderTime);
 	UpdateSubresource(m_present.ps_cb.get(), &cb, &m_present.cb_uniforms, sizeof(cb));
 
 	// om
@@ -2813,11 +2801,6 @@ void GSDevice11::PSSetShaderResource(int i, GSTexture* sr)
 void GSDevice11::PSSetSamplerState(ID3D11SamplerState* ss0)
 {
 	m_state.ps_pending_ss[0] = ss0;
-}
-
-void GSDevice11::ClearSamplerCache()
-{
-	m_ps_ss.clear();
 }
 
 void GSDevice11::PSSetShader(ID3D11PixelShader* ps, ID3D11Buffer* ps_cb)

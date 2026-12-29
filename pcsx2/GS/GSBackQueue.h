@@ -22,7 +22,7 @@
 #include <type_traits>
 #include <vector>
 
-// GV-7: self-contained records crossing the GS front (GIF parse / vertex kick /
+// Self-contained records crossing the GS front (GIF parse / vertex kick /
 // draw buffering) → back (local memory, texture cache, draw, present) boundary.
 // Every record carries its register snapshot, so the consumer needs no live
 // register state machine. Records are built by the front-side seam functions
@@ -68,7 +68,7 @@ namespace GSBackQueue
 		// m_env is otherwise only refreshed by draw records, so without this every
 		// move after the first in a run with no draw between them is dropped.
 		GIFRegTRXDIR dir;
-		u64 draw_serial; // consumed once GV7-0d makes serials record-carried
+		u64 draw_serial; // s_n at build time
 	};
 
 	// CLUT palette load. The decision chain (WriteTest / CanLoadCLUT /
@@ -83,7 +83,7 @@ namespace GSBackQueue
 
 	// Vertex/index buffer sets — the DRAW record payload. Hoisted from GSState
 	// (front fills them at kick time, the draw executor consumes and mutates
-	// them in place); the GV7-1 pool hands ownership across the boundary.
+	// them in place); the draw-node pool hands ownership across the boundary.
 	struct VertexBuff
 	{
 		GSVertex* buff;
@@ -112,7 +112,7 @@ namespace GSBackQueue
 		u32 tail;
 	};
 
-	// GV7-1c: one pooled vertex+index buffer set. On the record path, FlushPrim
+	// One pooled vertex+index buffer set. On the record path, FlushPrim
 	// hands the live heap arrays to a node (struct copy + array exchange: the
 	// parse slot takes the node's recycled arrays as its fresh buffers), so the
 	// DRAW record's payload stays valid until consumed while the front keeps
@@ -124,7 +124,7 @@ namespace GSBackQueue
 		IndexBuff ib;
 	};
 
-	// GV7-1c: pooled transfer staging buffer (4MB, the GSTransferBuffer size).
+	// Pooled transfer staging buffer (4MB, the GSTransferBuffer size).
 	// On the front, m_tr.buff aliases the current node's buffer: the front
 	// stages into it and TRANSFER records reference slices of it (disjoint
 	// ranges, so front-appends and back-reads never overlap). At the next
@@ -272,7 +272,7 @@ namespace GSBackQueue
 	};
 
 	// ------------------------------------------------------------------
-	// GV7-1: the front->back SPSC ring.
+	// The front->back SPSC ring.
 	// ------------------------------------------------------------------
 
 	// Discriminator for ring slots.
@@ -530,7 +530,7 @@ namespace GSBackQueue
 
 	using RecordRing = SpscRing<RecordSlot, 512>;
 
-	// GV7-1d-ii: everything shared between the producing (front) and consuming
+	// Everything shared between the producing (front) and consuming
 	// (back) sides of the split. The front parser object points at the back
 	// object's channel, so records, pool nodes, and drain waits all target one
 	// shared instance. The channel's storage owner (the

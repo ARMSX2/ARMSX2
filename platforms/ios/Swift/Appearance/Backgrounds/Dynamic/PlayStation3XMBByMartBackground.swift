@@ -178,6 +178,7 @@ private final class DynamicWallpaperMTKView: MTKView {
         }
         drawableSize = targetSize
         (layer as? CAMetalLayer)?.drawableSize = targetSize
+        if isPaused { setNeedsDisplay() }
     }
 }
 
@@ -188,6 +189,7 @@ struct PlayStation3XMBMartMetalSurface: UIViewRepresentable {
     var renderMode: PlayStation3XMBMartRenderMode = .fullBackground
     var particleControls = PlayStation3XMBMartParticleControls()
     @Environment(\.uiFrameRateConfiguration) private var frameRates
+    @Environment(\.dynamicBackgroundPaused) private var paused
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
@@ -240,6 +242,9 @@ struct PlayStation3XMBMartMetalSurface: UIViewRepresentable {
             particleControls: particleControls,
             effectDensity: frameRates.effectiveDynamicParticleAmount
         )
+        view.enableSetNeedsDisplay = paused
+        view.isPaused = paused
+        if paused { view.setNeedsDisplay() }
     }
 
     private func updateDrawableResolution(for view: MTKView) {

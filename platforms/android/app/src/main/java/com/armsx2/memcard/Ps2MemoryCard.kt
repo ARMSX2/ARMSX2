@@ -1,5 +1,6 @@
 package com.armsx2.memcard
 
+import com.armsx2.MemoryCardBackup
 import java.io.Closeable
 import java.io.File
 import java.io.RandomAccessFile
@@ -36,6 +37,18 @@ class Ps2Save internal constructor(
         fun serialOf(folder: String): String? =
             folderSerial.find(folder.uppercase())?.let { "${it.groupValues[1]}-${it.groupValues[2]}${it.groupValues[3]}" }
     }
+}
+
+/**
+ * The file beside [card] that has saves [card] lacks, or null. A card without the 16 spare bytes of each page is played from
+ * a file that has them, "<name>x", and the core writes the card itself when it closes it. After a session that was cut short
+ * that file stays until the next start. The core plays it on if it is whole and the card was not changed since, as by a
+ * restored backup. It compares the times by the second. If the card is formatted and that file is not, the file is damaged,
+ * and the core plays the card.
+ */
+internal fun newerSaves(card: File): File? = File(card.path + "x").takeIf {
+    it.isFile && it.length() == card.length() / 512 * 528 && card.lastModified() / 1000 <= it.lastModified() / 1000 &&
+        (MemoryCardBackup.verify(it) == MemoryCardBackup.Health.GOOD || MemoryCardBackup.verify(card) != MemoryCardBackup.Health.GOOD)
 }
 
 /**
@@ -85,16 +98,23 @@ object Ps2MemoryCard {
     /** What the Browser's Information shows of save [folder] on [file]; opens the card and closes it again. */
     fun saveInfo(file: File, folder: String): SaveInfo? = runCatching { open(file)?.use { it.info(folder) } }.getOrNull()
 
+    /** Opens the card [file], with the saves it does not have yet when there are any ([newerSaves]). */
     fun open(file: File): Card? = runCatching {
         when {
             file.isDirectory -> FolderCard(file)
-            file.isFile -> ImageCard.open(file)
+            file.isFile -> ImageCard.open(newerSaves(file) ?: file)
             else -> null
         }
     }.getOrNull()
 
     /** The names of the save folders on [file]; opens the card and closes it again. */
     fun saveNames(file: File): List<String> = open(file)?.use { card -> card.saves().map { it.folder } }.orEmpty()
+
+    /**
+     * Everything on the card image [file] by its path: "folder/name" to a file's bytes, "folder/" to none, and
+     * null for a file or folder that cannot be read. Null when the image or its root folder cannot be read.
+     */
+    fun contents(file: File): Map<String, ByteArray?>? = runCatching { ImageCard.open(file)?.use { it.contents() } }.getOrNull()
 
     /** The space left on [file] for saves, in KB; opens the card and closes it again. */
     fun freeKb(file: File): Long? = runCatching { open(file)?.use { it.freeKb() } }.getOrNull()
@@ -223,9 +243,11 @@ object Ps2MemoryCard {
 
         private class Entry(val mode: Int, val length: Int, val cluster: Int, val name: String, val modified: Long)
 
-        private fun entries(rel: Int, count: Int): List<Entry> {
-            if (count <= 0 || count > 4096) return emptyList()
-            val raw = read(rel, count * ENTRY) ?: return emptyList()
+        private fun entries(rel: Int, count: Int): List<Entry> = entriesOrNull(rel, count).orEmpty()
+
+        private fun entriesOrNull(rel: Int, count: Int): List<Entry>? {
+            if (count <= 0 || count > 4096) return null
+            val raw = read(rel, count * ENTRY) ?: return null
             return (0 until count).map { i ->
                 val o = i * ENTRY
                 var end = o + 0x40
@@ -255,6 +277,26 @@ object Ps2MemoryCard {
                     )
                 }
         }.getOrDefault(emptyList())
+
+        fun contents(): Map<String, ByteArray?>? {
+            val out = LinkedHashMap<String, ByteArray?>()
+            val seen = HashSet<Int>() // A damaged folder can lead back to one it is in.
+            fun add(path: String, entries: List<Entry>) {
+                for (e in entries.drop(2)) {
+                    if (e.mode and MODE_EXISTS == 0) continue
+                    if (e.mode and MODE_DIR != 0) {
+                        val inside = if (seen.add(e.cluster)) entriesOrNull(e.cluster, e.length) else null
+                        out["$path${e.name}/"] = inside?.let { ByteArray(0) }
+                        add("$path${e.name}/", inside.orEmpty())
+                    } else if (e.mode and MODE_FILE != 0) {
+                        out[path + e.name] = read(e.cluster, e.length)
+                    }
+                }
+            }
+            val rootCount = entries(rootCluster, 1).firstOrNull()?.length ?: return null
+            add("", entriesOrNull(rootCluster, rootCount) ?: return null)
+            return out
+        }
 
         override fun info(folder: String): SaveInfo? = runCatching {
             val rootCount = entries(rootCluster, 1).firstOrNull()?.length ?: return null

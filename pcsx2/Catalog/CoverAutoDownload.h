@@ -87,9 +87,9 @@ namespace Catalog
 		/// outlive the run.
 		bool StartAfterRefresh(Callbacks callbacks = {}, Fetcher* fetcher = nullptr);
 
-		/// Downloads covers again for the games at `game_paths` (game-list entry paths), replacing
-		/// whatever cover they have and ignoring the miss cache and AutoDownloadCovers: the user
-		/// asked. Uses the current style and region settings. Returns true if a run was started.
+		/// Downloads covers again for the games at `game_paths` (game-list entry paths), replacing the
+		/// covers they have except the player's own (CoverRecord), and ignoring the miss cache and
+		/// AutoDownloadCovers: the user asked. Uses the current style and region settings. Returns true if a run was started.
 		bool StartRedownload(const std::vector<std::string>& game_paths, Callbacks callbacks = {}, Fetcher* fetcher = nullptr);
 
 		bool IsRunning();

@@ -39,7 +39,7 @@ import com.armsx2.i18n.str
 @Composable
 fun DriverUpdateOverlay() {
     // In PS2 Mode the console's dialog makes the offer.
-    if (com.armsx2.ui.ps2.ps2Showing()) return
+    if (com.armsx2.ui.ps2.ps2Showing() || com.armsx2.bugreport.BugReport.bootFailure != null) return
     val offer = DriverUpdateOffer.pending.value ?: return
     val context = LocalContext.current
     val layer = "driver-update-offer"

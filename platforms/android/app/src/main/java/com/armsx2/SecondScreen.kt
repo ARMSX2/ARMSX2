@@ -16,10 +16,29 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toArgb
+import com.armsx2.gamepanel.BarColours
+import com.armsx2.gamepanel.BarText
+import com.armsx2.gamepanel.GamePanel
+import com.armsx2.gamepanel.GamePanelPage
+import com.armsx2.gamepanel.GamePanelRules
+import com.armsx2.gamepanel.GamePanelSwitch
+import com.armsx2.gamepanel.GamePanelView
+import com.armsx2.gamepanel.PanelBar
 import com.armsx2.i18n.I18n
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.achievements.baseSet
 import kr.co.iefriends.pcsx2.NativeApp
+
+/** The performance display over the game: [hide] takes it off while the second screen shows it, and
+ *  [restore] puts back what the player has. Without a second screen neither happens. */
+internal class GameOsd(private val hide: () -> Unit, private val restore: () -> Unit) {
+    private var hidden = false
+
+    fun route(toPanel: Boolean) {
+        if (toPanel) hide() else if (hidden) restore()
+        hidden = toPanel
+    }
+}
 
 /**
  * Utility panel on a SECOND display — Ayn Thor, the Retroid dual-screen add-on, or anything else
@@ -166,6 +185,8 @@ object SecondScreen {
     private const val PREF_KEY = "secondScreen.enabled"
     private const val PREF_OSD_KEY = "secondScreen.moveOsd"
     private const val TICK_MS = 500L
+    /** As often as the emulator takes a sample of a game's gauges. */
+    private const val GAUGES_TICK_MS = 50L
 
     /** Move the performance OSD off the game and onto this panel while it is showing (Shane [TDD]:
      *  "OSD down there instead of up top"). Uses the LIVE-only flag apply, so the user's saved
@@ -179,34 +200,43 @@ object SecondScreen {
     }
 
     /** Suppress the on-game OSD while the panel is up; restore the user's own flags when it isn't. */
-    private fun applyOsdRouting() {
-        val suppress = moveOsd.value && presentation?.isShowing == true
-        runCatching {
-            if (suppress) {
+    private fun applyOsdRouting() = gameOsd.route(toPanel = moveOsd.value && presentation?.isShowing == true)
+
+    private val gameOsd = GameOsd(
+        hide = {
+            runCatching {
                 NativeApp.osdApplyFlags(
                     false, false, false, false, false, false, false, false, false, false, false, false,
                 )
-            } else {
-                // Re-assert the user's own OSD mode rather than blanket-true, so someone who had
-                // most stats off doesn't get them all switched on when the panel goes away.
-                com.armsx2.ui.InGameOverlay.reapplyOsdMode()
             }
-        }
-    }
+        },
+        // Re-assert the user's own OSD mode rather than blanket-true, so someone who had
+        // most stats off doesn't get them all switched on when the panel goes away.
+        restore = { runCatching { com.armsx2.ui.InGameOverlay.reapplyOsdMode() } },
+    )
 
     /** User toggle (App settings). Default OFF — dual-screen owners turn it on themselves, and it
-     *  should never surprise someone who plugs into a TV or casts (asked for by Shane [TDD]). */
+     *  should never surprise someone who plugs into a TV or casts (asked for by Shane [TDD]). The
+     *  setup wizard offers it on a page of its own where there is a second display, and only moving
+     *  on from that page sets it. */
     val enabled = mutableStateOf(false)
+
+    /** What the user has set, or null when they never have. */
+    val choice: Boolean?
+        get() = runCatching {
+            MainActivityRuntime.prefs.run { if (contains(PREF_KEY)) getBoolean(PREF_KEY, false) else null }
+        }.getOrNull()
 
     private var presentation: Panel? = null
     private var listener: DisplayManager.DisplayListener? = null
     private val handler = Handler(Looper.getMainLooper())
 
     fun load() {
+        enabled.value = choice ?: false
         runCatching {
-            enabled.value = MainActivityRuntime.prefs.getBoolean(PREF_KEY, false)
             moveOsd.value = MainActivityRuntime.prefs.getBoolean(PREF_OSD_KEY, true)
         }
+        runCatching { GamePanel.loadPreferences() }
         loadBackground()
         loadTempInterval()
         loadTopBar()
@@ -218,6 +248,14 @@ object SecondScreen {
         runCatching { MainActivityRuntime.prefs.edit().putBoolean(PREF_KEY, value).apply() }
         if (value) attach(context) else detach()
     }
+
+    /** Shows the panel, or takes it down, without setting anything. [endTryOut] goes back to what is set. */
+    fun tryOut(context: Context, value: Boolean) {
+        enabled.value = value
+        if (value) attach(context) else detach()
+    }
+
+    fun endTryOut(context: Context) = tryOut(context, choice ?: false)
 
     /** Whether ARMSX2 is in the foreground. A Presentation belongs to the app's window token but
      *  is NOT torn down when the activity stops, so the panel stayed up on the second display while
@@ -238,16 +276,24 @@ object SecondScreen {
     /** Start watching for a second display and show the panel on one if present. */
     fun attach(context: Context) {
         if (!enabled.value || !foreground) return
-        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
-        if (listener == null) {
-            val l = object : DisplayManager.DisplayListener {
-                override fun onDisplayAdded(displayId: Int) = refresh(context)
-                override fun onDisplayRemoved(displayId: Int) = refresh(context)
-                override fun onDisplayChanged(displayId: Int) = Unit
-            }
-            runCatching { dm.registerDisplayListener(l, handler) }.onSuccess { listener = l }
-        }
+        if (listener == null) listener = watchDisplays(context) { refresh(context) }
         refresh(context)
+    }
+
+    /** Calls [changed] whenever a display comes or goes, until [unwatchDisplays] is given what this returns. */
+    fun watchDisplays(context: Context, changed: () -> Unit): DisplayManager.DisplayListener? {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return null
+        val l = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = changed()
+            override fun onDisplayRemoved(displayId: Int) = changed()
+            override fun onDisplayChanged(displayId: Int) = Unit
+        }
+        return runCatching { dm.registerDisplayListener(l, handler) }.map { l }.getOrNull()
+    }
+
+    fun unwatchDisplays(context: Context, l: DisplayManager.DisplayListener) {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        runCatching { dm?.unregisterDisplayListener(l) }
     }
 
     /** Tear the panel down and put it back, so a layout change shows immediately. The panel is
@@ -265,14 +311,17 @@ object SecondScreen {
         presentation = null
         // Hand the OSD back to the game screen the moment the panel is gone.
         applyOsdRouting()
+        // The game's gauges and pictures outlive a panel that is only built again, or down while the
+        // app is in the background. They go when no panel has taken this one's place.
+        handler.post { if (presentation == null && foreground) GamePanel.forget() }
     }
 
     /** Fully release (activity destroy). */
     fun release(context: Context) {
         detach()
+        GamePanel.forget()
         listener?.let { l ->
-            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
-            runCatching { dm?.unregisterDisplayListener(l) }
+            unwatchDisplays(context, l)
         }
         listener = null
     }
@@ -372,6 +421,17 @@ object SecondScreen {
         }.getOrNull()
     }
 
+    /** The display the panel goes on now, or null when there is none for it. */
+    private fun freeDisplay(context: Context): Display? {
+        // TV mode has the app (or the game) on a TV: the handheld shows the remote screen or the
+        // cover, and the panel would sit over it.
+        if (com.armsx2.runtime.TvMode.active.value || com.armsx2.runtime.TvMode.appOnTv) return null
+        return secondaryDisplay(context)
+    }
+
+    /** Whether there is a second display for the panel, on or off. */
+    fun hasDisplay(context: Context): Boolean = freeDisplay(context) != null
+
     private fun refresh(context: Context, retry: Boolean = false) {
         // A fresh look (a display added, the app back in front) starts the retries below over, and
         // leaves none of an earlier chain waiting.
@@ -380,10 +440,7 @@ object SecondScreen {
             retries = 0
         }
         if (!enabled.value || !foreground) { detach(); return }
-        // TV mode has the app (or the game) on a TV: the handheld shows the remote screen or the
-        // cover, and the panel would sit over it.
-        if (com.armsx2.runtime.TvMode.active.value || com.armsx2.runtime.TvMode.appOnTv) { detach(); return }
-        val target = secondaryDisplay(context)
+        val target = freeDisplay(context)
         if (target == null) { detach(); return }
         // Already showing on this display? Leave it alone.
         presentation?.let { if (it.display?.displayId == target.displayId && it.isShowing) return }
@@ -419,6 +476,22 @@ object SecondScreen {
         /** Null when the top bar is off; the clock and battery are grid tiles then instead. */
         private var topBarClock: TextView? = null
         private var topBarBattery: TextView? = null
+
+        // A game with gauges (GamePanel) has a second page beside the user's own tiles. For every
+        // other game its views are hidden and take no room.
+        private lateinit var bar: PanelBar
+        private lateinit var barRule: View
+        private lateinit var buttonsPage: View
+        private lateinit var gaugesPage: GamePanelView
+        /** What the bar says between the clock and the page switch: the game's speed, that it is paused, or what it waits for. */
+        private lateinit var barStatus: TextView
+        private lateinit var pageSwitch: TextView
+        private var shownPage: GamePanelPage? = null
+        private var shownSwitch: GamePanelSwitch? = null
+        private var shownBar: BarColours? = null
+        /** The bar's own colours, as the theme or PS2 Mode made them, for every page but a game's gauges. */
+        private lateinit var barTexts: Map<TextView, android.content.res.ColorStateList>
+        private lateinit var switchTile: android.graphics.drawable.Drawable
         private var dp: Float = 1f
         private val tileViews = HashMap<SecondScreenTile, View>()
         /** Rows that only make sense with a game running; hidden in the library. */
@@ -439,6 +512,16 @@ object SecondScreen {
                 updateStats()
                 if (ps2) ground?.background?.invalidateSelf()
                 handler.postDelayed(this, TICK_MS)
+            }
+        }
+        private val gaugesTick = object : Runnable {
+            override fun run() {
+                if (!ticking) return
+                GamePanel.poll()
+                showPage()
+                gaugesPage.refresh()
+                val soon = GamePanelRules.readsSoon(GamePanel.switch(), GamePanel.paused)
+                handler.postDelayed(this, if (soon) GAUGES_TICK_MS else TICK_MS)
             }
         }
 
@@ -474,35 +557,52 @@ object SecondScreen {
             // A status strip rather than two grid cells. Same information, but it stops the
             // clock competing for space with the things you actually press, and it gives the
             // panel the shape of a menu instead of a wall of identical boxes.
-            if (topBar.value) {
-                val bar = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, 0, 0, (dp * 10).toInt())
-                }
-                topBarClock = TextView(context).apply {
-                    setTextColor(TEXT)
-                    textSize = 15f
-                    gravity = Gravity.START
-                }
-                topBarBattery = TextView(context).apply {
-                    setTextColor(TEXT_DIM)
-                    textSize = 15f
-                    gravity = Gravity.END
-                }
-                bar.addView(topBarClock, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                bar.addView(topBarBattery, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                rootView.addView(bar, lp())
-                // A hairline under it, so the bar reads as chrome and not as another tile.
-                rootView.addView(
-                    View(context).apply { setBackgroundColor(BORDER) },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (dp * 1).toInt())
-                        .apply { bottomMargin = (dp * 10).toInt() },
-                )
-            } else {
-                topBarClock = null
-                topBarBattery = null
+            topBarClock = if (!topBar.value) null else TextView(context).apply {
+                setTextColor(TEXT)
+                textSize = 15f
+                gravity = Gravity.START
             }
+            topBarBattery = if (!topBar.value) null else TextView(context).apply {
+                setTextColor(TEXT_DIM)
+                textSize = 15f
+                gravity = Gravity.END
+            }
+            barStatus = TextView(context).apply {
+                setTextColor(TEXT_DIM)
+                textSize = 15f
+                gravity = if (topBar.value) Gravity.CENTER else Gravity.START
+            }
+            pageSwitch = TextView(context).apply {
+                styleAsTile(action = true)
+                setPadding((dp * 16).toInt(), 0, (dp * 16).toInt(), 0)
+                minLines = 1
+                maxLines = 1
+                minHeight = (dp * 32).toInt()
+                setOnClickListener {
+                    GamePanel.choose(
+                        if (GamePanel.switch() == GamePanelSwitch.ToButtons) GamePanelPage.Buttons else GamePanelPage.Gauges,
+                    )
+                    updateStats()
+                    // Taking a reading at once saves half a second of the other page.
+                    handler.removeCallbacks(gaugesTick)
+                    handler.post(gaugesTick)
+                }
+            }
+            bar = PanelBar(context, topBarClock, barStatus, topBarBattery, pageSwitch, gap = (dp * 12).toInt())
+            rootView.addView(bar, lp())
+            // A hairline under it, so the bar reads as chrome and not as another tile.
+            barRule = View(context).apply { setBackgroundColor(BORDER) }
+            rootView.addView(
+                barRule,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (dp * 1).toInt())
+                    .apply { bottomMargin = (dp * 10).toInt() },
+            )
+
+            gaugesPage = GamePanelView(context).apply { contentDescription = I18n.get("secondScreen.page.gauges") }
+            rootView.addView(gaugesPage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            val buttons = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            buttonsPage = buttons
+            rootView.addView(buttons, lp())
 
             stats = TextView(context).apply {
                 setTextColor(TEXT_DIM)
@@ -510,7 +610,7 @@ object SecondScreen {
                 gravity = Gravity.CENTER_HORIZONTAL
                 visibility = View.GONE   // the header line only shows if no TITLE tile is placed
             }
-            rootView.addView(stats, lp())
+            buttons.addView(stats, lp())
 
             // Shown in the library, where the game actions below would all be dead buttons.
             idleLabel = TextView(context).apply {
@@ -520,7 +620,7 @@ object SecondScreen {
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(0, pad, 0, pad)
             }
-            rootView.addView(idleLabel, lp())
+            buttons.addView(idleLabel, lp())
 
             // The customisable grid. Every tile is one box; the user picks which and in what order
             // (SecondScreenLayout), so this is a single loop rather than hand-placed rows.
@@ -582,7 +682,7 @@ object SecondScreen {
                 if (!tile.stat) gameRows += view
                 tileViews[tile] = view
             }
-            rootView.addView(grid, lp())
+            buttons.addView(grid, lp())
             if (ps2) com.armsx2.ui.ps2.Ps2SecondScreen.dress(rootView, dp)
 
             // Scrollable, because the panel has no say in how tall it gets: the user picks how
@@ -603,7 +703,78 @@ object SecondScreen {
                     )
                 },
             )
+            barTexts = listOfNotNull(topBarClock, topBarBattery, barStatus, pageSwitch).associateWith { it.textColors }
+            switchTile = pageSwitch.background
+            showPage()
             updateStats()
+        }
+
+        /** Puts the bar in the colours of a game's gauges, or back in its own. */
+        private fun colourBar(game: BarColours?) {
+            shownBar = game
+            bar.background = if (game == null) null else gaugesPage.groundAbove
+            pageSwitch.background = if (game == null) switchTile else tileGround(game.ground, game.accent)
+            barTexts.forEach { (view, own) ->
+                if (game == null) view.setTextColor(own)
+                else view.setTextColor(if (view === pageSwitch) game.accent else game.text)
+            }
+        }
+
+        /** Shows the page [GamePanel] calls for, and offers the other one in the bar. */
+        private fun showPage() {
+            val page = GamePanel.page()
+            val switch = GamePanel.switch()
+            val gauges = page == GamePanelPage.Gauges
+            val colours = if (gauges) GamePanel.gauges?.bar else null
+            if (colours !== shownBar) colourBar(colours)
+            if (page == shownPage && switch == shownSwitch) return
+            shownPage = page
+            shownSwitch = switch
+
+            gaugesPage.visibility = if (gauges) View.VISIBLE else View.GONE
+            buttonsPage.visibility = if (gauges) View.GONE else View.VISIBLE
+            // The switch has to be there with the top bar turned off too.
+            bar.visibility = if (topBar.value || switch != GamePanelSwitch.Hidden) View.VISIBLE else View.GONE
+            barRule.visibility = if (gauges) View.GONE else bar.visibility
+            // The panel's margin above the bar is part of the bar, where the switch reaches into it. The gauges go to the
+            // edges of the screen, so the margins at the sides are the bar's too then.
+            val pad = (dp * 14).toInt()
+            val edge = if (gauges) 0 else pad
+            ground?.setPadding(edge, if (bar.visibility == View.VISIBLE) 0 else pad, edge, edge)
+            bar.setPadding(pad - edge, pad, pad - edge, (dp * 10).toInt())
+
+            bar.show(
+                withStatus = switch != GamePanelSwitch.Hidden,
+                withSwitch = switch == GamePanelSwitch.ToButtons || switch == GamePanelSwitch.ToGauges,
+            )
+            pageSwitch.text =
+                I18n.get(if (switch == GamePanelSwitch.ToButtons) "secondScreen.page.buttons" else "secondScreen.page.gauges")
+            updateBarStatus()
+        }
+
+        private fun updateBarStatus() {
+            bar.statusText = when {
+                shownSwitch == GamePanelSwitch.Waiting -> I18n.get("secondScreen.gauges.waiting")
+                shownPage == GamePanelPage.Gauges && GamePanel.paused -> I18n.get("secondScreen.gauges.paused")
+                // With the OSD moved here the game's screen shows no speed, and this page has no tiles for it.
+                shownPage == GamePanelPage.Gauges && moveOsd.value ->
+                    I18n.get("secondScreen.tile.fps") + " " + internalFps() + BarText.GAP + I18n.get("secondScreen.tile.speed") + " " + speed()
+                else -> ""
+            }
+            bar.write()
+        }
+
+        /** The OSD's FPS, as it shows it. Contributed by LuK1337 (PR #1092). */
+        private fun internalFps(): String {
+            val fps = runCatching { NativeApp.getInternalFPS() }.getOrDefault(0f)
+            return if (fps < 0f) "N/A" else String.format(java.util.Locale.US, "%.2f", fps)
+        }
+
+        /** How fast the game runs against its own full speed. */
+        private fun speed(): String {
+            val nominal = runCatching { NativeApp.getNominalFrameRate() }.getOrDefault(0f)
+            if (nominal <= 1f) return "—"
+            return (runCatching { NativeApp.getFPS() }.getOrDefault(0f) / nominal * 100f).toInt().toString() + "%"
         }
 
         /** One box. Read-out tiles are TextViews refreshed by [updateStats]; action tiles are the
@@ -796,13 +967,16 @@ object SecondScreen {
                 intArrayOf(BG_TOP, BG_BOTTOM),
             )
 
+        /** A rounded surface with a hairline border. */
+        private fun tileGround(fill: Int, edge: Int) = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp * 14f
+            setColor(fill)
+            setStroke((dp * 1f).toInt(), edge)
+        }
+
         /** Common tile chrome: rounded surface, hairline border, centred text. */
         private fun View.styleAsTile(action: Boolean): View = apply {
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp * 14f
-                setColor(if (action) TILE_ACTION else TILE_STAT)
-                setStroke((dp * 1f).toInt(), if (action) ACCENT_DIM else BORDER)
-            }
+            background = tileGround(if (action) TILE_ACTION else TILE_STAT, if (action) ACCENT_DIM else BORDER)
             val h = (dp * 10).toInt()
             val v = (dp * 14).toInt()
             setPadding(h, v, h, v)
@@ -845,10 +1019,9 @@ object SecondScreen {
                 SecondScreenTile.ASPECT -> {
                     // Cycles the nine display modes the in-game menu offers, through the same
                     // save path, so it lands in the same scope (per-game when the game has one).
-                    val cur = com.armsx2.ui.InGameOverlay.settingsState.value
-                    com.armsx2.ui.InGameOverlay.saveSettings(
-                        cur.copy(output = cur.output.copy(aspectRatio = (cur.output.aspectRatio + 1) % 9)),
-                    )
+                    com.armsx2.ui.InGameOverlay.changeRunningGame {
+                        it.copy(output = it.output.copy(aspectRatio = (it.output.aspectRatio + 1) % 9))
+                    }
                 }
                 SecondScreenTile.SLOT ->
                     MainActivityRuntime.cycleQuickSlot(1)
@@ -918,7 +1091,6 @@ object SecondScreen {
             gameRows.forEach { it.visibility = if (inGame) View.VISIBLE else View.GONE }
             idleLabel.visibility = if (inGame) View.GONE else View.VISIBLE
 
-            val fps = runCatching { NativeApp.getFPS() }.getOrDefault(0f)
             val title = MainActivityRuntime.currentGame.value?.title.orEmpty()
             // Thermals are file reads, so they run on their own interval rather than on every
             // panel tick — that interval IS the mitigation Cotcho asked about. Cheap to call:
@@ -935,6 +1107,7 @@ object SecondScreen {
                 runCatching { trackAchievements() }
             } else {
                 raItems = emptyList()
+                raBase = emptyList()
             }
 
             // Read charge straight from BatteryManager rather than plumbing state over from the
@@ -954,30 +1127,20 @@ object SecondScreen {
             // The bar, when it is the one showing these. Temps ride along on the right when the
             // user has them, because that is where a status strip is read from.
             topBarClock?.text = clock
-            topBarBattery?.text = buildString {
+            bar.batteryText = buildString {
                 val t = Thermals.format(Thermals.cpu)
-                if (t != null) append("CPU $t   ")
+                if (t != null) append("CPU $t" + BarText.GAP)
                 if (battery >= 0) append(batteryIcon(battery, charging)).append(" ").append(battery).append("%")
             }
+
+            updateBarStatus()
 
             tileViews.forEach { (tile, view) ->
                 val text: CharSequence? = when (tile) {
                     SecondScreenTile.TITLE -> title.ifBlank { I18n.get("secondScreen.tile.title") }
                     // FPS is meaningless with no VM — the reading would just sit at the last value.
-                    // The OSD's FPS, as it shows it. Contributed by LuK1337 (PR #1092).
-                    SecondScreenTile.FPS -> {
-                        val internalFps = runCatching { NativeApp.getInternalFPS() }.getOrDefault(0f)
-                        when {
-                            !inGame -> "FPS\n—"
-                            internalFps < 0f -> "FPS\nN/A"
-                            else -> "FPS\n" + String.format(java.util.Locale.US, "%.2f", internalFps)
-                        }
-                    }
-                    SecondScreenTile.SPEED -> {
-                        val nominal = runCatching { NativeApp.getNominalFrameRate() }.getOrDefault(0f)
-                        if (inGame && nominal > 1f) "SPEED\n" + (fps / nominal * 100f).toInt() + "%"
-                        else "SPEED\n—"
-                    }
+                    SecondScreenTile.FPS -> "FPS\n" + if (inGame) internalFps() else "—"
+                    SecondScreenTile.SPEED -> "SPEED\n" + if (inGame) speed() else "—"
                     SecondScreenTile.BATTERY ->
                         if (battery >= 0) batteryIcon(battery, charging) + "\n" + battery + "%" else null
                     SecondScreenTile.CLOCK -> clock
@@ -1031,7 +1194,7 @@ object SecondScreen {
                             else (MainActivityRuntime.currentSaveSlot.intValue + 1).toString())
                     SecondScreenTile.ASPECT -> tileFace(
                         tile.icon,
-                        aspectLabel(com.armsx2.ui.InGameOverlay.settingsState.value.output.aspectRatio),
+                        aspectLabel(com.armsx2.ui.InGameOverlay.runningSettings().output.aspectRatio),
                     )
                     else -> null
                 }
@@ -1111,7 +1274,7 @@ object SecondScreen {
          */
         private fun achievementSummary(): String {
             if (raBase.isEmpty()) return I18n.get("secondScreen.tile.achievements") + "\n—"
-            val hardcore = runCatching { NativeApp.isHardcorePersisted() }.getOrDefault(false)
+            val hardcore = runCatching { NativeApp.isHardcoreMode() }.getOrDefault(false)
             val mode = if (hardcore) "🏆 " + I18n.get("secondScreen.ra.hardcore")
             else "🎖 " + I18n.get("secondScreen.ra.casual")
             return mode + "\n" + raBase.count { it.unlocked } + "/" + raBase.size
@@ -1137,7 +1300,7 @@ object SecondScreen {
          *  Uses the block glyphs rather than an emoji so it renders in the same weight as the
          *  surrounding text on every device, and a bolt while charging. */
         private fun batteryIcon(pct: Int, charging: Boolean): String = when {
-            charging -> "⚡"
+            charging -> "⚡\uFE0E" // as a letter in the text's colour: the yellow picture is lost on a yellow bar
             pct >= 80 -> "▰▰▰▰"
             pct >= 60 -> "▰▰▰▱"
             pct >= 40 -> "▰▰▱▱"
@@ -1165,11 +1328,13 @@ object SecondScreen {
             super.onStart()
             ticking = true
             handler.post(tick)
+            handler.post(gaugesTick)
         }
 
         override fun onStop() {
             ticking = false
             handler.removeCallbacks(tick)
+            handler.removeCallbacks(gaugesTick)
             super.onStop()
         }
     }

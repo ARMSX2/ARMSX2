@@ -597,18 +597,6 @@ void main()
 #define SHUFFLE_WRITE 2
 #define SHUFFLE_READWRITE 3
 
-#ifndef VS_TME
-#define VS_TME 1
-#define VS_FST 1
-#endif
-
-#ifndef GS_IIP
-#define GS_IIP 0
-#define GS_PRIM 3
-#define GS_POINT 0
-#define GS_LINE 0
-#endif
-
 #ifndef ZTST_GEQUAL
 #define ZTST_GEQUAL 2
 #define ZTST_GREATER 3
@@ -642,66 +630,6 @@ void main()
 #define PS_ROV_DEPTH_NONE 0
 #define PS_ROV_DEPTH_READ_WRITE 1
 #define PS_ROV_DEPTH_READ_ONLY 2
-#endif
-
-#ifndef PS_FST
-#define PS_FST 0
-#define PS_WMS 0
-#define PS_WMT 0
-#define PS_ADJS 0
-#define PS_ADJT 0
-#define PS_FMT FMT_32
-#define PS_AEM 0
-#define PS_TFX 0
-#define PS_TCC 1
-#define PS_ATST 1
-#define PS_AFAIL 0
-#define PS_FOG 0
-#define PS_BLEND_HW 0
-#define PS_A_MASKED 0
-#define PS_FBA 0
-#define PS_FBMASK 0
-#define PS_QUANTIZE_COLOR 0
-#define PS_SUBSTITUTE_ALPHA 0
-#define PS_LTF 1
-#define PS_TCOFFSETHACK 0
-#define PS_SHUFFLE 0
-#define PS_SHUFFLE_SAME 0
-#define PS_PROCESS_BA 0
-#define PS_PROCESS_RG 0
-#define PS_SHUFFLE_ACROSS 0
-#define PS_WRITE_RG 0
-#define PS_READ16_SRC 0
-#define PS_DST_FMT 0
-#define PS_DEPTH_FMT 0
-#define PS_DEPTH_AT_PIXEL 0
-#define PS_PAL_FMT 0
-#define PS_CHANNEL_FETCH 0
-#define PS_TALES_OF_ABYSS_HLE 0
-#define PS_URBAN_CHAOS_HLE 0
-#define PS_COLCLIP_HW 0
-#define PS_COLCLIP 0
-#define PS_BLEND_A 0
-#define PS_BLEND_B 0
-#define PS_BLEND_C 0
-#define PS_BLEND_D 0
-#define PS_FIXED_ONE_A 0
-#define PS_PABE 0
-#define PS_DITHER 0
-#define PS_DITHER_ADJUST 0
-#define PS_ZCLAMP 0
-#define PS_ZFLOOR 0
-#define PS_SCANMSK 0
-#define PS_AUTOMATIC_LOD 0
-#define PS_MANUAL_LOD 0
-#define PS_TEX_IS_FB 0
-#define PS_NO_COLOR 0
-#define PS_NO_COLOR1 0
-#define PS_DATE 0
-#define PS_TEX_IS_FB 0
-#define PS_ROV_COLOR 0
-#define PS_ROV_DEPTH 0
-#define PS_STENCIL_COUNTER 0
 #endif
 
 #define SW_BLEND (PS_BLEND_A || PS_BLEND_B || PS_BLEND_D)
@@ -1707,7 +1635,7 @@ void ps_dither(inout vec3 C, float As)
 			fpos = ivec2(gl_FragCoord.xy);
 		#else
 			// The dither matrix indexes by NATIVE pixel, so reduce the device pixel to the one
-			// that owns it on both axes -- same fix and same reasoning as the SCANMSK test below:
+			// that owns it on both axes:
 			// floor before dividing, because gl_FragCoord is coord + 0.5, and a true divide by S
 			// (the RENDER TARGET's scale: the texture's, in ScaledScaleFactor, is 1 for a texture read
 			// from GS memory) rather than a reciprocal multiply, which can land a hair under an integer
@@ -2148,15 +2076,10 @@ void main()
 #endif
 
 #if PS_SCANMSK & 2
-	// fail depth test on prohibited lines. SCANMSK masks NATIVE scanlines, so reduce the device row
-	// to the line that owns it -- floor(row / S) -- before the parity test. Two traps, both silent:
-	// gl_FragCoord.y is row + 0.5, and at a fractional scale that half puts some rows in the line
-	// above their owner; and a multiply by RcpScaleFactor can land a hair under an integer where
-	// row / S is exactly integral. S is RtScaleFactor, the render target's
-	// scale: ScaledScaleFactor is the texture's, which is 1 for a texture read from GS memory.
-	// (The dither path above uses the same floor-then-divide fix.)
-	const float scanmsk_scale = RtScaleFactor;
-	if ((int(floor(gl_FragCoord.y) / scanmsk_scale) & 1) == (PS_SCANMSK & 1))
+	// Fail the depth test on prohibited lines. A game masks one field's lines to weave two fields into
+	// one frame, so this counts device rows, as the deinterlace shaders do. With native lines the comb
+	// is S rows high above 1x and they leave it in the picture (Transformers, SLUS-20668).
+	if ((int(gl_FragCoord.y) & 1) == (PS_SCANMSK & 1))
 		DISCARD;
 #endif
 #if PS_DATE >= 5

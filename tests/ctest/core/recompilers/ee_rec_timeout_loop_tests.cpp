@@ -294,8 +294,8 @@ TEST(EeRecWaitLoopDetect, AllNopSelfLoopStillDetected)
 // A GENUINE self-loop timeout loop whose counter is a PINNED register with a
 // DIRTY pin at loop entry (Arm E, lazy-dirty pins). Block A writes the counter
 // ($s1, pinned x11) from a runtime source and statically links into the loop —
-// no C seam between, so under EE_PIN_LAZY_DIRTY the decrement value lives in
-// the pin while canonical memory still holds the stale pre-state value.
+// no C seam between, so the decrement value lives in the pin while canonical
+// memory still holds the stale pre-state value.
 // recSkipTimeoutLoop must read the counter through the pin helper (the raw-Ldr
 // bug read stale memory and burned the stale count's worth of CYCLES; UYA's
 // idle loop collapsed to 600 frames/1s of nothing).

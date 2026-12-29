@@ -41,10 +41,10 @@ struct GameplayControllerShortcutHelpOverlay: View {
 
     private var spokenHints: String {
         [
-            "Press \(settings.controller.controllerMacroQuickMenu.title) to open the Quick Menu.",
-            "Press \(settings.controller.controllerMacroIncreaseSpeed.title) to increase emulation speed.",
-            "Press \(settings.controller.controllerMacroSaveGameState.title) to save a game state.",
-            "Press \(settings.controller.controllerMacroLoadGameState.title) to load a game state.",
+            settings.localized(format: "Press %@ to open the menu.", settings.controller.controllerMacroQuickMenu.title),
+            settings.localized(format: "Press %@ to go faster.", settings.controller.controllerMacroIncreaseSpeed.title),
+            settings.localized(format: "Press %@ to save.", settings.controller.controllerMacroSaveGameState.title),
+            settings.localized(format: "Press %@ to load.", settings.controller.controllerMacroLoadGameState.title),
         ].joined(separator: " ")
     }
 
@@ -120,7 +120,7 @@ struct GameplayControllerShortcutHelpOverlay: View {
     }
 
     private var themedSecondaryTextColor: Color {
-        settings.appearance.controllerBottomTabBarUnselectedColor
+        overPauseMenu || inCard ? .white.opacity(0.78) : settings.appearance.controllerBottomTabBarUnselectedColor
     }
 
     private func macroBadge(_ binding: ControllerMacroBinding) -> some View {

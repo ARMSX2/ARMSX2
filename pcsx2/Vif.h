@@ -243,5 +243,6 @@ extern void vifMFIFOInterrupt();
 
 // UNPACK in modes 2 and 3 advances VIF1's row registers in vif1 when VU1 runs on the EE thread and
 // in the VU1 thread's copy under MTVU. Call after a settings change, with whether MTVU was on before,
-// to carry the rows over to the side that now runs the unpacks.
+// to carry the rows over to the side that now runs the unpacks. If it was on, VU1's program is over
+// after this.
 extern void vif1MtvuChanged(bool was_mtvu);

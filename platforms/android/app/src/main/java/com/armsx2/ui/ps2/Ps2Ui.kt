@@ -2012,10 +2012,11 @@ private fun Ps2DialogLayer(font: Ps2ComposeFont) {
                     for ((k, line) in lines.withIndex()) ps2TextCentred(font, line, 320f, top + k * 26f, unit, Ps2Colors.Text, 0.7f)
                     val by = 200f + lines.size * 13f + 20f
                     val labels = d.buttons.map { it.title }
-                    var x = 320f - buttonsWidth(font, labels) / 2f
+                    val scale = buttonScale(font, labels)
+                    var x = 320f - buttonsWidth(font, labels, scale) / 2f
                     for ((k, l) in labels.withIndex()) {
-                        ps2Text(font, l, x, by, unit, if (k == d.focus) Ps2Colors.Choice else Ps2Colors.Unselected, 0.75f)
-                        x += font.width(l, 0.75f) + 30f
+                        ps2Text(font, l, x, by, unit, if (k == d.focus) Ps2Colors.Choice else Ps2Colors.Unselected, scale)
+                        x += font.width(l, scale) + 30f
                     }
                 } else if (o != null) {
                     // A window of the options, scrolling with the cursor when there are more than fit.
@@ -2040,12 +2041,18 @@ private fun Ps2DialogLayer(font: Ps2ComposeFont) {
 private const val OPTIONS_SHOWN = 7
 private fun optionsFirst(o: Ps2Controller.Options): Int = (o.focus - OPTIONS_SHOWN / 2).coerceIn(0, max(0, o.options.size - OPTIONS_SHOWN))
 
-private fun buttonsWidth(font: Ps2ComposeFont, labels: List<String>) = labels.sumOf { font.width(it, 0.75f).toDouble() }.toFloat() + 30f * (labels.size - 1)
+// Recovery can offer five actions. The hit boxes must use the same fit as the labels.
+private fun buttonScale(font: Ps2ComposeFont, labels: List<String>): Float =
+    fitScale(font, labels.joinToString(""), 0.75f, 600f - 30f * (labels.size - 1))
+
+private fun buttonsWidth(font: Ps2ComposeFont, labels: List<String>, scale: Float) =
+    labels.sumOf { font.width(it, scale).toDouble() }.toFloat() + 30f * (labels.size - 1)
 
 private fun buttonAt(font: Ps2ComposeFont, labels: List<String>, x: Float): Int? {
-    var left = 320f - buttonsWidth(font, labels) / 2f
+    val scale = buttonScale(font, labels)
+    var left = 320f - buttonsWidth(font, labels, scale) / 2f
     for ((k, l) in labels.withIndex()) {
-        val w = font.width(l, 0.75f)
+        val w = font.width(l, scale)
         if (x in left - 12f..left + w + 12f) return k
         left += w + 30f
     }

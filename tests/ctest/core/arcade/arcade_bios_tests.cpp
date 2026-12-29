@@ -66,12 +66,14 @@ namespace
 			std::filesystem::remove_all(m_dir, ec);
 			ASSERT_TRUE(FileSystem::CreateDirectoryPath(m_dir.c_str(), true));
 			m_old_bios_folder = EmuFolders::Bios;
+			m_old_bios = EmuConfig.BaseFilenames.Bios;
 			EmuFolders::Bios = m_dir;
 		}
 
 		void TearDown() override
 		{
 			EmuFolders::Bios = m_old_bios_folder;
+			EmuConfig.BaseFilenames.Bios = m_old_bios;
 			Arcade::s_session = false;
 			std::error_code ec;
 			std::filesystem::remove_all(m_dir, ec);
@@ -84,7 +86,7 @@ namespace
 			return path;
 		}
 
-		std::string m_dir, m_old_bios_folder;
+		std::string m_dir, m_old_bios_folder, m_old_bios;
 	};
 } // namespace
 
@@ -134,6 +136,40 @@ TEST_F(ArcadeBiosTest, AConsoleGameNeverStartsFromAnArcadeDump)
 
 	Add("console.bin", ConsoleBios());
 	EXPECT_TRUE(IsBIOSAvailable(""));
+}
+
+TEST_F(ArcadeBiosTest, AConfiguredArcadeDumpIsPassedOverForAConsoleGame)
+{
+	EmuConfig.BaseFilenames.Bios = "a-system256.bin";
+	Add("a-system256.bin", System256Bios());
+	std::string loaded;
+	EXPECT_EQ(LoadBIOS(&loaded), BIOSLoadResult::NotFound);
+
+	const std::string console = Add("console.bin", ConsoleBios());
+	ASSERT_EQ(LoadBIOS(&loaded), BIOSLoadResult::Loaded);
+	EXPECT_EQ(loaded, console);
+
+	// The console BIOS the player picked, not the first one there is.
+	const std::string picked = Add("picked.bin", MakeBios("0160CC20010427", "20010427-000000", 4 * MB));
+	EmuConfig.BaseFilenames.Bios = "picked.bin";
+	ASSERT_EQ(LoadBIOS(&loaded), BIOSLoadResult::Loaded);
+	EXPECT_EQ(loaded, picked);
+}
+
+TEST_F(ArcadeBiosTest, AConfiguredArcadeDumpLoadsForAnArcadeGame)
+{
+	Arcade::s_session = true;
+	EmuConfig.BaseFilenames.Bios = "system246.bin";
+	Add("console.bin", ConsoleBios());
+	Add("system256.bin", System256Bios());
+	const std::string configured = Add("system246.bin", System246Bios());
+	std::string loaded;
+	ASSERT_EQ(LoadBIOS(&loaded), BIOSLoadResult::Loaded);
+	EXPECT_EQ(loaded, configured);
+
+	EmuConfig.BaseFilenames.Bios = "console.bin";
+	ASSERT_EQ(LoadBIOS(&loaded), BIOSLoadResult::Loaded);
+	EXPECT_EQ(Path::GetFileName(loaded), "system256.bin");
 }
 
 TEST_F(ArcadeBiosTest, AnArcadeGameStartsFromTheBoardsDumpAndNotAConsoleOne)

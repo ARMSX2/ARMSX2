@@ -12,6 +12,7 @@
 //                      iter via PMU counters; report median + median-abs-dev
 //   --bench-steady   — as --bench, but compile once and time execution only
 //   --dump-asm       — template-JIT host-code disasm to <file>.codegen.s
+//   --loops          — run JIT with and without the hand-written VU1 loops, diff
 //
 // Modes can be combined; the binary runs each capture through each
 // requested mode in turn.
@@ -32,6 +33,8 @@
 #if defined(_M_ARM64) || defined(__aarch64__)
 #include "arm64/microVU_Persist-arm64.h"
 #include "arm64/microVU_ProgCache-arm64.h"
+#include "arm64/vuaot/VuAotKernels.h"
+#include "arm64/vuaot/VuAotLive.h"
 #endif
 
 #include "DebugTools/Debug.h"
@@ -67,6 +70,7 @@ struct Options
 	bool divtrace = false;
 	bool vuaot_ir = false;       // --vuaot-ir: validate vu-aot's front end against microVU
 	bool vuaot_run = false;      // --vuaot-run: vu-aot block bodies vs microVU, byte for byte
+	bool loops = false;          // --loops: microVU with the hand-written loops vs without
 	VuAotModeOptions vuaot;
 	bool bench_no_reprime = false;
 	bool bench_steady = false;
@@ -122,6 +126,9 @@ void PrintUsage(const char* argv0)
 		"                handoff-ignore-reads|handoff-all-dead|sticky-hi|sticky-pack|sticky-div breaks\n"
 		"                one relaxation on purpose to show the gate notices.\n"
 		"                --vuaot-no-merge turns region variant merging off (A/B).\n"
+		"  --loops       Run each capture through microVU without the hand-written VU1\n"
+		"                loops (vuaot/VuAotKernels.h) and with them; compare everything\n"
+		"                but the sticky STATUS bits, and count the routines' runs.\n"
 		"  --scan-external  Without replaying, report per capture whether the code\n"
 		"                reachable from start_pc reads VIF TOP/ITOP (XTOP/XITOP),\n"
 		"                whether it has a JR/JALR the scan can't follow (and an\n"
@@ -263,6 +270,10 @@ bool ParseArgs(int argc, char** argv, Options& opts)
 		else if (a == "--vuaot-trace")
 		{
 			opts.vuaot.trace = true;
+		}
+		else if (a == "--loops")
+		{
+			opts.loops = true;
 		}
 		else if (a == "--vuaot-run")
 		{
@@ -514,7 +525,7 @@ bool ParseArgs(int argc, char** argv, Options& opts)
 	}
 	if (!opts.diff && !opts.bench && !opts.dump_asm
 		&& !opts.dump_microcode && !opts.divtrace && !opts.print_bases
-		&& !opts.dump_jit_state && !opts.vuaot_ir && !opts.vuaot_run && !opts.scan_external && !opts.vif_probe)
+		&& !opts.dump_jit_state && !opts.vuaot_ir && !opts.vuaot_run && !opts.loops && !opts.scan_external && !opts.vif_probe)
 		opts.diff = true;
 	return true;
 }
@@ -561,7 +572,7 @@ struct ReplayConfigState
 
 ReplayConfigState g_replay_config;
 
-void ApplyReplayConfig(const vu_capture::CaptureRecord& rec)
+void ApplyRecordedConfig(const vu_capture::CaptureRecord& rec)
 {
 	ReplayConfigState& st = g_replay_config;
 	if (!st.active)
@@ -698,12 +709,80 @@ void ApplyReplayConfig(const vu_capture::CaptureRecord& rec)
 	}
 }
 
+// Every capture is a session of its own: what the one before it read of STATUS says nothing about it.
+// `keep_sticky` starts the session as if a reader of the sticky bits were known, so that no code leaves
+// them out.
+void StartReplaySession(const vu_capture::CaptureRecord& rec, bool keep_sticky)
+{
+	ApplyRecordedConfig(rec);
+#if defined(_M_ARM64) || defined(__aarch64__)
+	vuaot::live::ResetStickyTripwire();
+	if (keep_sticky)
+	{
+		recompiler_tests::RecompilerTestEnvironment::ResetVuBlockCache(1); // (settles whether any code can)
+		vuaot::live::TripStickyForTest();
+	}
+#endif
+}
+void ApplyReplayConfig(const vu_capture::CaptureRecord& rec) { StartReplaySession(rec, false); }
+void ApplyReplayConfigKeepSticky(const vu_capture::CaptureRecord& rec) { StartReplaySession(rec, true); }
+
 // Tag for captures whose replay reads VIF state the capture did not record
 // (see vu_capture::NeedsUnrecordedVifState). Empty for everything else.
 const char* UnrecordedVifTag(const vu_capture::CaptureRecord& rec)
 {
 	return vu_capture::NeedsUnrecordedVifState(rec) ? " vif=UNRECORDED" : "";
 }
+
+#if defined(_M_ARM64) || defined(__aarch64__)
+// Each capture through microVU twice: with the sticky STATUS tripwire set, which keeps the hand-written
+// loops out, and with it clear.
+int RunLoops(const std::vector<vu_capture::CaptureRecord>& records,
+	const std::vector<std::string>& names,
+	u32 cycle_override)
+{
+	constexpr u32 kSticky = 0xfc0;
+	u32 same = 0, differ = 0, failed = 0, ran = 0;
+	const vuaot::kernels::Stats start = vuaot::kernels::GetStats();
+	for (size_t fi = 0; fi < records.size(); ++fi)
+	{
+		ApplyReplayConfigKeepSticky(records[fi]);
+		const vuaot::kernels::Stats before = vuaot::kernels::GetStats();
+		const auto a = recompiler_tests::ReplayJitOnly(records[fi], cycle_override);
+		const vuaot::kernels::Stats without = vuaot::kernels::GetStats();
+		ApplyReplayConfig(records[fi]);
+		const auto b = recompiler_tests::ReplayJitOnly(records[fi], cycle_override);
+		const vuaot::kernels::Stats after = vuaot::kernels::GetStats();
+		if (!a.ok || !b.ok)
+		{
+			failed++;
+			continue;
+		}
+		auto d = recompiler_tests::DiffVu(a.jit_snapshot, b.jit_snapshot, recompiler_tests::VuDiffMode::PipelinePermissive, {REG_STATUS_FLAG});
+		if ((a.jit_snapshot.regs.VI[REG_STATUS_FLAG].UL ^ b.jit_snapshot.regs.VI[REG_STATUS_FLAG].UL) & ~kSticky)
+			d.push_back("STATUS");
+		if (a.path1_packets_jit != b.path1_packets_jit)
+			d.push_back("GIF path 1");
+		if (a.jit_cycles != b.jit_cycles || a.jit_ebit != b.jit_ebit)
+			d.push_back("where it stopped");
+		if (without.runs != before.runs)
+			d.push_back("a routine ran with the tripwire set");
+		ran += after.runs != without.runs;
+		if (d.empty())
+			same++;
+		else
+		{
+			differ++;
+			std::printf("[loops] DIFFERS %s: %s\n", names[fi].c_str(), d.front().c_str());
+		}
+	}
+	const vuaot::kernels::Stats end = vuaot::kernels::GetStats();
+	std::printf("[loops] captures=%zu same=%u differ=%u failed=%u; a routine ran in %u: runs=%llu passes=%llu refused=%llu\n",
+		records.size(), same, differ, failed, ran, (unsigned long long)(end.runs - start.runs),
+		(unsigned long long)(end.passes - start.passes), (unsigned long long)(end.refused - start.refused));
+	return (differ || failed) ? 1 : 0;
+}
+#endif
 
 int RunScanExternal(const std::vector<vu_capture::CaptureRecord>& records,
 	const std::vector<std::string>& names)
@@ -1991,6 +2070,10 @@ int main(int argc, char** argv)
 		exit_code |= RunDumpAsm(records, names);
 	if (opts.divtrace)
 		exit_code |= RunDivTrace(records, names, opts.cycle_override);
+#if defined(_M_ARM64) || defined(__aarch64__)
+	if (opts.loops)
+		exit_code |= RunLoops(records, names, opts.cycle_override);
+#endif
 	if (opts.vuaot_ir)
 	{
 		opts.vuaot.cycleOverride = opts.cycle_override;
@@ -1999,7 +2082,8 @@ int main(int argc, char** argv)
 	if (opts.vuaot_run)
 	{
 		opts.vuaot.cycleOverride = opts.cycle_override;
-		exit_code |= RunVuAotRun(records, names, opts.vuaot, &ApplyReplayConfig);
+		exit_code |= RunVuAotRun(records, names, opts.vuaot,
+			opts.vuaot.dropSticky ? &ApplyReplayConfig : &ApplyReplayConfigKeepSticky);
 	}
 
 #if defined(_M_ARM64) || defined(__aarch64__)

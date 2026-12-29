@@ -64,6 +64,11 @@ public:
 
 	static std::unique_ptr<AudioDevice> CreateDevice(AudioDir dir, u32 channels, std::string devname, s32 latency);
 	static std::unique_ptr<AudioDevice> CreateNoopDevice(AudioDir dir, u32 channels);
+#ifdef PCSX2_RECOMPILER_TESTS
+	/// Tests have no host audio. While `create` is set, CreateDevice() gets every device from it.
+	using CreateFunction = std::unique_ptr<AudioDevice> (*)(AudioDir dir, u32 channels, const std::string& devname);
+	static void SetCreateDeviceForTests(CreateFunction create);
+#endif
 	static std::vector<std::pair<std::string, std::string>> GetInputDeviceList();
 	static std::vector<std::pair<std::string, std::string>> GetOutputDeviceList();
 };

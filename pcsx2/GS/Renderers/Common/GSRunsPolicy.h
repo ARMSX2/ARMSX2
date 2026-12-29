@@ -403,24 +403,6 @@ namespace GSRunsPolicy
 		return d;
 	}
 
-	/// The rows a group must reach before it pays for itself (B): the fixed overhead of one run-program group over what
-	/// each row in it saves, on the CPU thread that binds (its texture set, binds, and the classic path binding all of
-	/// its state again afterwards) and on the GPU (the run program's own cost, which is per group), each priced apart:
-	/// B = max(ceil(cpu_group_ns / cpu_saved_row_ns), ceil(gpu_group_ns / gpu_saved_row_ns)). A saving that is not
-	/// positive while there is an overhead forbids groups (NEVER). A price of zero is not measured and takes no part.
-	constexpr u32 NEVER = 0xFFFFFFFFu;
-	inline u32 BreakEven(float cpu_group_ns, float cpu_saved_row_ns, float gpu_group_ns, float gpu_saved_row_ns)
-	{
-		const auto rows = [](float group, float saved) -> u32 {
-			if (group <= 0.0f)
-				return 1;
-			if (saved <= 0.0f)
-				return NEVER;
-			return std::max(1u, static_cast<u32>(std::ceil(group / saved)));
-		};
-		return std::max(rows(cpu_group_ns, cpu_saved_row_ns), rows(gpu_group_ns, gpu_saved_row_ns));
-	}
-
 	/// The key of a row's streak class (Streaks): a hash of the fixed state one group holds one value of. vs_fixed: the
 	/// vertex selector without the bits a group's rows may differ in. rt_size, ds_size: the targets' sizes, which stand
 	/// for the targets: their host addresses differ from one run to the next, and the class decides which rows open
@@ -449,8 +431,9 @@ namespace GSRunsPolicy
 		return h;
 	}
 
-	/// The break-even length B in rows (see Streaks), one value for every device class until each class's CPU overhead
-	/// is measured.
+	/// The break-even length B (see Streaks): the rows a run-program group must reach before what they save pays for
+	/// what the group costs once, on the CPU thread that binds and on the GPU. One value for every device class until
+	/// each class's CPU overhead is measured.
 	constexpr u32 INTERIM_OPENING_ROWS = 4;
 
 	/// Per side of the emitter (bases, held twins), the streak of consecutive rows of one fixed-state class that could

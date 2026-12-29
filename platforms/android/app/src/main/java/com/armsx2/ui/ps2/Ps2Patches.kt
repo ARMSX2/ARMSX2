@@ -14,6 +14,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.armsx2.GameInfo
 import com.armsx2.i18n.str
 import com.armsx2.ui.patches.PatchManagerViewModel
+import com.armsx2.ui.patches.patchGame
 import java.io.File
 
 /**
@@ -23,7 +24,8 @@ import java.io.File
  * what ARMSX2's own patches do to the game, and the .pnach editor as a page to paste into. It is the
  * Patches screen's own view model, so it does exactly what that screen does.
  *
- * Returns what opens it for [GameInfo] (null: every file, the global options).
+ * Returns what opens it for [GameInfo] (null: the global options, with the running game's files or, with
+ * no game running, every file).
  */
 @Composable
 internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
@@ -32,6 +34,7 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
     val context = LocalContext.current
     val state = vm.state.value
     var game by remember { mutableStateOf<GameInfo?>(null) }
+    var globalOptions by remember { mutableStateOf(false) }
     LaunchedEffect(state.message, state.error) {
         val text = state.error ?: state.message ?: return@LaunchedEffect
         controller.tell(text, error = state.error != null)
@@ -54,6 +57,7 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
     val onlineTitle = str("patches.online.fetch")
     val fetch = str("patches.online.fetch")
     val loading = str("patches.online.loading")
+    val otherVersion = str("patches.online.otherVersion")
     val loadingHint = str("patches.online.loading.hint")
     val install = str("patches.online.install")
     val sourceTitle = str("patches.online.sources")
@@ -106,7 +110,7 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
                 if (hardcore) hardcoreNotice else cheatsDesc, { e().enableCheats }) { v -> vm.update { it.copy(emuCore = it.emuCore.copy(enableCheats = v)) } },
             toggle("patches.widescreen", widescreen, widescreenDesc, { e().enableWideScreenPatches }) { v -> vm.update { it.copy(emuCore = it.emuCore.copy(enableWideScreenPatches = v)) } },
             toggle("patches.noInterlace", noInterlace, noInterlaceDesc, { e().enableNoInterlacingPatches }) { v -> vm.update { it.copy(emuCore = it.emuCore.copy(enableNoInterlacingPatches = v)) } },
-        ) + if (game == null) listOf(
+        ) + if (globalOptions) listOf(
             toggle("patches.hostFs", hostFs, hostFsDesc, { e().hostFs }) { v -> vm.update { it.copy(emuCore = it.emuCore.copy(hostFs = v)) } },
         ) else emptyList()
     }
@@ -168,7 +172,7 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
                                     if (vm.isSelected(entry) != want) vm.toggleOnline(entry)
                                 },
                                 { if (vm.isSelected(entry)) on else off },
-                                description = listOf(entry.description, entry.source).filter { it.isNotBlank() }.joinToString("\n"),
+                                description = listOf(if (entry.otherVersion) otherVersion else "", entry.description, entry.source).filter { it.isNotBlank() }.joinToString("\n"),
                             )
                         }
                     })
@@ -231,15 +235,13 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
             else {
                 add(Ps2Node.Action("patches.file.allOn", allOn) { vm.setAllLocalCheats(true) })
                 add(Ps2Node.Action("patches.file.allOff", allOff) { vm.setAllLocalCheats(false) })
-                cheatsHere.forEach { c ->
+                cheatsHere.forEachIndexed { i, c ->
+                    fun isOn() = vm.state.value.localCheats.getOrNull(i)?.enabled == true
                     add(
                         Ps2Node.Setting(
-                            "patches.cheat:${c.name}", c.name,
-                            Ps2Editor.Toggle({ vm.state.value.localCheats.firstOrNull { it.name == c.name }?.enabled == true }) { want ->
-                                val now = vm.state.value.localCheats.firstOrNull { it.name == c.name }?.enabled == true
-                                if (now != want) vm.toggleLocalCheat(c.name)
-                            },
-                            { if (vm.state.value.localCheats.firstOrNull { it.name == c.name }?.enabled == true) on else off },
+                            "patches.cheat:$i:${c.name}", c.name,
+                            Ps2Editor.Toggle({ isOn() }) { want -> if (isOn() != want) vm.toggleLocalCheat(i) },
+                            { if (isOn()) on else off },
                             description = c.description.ifBlank { null },
                         ),
                     )
@@ -296,7 +298,8 @@ internal fun ps2PatchesOpener(controller: Ps2Controller): (GameInfo?) -> Unit {
     )
 
     return { g ->
-        game = g
+        game = patchGame(g)
+        globalOptions = g == null
         vm.openForGame(g)
         controller.open(
             Ps2Node.Folder(

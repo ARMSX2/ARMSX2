@@ -520,9 +520,11 @@ __fi void IPUCMD_WRITE(u32 val)
 			break;
 
 		case SCE_IPU_CSC:
+			tIPU_CMD_CSC(val).log_from_YCbCr();
 			break;
 
 		case SCE_IPU_PACK:
+			tIPU_CMD_CSC(val).log_from_RGB32();
 			break;
 
 		jNO_DEFAULT;

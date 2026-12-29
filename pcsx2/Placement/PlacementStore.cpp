@@ -27,6 +27,7 @@ namespace Placement
 	namespace
 	{
 		constexpr const char* kKeptPrefix = "Placement.";
+		constexpr const char* kForcedPrefix = "PlacementForced.";
 		constexpr const char* kRejectedPrefix = "PlacementRejected.";
 		constexpr const char* kUndecidedPrefix = "PlacementUndecided.";
 		constexpr const char* kSleepPrefix = "PlacementSleep.";
@@ -55,6 +56,22 @@ namespace Placement
 					return t;
 			}
 			return std::nullopt;
+		}
+
+		// The forced threads of `limits` in a key, <iop><split><vu1>: "xx0" is the VU1 thread forced off.
+		std::string EncodeForced(const Limits& limits)
+		{
+			const auto one = [](Choice c) { return c == Choice::Free ? 'x' : (c == Choice::On ? '1' : '0'); };
+			return {one(limits.iop_thread), one(limits.gs_split), one(limits.vu1_thread)};
+		}
+
+		// Empty when the text is no such name, or names no thread.
+		std::optional<Limits> DecodeForced(std::string_view text)
+		{
+			if (text.size() != 3 || text.find_first_not_of("x01") != std::string_view::npos || text == "xxx")
+				return std::nullopt;
+			const auto one = [](char c) { return c == 'x' ? Choice::Free : (c == '1' ? Choice::On : Choice::Off); };
+			return Limits{one(text[0]), one(text[1]), one(text[2])};
 		}
 
 		// "sessions/looks/gain sum in percent from <iop><split><vu1>": "2/3/9.75 from 001". Read without the locale, as it
@@ -202,12 +219,12 @@ namespace Placement
 				continue;
 			}
 			std::lock_guard lock(s_file_mutex);
+			// The first record makes this folder, but not the one it is in: without that the card is out.
+			FileSystem::CreateDirectoryPath(std::string(Path::GetDirectory(path)).c_str(), false);
 			INISettingsInterface ini(path);
-			if (FileSystem::FileExists(path.c_str()))
-				ini.Load();
+			ini.Reload(); // when the file cannot be read, Save() leaves it alone
 			for (; i < writes.size() && writes[i].edit && writes[i].path == path; i++)
 				writes[i].edit(ini);
-			FileSystem::CreateDirectoryPath(std::string(Path::GetDirectory(path)).c_str(), true);
 			if (!ini.Save())
 				Console.Warning("Placement: could not save %s; the plan holds for this session only.", path.c_str());
 		}
@@ -370,6 +387,7 @@ namespace Placement
 	{
 		StoredRecord record;
 		const std::string kept_key = std::string(kKeptPrefix) + signature;
+		const std::string forced_prefix = std::string(kForcedPrefix) + signature + ".";
 		const std::string rejected_prefix = std::string(kRejectedPrefix) + signature + ".";
 		const std::string undecided_prefix = std::string(kUndecidedPrefix) + signature + ".";
 		const std::string sleep_key = std::string(kSleepPrefix) + signature;
@@ -380,6 +398,13 @@ namespace Placement
 			{
 				if (const std::optional<Plan> p = DecodePlan(value, classes))
 					record.kept = StandingMasks(*p, classes);
+			}
+			else if (StartsWith(key, forced_prefix.c_str()))
+			{
+				const std::optional<Limits> limits = DecodeForced(std::string_view(key).substr(forced_prefix.size()));
+				const std::optional<Plan> p = DecodePlan(value, classes);
+				if (limits && p)
+					record.kept_forced.push_back({*limits, StandingMasks(*p, classes)});
 			}
 			else if (key == sleep_key)
 			{
@@ -405,22 +430,46 @@ namespace Placement
 			}
 		}
 		// A kept plan written before its sleep was ruled off is read with those groups spinning.
-		if (record.kept)
-		{
+		const auto spin_ruled_off = [&record](Plan& kept) {
 			for (const SleepEntry& e : record.sleeps.sleeps)
 			{
-				if (e.verdict == SleepVerdict::Off && std::equal(e.waits.begin(), e.waits.end(), record.kept->waits.begin(),
+				if (e.verdict == SleepVerdict::Off && std::equal(e.waits.begin(), e.waits.end(), kept.waits.begin(),
 														  [](Wait o, Wait k) { return o != Wait::Sleep || k == Wait::Sleep; }))
 				{
 					for (size_t g = 0; g < kWaitGroupCount; g++)
 					{
 						if (e.waits[g] == Wait::Sleep)
-							record.kept->waits[g] = Wait::Spin;
+							kept.waits[g] = Wait::Spin;
 					}
 				}
 			}
-		}
+		};
+		if (record.kept)
+			spin_ruled_off(*record.kept);
+		for (ForcedPlan& f : record.kept_forced)
+			spin_ruled_off(f.plan);
 		return record;
+	}
+
+	std::optional<Plan> StoredPlanFor(const StoredRecord& record, const Limits& limits, const std::vector<ProcessorClass>& classes)
+	{
+		for (const ForcedPlan& f : record.kept_forced)
+		{
+			if (f.limits == limits && PlanAllowedBy(f.plan, limits, classes))
+				return f.plan;
+		}
+		return (record.kept && PlanAllowedBy(*record.kept, limits, classes)) ? record.kept : std::nullopt;
+	}
+
+	void WriteKeptPlans(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const StoredRecord& record)
+	{
+		if (record.kept)
+			WriteKeptPlan(si, signature, classes, *record.kept, record.iop_work);
+		for (const ForcedPlan& f : record.kept_forced)
+		{
+			si.SetStringValue(kRecordSection, fmt::format("{}{}.{}", kForcedPrefix, signature, EncodeForced(f.limits)).c_str(),
+				EncodePlan(f.plan, classes).c_str());
+		}
 	}
 
 	void WriteKeptPlan(SettingsInterface& si, const std::string& signature, const std::vector<ProcessorClass>& classes, const Plan& plan,
