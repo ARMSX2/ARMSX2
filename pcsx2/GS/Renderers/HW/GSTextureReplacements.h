@@ -10,6 +10,42 @@
 
 namespace GSTextureReplacements
 {
+	// Bytes allowed to materialize between two samples of system memory. A reservation
+	// issued while the sample is being read must count against the new sample too.
+	struct GrowthBudget
+	{
+		static constexpr size_t MiB = 1024 * 1024;
+		size_t credit = 0;
+		size_t granted = 0;
+		size_t sampled = 0;
+		bool pressure = false;
+		unsigned good_samples = 0;
+
+		void Refresh(size_t available, size_t outstanding, size_t before)
+		{
+			sampled = before;
+			const size_t usable = !available ? 64 * MiB : (available > 512 * MiB ? available - 512 * MiB : 0);
+			credit = usable > outstanding ? usable - outstanding : 0;
+			const size_t concurrent = granted - before;
+			credit = credit > concurrent ? credit - concurrent : 0;
+			if (!available || available <= 512 * MiB)
+				pressure = true;
+			if (available < 768 * MiB)
+				good_samples = 0;
+			else if (pressure && ++good_samples >= 2)
+				pressure = false;
+		}
+
+		bool Spend(size_t bytes, bool speculative)
+		{
+			if (bytes > credit || (speculative && (pressure || credit - bytes < 256 * MiB)))
+				return false;
+			granted += bytes;
+			credit -= bytes;
+			return true;
+		}
+	};
+
 	struct ReplacementTexture
 	{
 		u32 width;
@@ -31,6 +67,9 @@ namespace GSTextureReplacements
 
 		/// Produced by the texture upscaler rather than loaded from a pack.
 		bool generated = false;
+
+		/// Only set during a pack decode. Reserve the payload and conversion scratch once the header is known.
+		std::function<bool(size_t)> reserve;
 	};
 
 	void Initialize();

@@ -27,6 +27,7 @@
 
 #include <atomic>
 #include <cinttypes>
+#include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <deque>
@@ -134,6 +135,7 @@ namespace
 		u32 width;
 		u32 height;
 		u32 pitch;
+		size_t bytes;
 	};
 
 	/// Everything a worker needs for one texture. It owns its pixels and shares the filters, so it
@@ -159,8 +161,10 @@ namespace GSTextureReplacements
 	template <GSTexture::Format format>
 	std::pair<u8, u8> GetBCAlphaMinMax(ReplacementTexture& rtex);
 	static void SetReplacementTextureAlphaMinMax(ReplacementTexture& rtex);
-	static std::optional<ReplacementTexture> LoadReplacementTexture(const TextureName& name, const std::string& filename, bool only_base_image);
-	static void QueueAsyncReplacementTextureLoad(const TextureName& name, const std::string& filename, bool mipmap, bool cache_only);
+	struct WorkReservation;
+	static std::optional<ReplacementTexture> LoadReplacementTexture(const std::string& filename,
+		bool only_base_image, WorkReservation& work);
+	static void QueueAsyncReplacementTextureLoad(const TextureName& name, const std::string& filename, bool mipmap);
 	static void ReloadReplacementMap();
 	static void PrecacheReplacementTextures();
 	static void ClearReplacementTextures();
@@ -168,10 +172,7 @@ namespace GSTextureReplacements
 	static size_t ReplacementTextureBytes(const ReplacementTexture& tex);
 	static size_t GetReplacementCacheBudget();
 	static const TextureName& GetFileOwner(const TextureName& name);
-	static void TouchReplacementCacheLocked(const TextureName& name);
-	static const ReplacementTexture* InsertReplacementCacheLocked(const TextureName& name, ReplacementTexture& tex);
 	static void ResetReplacementCacheLocked();
-
 	static void ResetUpscaleJobsLocked();
 	static void DropGeneratedReplacementsLocked();
 	static void SetUpscaleMode();
@@ -205,30 +206,43 @@ namespace GSTextureReplacements
 	/// Lookup map of texture names without CLUT hash, to know when we need to disable paltex.
 	static std::unordered_set<TextureName> s_replacement_textures_without_clut_hash;
 
-	/// Lookup map of texture names to replacement data which has been cached.
-	static std::unordered_map<TextureName, ReplacementTexture> s_replacement_texture_cache;
+	// A decoded file can serve multiple names. While any upload is outstanding its pixels are
+	// pinned. Only idle entries participate in eviction, even when the file exceeds the budget.
+	struct CachedTexture
+	{
+		ReplacementTexture pixels;
+		size_t uploads = 0;
+		std::list<TextureName>::iterator position;
+	};
+	struct ReuseList
+	{
+		std::list<TextureName> names;
+		size_t bytes = 0;
+	};
+	struct Upload
+	{
+		TextureName name;
+		TextureName owner;
+		u8 first_level;
+	};
+
 	static std::mutex s_replacement_texture_cache_mutex;
-
-	/// Byte accounting + LRU ordering for the cache above.
-	///
-	/// Replacement packs can be enormous — a 5 GB uncompressed-DDS Persona 3 FES pack was
-	/// OOM-killing Android mid-load — and this cache previously had NO size cap and NO
-	/// eviction: it was only ever cleared wholesale on shutdown/game change, so every texture
-	/// the game touched stayed resident until the process died. Turning Precache off did not
-	/// help, it only changed how quickly memory filled. Now we track bytes and evict the
-	/// least-recently-used entries once past a budget derived from physical RAM, so an
-	/// oversized pack degrades to "some textures aren't replaced" instead of a hard crash.
-	static size_t s_replacement_texture_cache_bytes = 0;
-	static size_t s_replacement_texture_cache_budget = 0; // lazily computed on first use
-	static std::list<TextureName> s_replacement_texture_lru; // front = least recently used
-	static std::unordered_map<TextureName, std::list<TextureName>::iterator> s_replacement_texture_lru_map;
-	static bool s_replacement_cache_budget_hit = false;
-
-	/// List of textures that are pending asynchronous load. Second element is whether we're only precaching.
-	static std::unordered_map<TextureName, bool> s_pending_async_load_textures;
-
-	/// List of textures that we have asynchronously loaded and can now be injected back into the TC.
-	static std::vector<TextureName> s_async_loaded_textures;
+	static std::unordered_map<TextureName, CachedTexture> s_replacement_texture_cache;
+	static ReuseList s_pack, s_generated;
+	static size_t s_replacement_texture_cache_budget = 0;
+	static constexpr size_t MiB = 1024 * 1024;
+	static size_t s_upload_bytes = 0;
+	static std::deque<Upload> s_async_loaded_textures;
+	static std::unordered_set<TextureName> s_pending_async_load_textures;
+	static u64 s_load_generation = 0;
+	static u64 s_precache_generation = 0;
+	struct DeferredLoad
+	{
+		TextureName name;
+		bool mipmap;
+	};
+	static std::deque<DeferredLoad> s_deferred_loads;
+	static std::atomic<size_t> s_work_bytes{0};
 
 	/// Loader/dumper thread.
 	static std::thread s_worker_thread;
@@ -289,9 +303,9 @@ namespace GSTextureReplacements
 
 size_t GSTextureReplacements::ReplacementTextureBytes(const ReplacementTexture& tex)
 {
-	size_t bytes = tex.data.size();
+	size_t bytes = tex.data.capacity();
 	for (const ReplacementTexture::MipData& mip : tex.mips)
-		bytes += mip.data.size();
+		bytes += mip.data.capacity();
 	return bytes;
 }
 
@@ -300,29 +314,8 @@ size_t GSTextureReplacements::GetReplacementCacheBudget()
 	if (s_replacement_texture_cache_budget != 0)
 		return s_replacement_texture_cache_budget;
 
-	// ★ RAM MINUS A RESERVE, not a fraction of RAM and not a fixed number.
-	//
-	// History, because this has now been wrong in both directions. It began uncapped and a 5 GB
-	// uncompressed Persona 3 FES pack OOM-killed Android mid-load. The fix capped it at RAM/4,
-	// then RAM/2 — and that broke the same pack on 8 GB devices where it had been working: 5 GB
-	// against a 4 GB budget evicts continuously, each load dropping the previous one, which
-	// surfaced as corruption and then as "the mods do not apply at all" (JustVibin247, from
-	// 2.6.6.1). Briefly removed entirely, which simply traded the crash back.
-	//
-	// A fraction of RAM is the wrong shape: it scales the RESERVE with total memory, when what
-	// actually has to be reserved is roughly constant — the EE/GS allocations, the JIT, Android
-	// itself. On 8 GB, RAM/2 holds back 4 GB to protect something that needs about 1.5 GB.
-	//
-	// A fixed 5 GB is wrong too, and specifically so: this pack measures 5.0 GB, so a 5 GB cap
-	// sits exactly on the boundary and evicts anyway.
-	//
-	// So: reserve a constant and give the rest to textures. On 8 GB that is 5.5 GB, which holds
-	// the pack whole with room to spare; on 6 GB it is 3.5 GB, where nothing would have fitted
-	// regardless; on 12 GB it is 9.5 GB rather than an arbitrary ceiling. Real packs measured:
-	// God of War 1 HD = 2.97 GB, Persona 3 FES HD = 5.0 GB, both UNCOMPRESSED DDS.
-	//
-	// Must stay 64-bit-safe: correct only because arm64/desktop size_t is 64-bit — on a 32-bit
-	// build anything >= 4 GB wraps to 0 and would evict everything.
+	// Keep the physical ceiling for desktop packs. Android streams demand beyond a smaller
+	// working set, leaving space for the emulator, other apps and graphics allocations.
 	constexpr size_t RESERVE = static_cast<size_t>(2560) * 1024 * 1024; // 2.5 GB for everything else
 	constexpr size_t MIN_BUDGET = static_cast<size_t>(192) * 1024 * 1024;
 	const u64 physical = GetPhysicalMemory();
@@ -330,7 +323,9 @@ size_t GSTextureReplacements::GetReplacementCacheBudget()
 	size_t budget = MIN_BUDGET;
 	if (physical > RESERVE)
 		budget = static_cast<size_t>(physical) - RESERVE;
-#if defined(__APPLE__) && TARGET_OS_IPHONE
+#if defined(__ANDROID__)
+	budget = std::min(budget, 512 * MiB);
+#elif defined(__APPLE__) && TARGET_OS_IPHONE
 	// iOS kills an app long before physical RAM runs out, and every replacement on screen is held
 	// twice in shared memory, here and as a GPU texture, so take half of what the app may still use.
 	const size_t available = os_proc_available_memory();
@@ -346,81 +341,190 @@ size_t GSTextureReplacements::GetReplacementCacheBudget()
 	return budget;
 }
 
-void GSTextureReplacements::TouchReplacementCacheLocked(const TextureName& name)
+namespace GSTextureReplacements
 {
-	const auto it = s_replacement_texture_lru_map.find(name);
-	if (it == s_replacement_texture_lru_map.end())
-		return;
-
-	// Back = most recently used; the front is what gets evicted first.
-	s_replacement_texture_lru.splice(s_replacement_texture_lru.end(), s_replacement_texture_lru, it->second);
-}
-
-const GSTextureReplacements::ReplacementTexture* GSTextureReplacements::InsertReplacementCacheLocked(
-	const TextureName& name, ReplacementTexture& tex)
-{
-	const size_t incoming = ReplacementTextureBytes(tex);
-	const size_t budget = GetReplacementCacheBudget();
-
-	// A single texture larger than the entire budget can never be held. Leave [tex] untouched
-	// so the caller can still upload it this once, rather than evicting everything for it.
-	if (incoming > budget)
-		return nullptr;
-
-	while ((s_replacement_texture_cache_bytes + incoming) > budget && !s_replacement_texture_lru.empty())
+	static ReuseList& ReuseFor(const CachedTexture& entry)
 	{
-		const TextureName victim = s_replacement_texture_lru.front();
-		const auto vit = s_replacement_texture_cache.find(victim);
-		if (vit != s_replacement_texture_cache.end())
-		{
-			s_replacement_texture_cache_bytes -= ReplacementTextureBytes(vit->second);
-			s_replacement_texture_cache.erase(vit);
-		}
-		s_replacement_texture_lru_map.erase(victim);
-		s_replacement_texture_lru.pop_front();
+		return entry.pixels.generated ? s_generated : s_pack;
+	}
 
-		// Says the pack's size and the budget, because the actionable question is which is
-		// bigger — the old wording gave only the budget, so nobody could tell by how much they
-		// were over or whether a smaller pack would help.
-		if (!s_replacement_cache_budget_hit)
+	static void TouchLocked(CachedTexture& entry)
+	{
+		if (!entry.uploads)
 		{
-			s_replacement_cache_budget_hit = true;
-			if (tex.generated)
-			{
-				// No pack is involved, so the pack message below would be wrong. The oldest
-				// results go and are generated again if they are drawn again.
-				Console.WarningFmt("Texture upscaling: cache budget of {} MB reached; evicting the least recently used results.",
-					budget / 1048576);
-			}
-			else
-			{
-				Console.WarningFmt("Texture replacements: cache budget of {} MB reached; evicting. This pack does "
-								   "not fit in memory and will only be partly applied. A block-compressed "
-								   "(BC/DXT) pack would be several times smaller.",
-					budget / 1048576);
-				Host::AddIconOSDMessage("ReplacementCacheBudget", ICON_FA_CIRCLE_EXCLAMATION,
-					fmt::format(TRANSLATE_FS("TextureReplacement",
-									"Texture pack is larger than the {} MB this device can hold, so only part of it "
-									"will be applied. Use a block-compressed (BC/DXT) pack for full coverage."),
-						budget / 1048576),
-					Host::OSD_WARNING_DURATION);
-			}
+			auto& names = ReuseFor(entry).names;
+			names.splice(names.end(), names, entry.position);
 		}
 	}
 
-	s_replacement_texture_cache_bytes += incoming;
-	s_replacement_texture_lru.push_back(name);
-	s_replacement_texture_lru_map.emplace(name, std::prev(s_replacement_texture_lru.end()));
-	return &s_replacement_texture_cache.emplace(name, std::move(tex)).first->second;
+	static void TrimLocked(ReuseList& reuse, size_t target, std::vector<ReplacementTexture>* retired = nullptr)
+	{
+		while (reuse.bytes > target && !reuse.names.empty())
+		{
+			auto it = s_replacement_texture_cache.find(reuse.names.front());
+			reuse.bytes -= ReplacementTextureBytes(it->second.pixels);
+			if (retired)
+				retired->push_back(std::move(it->second.pixels));
+			s_replacement_texture_cache.erase(it);
+			reuse.names.pop_front();
+		}
+	}
+
+	// Called once for a newly decoded idle texture, or when the last upload releases it.
+	static void RetainLocked(const TextureName& owner, CachedTexture& entry)
+	{
+		ReuseList& reuse = ReuseFor(entry);
+		const size_t budget = GetReplacementCacheBudget();
+		const size_t spare = budget > s_pack.bytes ? budget - s_pack.bytes : 0;
+		const size_t limit = entry.pixels.generated ? std::min(128 * MiB, spare) : budget;
+		const size_t bytes = ReplacementTextureBytes(entry.pixels);
+		if (bytes > limit)
+		{
+			s_replacement_texture_cache.erase(owner);
+			return;
+		}
+		TrimLocked(reuse, limit - bytes);
+		if (!entry.pixels.generated)
+			TrimLocked(s_generated, budget - bytes - reuse.bytes);
+		reuse.bytes += bytes;
+		reuse.names.push_back(owner);
+		entry.position = std::prev(reuse.names.end());
+	}
+
+	static u8 FirstLevelLocked(const TextureName& name)
+	{
+		const auto alias = s_replacement_texture_owners.find(name);
+		return alias == s_replacement_texture_owners.end() ? 0 : alias->second.second;
+	}
+
+	static void QueueUploadLocked(const TextureName& name, const TextureName& owner, u8 first_level,
+		ReplacementTexture* decoded)
+	{
+		auto [it, fresh] = s_replacement_texture_cache.try_emplace(owner);
+		CachedTexture& entry = it->second;
+		if (fresh)
+		{
+			pxAssert(decoded);
+			entry.pixels = std::move(*decoded);
+		}
+		if (entry.uploads++ == 0)
+		{
+			const size_t bytes = ReplacementTextureBytes(entry.pixels);
+			if (!fresh)
+			{
+				ReuseList& reuse = ReuseFor(entry);
+				reuse.names.erase(entry.position);
+				reuse.bytes -= bytes;
+			}
+			s_upload_bytes += bytes;
+		}
+		s_async_loaded_textures.push_back({name, owner, first_level});
+	}
+
+#ifdef __ANDROID__
+	using Clock = std::chrono::steady_clock;
+	static Clock::time_point s_sampled;
+	static GrowthBudget s_growth;
+	static bool s_trim_gpu = false;
+
+	static void RefreshMemoryLocked(std::unique_lock<std::mutex>& lock)
+	{
+		const auto now = Clock::now();
+		if (now - s_sampled < std::chrono::milliseconds(250) && s_growth.granted - s_growth.sampled < 64 * MiB)
+			return;
+		const size_t working = s_work_bytes.load(std::memory_order_relaxed);
+		const size_t before = s_growth.granted;
+		lock.unlock();
+		const size_t available = GetAvailablePhysicalMemory();
+		lock.lock();
+		if (now <= s_sampled)
+			return;
+
+		s_sampled = now;
+		const bool pressure = s_growth.pressure;
+		s_growth.Refresh(available, working, before);
+		if (!pressure && s_growth.pressure && available)
+		{
+			++s_precache_generation;
+			s_trim_gpu = true;
+			std::vector<ReplacementTexture> retired;
+			TrimLocked(s_generated, 0, &retired);
+			TrimLocked(s_pack, 0, &retired);
+			lock.unlock();
+			retired.clear();
+			lock.lock();
+		}
+	}
+#endif
+
+	static bool CanUploadLocked(const ReplacementTexture& tex)
+	{
+#ifdef __ANDROID__
+		// Allow for a new image and a dedicated staging copy. Pool reuse may need less.
+		// Don't refund on Recycle: the driver may still own both until the fence passes.
+		return s_growth.Spend(2 * ReplacementTextureBytes(tex), false);
+#else
+		return true;
+#endif
+	}
+
+	struct WorkReservation
+	{
+		size_t bytes = 0;
+		bool speculative = false;
+		bool deferred = false;
+
+		WorkReservation() = default;
+		WorkReservation(const WorkReservation&) = delete;
+		WorkReservation& operator=(const WorkReservation&) = delete;
+
+		~WorkReservation()
+		{
+			if (bytes)
+				s_work_bytes.fetch_sub(bytes, std::memory_order_relaxed);
+		}
+
+		bool Reserve(size_t cost)
+		{
+			std::unique_lock lock(s_replacement_texture_cache_mutex);
+#ifdef __ANDROID__
+			RefreshMemoryLocked(lock);
+			if (speculative && cost > 256 * MiB - std::min(s_pack.bytes, 256 * MiB))
+			{
+				deferred = true;
+				return false;
+			}
+#endif
+			// One oversize file is allowed in an empty queue. A demand load which cannot fit
+			// waits for a later frame without blocking either the worker or the renderer.
+			const size_t limit = 128 * MiB;
+			const size_t pending = s_upload_bytes + s_work_bytes.load(std::memory_order_relaxed);
+			deferred = pending && (pending >= limit || cost > limit - pending);
+#ifdef __ANDROID__
+			// Leave room for upload of a single large image before committing to its decode.
+			if (!deferred)
+				deferred = (!speculative && cost > s_growth.credit / 3) || !s_growth.Spend(cost, speculative);
+#endif
+			if (deferred)
+				return false;
+			bytes = cost;
+			s_work_bytes.fetch_add(bytes, std::memory_order_relaxed);
+			return true;
+		}
+	};
 }
 
 void GSTextureReplacements::ResetReplacementCacheLocked()
 {
 	s_replacement_texture_cache.clear();
-	s_replacement_texture_lru.clear();
-	s_replacement_texture_lru_map.clear();
-	s_replacement_texture_cache_bytes = 0;
-	s_replacement_cache_budget_hit = false;
+	s_pack = {};
+	s_generated = {};
+	s_upload_bytes = 0;
+	s_async_loaded_textures.clear();
+	s_pending_async_load_textures.clear();
+	s_deferred_loads.clear();
+	++s_load_generation;
+	++s_precache_generation;
 }
 
 TextureName GSTextureReplacements::CreateTextureName(const GSTextureCache::HashCacheKey& hash, u32 miplevel)
@@ -665,8 +769,6 @@ void GSTextureReplacements::ReloadReplacementMap()
 		s_replacement_texture_owners.clear();
 		ResetReplacementCacheLocked();
 		ResetUpscaleJobsLocked();
-		s_pending_async_load_textures.clear();
-		s_async_loaded_textures.clear();
 	}
 
 	// can't replace bios textures.
@@ -772,7 +874,7 @@ void GSTextureReplacements::NotifyStartupCompleteForCurrentGame()
 		return;
 	}
 
-	// PrecacheReplacementTextures() queues every startup decode before this barrier.
+	// PrecacheNext queues its continuation before this barrier, including when a pack must stream.
 	// The serial check prevents a stale barrier from completing readiness after a disc
 	// change or a replacement-map reload for another game.
 	QueueWorkerThreadItem([serial]() {
@@ -803,8 +905,17 @@ void GSTextureReplacements::UpdateConfig(Pcsx2Config::GSOptions& old_config)
 	if (!GSConfig.DumpReplaceableTextures && old_config.DumpReplaceableTextures)
 		ClearDumpedTextureList();
 
-	if (GSConfig.LoadTextureReplacements && GSConfig.PrecacheTextureReplacements && !old_config.PrecacheTextureReplacements)
-		PrecacheReplacementTextures();
+	if (GSConfig.LoadTextureReplacements && old_config.LoadTextureReplacements &&
+		GSConfig.PrecacheTextureReplacements != old_config.PrecacheTextureReplacements)
+	{
+		if (GSConfig.PrecacheTextureReplacements)
+			PrecacheReplacementTextures();
+		else
+		{
+			std::unique_lock lock(s_replacement_texture_cache_mutex);
+			++s_precache_generation;
+		}
+	}
 
 	if (GSConfig.TextureUpscale != old_config.TextureUpscale)
 	{
@@ -900,10 +1011,16 @@ GSTexture* GSTextureReplacements::LookupReplacementTexture(const GSTextureCache:
 		auto it = s_replacement_texture_cache.find(owner);
 		if (it != s_replacement_texture_cache.end())
 		{
-			// replacement is cached, can immediately upload to host GPU
-			TouchReplacementCacheLocked(owner);
-			*alpha_minmax = it->second.alpha_minmax;
-			return CreateReplacementTexture(it->second);
+			if (s_pending_async_load_textures.contains(name) || !CanUploadLocked(it->second.pixels))
+			{
+				if (s_pending_async_load_textures.insert(name).second)
+					QueueUploadLocked(name, owner, FirstLevelLocked(name), nullptr);
+				*pending = true;
+				return nullptr;
+			}
+			TouchLocked(it->second);
+			*alpha_minmax = it->second.pixels.alpha_minmax;
+			return CreateReplacementTexture(it->second.pixels);
 		}
 	}
 
@@ -912,7 +1029,7 @@ GSTexture* GSTextureReplacements::LookupReplacementTexture(const GSTextureCache:
 	{
 		// replacement will be injected into the TC later on
 		std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
-		QueueAsyncReplacementTextureLoad(name, fnit->second, mipmap, false);
+		QueueAsyncReplacementTextureLoad(name, fnit->second, mipmap);
 
 		*pending = true;
 		return nullptr;
@@ -920,21 +1037,36 @@ GSTexture* GSTextureReplacements::LookupReplacementTexture(const GSTextureCache:
 	else
 	{
 		// synchronous load
-		std::optional<ReplacementTexture> replacement(LoadReplacementTexture(name, fnit->second, !mipmap));
-		if (!replacement.has_value())
+		WorkReservation work;
+		auto replacement = LoadReplacementTexture(fnit->second, !mipmap, work);
+		if (!replacement)
+		{
+			if (work.deferred)
+			{
+				std::unique_lock lock(s_replacement_texture_cache_mutex);
+				QueueAsyncReplacementTextureLoad(name, fnit->second, mipmap);
+				*pending = true;
+			}
 			return nullptr;
+		}
 
-		// Insert into cache. This can decline when a single texture is bigger than the entire
-		// budget, in which case [local] is left intact and we upload it just this once.
 		std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
-		ReplacementTexture& local = replacement.value();
-		const ReplacementTexture* rtex = InsertReplacementCacheLocked(owner, local);
-		if (!rtex)
-			rtex = &local;
-
-		// and upload to gpu
-		*alpha_minmax = rtex->alpha_minmax;
-		return CreateReplacementTexture(*rtex);
+		if (!CanUploadLocked(*replacement))
+		{
+			if (s_pending_async_load_textures.insert(name).second)
+				QueueUploadLocked(name, owner, FirstLevelLocked(name), &*replacement);
+			*pending = true;
+			return nullptr;
+		}
+		*alpha_minmax = replacement->alpha_minmax;
+		GSTexture* texture = CreateReplacementTexture(*replacement);
+		auto [it, fresh] = s_replacement_texture_cache.try_emplace(owner);
+		if (fresh)
+		{
+			it->second.pixels = std::move(*replacement);
+			RetainLocked(owner, it->second);
+		}
+		return texture;
 	}
 }
 
@@ -1026,105 +1158,122 @@ void GSTextureReplacements::SetReplacementTextureAlphaMinMax(ReplacementTexture&
 	}
 }
 
-std::optional<GSTextureReplacements::ReplacementTexture> GSTextureReplacements::LoadReplacementTexture(const TextureName& name, const std::string& filename, bool only_base_image)
+std::optional<GSTextureReplacements::ReplacementTexture> GSTextureReplacements::LoadReplacementTexture(
+	const std::string& filename, bool only_base_image, WorkReservation& work)
 {
 	ReplacementTextureLoader loader = GetLoader(filename);
 	if (!loader)
 		return std::nullopt;
 
 	ReplacementTexture rtex;
-	if (!loader(filename.c_str(), &rtex, only_base_image))
+	rtex.reserve = [&work](size_t bytes) { return work.Reserve(bytes); };
+	if (!loader(filename, &rtex, only_base_image))
 	{
-		Console.Warning("Failed to load replacement texture %s", filename.c_str());
+		if (!work.deferred)
+			Console.Warning("Failed to load replacement texture %s", filename.c_str());
 		return std::nullopt;
 	}
-
+	rtex.reserve = {};
 	SetReplacementTextureAlphaMinMax(rtex);
-
 	return rtex;
 }
 
-void GSTextureReplacements::QueueAsyncReplacementTextureLoad(const TextureName& name, const std::string& filename, bool mipmap, bool cache_only)
+void GSTextureReplacements::QueueAsyncReplacementTextureLoad(const TextureName& name,
+	const std::string& filename, bool mipmap)
 {
-	// check the pending list, so we don't queue it up multiple times
-	auto it = s_pending_async_load_textures.find(name);
-	if (it != s_pending_async_load_textures.end())
+	if (!s_pending_async_load_textures.insert(name).second)
+		return;
+
+	const u8 first_level = FirstLevelLocked(name);
+	QueueWorkerThreadItem([name, owner = GetFileOwner(name), filename, mipmap, first_level, generation = s_load_generation]() {
+		WorkReservation work;
+		std::unique_lock lock(s_replacement_texture_cache_mutex);
+		if (generation != s_load_generation)
+			return;
+		std::optional<ReplacementTexture> decoded;
+		if (!s_replacement_texture_cache.contains(owner))
+		{
+			lock.unlock();
+			decoded = LoadReplacementTexture(filename, !mipmap, work);
+			lock.lock();
+			if (generation != s_load_generation)
+				return;
+			if (!decoded && !s_replacement_texture_cache.contains(owner))
+			{
+				if (work.deferred)
+					s_deferred_loads.push_back({name, mipmap});
+				else
+					s_pending_async_load_textures.erase(name);
+				return;
+			}
+		}
+		QueueUploadLocked(name, owner, first_level, decoded ? &*decoded : nullptr);
+	}, true);
+}
+
+namespace GSTextureReplacements
+{
+	// The map stays fixed until ReloadReplacementMap drains the worker. Queue one continuation
+	// behind current requests and ahead of the low-priority startup completion barrier.
+	using FileIterator = decltype(s_replacement_texture_filenames)::const_iterator;
+	static void PrecacheNext(FileIterator it, bool mipmap, u64 generation)
 	{
-		// remove from queue if it's cache-only, so we bump it to the front of the work items
-		if (!cache_only && it->second)
-		{
-			s_pending_async_load_textures.erase(it);
-		}
-		else
-		{
-			it->second &= cache_only;
+		WorkReservation work;
+		work.speculative = true;
+		std::unique_lock lock(s_replacement_texture_cache_mutex);
+		if (generation != s_precache_generation)
 			return;
-		}
-	}
-
-	s_pending_async_load_textures.emplace(name, cache_only);
-	QueueWorkerThreadItem([name, owner = GetFileOwner(name), filename, mipmap]() {
-		// another name may have loaded the file already
-		std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
-		const bool cached = s_replacement_texture_cache.contains(owner);
+		const size_t limit = GetReplacementCacheBudget();
+#ifdef __ANDROID__
+		const size_t window = std::min(limit, 256 * MiB);
+#else
+		const size_t window = limit;
+#endif
+		if (s_pack.bytes >= window)
+			return;
+		while (it != s_replacement_texture_filenames.end() && s_replacement_texture_cache.contains(it->first))
+			++it;
+		if (it == s_replacement_texture_filenames.end())
+			return;
+		const auto [name, filename] = *it++;
 		lock.unlock();
-
-		// actually load the file, this is what will take the time
-		std::optional<ReplacementTexture> replacement;
-		if (!cached)
-			replacement = LoadReplacementTexture(name, filename, !mipmap);
-
-		// check the pending set, there's a race here if we disable replacements while loading otherwise
+		auto decoded = LoadReplacementTexture(filename, !mipmap, work);
 		lock.lock();
-		if (s_pending_async_load_textures.find(name) == s_pending_async_load_textures.end())
+		if (generation != s_precache_generation || work.deferred)
 			return;
-
-		// insert into the cache and queue for later injection
-		// if async loading is off, it might already be in there
-		if (cached || s_replacement_texture_cache.contains(owner) ||
-			(replacement.has_value() && InsertReplacementCacheLocked(owner, replacement.value())))
+		if (decoded)
 		{
-			s_async_loaded_textures.push_back(name);
+			if (s_pack.bytes + ReplacementTextureBytes(*decoded) > window)
+				return;
+			auto [entry, fresh] = s_replacement_texture_cache.try_emplace(name);
+			if (fresh)
+			{
+				entry->second.pixels = std::move(*decoded);
+				RetainLocked(name, entry->second);
+			}
 		}
-		else
-		{
-			// Load failed, or the texture is too large to ever cache. Either way it can't be
-			// injected later (injection reads back out of the cache), so drop the pending mark.
-			s_pending_async_load_textures.erase(name);
-		}
-	}, !cache_only);
+		if (it != s_replacement_texture_filenames.end())
+			QueueWorkerThreadItem([it, mipmap, generation]() { PrecacheNext(it, mipmap, generation); }, true);
+	}
 }
 
 void GSTextureReplacements::PrecacheReplacementTextures()
 {
-	std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
-
-	// predict whether the requests will come with mipmaps
-	// TODO: This will be wrong for hw mipmap games like Jak.
+	std::unique_lock lock(s_replacement_texture_cache_mutex);
 	const bool mipmap = GSConfig.HWMipmap || GSConfig.TriFilter == TriFiltering::Forced;
-
-	// pretty simple, just go through the filenames and if any aren't cached, cache them
-	for (const auto& it : s_replacement_texture_filenames)
-	{
-		if (s_replacement_texture_cache.find(it.first) != s_replacement_texture_cache.end())
-			continue;
-
-		// precaching always goes async.. for now
-		QueueAsyncReplacementTextureLoad(it.first, it.second, mipmap, true);
-	}
+	QueueWorkerThreadItem([it = s_replacement_texture_filenames.cbegin(), mipmap, generation = ++s_precache_generation]() {
+		PrecacheNext(it, mipmap, generation);
+	}, true);
 }
 
 void GSTextureReplacements::ClearReplacementTextures()
 {
+	std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
 	s_replacement_texture_filenames.clear();
 	s_replacement_textures_without_clut_hash.clear();
-
-	std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
 	s_replacement_texture_owners.clear();
 	ResetReplacementCacheLocked();
 	ResetUpscaleJobsLocked();
-	s_pending_async_load_textures.clear();
-	s_async_loaded_textures.clear();
 }
 
 GSTexture* GSTextureReplacements::CreateReplacementTexture(const ReplacementTexture& rtex)
@@ -1212,62 +1361,70 @@ void GSTextureReplacements::ProcessAsyncLoadedTextures()
 	constexpr size_t MAX_UPLOAD_BYTES_PER_FRAME = static_cast<size_t>(16) * 1024 * 1024;
 
 	std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
-	size_t uploaded_bytes = 0;
-	size_t idx = 0;
-	for (; idx < s_async_loaded_textures.size(); idx++)
+#ifdef __ANDROID__
+	if (IsUpscaleActive() || !s_async_loaded_textures.empty() || !s_deferred_loads.empty() || s_trim_gpu)
+		RefreshMemoryLocked(lock);
+	if (s_trim_gpu)
 	{
-		// Checked at the top with a zero start, so a texture larger than the whole budget
-		// still goes through on its own frame and can never wedge the queue.
-		if (uploaded_bytes >= MAX_UPLOAD_BYTES_PER_FRAME)
+		s_trim_gpu = false;
+		lock.unlock();
+		g_texture_cache->TrimUnusedReplacements();
+		g_gs_device->PurgePool();
+		lock.lock();
+	}
+#endif
+	size_t uploaded_bytes = 0;
+	for (size_t left = s_async_loaded_textures.size(); left > 0; --left)
+	{
+		const Upload upload = s_async_loaded_textures.front();
+		CachedTexture& entry = s_replacement_texture_cache.at(upload.owner);
+		const size_t bytes = ReplacementTextureBytes(entry.pixels);
+		if (uploaded_bytes && uploaded_bytes + bytes > MAX_UPLOAD_BYTES_PER_FRAME)
 			break;
-
-		const TextureName& name = s_async_loaded_textures[idx];
-
-		// no longer pending!
-		const auto pit = s_pending_async_load_textures.find(name);
-		if (pit != s_pending_async_load_textures.end())
+		s_async_loaded_textures.pop_front();
+		if (!CanUploadLocked(entry.pixels))
 		{
-			const bool cache_only = pit->second;
-			s_pending_async_load_textures.erase(pit);
-
-			// if we were precaching, don't inject into the TC if we didn't actually get requested
-			// (costs no upload, so it doesn't draw down the budget)
-			if (cache_only)
-				continue;
-		}
-
-		// we should be in the cache now, lock and loaded
-		const TextureName& owner = GetFileOwner(name);
-		auto it = s_replacement_texture_cache.find(owner);
-		if (it == s_replacement_texture_cache.end())
-		{
-			// Dropped for the ones loaded after it. The TC keeps the game's own texture for as long as it
-			// is drawn and never asks again, so load it once more.
-			const auto fnit = s_replacement_texture_filenames.find(owner);
-			if (fnit != s_replacement_texture_filenames.end())
-				QueueAsyncReplacementTextureLoad(name, fnit->second, true, false);
+			// A large image must not block smaller ones while headroom recovers.
+			s_async_loaded_textures.push_back(upload);
 			continue;
 		}
 
-		// upload and inject into TC
-		GSTexture* tex = CreateReplacementTexture(it->second);
-		if (tex)
+		if (GSTexture* tex = CreateReplacementTexture(entry.pixels))
 		{
-			const auto oit = s_replacement_texture_owners.find(name);
-			g_texture_cache->InjectHashCacheTexture(HashCacheKeyFromTextureName(name), tex, it->second.alpha_minmax,
-				it->second.generated, (oit != s_replacement_texture_owners.end()) ? oit->second.second : 0);
-			if (it->second.generated)
+			g_texture_cache->InjectHashCacheTexture(HashCacheKeyFromTextureName(upload.name), tex,
+				entry.pixels.alpha_minmax, entry.pixels.generated, upload.first_level);
+			if (entry.pixels.generated)
 				s_upscale_stat_injected.fetch_add(1, std::memory_order_relaxed);
 		}
-
-		uploaded_bytes += ReplacementTextureBytes(it->second);
+		else if (entry.pixels.generated)
+		{
+			s_upscale_stat_failed.fetch_add(1, std::memory_order_relaxed);
+		}
+		if (!entry.pixels.generated)
+			s_pending_async_load_textures.erase(upload.name);
+		if (--entry.uploads == 0)
+		{
+			s_upload_bytes -= bytes;
+			RetainLocked(upload.owner, entry);
+		}
+		uploaded_bytes += bytes;
 	}
 
-	// Carry whatever we didn't reach into the next frame rather than dropping it.
-	if (idx >= s_async_loaded_textures.size())
-		s_async_loaded_textures.clear();
-	else
-		s_async_loaded_textures.erase(s_async_loaded_textures.begin(), s_async_loaded_textures.begin() + idx);
+#ifdef __ANDROID__
+	if (s_growth.credit == 0)
+		return;
+#endif
+	// Retry a bounded number of demand loads after uploads have made room. Their original
+	// draws have native pixels and may never cause another lookup.
+	for (unsigned i = 0; i < 4 && !s_deferred_loads.empty() && s_upload_bytes < 128 * MiB; i++)
+	{
+		const auto [name, mipmap] = s_deferred_loads.front();
+		s_deferred_loads.pop_front();
+		s_pending_async_load_textures.erase(name);
+		const auto it = s_replacement_texture_filenames.find(GetFileOwner(name));
+		if (it != s_replacement_texture_filenames.end())
+			QueueAsyncReplacementTextureLoad(name, it->second, mipmap);
+	}
 }
 
 void GSTextureReplacements::DumpTexture(const GSTextureCache::HashCacheKey& hash, const GIFRegTEX0& TEX0,
@@ -1336,28 +1493,12 @@ u32 GSTextureReplacements::GetLoadedTextureCount()
 
 void GSTextureReplacements::TrimReplacementCache()
 {
+	std::vector<ReplacementTexture> retired;
 	std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
-	const size_t bytes = s_replacement_texture_cache_bytes;
-	std::unordered_map<TextureName, ReplacementTexture> dropped = std::move(s_replacement_texture_cache);
-	ResetReplacementCacheLocked();
-	// The smaller budget is about free memory now, not about a pack that is too large.
-	s_replacement_cache_budget_hit = true;
-
-	// Loaded but not on the GPU yet: ProcessAsyncLoadedTextures still reads these.
-	for (const TextureName& name : s_async_loaded_textures)
-	{
-		if (auto node = dropped.extract(GetFileOwner(name)))
-			InsertReplacementCacheLocked(node.key(), node.mapped());
-	}
-	const size_t freed = bytes - s_replacement_texture_cache_bytes;
-
-	// Freed outside the lock, which texture lookups wait for. The next insert then takes a new budget.
-	lock.unlock();
-	dropped.clear();
-	lock.lock();
+	++s_precache_generation;
+	TrimLocked(s_generated, 0, &retired);
+	TrimLocked(s_pack, 0, &retired);
 	s_replacement_texture_cache_budget = 0;
-	if (freed != 0)
-		Console.WarningFmt("Texture replacements: memory is low, freed {} MB of cached textures.", freed / 1048576);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1478,8 +1619,7 @@ void GSTextureReplacements::CancelPendingLoadsAndDumps()
 	std::unique_lock<std::mutex> lock(s_worker_thread_mutex);
 	while (!s_worker_thread_queue.empty())
 		s_worker_thread_queue.pop_back();
-	s_async_loaded_textures.clear();
-	s_pending_async_load_textures.clear();
+	ResetReplacementCacheLocked();
 }
 
 bool GSTextureReplacements::IsUpscaleActive()
@@ -1573,7 +1713,15 @@ bool GSTextureReplacements::ReadUpscaleSourceLevel(const GIFRegTEX0& TEX0, const
 	const u32 pitch = static_cast<u32>(block_rect.width()) * sizeof(u32);
 
 	// ReadTexture() wants 32 byte alignment.
-	u8* buffer = static_cast<u8*>(_aligned_malloc(static_cast<size_t>(pitch) * static_cast<u32>(block_rect.height()), 32));
+	level->bytes = static_cast<size_t>(pitch) * static_cast<u32>(block_rect.height());
+#ifdef __ANDROID__
+	{
+		std::unique_lock lock(s_replacement_texture_cache_mutex);
+		if (!s_growth.Spend(level->bytes, false))
+			return false;
+	}
+#endif
+	u8* buffer = static_cast<u8*>(_aligned_malloc(level->bytes, 32));
 	if (!buffer)
 		return false;
 
@@ -1605,10 +1753,17 @@ GSTexture* GSTextureReplacements::LookupUpscaledTexture(const UpscaleRequest& re
 		const auto it = s_replacement_texture_cache.find(name);
 		if (it != s_replacement_texture_cache.end())
 		{
-			TouchReplacementCacheLocked(name);
-			*alpha_minmax = it->second.alpha_minmax;
+			if (it->second.uploads || !CanUploadLocked(it->second.pixels))
+			{
+				if (!it->second.uploads)
+					QueueUploadLocked(name, name, 0, nullptr);
+				*pending = true;
+				return nullptr;
+			}
+			TouchLocked(it->second);
+			*alpha_minmax = it->second.pixels.alpha_minmax;
 			s_upscale_stat_cache_hits.fetch_add(1, std::memory_order_relaxed);
-			return CreateReplacementTexture(it->second);
+			return CreateReplacementTexture(it->second.pixels);
 		}
 
 		// A job is already on its way; the caller keeps the native texture until it lands.
@@ -1651,7 +1806,7 @@ GSTexture* GSTextureReplacements::LookupUpscaledTexture(const UpscaleRequest& re
 			return nullptr;
 		}
 
-		cost += static_cast<size_t>(level.pitch) * level.height;
+		cost += level.bytes;
 		job.levels.push_back(std::move(level));
 	}
 
@@ -1756,6 +1911,26 @@ static u64 GetThreadCpuNanoseconds()
 void GSTextureReplacements::RunUpscaleJob(UpscaleJob& job)
 {
 	ReplacementTexture rtex;
+	// Count the real guest levels, the optional box chain, and the intermediate 2x image.
+	const auto& base = job.levels.front();
+	size_t bytes = 0;
+	for (const auto& level : job.levels)
+		bytes += static_cast<size_t>(level.width) * level.height * job.scale * job.scale * sizeof(u32);
+	for (u32 i = 1; i < job.cpu_mip_levels; i++)
+		bytes += std::max(1u, base.width * job.scale >> i) * std::max(1u, base.height * job.scale >> i) * sizeof(u32);
+	if (job.scale == 4)
+		bytes += base.width * base.height * 4 * sizeof(u32);
+	// The filter holds fewer than 600 padded float rows, independent of height.
+	bytes += (base.width * job.scale + 32) * 600 * sizeof(float);
+	WorkReservation work;
+	if (!work.Reserve(bytes))
+	{
+		std::unique_lock lock(s_replacement_texture_cache_mutex);
+		if (job.generation == s_upscale_generation.load(std::memory_order_relaxed))
+			s_pending_upscale_textures.erase(job.name);
+		s_upscale_stat_dropped.fetch_add(1, std::memory_order_relaxed);
+		return;
+	}
 
 	const u64 cpu_start = GetThreadCpuNanoseconds();
 	BuildUpscaledTexture(job, &rtex);
@@ -1780,16 +1955,12 @@ void GSTextureReplacements::RunUpscaleJob(UpscaleJob& job)
 		return;
 	}
 
-	// From here the texture can be queued again, whatever happens to this result. It is refused
-	// only when it alone is larger than the whole cache budget.
-	if (s_replacement_texture_cache.find(job.name) != s_replacement_texture_cache.end() ||
-		!InsertReplacementCacheLocked(job.name, rtex))
+	if (s_replacement_texture_cache.contains(job.name))
 	{
-		s_upscale_stat_failed.fetch_add(1, std::memory_order_relaxed);
+		s_upscale_stat_dropped.fetch_add(1, std::memory_order_relaxed);
 		return;
 	}
-
-	s_async_loaded_textures.push_back(job.name);
+	QueueUploadLocked(job.name, job.name, 0, &rtex);
 	s_upscale_stat_upscaled.fetch_add(1, std::memory_order_relaxed);
 }
 
@@ -1875,35 +2046,18 @@ void GSTextureReplacements::ResetUpscaleJobsLocked()
 
 void GSTextureReplacements::DropGeneratedReplacementsLocked()
 {
-	std::unordered_set<TextureName> dropped;
-	for (auto it = s_replacement_texture_cache.begin(); it != s_replacement_texture_cache.end();)
-	{
-		if (!it->second.generated)
+	TrimLocked(s_generated, 0);
+	std::erase_if(s_async_loaded_textures, [](const Upload& upload) {
+		auto it = s_replacement_texture_cache.find(upload.owner);
+		if (!it->second.pixels.generated)
+			return false;
+		if (--it->second.uploads == 0)
 		{
-			++it;
-			continue;
+			s_upload_bytes -= ReplacementTextureBytes(it->second.pixels);
+			s_replacement_texture_cache.erase(it);
 		}
-
-		s_replacement_texture_cache_bytes -= ReplacementTextureBytes(it->second);
-		const auto lru_it = s_replacement_texture_lru_map.find(it->first);
-		if (lru_it != s_replacement_texture_lru_map.end())
-		{
-			s_replacement_texture_lru.erase(lru_it->second);
-			s_replacement_texture_lru_map.erase(lru_it);
-		}
-		dropped.insert(it->first);
-		it = s_replacement_texture_cache.erase(it);
-	}
-
-	// A result that was waiting to be injected would find nothing in the cache and be skipped, but
-	// take it off the list rather than leave it to an unrelated texture of the same name.
-	if (!dropped.empty())
-	{
-		s_async_loaded_textures.erase(
-			std::remove_if(s_async_loaded_textures.begin(), s_async_loaded_textures.end(),
-				[&dropped](const TextureName& name) { return dropped.find(name) != dropped.end(); }),
-			s_async_loaded_textures.end());
-	}
+		return true;
+	});
 }
 
 void GSTextureReplacements::SetUpscaleMode()
@@ -1944,6 +2098,10 @@ void GSTextureReplacements::SetUpscaleMode()
 	{
 		std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
 		DropGeneratedReplacementsLocked();
+#ifdef __ANDROID__
+		if (filters)
+			RefreshMemoryLocked(lock);
+#endif
 		s_upscale_filters = filters;
 		s_upscale_four_x.store(mode == GSTextureUpscaleMode::Raisr4x, std::memory_order_relaxed);
 		s_upscale_ready.store(filters != nullptr, std::memory_order_relaxed);

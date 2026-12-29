@@ -8506,6 +8506,17 @@ GSTextureCache::HashCacheMap::iterator GSTextureCache::RemoveFromHashCache(HashC
 	return m_hash_cache.erase(it);
 }
 
+void GSTextureCache::TrimUnusedReplacements()
+{
+	for (auto it = m_hash_cache.begin(); it != m_hash_cache.end();)
+	{
+		if (it->second.is_replacement && !it->second.refcount)
+			it = RemoveFromHashCache(it);
+		else
+			++it;
+	}
+}
+
 void GSTextureCache::AgeHashCache()
 {
 	constexpr u32 MAX_HASH_CACHE_AGE = 30;

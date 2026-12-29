@@ -13,6 +13,38 @@
 
 namespace
 {
+	TEST(GSTextureReplacementMemory, NewSampleAccountsForConcurrentGrants)
+	{
+		GSTextureReplacements::GrowthBudget budget;
+		constexpr size_t MB = decltype(budget)::MiB;
+		budget.Refresh(1024 * MB, 0, 0);
+		const size_t before = budget.granted;
+		EXPECT_TRUE(budget.Spend(200 * MB, false));
+		budget.Refresh(800 * MB, 64 * MB, before);
+		EXPECT_FALSE(budget.Spend(25 * MB, false));
+		EXPECT_TRUE(budget.Spend(24 * MB, false));
+		EXPECT_FALSE(budget.Spend(1, false));
+		budget.Refresh(600 * MB, 200 * MB, budget.granted);
+		EXPECT_EQ(budget.credit, 0u);
+	}
+
+	TEST(GSTextureReplacementMemory, PressureAndMissingSamplesStopSpeculation)
+	{
+		GSTextureReplacements::GrowthBudget budget;
+		constexpr size_t MB = decltype(budget)::MiB;
+		budget.Refresh(500 * MB, 0, 0);
+		EXPECT_FALSE(budget.Spend(1, false));
+		budget.Refresh(0, 0, 0);
+		EXPECT_FALSE(budget.Spend(1, true));
+		EXPECT_TRUE(budget.Spend(4 * MB, false));
+		budget.Refresh(1024 * MB, 0, budget.granted);
+		EXPECT_FALSE(budget.Spend(1, true));
+		budget.Refresh(1024 * MB, 0, budget.granted);
+		EXPECT_TRUE(budget.Spend(256 * MB, true));
+		EXPECT_FALSE(budget.Spend(1, true));
+		EXPECT_TRUE(budget.Spend(256 * MB, false));
+	}
+
 	class GSTextureReplacementLoader : public ::testing::Test
 	{
 	protected:
@@ -53,6 +85,21 @@ namespace
 		ASSERT_TRUE(Load("x.dds", DDS(12)));
 		EXPECT_EQ(texture.pitch, 12u);
 		EXPECT_EQ(texture.data.size(), 24u);
+	}
+
+	TEST_F(GSTextureReplacementLoader, ReservesPaddedDDSAndDecodedPNGBeforeAllocation)
+	{
+		size_t requested = 0;
+		texture.reserve = [&](size_t bytes) { requested = bytes; return false; };
+		EXPECT_FALSE(Load("x.dds", DDS(12)));
+		EXPECT_EQ(requested, 24u);
+		EXPECT_TRUE(texture.data.empty());
+
+		const u8 pixel[4] = {};
+		ASSERT_TRUE(GSTextureReplacements::SavePNGImage(path.string(), 1, 1, pixel, 4));
+		EXPECT_FALSE(GSTextureReplacements::GetLoader("x.png")(path.string(), &texture, true));
+		EXPECT_EQ(requested, 4u);
+		EXPECT_TRUE(texture.data.empty());
 	}
 
 	TEST_F(GSTextureReplacementLoader, RejectsOversizedPNGBeforeChangingTexture)

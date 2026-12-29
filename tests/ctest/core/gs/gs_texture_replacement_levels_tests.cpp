@@ -281,9 +281,7 @@ namespace
 		EXPECT_EQ(LodOffset(), 0.0f);
 	}
 
-	// Textures that load faster than they are uploaded push each other out of a small cache. The first one
-	// has to be loaded again, or the game's own texture stays for as long as it is drawn.
-	TEST_F(GSReplacementLevels, ATextureDroppedBeforeItsUploadIsLoadedAgain)
+	TEST_F(GSReplacementLevels, UploadSurvivesEvictionAndTrimWithoutReload)
 	{
 		AddToPack(0, 0);
 		m_tbp = kSecondTexTBP;
@@ -295,13 +293,67 @@ namespace
 		m_tbp = kTexTBP;
 		EXPECT_EQ(Draw(kFar), 64);
 
-		for (int frame = 0; frame < 2; frame++)
-		{
-			GSTextureReplacements::SyncWorkerThread();
-			GSTextureReplacements::ProcessAsyncLoadedTextures();
-		}
+		GSTextureReplacements::SyncWorkerThread();
+		GSTextureReplacements::TrimReplacementCache();
+		FileSystem::RecursiveDeleteDirectory(m_pack.c_str());
+		GSTextureReplacements::ProcessAsyncLoadedTextures();
 		EXPECT_EQ(Draw(kFar), kPackSize);
 		m_tbp = kSecondTexTBP;
 		EXPECT_EQ(Draw(kFar), kPackSize);
+	}
+
+	TEST_F(GSReplacementLevels, AsyncTextureLargerThanReuseBudgetStillReachesItsDraw)
+	{
+		AddToPack(0, 2);
+		GSConfig.LoadTextureReplacementsAsync = true;
+		GSTextureReplacements::SetCacheBudgetForTests(1);
+		EXPECT_EQ(Draw(kDistant), 32);
+		GSTextureReplacements::SyncWorkerThread();
+		GSTextureReplacements::ProcessAsyncLoadedTextures();
+		EXPECT_EQ(Draw(kDistant), kPackSize);
+		EXPECT_EQ(LodOffset(), 0.0f);
+		EXPECT_EQ(GSTextureReplacements::GetLoadedTextureCount(), 0u);
+	}
+
+	TEST_F(GSReplacementLevels, FullPrecacheLeavesOtherFilesAvailableOnDemand)
+	{
+		AddToPack(0, 0);
+		m_tbp = kSecondTexTBP;
+		AddToPack(0, 0);
+		GSTextureReplacements::SetCacheBudgetForTests(kPackSize * kPackSize * sizeof(u32));
+		GSConfig.PrecacheTextureReplacements = true;
+		GSTextureReplacements::ReloadPack();
+		GSTextureReplacements::SyncWorkerThread();
+		EXPECT_EQ(GSTextureReplacements::GetLoadedTextureCount(), 1u);
+		EXPECT_EQ(Draw(kNear), kPackSize);
+		m_tbp = kTexTBP;
+		EXPECT_EQ(Draw(kNear), kPackSize);
+	}
+
+	TEST_F(GSReplacementLevels, ReloadDiscardsOldPendingUploads)
+	{
+		AddToPack(0, 0);
+		GSConfig.LoadTextureReplacementsAsync = true;
+		EXPECT_EQ(Draw(kNear), 64);
+		GSTextureReplacements::SyncWorkerThread();
+		FileSystem::RecursiveDeleteDirectory(m_pack.c_str());
+		GSTextureReplacements::ReloadPack();
+		GSTextureReplacements::ProcessAsyncLoadedTextures();
+		EXPECT_EQ(Draw(kNear), 64);
+	}
+
+	TEST_F(GSReplacementLevels, PressureTrimsOnlyUnreferencedImages)
+	{
+		AddToPack(0, 0);
+		ASSERT_EQ(Draw(kNear), kPackSize);
+		const u64 live = g_texture_cache->GetHashCacheReplacementMemoryUsage();
+		ASSERT_GT(live, 0u);
+		GSTexture* const idle = g_gs_device->CreateTexture(32, 32, 1, GSTexture::Format::Color);
+		ASSERT_NE(idle, nullptr);
+		g_texture_cache->InjectHashCacheTexture(GSTextureCache::HashCacheKey(), idle, {0, 255}, false);
+		ASSERT_GT(g_texture_cache->GetHashCacheReplacementMemoryUsage(), live);
+		g_texture_cache->TrimUnusedReplacements();
+		EXPECT_EQ(g_texture_cache->GetHashCacheReplacementMemoryUsage(), live);
+		EXPECT_EQ(Draw(kNear), kPackSize);
 	}
 } // namespace
