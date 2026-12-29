@@ -353,6 +353,61 @@ endif()
 
 if(UNIX AND NOT APPLE)
 	target_link_libraries(pcsx2-qt PRIVATE Fontconfig::Fontconfig)
+	if(ENABLE_LINUX_SECOND_SCREEN)
+		target_sources(pcsx2-qt PRIVATE
+			SecondScreen/GamePanelsABI.h
+			SecondScreen/GamePanelsRuntime.cpp
+			SecondScreen/GamePanelsRuntime.h
+			SecondScreen/PanelCanvasRenderer.cpp
+			SecondScreen/PanelCanvasRenderer.h
+			SecondScreen/QtSecondScreenOutput.cpp
+			SecondScreen/QtSecondScreenOutput.h
+			SecondScreen/SecondScreenManager.cpp
+			SecondScreen/SecondScreenManager.h
+			SecondScreen/SecondScreenOutput.h
+		)
+		if(WAYLAND_API)
+			find_program(WAYLAND_SCANNER_EXECUTABLE wayland-scanner)
+			pkg_check_modules(WAYLAND_CLIENT wayland-client)
+			pkg_check_modules(WAYLAND_PROTOCOLS wayland-protocols)
+			set(XDG_SHELL_XML "")
+			if(WAYLAND_PROTOCOLS_FOUND)
+				pkg_get_variable(WAYLAND_PROTOCOLS_DATADIR wayland-protocols pkgdatadir)
+				if(EXISTS "${WAYLAND_PROTOCOLS_DATADIR}/stable/xdg-shell/xdg-shell.xml")
+					set(XDG_SHELL_XML "${WAYLAND_PROTOCOLS_DATADIR}/stable/xdg-shell/xdg-shell.xml")
+				endif()
+			endif()
+			if(NOT XDG_SHELL_XML AND EXISTS "${CMAKE_SOURCE_DIR}/platforms/android/app/src/main/cpp/3rdparty/sdl3/wayland-protocols/xdg-shell.xml")
+				set(XDG_SHELL_XML "${CMAKE_SOURCE_DIR}/platforms/android/app/src/main/cpp/3rdparty/sdl3/wayland-protocols/xdg-shell.xml")
+			endif()
+			if(WAYLAND_SCANNER_EXECUTABLE AND WAYLAND_CLIENT_FOUND AND XDG_SHELL_XML)
+				set(XDG_SHELL_HEADER "${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-client-protocol.h")
+				set(XDG_SHELL_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-protocol.c")
+				add_custom_command(
+					OUTPUT "${XDG_SHELL_HEADER}"
+					COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" client-header "${XDG_SHELL_XML}" "${XDG_SHELL_HEADER}"
+					DEPENDS "${XDG_SHELL_XML}"
+					COMMENT "Generating xdg-shell-client-protocol.h"
+				)
+				add_custom_command(
+					OUTPUT "${XDG_SHELL_SOURCE}"
+					COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" private-code "${XDG_SHELL_XML}" "${XDG_SHELL_SOURCE}"
+					DEPENDS "${XDG_SHELL_XML}"
+					COMMENT "Generating xdg-shell-protocol.c"
+				)
+				target_sources(pcsx2-qt PRIVATE
+					SecondScreen/ArmadaWaylandOutput.cpp
+					SecondScreen/ArmadaWaylandOutput.h
+					"${XDG_SHELL_HEADER}"
+					"${XDG_SHELL_SOURCE}"
+				)
+				set_source_files_properties("${XDG_SHELL_SOURCE}" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+				target_include_directories(pcsx2-qt PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" ${WAYLAND_CLIENT_INCLUDE_DIRS})
+				target_link_libraries(pcsx2-qt PRIVATE ${WAYLAND_CLIENT_LIBRARIES})
+				target_compile_definitions(pcsx2-qt PRIVATE ARMSX2_WAYLAND_SECOND_SCREEN=1)
+			endif()
+		endif()
+	endif()
 endif()
 
 # Our Qt builds may have exceptions on, so force them off.

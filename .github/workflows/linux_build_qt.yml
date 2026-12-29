@@ -27,6 +27,10 @@ on:
         required: false
         type: boolean
         default: false
+      buildGamePanels:
+        required: false
+        type: boolean
+        default: true
       patchesUrl:
         required: false
         type: string
@@ -207,10 +211,26 @@ jobs:
           ccache --evict-older-than 1d
           ccache -s
 
+      - name: Setup GraalVM for Second Screen Game Panels
+        if: inputs.buildAppImage == true && inputs.buildGamePanels == true
+        uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '25'
+          distribution: 'graalvm-community'
+          cache: 'gradle'
+
+      - name: Build and verify Second Screen Game Panels Runtime
+        if: inputs.buildAppImage == true && inputs.buildGamePanels == true
+        run: |
+          (cd platforms/linux/gamepanels && ../../android/gradlew --no-daemon run --args=--self-test)
+          bash platforms/linux/gamepanels/build-native.sh build/bin
+          bash .github/workflows/scripts/linux/check-no-lse.sh build/bin/libarmsx2_gamepanels.so llvm-objdump-17
+
       - name: Package AppImage
         if: inputs.buildAppImage == true
         env:
           NAME: ${{ steps.artifact-metadata.outputs.artifact-name }}
+          GAMEPANELS_REQUIRED: ${{ inputs.buildGamePanels == true && '1' || '0' }}
         run: |
           .github/workflows/scripts/linux/appimage-qt.sh "$(realpath .)" "$(realpath ./build)" "$HOME/deps" "$NAME"
           mkdir -p "$GITHUB_WORKSPACE"/ci-artifacts/

@@ -15,6 +15,9 @@
 #include "QtProgressCallback.h"
 #include "QtShot.h"
 #include "QtUtils.h"
+#ifdef ARMSX2_SECOND_SCREEN
+#include "SecondScreen/SecondScreenManager.h"
+#endif
 #include "SetupWizardDialog.h"
 
 #include "pcsx2/CDVD/CDVDcommon.h"
@@ -29,6 +32,9 @@
 #include "pcsx2/GS/GS.h"
 #include "pcsx2/GSDumpReplayer.h"
 #include "pcsx2/GameList.h"
+#ifdef ARMSX2_SECOND_SCREEN
+#include "pcsx2/GamePanels/GamePanelHost.h"
+#endif
 #include "pcsx2/Host.h"
 #include "pcsx2/IopThread/OwnerAsserts.h"
 #include "pcsx2/INISettingsInterface.h"
@@ -924,6 +930,9 @@ void Host::OnVMStarted()
 
 void Host::OnVMDestroyed()
 {
+#ifdef ARMSX2_SECOND_SCREEN
+	GamePanels::Host::OnVMDestroyed();
+#endif
 	emit g_emu_thread->onVMStopped();
 	g_emu_thread->startBackgroundControllerPollTimer();
 }
@@ -950,6 +959,9 @@ void Host::OnVMResumed()
 void Host::OnGameChanged(const std::string& title, const std::string& elf_override, const std::string& disc_path,
 	const std::string& disc_serial, u32 disc_crc, u32 current_crc)
 {
+#ifdef ARMSX2_SECOND_SCREEN
+	GamePanels::Host::OnGameChanged(elf_override, disc_serial, current_crc);
+#endif
 	emit g_emu_thread->onGameChanged(QString::fromStdString(title), QString::fromStdString(elf_override),
 		QString::fromStdString(disc_path), QString::fromStdString(disc_serial), disc_crc, current_crc);
 }
@@ -1105,16 +1117,25 @@ void Host::OnPerformanceMetricsUpdated()
 
 void Host::OnSaveStateLoading(const std::string_view filename)
 {
+#ifdef ARMSX2_SECOND_SCREEN
+	GamePanels::Host::OnStateLoading();
+#endif
 	emit g_emu_thread->onSaveStateLoading(QtUtils::StringViewToQString(filename));
 }
 
 void Host::OnSaveStateLoaded(const std::string_view filename, bool was_successful)
 {
+#ifdef ARMSX2_SECOND_SCREEN
+	GamePanels::Host::OnStateLoaded();
+#endif
 	emit g_emu_thread->onSaveStateLoaded(QtUtils::StringViewToQString(filename), was_successful);
 }
 
 void Host::OnSaveStateSaving(const std::string_view filename)
 {
+#ifdef ARMSX2_SECOND_SCREEN
+	GamePanels::Host::OnStateSaving();
+#endif
 }
 
 void Host::OnSaveStateSaved(const std::string_view filename)
@@ -1233,6 +1254,9 @@ void Host::OpenHostFileSelectorAsync(std::string_view title, bool select_directo
 void Host::PumpMessagesOnCPUThread()
 {
 	g_emu_thread->getEventLoop()->processEvents(QEventLoop::AllEvents);
+#ifdef ARMSX2_SECOND_SCREEN
+	GamePanels::Host::Update();
+#endif
 }
 
 void Host::RunOnCPUThread(std::function<void()> function, bool block /* = false */)
@@ -2055,6 +2079,13 @@ std::unique_ptr<ProgressCallback> Host::CreateHostProgressCallback()
 //////////////////////////////////////////////////////////////////////////
 
 BEGIN_HOTKEY_LIST(g_host_hotkeys)
+#ifdef ARMSX2_SECOND_SCREEN
+	{"ToggleSecondScreen", TRANSLATE_NOOP("Hotkeys", "System"), TRANSLATE_NOOP("Hotkeys", "Toggle Second Screen Panel"),
+		[](s32 pressed) {
+			if (!pressed)
+				QtHost::RunOnUIThread([]() { SecondScreen::Manager::ToggleVisible(); });
+		}},
+#endif
 END_HOTKEY_LIST()
 
 
@@ -2606,11 +2637,18 @@ int main(int argc, char* argv[])
 	// Screenshot harness (hidden -uishot flags); does nothing without them.
 	QtShot::Start();
 
+#ifdef ARMSX2_SECOND_SCREEN
+	SecondScreen::Manager::Start();
+#endif
+
 	// This doesn't return until we exit.
 	result = app.exec();
 
 shutdown_and_exit:
 	// Shutting down.
+#ifdef ARMSX2_SECOND_SCREEN
+	SecondScreen::Manager::Shutdown();
+#endif
 	EmuThread::stop();
 	// An achievements login that is still on its way uses the main window and the settings.
 	QThreadPool::globalInstance()->waitForDone();

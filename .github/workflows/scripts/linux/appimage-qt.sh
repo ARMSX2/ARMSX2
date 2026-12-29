@@ -116,6 +116,13 @@ $LINUXDEPLOY --plugin qt --appdir="$OUTDIR" --executable="$BUILDDIR/bin/armsx2-q
 
 echo "Copying resources into AppDir..."
 cp -a "$BUILDDIR/bin/resources" "$OUTDIR/usr/bin"
+if [ -f "$BUILDDIR/bin/libarmsx2_gamepanels.so" ]; then
+	echo "Copying second-screen game panels runtime into AppDir..."
+	cp -a "$BUILDDIR/bin/libarmsx2_gamepanels.so" "$OUTDIR/usr/bin/"
+elif [ "${GAMEPANELS_REQUIRED:-0}" = "1" ]; then
+	echo "ERROR: GAMEPANELS_REQUIRED=1 but $BUILDDIR/bin/libarmsx2_gamepanels.so was not found" >&2
+	exit 1
+fi
 
 # Restore unstripped deps (for cache).
 rm -fr "$DEPSDIR"
