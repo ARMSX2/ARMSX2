@@ -3,6 +3,7 @@
 
 // Burnout 3's panel.
 
+#include "GamePanels/GamePanelArt.h"
 #include "GamePanels/GamePanels.h"
 #include "GamePanelTestSupport.h"
 
@@ -68,6 +69,57 @@ TEST_P(Burnout3, TurnsRivalsToThePlayersHeading)
 	EXPECT_EQ(PointY(f[Points + 1]), 0);
 }
 
+TEST_P(Burnout3, WaitsForTheLastFlameTransferBeforeCopyingTheStrip)
+{
+	GuestMemory mem;
+	auto shots = TexturesInMemory(GetParam(), AllParts(GetParam()));
+	ASSERT_EQ(shots.size(), 5u);
+	for (u32 i = 0; i < 30; i++)
+	{
+		const u32 rect = At(0x694a10) + 0xb80 * i - 0x30;
+		mem.Put(rect, 32);
+		mem.Put(rect + 4, 32);
+		mem.Put(rect + 8, 0x52);
+	}
+	CaptureMain(shots, mem.Bytes());
+	EXPECT_TRUE(shots[2].captured);
+	EXPECT_FALSE(shots[3].captured);
+	EXPECT_FALSE(shots[4].captured);
+	mem.Put(At(0x694a10) + 0xb80 * 29 - 0x30, 0);
+	CaptureMain(shots, mem.Bytes());
+	EXPECT_FALSE(shots[2].captured);
+}
+
+TEST_P(Burnout3, UsesTheDisplayedBoostAndFlameClock)
+{
+	GuestMemory mem = Burnout3Racing();
+	const Game game = GetParam();
+	const u32 gauge = At(0x66a610);
+	mem.Put<u32>(gauge, game == Game::Burnout3 ? 0x4ddec0 : 0x4de450);
+	mem.Put<u32>(gauge + 4, At(0x66a3d0));
+	mem.Put<u32>(gauge + 0x68c, At(0x64e470));
+	mem.Put<u8>(gauge + 0x538, 2);
+	mem.Put(gauge + 0x520, 1.0f);
+	mem.Put(gauge + 0x524, 0.5f);
+	mem.Put(gauge + 0x528, 0.375f);
+	const Frame shown = mem.Read(game);
+	EXPECT_EQ(shown[Factor], 2);
+	EXPECT_EQ(shown[Boost], 375);
+	mem.Put(gauge + 0x520, 1.25f);
+	EXPECT_NE(shown[Points + 5], mem.Read(game)[Points + 5]);
+	mem.Put(gauge + 0x528, 0.0f);
+	EXPECT_EQ(mem.Read(game)[Boost], 0);
+	mem.Put(gauge + 0x528, NOT_A_NUMBER);
+	EXPECT_EQ(mem.Read(game)[Factor], 0);
+	mem.Put(gauge + 0x528, 0.25f);
+	mem.Put<u8>(gauge + 0x538, 5);
+	EXPECT_EQ(mem.Read(game)[Factor], 0);
+	mem.Put<u8>(gauge + 0x538, 1);
+	mem.Put<u32>(gauge + 0x68c, 0);
+	EXPECT_EQ(mem.Read(game)[Factor], 0);
+	EXPECT_EQ(mem.Read(game)[Speed], 6125);
+}
+
 TEST_P(Burnout3, SkipsCarsItCannotTrust)
 {
 	GuestMemory mem = Burnout3Racing();
@@ -122,6 +174,46 @@ namespace
 		return mem;
 	}
 } // namespace
+
+TEST_P(Burnout3, RestoresTheBoostTrackAndLeavesTheAwardsAlone)
+{
+	const Game game = GetParam();
+	GuestMemory mem = Burnout3WithASpeedometer();
+	const u32 gauge = At(0x66a610), track = GROUPS + 5 * 16;
+	const u32 picture = At(0x668490), node = At(0x667628);
+	mem.Put<u32>(gauge, game == Game::Burnout3 ? 0x4ddec0 : 0x4de450);
+	mem.Put<u32>(gauge + 4, At(0x66a3d0));
+	mem.Put<u32>(gauge + 8, picture);
+	mem.Put<u32>(gauge + 0x10, 0x20004);
+	mem.Put<u32>(gauge + 0x68c, At(0x64e470));
+	mem.Put<u8>(gauge + 0x538, 4);
+	mem.Put(gauge + 0x524, 1.0f);
+	mem.Put(gauge + 0x528, 1.0f);
+	mem.Put(gauge + 0x560, node + 8);
+	mem.Put(track + 4, At(0x66a3fc));
+	mem.Put(track + 8, node);
+	mem.Put(node + 0x28, gauge + 0x20);
+	mem.Put(node + 0x40, picture);
+	mem.Put<u32>(node + 0x44, game == Game::Burnout3 ? 0x1a6290 : 0x1a6280);
+	mem.Put(picture + 0x1c, 1.0f);
+	EXPECT_EQ(mem.Read(game)[Boost], 1000);
+	const GuestMemory original = mem;
+	GuestMemory hidden = mem;
+	hidden.Put<u32>(track, 0x101);
+	OwnDisplay display;
+	EXPECT_TRUE(display.Update(game, mem.Bytes(), Bit(Item::Energy), false));
+	EXPECT_EQ(mem.Bytes(), hidden.Bytes());
+	EXPECT_TRUE(AfterLoading().Update(game, mem.Bytes(), 0, false));
+	EXPECT_EQ(mem.Bytes(), original.Bytes());
+	mem.Put<u32>(node + 0x44, 0);
+	EXPECT_FALSE(display.Update(game, mem.Bytes(), Bit(Item::Energy), false));
+	mem = hidden;
+	mem.Put(picture + 0x1c, 0.0f);
+	EXPECT_TRUE(AfterLoading().Update(game, mem.Bytes(), 0, false));
+	mem.Put(picture + 0x1c, 1.0f);
+	hidden.Put<u32>(track, 1);
+	EXPECT_EQ(mem.Bytes(), hidden.Bytes());
+}
 
 TEST_P(Burnout3, SpeedometerLeavesTheScreen)
 {

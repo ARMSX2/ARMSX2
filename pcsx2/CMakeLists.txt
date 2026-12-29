@@ -117,6 +117,25 @@ set(pcsx2Sources
 	GamePanels/Jak.cpp
 	GamePanels/JakX.cpp
 	GamePanels/Katamari.cpp
+	GamePanels/Ultraman.cpp
+	GamePanels/Fifa.cpp
+	GamePanels/WarriorWithin.cpp
+	GamePanels/TekkenFour.cpp
+	GamePanels/HotPursuit.cpp
+	GamePanels/JustCause.cpp
+	GamePanels/GuitarHero.cpp
+	GamePanels/KungFuPanda.cpp
+	GamePanels/FatalFrame.cpp
+	GamePanels/SmackDown.cpp
+	GamePanels/Budokai.cpp
+	GamePanels/BurnoutRevenge.cpp
+	GamePanels/Nascar.cpp
+	GamePanels/Bully.cpp
+	GamePanels/Dokapon.cpp
+	GamePanels/WrathOfCortex.cpp
+	GamePanels/PaRappa.cpp
+	GamePanels/TekkenTag.cpp
+	GamePanels/Tenkaichi.cpp
 	GamePanels/Sly3.cpp
 	GamePanels/SlyCooper.cpp
 	GamePanels/UltimateAlliance.cpp

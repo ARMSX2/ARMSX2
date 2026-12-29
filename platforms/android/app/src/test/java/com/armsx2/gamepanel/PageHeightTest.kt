@@ -49,6 +49,77 @@ class PageHeightTest {
 
     /** Each page with the largest values it can have, and with others that change what is on it. */
     private val pages: List<Pair<PanelGame, GamePanelFrame>> = CITIES.flatMap { listOf(it to frame(*driving), it to frame(*walking), it to frame(Field.Clip to -1)) } + listOf(
+        PanelGame.Tenkaichi3 to frame(Field.Health to 100000, Field.FoeHealth to 9999).put(0, 100000, 37000, 100000, 1, 700000, 199999),
+        PanelGame.TekkenTag to frame(Field.TimeLeft to 99)
+            .put(0, 38, 1000, 1000, 5, 1, 900, 4, 0, 0, 12, 999, 1000, 5, 4, 2)
+            .put(15, "LONGFIGHTR").put(18, "LONGFIGHTR"),
+        PanelGame.TekkenTagJapan to frame(Field.TimeLeft to -1)
+            .put(0, 38, 1000, 1000, -1, 0, 0, 38, 500, 600, -1, 0, 0, 1, 0, 0),
+        PanelGame.PaRappa2 to frame(Field.Members to 1, Field.Rank to 72, Field.Score to 99999),
+        PanelGame.PaRappa2Europe to frame(Field.Members to 2, Field.Score to 9999, Field.Shown to 3).put(0, -9999, 833, 633),
+        PanelGame.WrathOfCortex to frame(
+            Field.Score to 100, Field.PrimaryDone to 999, Field.Targets to 999, Field.Lives to 99, Field.Crystals to 25, Field.Progress to 106,
+        ).put(0, "THE LONGEST NAME OF A LEVEL"),
+        PanelGame.WrathOfCortexRevised to frame(Field.Score to 0, Field.Lives to 9).put(0, "BOSS"),
+        PanelGame.Dokapon to frame(
+            Field.Health to 9999, Field.Capacity to 9999, Field.Day to 6, Field.Members to 4, Field.Level to 99,
+            Field.Rank to 4, Field.Money to -999999999,
+        ).put(0, 999, 999, 999, 999, 999).put(11, "Alexander").put(25, "Supernova").put(39, "Explorer").put(53, "Navigator")
+            .put(23, 99).put(37, 99).put(51, 99),
+        PanelGame.Bully to frame(
+            Field.Hour to 23, Field.Minute to 58, Field.Health to 240, Field.Capacity to 200, Field.Heat to 1000, Field.Money to 123456789,
+        ),
+        PanelGame.Nascar to frame(
+            Field.Speed to 229, Field.Revs to 10500, Field.Rank to 43, Field.Gear to 4, Field.Lap to 999, Field.Laps to 999,
+            Field.LastLap to 5999999, Field.BestLap to 90123, Field.LapTime to 124567,
+        ),
+        PanelGame.BurnoutRevenge to frame(
+            Field.Speed to 899, Field.LapTime to 5999990, Field.Medal to 2, Field.AimCount to 5999990, Field.Boost to 1000, Field.Factor to 4,
+        ),
+        PanelGame.BurnoutRevengeEurope to frame(Field.Speed to 0, Field.Miles to 1, Field.AimCount to 152000, Field.Factor to 4),
+        PanelGame.Budokai3 to frame(
+            Field.Health to 7000, Field.Capacity to 7000, Field.FoeHealth to 1887, Field.FoeCapacity to 3000,
+        ).put(0, 0, 133, 7000, 3912, 5, 3),
+        PanelGame.SmackDown to frame(Field.Members to 6).also { v ->
+            for (i in 0 until 6) v.put(i * 10, "ABCDEFGHIJKLMNOPQRSTUVWX").put(i * 10 + 6, i + 1, 100, 0x55, 0x30432)
+        },
+        PanelGame.SmackDownEurope to frame(Field.Members to 2).put(0, "Atlas").put(6, 1, 39, 0x52, 0x30432)
+            .put(10, "Rival").put(16, 0, 3, 0x50, 0x33),
+        PanelGame.FatalFrame to frame(
+            Field.Health to 500, Field.Capacity to 500, Field.Held to 3, Field.Clip to 99, Field.Score to 99999999,
+        ).put(0, 99, 99, 99, 99, 99, 99, 99, 1, 3, 3, 3, 10000, 9999),
+        PanelGame.KungFuPanda to frame(
+            Field.Health to 100, Field.Energy to 100, Field.Money to 9999999, Field.Scene to 0xc2065931.toInt(),
+        ),
+        PanelGame.GuitarHero to frame(
+            Field.Score to 2147483647, Field.Factor to 8, Field.Progress to 10, Field.Shown to 1,
+        ),
+        PanelGame.JustCause to frame(
+            Field.Altitude to 500, Field.Height to 205, Field.Reach to 99999, Field.Miles to 1,
+            Field.Wanted to 5, Field.Heat to 3, Field.Points to 255,
+        ),
+        PanelGame.JustCauseEurope to frame(Field.Altitude to -1, Field.Reach to 1858, Field.Wanted to 2),
+        PanelGame.HotPursuit to frame(
+            Field.Rank to 8, Field.Cars to 8, Field.Lap to 9, Field.Laps to 12, Field.LapTime to 5999999,
+            Field.BestLap to 81823, Field.Shown to 15,
+        ),
+        PanelGame.TekkenFour to frame(Field.TimeLeft to 99)
+            .put(0, 5, 4, 1000, 5, 22, 1000, 5).put(7, "LONGFIGHTR").put(10, "LONGFIGHTR"),
+        PanelGame.WarriorWithin to frame(
+            Field.Health to 375, Field.Capacity to 375, Field.Magic to 6, Field.MagicCap to 6, Field.TimeLeft to 1000,
+        ),
+        PanelGame.WarriorWithinEurope to frame(
+            Field.Health to 0, Field.Capacity to 175, Field.Magic to 0, Field.MagicCap to 4, Field.TimeLeft to 812, Field.Shown to 1,
+        ),
+        PanelGame.Fifa14 to frame(Field.LapTime to 7259000, Field.Score to 12, Field.Goals to 10, Field.Selected to 1).also { v ->
+            for (side in 0..1) {
+                val team = GamePanelFrame.POINT_COUNT + side * 192
+                v.put(team, "TEST").put(team + 4, "Wanderers United")
+                for (i in 1..11) v.put(team + 16 * i, "Long Name of a Player").put(team + 16 * i + 15, "99")
+            }
+        },
+        PanelGame.Ultraman to frame(Field.Health to 1536, Field.FoeHealth to 1024, Field.TimeLeft to 180)
+            .put(0, 1536, 1, 0, 0, 0, 0, 0, 0, 1024, 3, 127, 0, 0, 0, 0, 0, 4, 3),
         PanelGame.GranTurismo4 to frame(*race),
         PanelGame.GranTurismo4 to frame(*licence),
         PanelGame.ResidentEvil4 to frame(*leon),
@@ -130,7 +201,11 @@ class PageHeightTest {
             frame(Field.Diameter to 99999999, Field.StartDiameter to 100000, Field.GoalDiameter to 99900000),
             frame(Field.Diameter to 5000, Field.StartDiameter to 5000),
         ),
-        PanelGame.Burnout3 to listOf(frame(Field.Speed to 330), frame(Field.Speed to 330, Field.Nearby to 1).put(0, 1500 shl 16)),
+        PanelGame.Burnout3 to listOf(
+            frame(Field.Speed to 330),
+            frame(Field.Speed to 330, Field.Nearby to 1, Field.Boost to 125, Field.Factor to 1).put(0, 1500 shl 16),
+            frame(Field.Speed to 8700, Field.Boost to 1000, Field.Factor to 4).put(5, 29, 40, 19),
+        ),
         PanelGame.RogueGalaxy to listOf(0, 1).map { fight ->
             frame(Field.Money to 99999999, Field.InFight to fight, Field.Selected to 1, Field.Scene to 5).also { v ->
                 for (i in 0 until 3) v.put(i * 9, i + 1, 99, if (i == 2) 0 else 9999, 9999, 999, 999, 999999, 999999, 1000)

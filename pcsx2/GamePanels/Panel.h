@@ -249,6 +249,25 @@ namespace GamePanels
 	extern const Panel APE_ESCAPE_2_PANEL;
 	extern const Panel MANHUNT_2_PANEL, MANHUNT_2_EUROPE_PANEL;
 	extern const Panel SOPRANOS_PANEL;
+	extern const Panel ULTRAMAN_PANEL;
+	extern const Panel FIFA_14_PANEL;
+	extern const Panel WARRIOR_WITHIN_PANEL, WARRIOR_WITHIN_EUROPE_PANEL;
+	extern const Panel TEKKEN_FOUR_PANEL;
+	extern const Panel HOT_PURSUIT_PANEL;
+	extern const Panel JUST_CAUSE_PANEL, JUST_CAUSE_EUROPE_PANEL;
+	extern const Panel GUITAR_HERO_PANEL;
+	extern const Panel KUNG_FU_PANDA_PANEL;
+	extern const Panel FATAL_FRAME_PANEL;
+	extern const Panel SMACK_DOWN_PANEL, SMACK_DOWN_EUROPE_PANEL;
+	extern const Panel BUDOKAI_3_PANEL;
+	extern const Panel BURNOUT_REVENGE_PANEL, BURNOUT_REVENGE_EUROPE_PANEL;
+	extern const Panel NASCAR_PANEL;
+	extern const Panel BULLY_PANEL;
+	extern const Panel DOKAPON_PANEL;
+	extern const Panel WRATH_OF_CORTEX_PANEL, WRATH_OF_CORTEX_REVISED_PANEL;
+	extern const Panel PARAPPA_2_PANEL, PARAPPA_2_EU_PANEL;
+	extern const Panel TEKKEN_TAG_PANEL, TEKKEN_TAG_EUROPE_PANEL, TEKKEN_TAG_JAPAN_PANEL;
+	extern const Panel TENKAICHI_3_PANEL, TENKAICHI_3_EUROPE_PANEL, SPARKING_METEOR_PANEL;
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

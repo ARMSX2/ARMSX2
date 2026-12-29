@@ -683,6 +683,63 @@
     <ClCompile Include="GamePanels\Katamari.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClCompile Include="GamePanels\Ultraman.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Fifa.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\WarriorWithin.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\TekkenFour.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\HotPursuit.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\JustCause.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\GuitarHero.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\KungFuPanda.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\FatalFrame.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\SmackDown.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Budokai.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\BurnoutRevenge.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Nascar.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Bully.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Dokapon.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\WrathOfCortex.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\PaRappa.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\TekkenTag.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
+    <ClCompile Include="GamePanels\Tenkaichi.cpp">
+      <Filter>System</Filter>
+    </ClCompile>
     <ClCompile Include="GamePanels\Sly3.cpp">
       <Filter>System</Filter>
     </ClCompile>

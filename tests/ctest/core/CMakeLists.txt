@@ -107,6 +107,25 @@ add_pcsx2_test(core_test
 	jak_tests.cpp
 	jak_x_tests.cpp
 	katamari_tests.cpp
+	ultraman_tests.cpp
+	fifa_tests.cpp
+	warrior_within_tests.cpp
+	tekken_four_tests.cpp
+	hot_pursuit_tests.cpp
+	just_cause_tests.cpp
+	guitar_hero_tests.cpp
+	kung_fu_panda_tests.cpp
+	fatal_frame_tests.cpp
+	smack_down_tests.cpp
+	budokai_tests.cpp
+	burnout_revenge_tests.cpp
+	nascar_tests.cpp
+	bully_tests.cpp
+	dokapon_tests.cpp
+	wrath_of_cortex_tests.cpp
+	pa_rappa_tests.cpp
+	tekken_tag_tests.cpp
+	tenkaichi_tests.cpp
 	sly_3_tests.cpp
 	sly_cooper_tests.cpp
 	ultimate_alliance_tests.cpp

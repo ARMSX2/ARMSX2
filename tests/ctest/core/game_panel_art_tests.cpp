@@ -40,6 +40,21 @@ TEST(GamePanelArt, DecodesRowsOfMainMemory)
 	}
 }
 
+TEST(GamePanelArt, DecodesPaletteInIndexOrderBeforeUpload)
+{
+	Collector out;
+	std::vector<u8> palette(256 * 4);
+	for (int i = 0; i < 256; i++)
+	{
+		const u32 colour = GsColour(i);
+		std::memcpy(palette.data() + i * 4, &colour, 4);
+	}
+	const Texture texture{"calendar", 48, 20, 8, Layout::Indexed, 0, 0};
+	ASSERT_TRUE(Decode(texture, LinearPixels(48, 20, 8), palette, out.Sink()));
+	ASSERT_EQ(out.pictures.size(), 1u);
+	ExpectMadeUpPicture(out.pictures[0], 48, 20, 8);
+}
+
 TEST(GamePanelArt, ReadsAPictureInSonysFormat)
 {
 	struct Head
