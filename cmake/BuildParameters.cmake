@@ -237,6 +237,13 @@ else()
 endif()
 option(ENABLE_MOBILE_GAMEDB_OVERLAY "Ship the mobile-GPU GameDB overlay next to the executable (ARM64 Linux handheld tilers). Default ON for ARM64 Linux, OFF elsewhere." ${_ENABLE_MOBILE_GAMEDB_OVERLAY_DEFAULT})
 
+if(UNIX AND NOT APPLE AND NOT ANDROID AND ENABLE_QT_UI)
+	set(_ENABLE_LINUX_SECOND_SCREEN_DEFAULT ON)
+else()
+	set(_ENABLE_LINUX_SECOND_SCREEN_DEFAULT OFF)
+endif()
+option(ENABLE_LINUX_SECOND_SCREEN "Enable native Linux dual-screen game panels in pcsx2-qt (Armada OS and multi-monitor desktops). Default ON on Linux Qt builds, OFF elsewhere." ${_ENABLE_LINUX_SECOND_SCREEN_DEFAULT})
+
 # Require C++20.
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

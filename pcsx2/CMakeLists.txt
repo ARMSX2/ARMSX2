@@ -2172,6 +2172,14 @@ if(APPLE OR BSD)
 		${pcsx2LinuxHeaders})
 endif()
 
+if(ENABLE_LINUX_SECOND_SCREEN)
+	target_sources(PCSX2 PRIVATE
+		GamePanels/GamePanelHost.cpp
+		GamePanels/GamePanelHost.h
+	)
+	target_compile_definitions(PCSX2_FLAGS INTERFACE ARMSX2_SECOND_SCREEN=1)
+endif()
+
 target_link_libraries(PCSX2_FLAGS INTERFACE
 	common
 	imgui
