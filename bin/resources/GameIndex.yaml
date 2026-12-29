@@ -14416,7 +14416,6 @@ SLED-53731:
     recommendedBlendingLevel: 4 # Fixes ground texture rendering.
     autoFlush: 1 # Post-processing.
     halfPixelOffset: 2 # Offset post-processing.
-    texturePreloading: 1 # Improves performance.
     textureInsideRT: 1 # Fixes per line drawing.
     getSkipCount: "GSC_Battlefield2" # Depth clear.
 SLED-53732:
@@ -24808,7 +24807,6 @@ SLES-53729:
     recommendedBlendingLevel: 4 # Fixes ground texture rendering.
     autoFlush: 1 # Post-processing.
     halfPixelOffset: 2 # Offset post-processing.
-    texturePreloading: 1 # Improves performance.
     textureInsideRT: 1 # Fixes per line drawing.
     getSkipCount: "GSC_Battlefield2" # Depth clear.
 SLES-53730:
@@ -24818,7 +24816,6 @@ SLES-53730:
     recommendedBlendingLevel: 4 # Fixes ground texture rendering.
     autoFlush: 1 # Post-processing.
     halfPixelOffset: 2 # Offset post-processing.
-    texturePreloading: 1 # Improves performance.
     textureInsideRT: 1 # Fixes per line drawing.
     getSkipCount: "GSC_Battlefield2" # Depth clear.
 SLES-53734:
@@ -33201,7 +33198,6 @@ SLKA-25330:
     minimumBlendingLevel: 4 # Fixes ground texture rendering.
     autoFlush: 1 # Post-processing.
     halfPixelOffset: 2 # Offset post-processing.
-    texturePreloading: 1 # Improves performance.
     textureInsideRT: 1 # Fixes per line drawing.
     getSkipCount: "GSC_Battlefield2" # Depth clear.
 SLKA-25331:
@@ -34327,7 +34323,6 @@ SLPM-55034:
     recommendedBlendingLevel: 4 # Fixes ground texture rendering.
     autoFlush: 1 # Post-processing.
     halfPixelOffset: 2 # Offset post-processing.
-    texturePreloading: 1 # Improves performance.
     textureInsideRT: 1 # Fixes per line drawing.
     getSkipCount: "GSC_Battlefield2" # Depth clear.
 SLPM-55035:
@@ -49039,7 +49034,6 @@ SLPM-66206:
     recommendedBlendingLevel: 4 # Fixes ground texture rendering.
     autoFlush: 1 # Post-processing.
     halfPixelOffset: 2 # Offset post-processing.
-    texturePreloading: 1 # Improves performance.
     textureInsideRT: 1 # Fixes per line drawing.
     getSkipCount: "GSC_Battlefield2" # Depth clear.
 SLPM-66207:
@@ -51903,7 +51897,6 @@ SLPM-66651:
     recommendedBlendingLevel: 4 # Fixes ground texture rendering.
     autoFlush: 1 # Post-processing.
     halfPixelOffset: 2 # Offset post-processing.
-    texturePreloading: 1 # Improves performance.
     textureInsideRT: 1 # Fixes per line drawing.
     getSkipCount: "GSC_Battlefield2" # Depth clear.
 SLPM-66652:
@@ -70733,7 +70726,6 @@ SLUS-21026:
     recommendedBlendingLevel: 4 # Fixes ground texture rendering.
     autoFlush: 1 # Post-processing.
     halfPixelOffset: 2 # Offset post-processing.
-    texturePreloading: 1 # Improves performance.
     textureInsideRT: 1 # Fixes per line drawing.
     getSkipCount: "GSC_Battlefield2" # Depth clear.
 SLUS-21027:
@@ -76848,7 +76840,6 @@ SLUS-29117:
     recommendedBlendingLevel: 4 # Fixes ground texture rendering.
     autoFlush: 1 # Post-processing.
     halfPixelOffset: 2 # Offset post-processing.
-    texturePreloading: 1 # Improves performance.
     textureInsideRT: 1 # Fixes per line drawing.
     getSkipCount: "GSC_Battlefield2" # Depth clear.
 SLUS-29118:
@@ -77009,7 +77000,6 @@ SLUS-29152:
     recommendedBlendingLevel: 4 # Fixes ground texture rendering.
     autoFlush: 1 # Post-processing.
     halfPixelOffset: 2 # Offset post-processing.
-    texturePreloading: 1 # Improves performance.
     textureInsideRT: 1 # Fixes per line drawing.
     getSkipCount: "GSC_Battlefield2" # Depth clear.
 SLUS-29153:
@@ -77130,7 +77120,6 @@ SLUS-29172:
     recommendedBlendingLevel: 4 # Fixes ground texture rendering.
     autoFlush: 1 # Post-processing.
     halfPixelOffset: 2 # Offset post-processing.
-    texturePreloading: 1 # Improves performance.
     textureInsideRT: 1 # Fixes per line drawing.
     getSkipCount: "GSC_Battlefield2" # Depth clear.
 SLUS-29173:
