@@ -135,6 +135,8 @@ protected:
 	bool m_needs_mipmaps_generated = true;
 	ClearValue m_clear_value = {};
 
+	u32 m_depth_base = 0;
+
 #ifdef PCSX2_DEVBUILD
 	std::string m_debug_name;
 #endif
@@ -347,7 +349,14 @@ public:
 		AssertNoQueuedObserver("SetClearDepth on a texture with deferred draws queued against it");
 		m_state = State::Cleared;
 		m_clear_value.depth = depth;
+		m_depth_base = 0;
 	}
+
+	/// The GS depth this depth buffer counts from (GSDepthWindow.h): a stored d other than 0 is the GS depth
+	/// base + d * 2^32, and a stored 0 is the GS depth 0. Only draws testing or writing depth know about it. Everything
+	/// else reaches the texture through GSDevice, which gives a reader a copy without the base.
+	__fi u32 GetDepthBase() const { return m_depth_base; }
+	__fi void SetDepthBase(u32 base) { m_depth_base = base; }
 
 	void GenerateMipmapsIfNeeded();
 	void ClearMipmapGenerationFlag() { m_needs_mipmaps_generated = false; }

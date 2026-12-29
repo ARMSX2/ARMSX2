@@ -149,6 +149,20 @@ void ps_depth_copy()
 }
 #endif
 
+#ifdef ps_depth_without_base
+layout(push_constant) uniform cb10
+{
+	float u_depth_base;
+};
+
+// GSTexture::GetDepthBase: a stored 0 is the depth 0, not the base.
+void ps_depth_without_base()
+{
+	float d = sample_c(v_tex);
+	OUTPUT = (d == 0.0f) ? 0.0f : (d + u_depth_base);
+}
+#endif
+
 #ifdef ps_downsample_copy
 layout(push_constant) uniform cb10
 {

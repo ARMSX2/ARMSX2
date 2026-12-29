@@ -240,6 +240,13 @@ private:
 
 	void DrawPrims(GSTextureCache::Target* rt, GSTextureCache::Target* ds, GSTextureCache::Source* tex, const TextureMinMaxResult& tmm);
 
+	/// The base the draw's depths have to be given relative to (GSTexture::GetDepthBase), once the draw's textures are
+	/// final. Gives a freshly cleared depth buffer its base, and takes away one the draw would go below.
+	u32 ChooseDepthBase(GSTextureCache::Target* ds, const GSTextureCache::Source* src);
+	/// Takes m_draw_depth_base off the depths of the vertices SetupIA() handed to the device.
+	void SubtractDepthBase();
+	u32 m_draw_depth_base = 0;
+
 	void ResetStates();
 
 	/// What Draw() knows about a draw that its after-draw upkeep reads.

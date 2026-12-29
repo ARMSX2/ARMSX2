@@ -1655,6 +1655,7 @@ public:
 		bool stencil_on_request   : 1; ///< Depth buffers carry a stencil aspect only when created for stencil use (GSTexture::Usage::Stencil), because the device compresses depth alone but not depth with stencil. Vulkan only (PanVK on Bifrost).
 		bool date_reads_without_depth : 1; ///< DATE on a draw without a depth buffer avoids what a temporary depth buffer costs a tiler: read-only and non-overlapping draws read the target, and the rest neither load nor store theirs. Vulkan only (PanVK on Bifrost).
 		bool cas_sharpening       : 1; ///< Supports sufficient functionality for contrast adaptive sharpening.
+		bool depth_base           : 1; ///< Can copy a depth buffer without its base (GSTexture::GetDepthBase, DoCopyDepthWithoutBase), so one may be given. Vulkan only.
 		bool test_and_sample_depth: 1; ///< Supports concurrently binding the depth-stencil buffer for sampling and depth testing.
 		bool no_ps2_z_quantization: 1; ///< Skip PS2 32-bit-fixed Z floor (saves SPIR-V DepthReplacing → re-enables early-ZS on tilers).
 		bool depth_feedback       : 1; ///< Depth feedback loops can be done with DS directly (otherwise need to copy to separate RT).  Implies `feedback_loops`.
@@ -1867,6 +1868,19 @@ protected:
 	std::vector<GSTexture*> m_deferred_recycle;
 
 	void FlushDeferredDrawsImpl();
+	GSTexture* CopyPlainDepth(GSTexture* t);
+	void RemoveDepthBaseImpl(GSTexture* t);
+	void DrawMultiStretchRectsPlainDepth(const MultiStretchRect* rects, u32 num_rects, GSTexture* dTex, ShaderConvertSelector shader);
+
+	/// Before texels go from sTex to dTex. `raw`: stored depths are copied as they are, so dTex may take over sTex's base.
+	/// Returns the texture to read in place of sTex, for RecyclePlainDepth().
+	__fi GSTexture* MatchDepthBases(GSTexture* sTex, GSTexture* dTex, bool raw)
+	{
+		if ((sTex->GetDepthBase() | (dTex ? dTex->GetDepthBase() : 0)) != 0) [[unlikely]]
+			return MatchDepthBasesImpl(sTex, dTex, raw);
+		return sTex;
+	}
+	GSTexture* MatchDepthBasesImpl(GSTexture* sTex, GSTexture* dTex, bool raw);
 	bool DeferredDrawsReference(const GSTexture* tex) const;
 
 	bool AcquireWindow(bool recreate_window);
@@ -1959,6 +1973,9 @@ protected:
 	/// FlushDeferredDraws() first — see that function for why the indirection exists.
 	/// Backends may call them directly on themselves to skip the (re-entrant) flush.
 	virtual void DoCopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r, u32 destX, u32 destY) = 0;
+	/// Copies all of sTex to dTex, of the same size and format, adding `base` to every stored depth but 0.
+	/// See FeatureSupport::depth_base.
+	virtual void DoCopyDepthWithoutBase(GSTexture* sTex, GSTexture* dTex, u32 base) {}
 	virtual void DoDrawMultiStretchRects(const MultiStretchRect* rects, u32 num_rects, GSTexture* dTex, ShaderConvertSelector shader);
 	virtual void DoUpdateCLUTTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, GSTexture* dTex, u32 dOffset, u32 dSize) = 0;
 	virtual void DoConvertToIndexedTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, u32 SBW, u32 SPSM, GSTexture* dTex, u32 DBW, u32 DPSM) = 0;
@@ -2318,10 +2335,33 @@ public:
 	/// sees what they wrote.
 	void FlushBeforeReadback() { FlushDeferredDraws(); }
 
+	/// A texture to read in place of t: t itself, or a copy counting from 0 if t is a depth buffer with a base
+	/// (GSTexture::GetDepthBase). t keeps its base, so that draws after this one still find equal depths equal. Hand the
+	/// result to RecyclePlainDepth() after use.
+	__fi GSTexture* GetPlainDepth(GSTexture* t)
+	{
+		return (t && t->GetDepthBase() != 0) ? CopyPlainDepth(t) : t;
+	}
+	__fi void RecyclePlainDepth(GSTexture* plain, const GSTexture* t)
+	{
+		if (plain != t) [[unlikely]]
+			Recycle(plain);
+	}
+
+	/// Makes a depth buffer itself count from 0 again, for a write that knows nothing of the base. Depths drawn before and
+	/// after this can differ by a rounding step where they were equal.
+	__fi void RemoveDepthBase(GSTexture* t)
+	{
+		if (t && t->GetDepthBase() != 0) [[unlikely]]
+			RemoveDepthBaseImpl(t);
+	}
+
 	void CopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r, u32 destX, u32 destY)
 	{
 		FlushDeferredDraws();
-		DoCopyRect(sTex, dTex, r, destX, destY);
+		GSTexture* const src = MatchDepthBases(sTex, dTex, true);
+		DoCopyRect(src, dTex, r, destX, destY);
+		RecyclePlainDepth(src, sTex);
 	}
 
 	// StretchRect - all options
@@ -2349,6 +2389,15 @@ public:
 	void DrawMultiStretchRects(const MultiStretchRect* rects, u32 num_rects, GSTexture* dTex, ShaderConvertSelector shader = ShaderConvert::COPY)
 	{
 		FlushDeferredDraws();
+		RemoveDepthBase(dTex);
+		for (u32 i = 0; i < num_rects; i++)
+		{
+			if (rects[i].src->GetDepthBase() != 0) [[unlikely]]
+			{
+				DrawMultiStretchRectsPlainDepth(rects, num_rects, dTex, shader);
+				return;
+			}
+		}
 		DoDrawMultiStretchRects(rects, num_rects, dTex, shader);
 	}
 
@@ -2359,21 +2408,27 @@ public:
 	void UpdateCLUTTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, GSTexture* dTex, u32 dOffset, u32 dSize)
 	{
 		FlushDeferredDraws();
-		DoUpdateCLUTTexture(sTex, sScale, offsetX, offsetY, dTex, dOffset, dSize);
+		GSTexture* const src = GetPlainDepth(sTex);
+		DoUpdateCLUTTexture(src, sScale, offsetX, offsetY, dTex, dOffset, dSize);
+		RecyclePlainDepth(src, sTex);
 	}
 
 	/// Converts a colour format to an indexed format texture.
 	void ConvertToIndexedTexture(GSTexture* sTex, float sScale, u32 offsetX, u32 offsetY, u32 SBW, u32 SPSM, GSTexture* dTex, u32 DBW, u32 DPSM)
 	{
 		FlushDeferredDraws();
-		DoConvertToIndexedTexture(sTex, sScale, offsetX, offsetY, SBW, SPSM, dTex, DBW, DPSM);
+		GSTexture* const src = GetPlainDepth(sTex);
+		DoConvertToIndexedTexture(src, sScale, offsetX, offsetY, SBW, SPSM, dTex, DBW, DPSM);
+		RecyclePlainDepth(src, sTex);
 	}
 
 	/// Uses box downsampling to resize a texture.
 	void FilteredDownsampleTexture(GSTexture* sTex, GSTexture* dTex, u32 downsample_factor, const GSVector2i& clamp_min, const GSVector4& dRect)
 	{
 		FlushDeferredDraws();
-		DoFilteredDownsampleTexture(sTex, dTex, downsample_factor, clamp_min, dRect);
+		GSTexture* const src = GetPlainDepth(sTex);
+		DoFilteredDownsampleTexture(src, dTex, downsample_factor, clamp_min, dRect);
+		RecyclePlainDepth(src, sTex);
 	}
 
 	/// Submits a hardware draw. With the render-pass scheduler active this may hold the

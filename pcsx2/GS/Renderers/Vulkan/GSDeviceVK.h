@@ -850,6 +850,7 @@ private:
 	std::unordered_map<u32, VkSampler> m_samplers;
 
 	std::vector<VkPipeline> m_convert;
+	VkPipeline m_depth_without_base[2] = {}; // into depth, and into depth with stencil; made when first needed
 	std::vector<VkPipeline> m_convert_s8; // depth-output converts into depth with stencil, under stencil_on_request
 	std::array<VkPipeline, static_cast<int>(PresentShader::Count)> m_present{};
 	std::array<VkPipeline, 2> m_merge{};
@@ -1140,6 +1141,7 @@ public:
 	RenderAPI GetRenderAPI() const override;
 	bool HasSurface() const override;
 	void GiveDepthStencil(GSTexture* ds) override;
+	void DoCopyDepthWithoutBase(GSTexture* sTex, GSTexture* dTex, u32 base) override;
 
 	bool Create(GSVSyncMode vsync_mode, bool allow_present_throttle) override;
 	void Destroy() override;

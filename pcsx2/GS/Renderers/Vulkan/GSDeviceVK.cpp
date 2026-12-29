@@ -5060,6 +5060,7 @@ void GSDeviceVK::ResolveFeatureTable()
 	m_features.broken_blend_constant = GetMobileDriverProfile().HasBug(DriverBug::BrokenBlendConstant);
 
 	m_features.native_counter_draws = true;
+	m_features.depth_base = true;
 
 	// Use D32F depth instead of D32S8 when we have framebuffer fetch. PanVK on Bifrost has none, so gsrunner
 	// -panvk-bifrost keeps the stencil buffer where the device has D32S8.
@@ -7580,6 +7581,54 @@ bool GSDeviceVK::CompilePresentPipelines()
 }
 
 
+void GSDeviceVK::DoCopyDepthWithoutBase(GSTexture* sTex, GSTexture* dTex, u32 base)
+{
+	const bool s8 = (DepthSlot(dTex) == 2);
+	VkPipeline& pipe = m_depth_without_base[s8];
+	if (pipe == VK_NULL_HANDLE)
+	{
+		const std::optional<std::string> source = ReadShaderSource("shaders/vulkan/convert.glsl");
+		VkShaderModule vs = source ? GetUtilityVertexShader(*source, nullptr) : VK_NULL_HANDLE;
+		VkShaderModule ps = source ? GetUtilityFragmentShader(
+			"#define PRIMID_MAX 0\n#define PRIMID_MIN 0\n#define HAS_BILN 0\n#define HAS_STENCIL_OUTPUT 0\n"
+			"#define HAS_INTEGER_OUTPUT 0\n#define HAS_DEPTH_OUTPUT 1\n#define HAS_FLOAT32_INPUT 1\n"
+			"#define HAS_FLOAT32_OUTPUT 1\n" + *source, "ps_depth_without_base") : VK_NULL_HANDLE;
+		if (vs != VK_NULL_HANDLE && ps != VK_NULL_HANDLE)
+		{
+			Vulkan::GraphicsPipelineBuilder gpb;
+			SetPipelineProvokingVertex(m_features, gpb);
+			AddUtilityVertexAttributes(gpb);
+			gpb.SetPipelineLayout(m_utility_pipeline_layout);
+			AddCachedDynamicState(gpb);
+			gpb.SetNoCullRasterizationState();
+			gpb.SetNoBlendingState();
+			gpb.SetNoStencilState();
+			gpb.SetDepthState(true, true, VK_COMPARE_OP_ALWAYS);
+			gpb.SetVertexShader(vs);
+			gpb.SetFragmentShader(ps);
+			gpb.SetRenderPass(s8 ? m_utility_depth_s8_render_pass_load : m_utility_depth_render_pass_load, 0);
+			pipe = gpb.Create(m_device, g_vulkan_shader_cache->GetPipelineCache(true), false);
+		}
+		if (vs != VK_NULL_HANDLE)
+			vkDestroyShaderModule(m_device, vs, nullptr);
+		if (ps != VK_NULL_HANDLE)
+			vkDestroyShaderModule(m_device, ps, nullptr);
+		if (pipe == VK_NULL_HANDLE)
+		{
+			ERROR_LOG("VK: no pipeline to copy a depth buffer without its base");
+			return;
+		}
+		Vulkan::SetObjectName(m_device, pipe, "Depth without base pipeline (s8=%d)", static_cast<int>(s8));
+	}
+
+	GL_INS("VK: copying a depth buffer without its base %08X", base);
+	EndRenderPass();
+	const float offset = static_cast<float>(base) * 0x1p-32f;
+	SetUtilityPushConstants(&offset, sizeof(offset));
+	DoStretchRect(static_cast<GSTextureVK*>(sTex), GSVector4(0, 0, 1, 1), static_cast<GSTextureVK*>(dTex),
+		GSVector4(dTex->GetRect()), pipe, Nearest, true);
+}
+
 bool GSDeviceVK::CompileInterlacePipelines()
 {
 	const std::optional<std::string> shader = ReadShaderSource("shaders/vulkan/interlace.glsl");
@@ -8433,6 +8482,11 @@ void GSDeviceVK::DestroyResources()
 			vkDestroyPipeline(m_device, pipe, nullptr);
 	}
 	for (const auto& pipe : m_convert_s8)
+	{
+		if (pipe != VK_NULL_HANDLE)
+			vkDestroyPipeline(m_device, pipe, nullptr);
+	}
+	for (const VkPipeline pipe : m_depth_without_base)
 	{
 		if (pipe != VK_NULL_HANDLE)
 			vkDestroyPipeline(m_device, pipe, nullptr);

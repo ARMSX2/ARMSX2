@@ -702,6 +702,66 @@ void GSDevice::InvalidateRenderTarget(GSTexture* t)
 {
 	FlushDeferredDrawsFor(t);
 	t->SetState(GSTexture::State::Invalidated);
+	t->SetDepthBase(0);
+}
+
+GSTexture* GSDevice::CopyPlainDepth(GSTexture* t)
+{
+	FlushDeferredDraws();
+	GSTexture* const plain = FetchSurface(t->GetUsage(), t->GetSize(), 1, t->GetFormat(), false, true);
+	if (!plain)
+		return t;
+	// A buffer still holding its clear holds only 0.
+	if (t->GetState() == GSTexture::State::Dirty)
+		DoCopyDepthWithoutBase(t, plain, t->GetDepthBase());
+	else if (t->GetState() == GSTexture::State::Cleared)
+		ClearDepth(plain, 0.0f);
+	return plain;
+}
+
+void GSDevice::RemoveDepthBaseImpl(GSTexture* t)
+{
+	GSTexture* const plain = (t->GetState() == GSTexture::State::Dirty) ? CopyPlainDepth(t) : t;
+	t->SetDepthBase(0);
+	if (plain != t)
+	{
+		DoCopyRect(plain, t, t->GetRect(), 0, 0);
+		Recycle(plain);
+	}
+}
+
+GSTexture* GSDevice::MatchDepthBasesImpl(GSTexture* sTex, GSTexture* dTex, bool raw)
+{
+	if (raw && dTex)
+	{
+		if (sTex->GetDepthBase() == dTex->GetDepthBase())
+			return sTex;
+		if (dTex->IsDepthStencil() && (dTex->GetState() == GSTexture::State::Invalidated ||
+										  (dTex->GetState() == GSTexture::State::Cleared && dTex->GetClearDepth() == 0.0f)))
+		{
+			dTex->SetDepthBase(sTex->GetDepthBase());
+			return sTex;
+		}
+	}
+	RemoveDepthBase(dTex);
+	return GetPlainDepth(sTex);
+}
+
+void GSDevice::DrawMultiStretchRectsPlainDepth(
+	const MultiStretchRect* rects, u32 num_rects, GSTexture* dTex, ShaderConvertSelector shader)
+{
+	std::vector<MultiStretchRect> plain(rects, rects + num_rects);
+	for (u32 i = 0; i < num_rects; i++)
+	{
+		// The list is sorted by texture, so each is copied once.
+		plain[i].src = (i > 0 && rects[i].src == rects[i - 1].src) ? plain[i - 1].src : GetPlainDepth(rects[i].src);
+	}
+	DoDrawMultiStretchRects(plain.data(), num_rects, dTex, shader);
+	for (u32 i = 0; i < num_rects; i++)
+	{
+		if (i == 0 || plain[i].src != plain[i - 1].src)
+			RecyclePlainDepth(plain[i].src, rects[i].src);
+	}
 }
 
 void GSDevice::UpdateImGuiTextures()
@@ -910,6 +970,7 @@ GSTexture* GSDevice::FetchSurface(GSTexture::Usage usage, int width, int height,
 
 	static u64 s_next_lease = 0;
 	t->SetLease(++s_next_lease);
+	t->SetDepthBase(0);
 
 	if (t->IsRenderTarget())
 	{
@@ -1210,10 +1271,10 @@ bool GSDevice::TryStretchRectAsCopy(GSTexture* sTex, const GSVector4& sRect, GST
 void GSDevice::StretchRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect,
 	ShaderConvertSelector shader, Filter filter)
 {
-	if (TryStretchRectAsCopy(sTex, sRect, dTex, dRect, shader))
-		return;
-
-	DoStretchRectWithAssertions(sTex, sRect, dTex, dRect, shader, filter);
+	GSTexture* const src = MatchDepthBases(sTex, dTex, shader.Shader() == ShaderConvert::DEPTH_COPY);
+	if (!TryStretchRectAsCopy(src, sRect, dTex, dRect, shader))
+		DoStretchRectWithAssertions(src, sRect, dTex, dRect, shader, filter);
+	RecyclePlainDepth(src, sTex);
 }
 
 void GSDevice::StretchRect(GSTexture* sTex, GSTexture* dTex, const GSVector4& dRect, ShaderConvertSelector shader, Filter filter)
@@ -1268,6 +1329,18 @@ void GSDevice::StretchRectAutoMask(GSTexture* sTex, GSTexture* dTex, bool red, b
 
 void GSDevice::RenderHW(GSHWDrawConfig& config)
 {
+	if (config.tex && config.tex->GetDepthBase() != 0) [[unlikely]]
+	{
+		GSTexture* const tex = config.tex;
+		config.tex = CopyPlainDepth(tex);
+		if (config.tex != tex)
+		{
+			RenderHW(config);
+			Recycle(config.tex);
+		}
+		config.tex = tex;
+		return;
+	}
 	if (m_rows_defer)
 		RowsOtherDraw();
 	// m_flushing: we are already inside Emit(), so this is a draw the backend is issuing
@@ -1311,7 +1384,8 @@ void GSDevice::DrawRow(GSHWDrawConfig& config, GSRowDeviceCache& cache)
 	// With coalescing on a row is a draw like any other, so that the render-pass scheduler can hold it. Drawn at once it
 	// would first empty the scheduler's queue, and most draws in a frame are rows, so no run would ever get together.
 	// The rows' own hold below stays out of it: two queues would have to be ordered against each other.
-	if (GSConfig.CoalesceRenderPasses)
+	// A texture with a depth base is replaced there too.
+	if (GSConfig.CoalesceRenderPasses || (config.tex && config.tex->GetDepthBase() != 0))
 	{
 		RenderHW(config);
 		return;
@@ -1725,6 +1799,8 @@ void GSDevice::DoBeginDSAsRT(GSTexture* ds, const GSVector4i& drawarea)
 	{
 		const GSVector4 dRect(drawarea);
 		const GSVector4 sRect(dRect.x / w, dRect.y / h, dRect.z / w, dRect.w / h);
+		// The draw's depths are relative to the base, so what it tests them against has to be too.
+		m_ds_as_rt->SetDepthBase(ds->GetDepthBase());
 		StretchRectAuto(ds, sRect, m_ds_as_rt, dRect, Nearest);
 	}
 }

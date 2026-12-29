@@ -145,6 +145,7 @@ namespace
 		bool flat;
 		bool fog;
 		bool abe;
+		double depth_base;
 	};
 
 	/// What a rectangle of one line needs besides its run.
@@ -394,6 +395,7 @@ namespace
 			.flat = in.flat,
 			.fog = in.fog,
 			.abe = in.abe,
+			.depth_base = static_cast<double>(in.depth_base),
 		};
 	}
 
@@ -402,7 +404,7 @@ namespace
 	/// clamped. The edge lies up to a pixel and a half past the line's end, and a clamped edge would
 	/// bend the slope of the whole quad, where a rectangle's bends only that rectangle.
 	__fi void WriteQuadEdge(GSVertex& q, const GSVertex& v0, const GSVertex& v1, s32 k, s32 dm, int x, int y,
-		int major_rel, int minor_rel)
+		int major_rel, int minor_rel, double depth_base)
 	{
 		const double t = static_cast<double>(k) / dm;
 		const double u = std::round(v0.U + (static_cast<double>(v1.U) - v0.U) * t);
@@ -414,7 +416,7 @@ namespace
 		q.XYZ.X = static_cast<u16>(x);
 		q.XYZ.Y = static_cast<u16>(y);
 		// Z as a float, rounded as Convert() rounds it; past the 32-bit range only outside the line.
-		q.XYZ.Z = std::bit_cast<u32>(static_cast<float>(std::round(v0.XYZ.Z + (static_cast<double>(v1.XYZ.Z) - v0.XYZ.Z) * t)));
+		q.XYZ.Z = std::bit_cast<u32>(static_cast<float>(std::round(v0.XYZ.Z + (static_cast<double>(v1.XYZ.Z) - v0.XYZ.Z) * t) - depth_base));
 		q.U = static_cast<u16>(major_rel);
 		q.V = static_cast<u16>(minor_rel);
 		q.FOG = std::bit_cast<u32>(static_cast<float>(v));
@@ -494,9 +496,9 @@ namespace
 		const int nb = (minor_hi + 1) * 16 + minor_of;
 		const int dm = step_x ? (x1 - x0) : (y1 - y0);
 		WriteQuadEdge(q[0], v0, v1, major_lo * 16 - m0, dm, step_x ? ma : na, step_x ? na : ma, major_lo - m_first,
-			minor_lo - n_first);
+			minor_lo - n_first, dc.depth_base);
 		WriteQuadEdge(q[1], v0, v1, (major_hi + 1) * 16 - m0, dm, step_x ? mb : nb, step_x ? nb : mb,
-			major_hi + 1 - m_first, minor_hi + 1 - n_first);
+			major_hi + 1 - m_first, minor_hi + 1 - n_first, dc.depth_base);
 
 		// A channel that does not vary along the line is the second vertex's value throughout.
 		const u32 rgba0 = v0.RGBAQ.U32[0];

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "GS/Renderers/HW/GSDepthWindow.h"
 #include "GS/Renderers/Common/GSRenderer.h"
 #include "GS/Renderers/Common/GSFastList.h"
 #include "GS/Renderers/Common/GSDirtyRect.h"
@@ -56,6 +57,10 @@ public:
 		u32 bp = 0;
 		u32 bw = 0;
 	};
+
+	/// The range of depths drawn into the 32-bit depth buffer at a page, from which its texture's depth base is chosen.
+	/// Kept by address: many games' depth targets are made anew every frame.
+	GSDepthWindow& DepthWindowAt(u32 bp) { return m_depth_windows[(bp / GS_BLOCKS_PER_PAGE) % GS_MAX_PAGES]; }
 
 	/// Held pages made, materialised and dropped (MaterialiseHeldPages), for tests.
 	struct HeldStats
@@ -767,6 +772,7 @@ protected:
 	std::unordered_map<SurfaceOffsetKey, SurfaceOffset, SurfaceOffsetKeyHash, SurfaceOffsetKeyEqual> m_surface_offset_cache;
 
 	Source* m_temporary_source = nullptr; // invalidated after the draw
+	std::array<GSDepthWindow, GS_MAX_PAGES> m_depth_windows{};
 	GSTexture* m_temporary_z = nullptr; // invalidated after the draw
 	TempZAddress m_temporary_z_info;
 

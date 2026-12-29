@@ -71,6 +71,7 @@ namespace GSDriverReport
 		FEATURE(stencil_buffer);
 		FEATURE(stencil_counter);
 		FEATURE(cas_sharpening);
+		FEATURE(depth_base);
 		FEATURE(test_and_sample_depth);
 		FEATURE(no_ps2_z_quantization);
 		FEATURE(depth_feedback);
