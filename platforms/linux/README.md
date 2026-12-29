@@ -13,13 +13,20 @@ Build the SDL program with `ENABLE_KOTLIN_UI=ON` and `KOTLIN_UI_JDK` pointing at
 
 Native Image compiles the full application on the build machine. There is no cache training on the handheld.
 `tools/native_metadata.py` registers the host and Skiko callbacks and classes accessed by reflection.
-`native-image/reachability-metadata.json` declares the calls to setenv and open and the main dispatcher.
+`native-image/reachability-metadata.json` declares the calls to setenv and open, the main dispatcher and the download protocols.
 Update these when introducing new lookups by name, service providers or foreign function signatures.
 
     platforms/android/gradlew -p platforms/linux test
 
 runs the JVM tests. They start the whole UI with a stand-in for the emulator (`FakeCore`) and a stand-in for the window
 (`FakeHost`), press controller buttons, and leave a picture of each step in `build/test-pictures`.
+
+    JAVA_HOME=/path/to/graalvm-jdk-25 platforms/linux/native-test.sh
+
+compiles the same screen tests with Native Image. Each test runs in a fresh process with the fake core and a software
+canvas. Images are in `build/native-test/pictures`. Keep each test independent of JUnit lifecycle hooks, since the native
+test runner invokes the test methods directly. The host checks in `tests/kotlin-ui/run.py` exercise the real emulator
+with a smaller UI. Neither suite replaces launching the packaged library on a device.
 
 ## How it fits together
 

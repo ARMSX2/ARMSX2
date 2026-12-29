@@ -217,3 +217,13 @@ tasks.test {
     systemProperty("test.fonts", layout.buildDirectory.dir("ui-fonts").get().asFile.path)
     testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
+
+// Native Image must see the same replacement classes first as the JVM tests.
+tasks.register("nativeTestInputs") {
+    dependsOn(tasks.testClasses, fakeNatives, collectFonts, collectJars)
+    val classpath = tasks.test.get().classpath
+    val path = layout.buildDirectory.file("native-test.classpath")
+    doLast {
+        path.get().asFile.writeText(classpath.filter { it.exists() && !it.name.startsWith("skiko-awt-runtime-") }.asPath)
+    }
+}
