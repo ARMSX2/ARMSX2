@@ -44,6 +44,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.armsx2.GameInfo
+import com.armsx2.config.ConfigStore
+import com.armsx2.ui.settings.DescribedActionRow
+import com.armsx2.ui.settings.HelpText
+import com.armsx2.ui.settings.ToggleRow
 import com.armsx2.i18n.str
 import com.armsx2.ui.common.ArmsBackdrop
 import com.armsx2.ui.common.ArmsTopBar
@@ -61,6 +65,8 @@ fun MemoryCardScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Memo
     val context = androidx.compose.ui.platform.LocalContext.current
     val state = viewModel.state.value
     val own = game?.takeIf { it.settingsKey != null }
+    val gameSlot1 = remember(own, state.slotRevision) { own?.let { cardInSlot(it, 1) } }
+    val gameSlot2 = remember(own, state.slotRevision) { own?.let { cardInSlot(it, 2) } }
     var createDialog by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<MemoryCardItem?>(null) }
     var backupsTarget by remember { mutableStateOf<MemoryCardItem?>(null) }
@@ -102,6 +108,32 @@ fun MemoryCardScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Memo
                     horizontalPadding = 0.dp,
                 )
             }
+            if (com.armsx2.BuildConfig.LINUX) item {
+                // A disabled slot still has a filename, even if its card has yet to be created.
+                val system = remember(own, state.slotRevision) { ConfigStore.resolveForGame(own?.settingsKey).system }
+                val overrides = remember(own, state.slotRevision) { own?.settingsKey?.let(ConfigStore::loadOverrides) }
+                Column {
+                    if (own != null) HelpText(str("memcard.nextBoot"))
+                    for (slot in 1..2) {
+                        val label = str(if (slot == 1) "memcard.slot1" else "memcard.slot2")
+                        val enabled = if (slot == 1) system.memoryCardSlot1Enabled else system.memoryCardSlot2Enabled
+                        val name = if (slot == 1) system.memoryCardSlot1Filename else system.memoryCardSlot2Filename
+                        ToggleRow(label, enabled, name, focusId = "memcard.enable.$slot") {
+                            viewModel.setSlotEnabled(own, slot, it)
+                        }
+                        if (own != null && overrides != null &&
+                            (overrides.has("memoryCardSlot${slot}Enabled") || overrides.has("memoryCardSlot${slot}Filename"))) {
+                            val clear = { viewModel.clearGameCard(own, slot) }
+                            TextButton(onClick = clear, modifier = Modifier.controllerFocusable("memcard.global.$slot", onConfirm = clear)) {
+                                Text("$label · ${str("memcard.useGlobal")}")
+                            }
+                        }
+                    }
+                    DescribedActionRow("memcard.swap", str("memcard.swap"), str("memcard.swapHint")) {
+                        viewModel.swapSlots(own)
+                    }
+                }
+            }
             if (viewModel.importing.value) item { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) }
             if (state.cards.isEmpty()) {
                 item { EmptyState(str("memcard.empty"), str("memcard.size.hint"), str("memcard.create"), { createDialog = true }, Modifier.fillMaxWidth().height(280.dp).controllerFocusable("memcard.empty.create", onConfirm = { createDialog = true })) }
@@ -112,8 +144,6 @@ fun MemoryCardScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Memo
                     // slot buttons were always global and the separate "This game" button was
                     // hardcoded to slot 1 — so "MC2 in slot 2 for this game" was impossible to
                     // express, and every game just kept whatever card was assigned globally last.
-                    val gameSlot1 = own?.let { cardInSlot(it, 1) }
-                    val gameSlot2 = own?.let { cardInSlot(it, 2) }
                     MemoryCardRow(
                         item = item,
                         perGame = own != null,
@@ -121,8 +151,8 @@ fun MemoryCardScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Memo
                         slot2Active = if (own != null) gameSlot2.equals(item.file.name, true) else item.slot2,
                         onSlot1 = { if (own != null) viewModel.assignToGame(own, 1, item) else viewModel.assign(1, item) },
                         onSlot2 = { if (own != null) viewModel.assignToGame(own, 2, item) else viewModel.assign(2, item) },
-                        onClearSlot1 = own?.let { g -> { viewModel.clearGameCard(g, 1) } },
-                        onClearSlot2 = own?.let { g -> { viewModel.clearGameCard(g, 2) } },
+                        onClearSlot1 = if (com.armsx2.BuildConfig.LINUX) null else own?.let { g -> { viewModel.clearGameCard(g, 1) } },
+                        onClearSlot2 = if (com.armsx2.BuildConfig.LINUX) null else own?.let { g -> { viewModel.clearGameCard(g, 2) } },
                         onExport = item.takeIf { !it.file.isDirectory }?.let { card ->
                             { if (viewModel.canCopy(card.file)) { exportPending = card; exporter.launch(card.file.name) } }
                         },

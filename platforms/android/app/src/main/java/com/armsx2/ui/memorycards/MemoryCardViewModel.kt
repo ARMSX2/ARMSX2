@@ -11,6 +11,7 @@ import com.armsx2.GameInfo
 import com.armsx2.MemoryCardBackup
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.config.ConfigStore
+import com.armsx2.config.Settings
 import com.armsx2.i18n.I18n
 import com.armsx2.memcard.newerSaves
 import java.io.DataInputStream
@@ -43,6 +44,7 @@ data class ImportedCard(val file: File, val replaced: Boolean)
 
 data class MemoryCardUiState(
     val cards: List<MemoryCardItem> = emptyList(),
+    val slotRevision: Int = 0,
     val error: String? = null,
     val message: String? = null,
     val clash: ImportClash? = null,
@@ -487,76 +489,125 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun assign(slot: Int, item: MemoryCardItem) {
-        if (!MainActivityRuntime.nativeReady.value) {
+    /** Check the resolved slots, including a card inherited from another settings layer. */
+    private fun duplicatesCard(settings: Settings): Boolean {
+        val system = settings.system
+        if (!system.memoryCardSlot1Enabled || !system.memoryCardSlot2Enabled) return false
+        val first = system.memoryCardSlot1Filename
+        val second = system.memoryCardSlot2Filename
+        if (first.equals(second, true)) return true
+        val directory = cardDirectory().toPath()
+        return try {
+            java.nio.file.Files.isSameFile(directory.resolve(first), directory.resolve(second))
+        } catch (_: java.io.IOException) {
+            // A new card may not exist until the next boot.
+            false
+        }
+    }
+
+    private fun warnDuplicate(game: String? = null) {
+        val warning = I18n.get("memcard.duplicateSlots")
+        state.value = state.value.copy(message = null, error = if (game == null) warning else "$game — $warning")
+    }
+
+    /** Check changes to inherited slots against the games that override the other slot. */
+    private fun canMount(current: Settings, updated: Settings): Boolean {
+        if (duplicatesCard(updated)) {
+            warnDuplicate()
+            return false
+        }
+        for ((serial, overrides) in ConfigStore.allOverrides()) {
+            if (overrides.keys().asSequence().none { it.startsWith("memoryCardSlot") }) continue
+            if (duplicatesCard(Settings.merge(updated, overrides).withOwnCard(serial)) &&
+                !duplicatesCard(Settings.merge(current, overrides).withOwnCard(serial))) {
+                warnDuplicate(serial)
+                return false
+            }
+        }
+        return true
+    }
+
+    /** Write both halves of a swap together. A running game keeps its cards until the next boot. */
+    private fun editCards(game: GameInfo?, failure: String, message: String?, edit: (org.json.JSONObject) -> Unit) {
+        val serial = game?.settingsKey
+        if (game != null && serial == null) return
+        if (game == null && !MainActivityRuntime.nativeReady.value) {
             state.value = state.value.copy(error = I18n.get("memcard.status.coreStarting"))
             return
         }
-        if (!MainActivityRuntime.beginDataRootChange()) {
+        if (game == null && !MainActivityRuntime.beginDataRootChange()) {
             state.value = state.value.copy(error = I18n.get("library.stopGameFirst"))
             return
         }
         try {
             val success = runCatching {
-                NativeApp.setSetting("MemoryCards", "Slot${slot}_Enable", "bool", "false")
-                NativeApp.setSetting("MemoryCards", "Slot${slot}_Filename", "string", item.file.name)
-                NativeApp.setSetting("MemoryCards", "Slot${slot}_Enable", "bool", "true")
-                NativeApp.commitSettings()
                 val current = ConfigStore.loadGlobal()
-                ConfigStore.saveGlobal(
-                    if (slot == 1) current.copy(system = current.system.copy(memoryCardSlot1Enabled = true, memoryCardSlot1Filename = item.file.name))
-                    else current.copy(system = current.system.copy(memoryCardSlot2Enabled = true, memoryCardSlot2Filename = item.file.name)),
-                )
-                true
+                val changes = serial?.let(ConfigStore::loadOverrides) ?: org.json.JSONObject()
+                edit(changes)
+                val updated = Settings.merge(current, changes)
+                if (serial != null) {
+                    if (duplicatesCard(updated.withOwnCard(game?.serial))) return warnDuplicate()
+                    ConfigStore.saveOverrides(serial, changes)
+                } else {
+                    if (!canMount(current, updated)) return
+                    // Linux writes the changed keys when saveGlobal notifies SettingsSync.
+                    if (!com.armsx2.BuildConfig.LINUX) {
+                        for (slot in 1..2) {
+                            val name = "memoryCardSlot${slot}Filename"
+                            if (!changes.has(name)) continue
+                            NativeApp.setSetting("MemoryCards", "Slot${slot}_Enable", "bool", "false")
+                            NativeApp.setSetting("MemoryCards", "Slot${slot}_Filename", "string", changes.getString(name))
+                            NativeApp.setSetting("MemoryCards", "Slot${slot}_Enable", "bool", "true")
+                        }
+                        NativeApp.commitSettings()
+                    }
+                    ConfigStore.saveGlobal(current.copy(system = updated.system))
+                    true
+                }
             }.getOrDefault(false)
-            state.value = if (success) state.value.copy(message = I18n.get("memcard.slotSet").format(item.file.name, slot)) else state.value.copy(error = I18n.get("memcard.slotFailed").format(slot))
+            state.value = if (success) state.value.copy(message = message, error = null, slotRevision = state.value.slotRevision + 1)
+                else state.value.copy(error = failure)
             refresh()
         } finally {
-            MainActivityRuntime.endDataRootChange()
+            if (game == null) MainActivityRuntime.endDataRootChange()
         }
     }
 
-    /**
-     * Per-game memory card (#137, NetherSX2-style): store the card as a per-game
-     * override in the `config.game.<serial>` tier. MainActivityRuntime.applyRendererPrefs
-     * already resolves and applies this at every boot, so no native call is needed —
-     * it takes effect the next time the game starts.
-     */
+    fun assign(slot: Int, item: MemoryCardItem) {
+        editCards(null, I18n.get("memcard.slotFailed").format(slot), I18n.get("memcard.slotSet").format(item.file.name, slot)) {
+            it.put("memoryCardSlot${slot}Enabled", true)
+            it.put("memoryCardSlot${slot}Filename", item.file.name)
+        }
+    }
+
     fun assignToGame(game: GameInfo, slot: Int, item: MemoryCardItem) {
-        val serial = game.settingsKey ?: return
-        val ok = runCatching {
-            val overrides = ConfigStore.loadOverrides(serial) ?: org.json.JSONObject()
-            overrides.put("memoryCardSlot${slot}Enabled", true)
-            overrides.put("memoryCardSlot${slot}Filename", item.file.name)
-            ConfigStore.saveOverrides(serial, overrides)
-        }.getOrDefault(false)
-        val stays = ownCardStays(game, slot)
-        state.value = when {
-            !ok -> state.value.copy(error = I18n.get("memcard.game.slotFailed"))
-            stays != null -> state.value.copy(error = stays)
-            else -> state.value.copy(message = I18n.get("memcard.game.slotSet").format(item.file.name, slot))
+        editCards(game, I18n.get("memcard.game.slotFailed"), I18n.get("memcard.game.slotSet").format(item.file.name, slot)) {
+            it.put("memoryCardSlot${slot}Enabled", true)
+            it.put("memoryCardSlot${slot}Filename", item.file.name)
         }
-        refresh()
+        if (state.value.error == null) ownCardStays(game, slot)?.let { state.value = state.value.copy(message = null, error = it) }
     }
 
-    /**
-     * Drop this game's per-game card for [slot] so it falls back to the global choice.
-     */
     fun clearGameCard(game: GameInfo, slot: Int) {
-        val serial = game.settingsKey ?: return
-        val ok = runCatching {
-            val overrides = ConfigStore.loadOverrides(serial) ?: org.json.JSONObject()
-            overrides.remove("memoryCardSlot${slot}Enabled")
-            overrides.remove("memoryCardSlot${slot}Filename")
-            ConfigStore.saveOverrides(serial, overrides)
-        }.getOrDefault(false)
-        val stays = ownCardStays(game, slot)
-        state.value = when {
-            !ok -> state.value.copy(error = I18n.get("memcard.game.clearFailed"))
-            stays != null -> state.value.copy(error = stays)
-            else -> state.value.copy(message = I18n.get("memcard.game.slotCleared").format(slot))
+        editCards(game, I18n.get("memcard.game.clearFailed"), I18n.get("memcard.game.slotCleared").format(slot)) {
+            it.remove("memoryCardSlot${slot}Enabled")
+            it.remove("memoryCardSlot${slot}Filename")
         }
-        refresh()
+        if (state.value.error == null) ownCardStays(game, slot)?.let { state.value = state.value.copy(message = null, error = it) }
+    }
+
+    internal fun setSlotEnabled(game: GameInfo?, slot: Int, enabled: Boolean) {
+        editCards(game, I18n.get("memcard.slotFailed").format(slot), null) {
+            it.put("memoryCardSlot${slot}Enabled", enabled)
+        }
+    }
+
+    internal fun swapSlots(game: GameInfo?) {
+        val system = ConfigStore.resolveForGame(game?.settingsKey).system
+        editCards(game, I18n.get("memcard.swapFailed"), null) {
+            it.put("memoryCardSlot1Filename", system.memoryCardSlot2Filename)
+            it.put("memoryCardSlot2Filename", system.memoryCardSlot1Filename)
+        }
     }
 
     fun deletionBlockReason(item: MemoryCardItem): String? {

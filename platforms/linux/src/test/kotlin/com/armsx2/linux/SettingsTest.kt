@@ -6,6 +6,9 @@ package com.armsx2.linux
 import com.armsx2.EmuState
 import com.armsx2.GameInfo
 import com.armsx2.config.ConfigStore
+import com.armsx2.navigation.AppRoute
+import com.armsx2.navigation.UiNavigator
+import com.armsx2.ui.settings.SettingsControllerNav
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.bios.BiosManagerViewModel
 import com.armsx2.ui.memorycards.MemoryCardItem
@@ -100,12 +103,125 @@ class SettingsTest {
         val put = FakeCore.calls.filter { it.startsWith("gameIniPut") }
         for (expected in listOf("EmuCore/GS,upscale_multiplier,3.0", "EmuCore/GS,MadeUpKey,7", "EmuCore/Speedhacks,EECycleRate,1", "SPU2/Output,StandardVolume,40"))
             assertTrue("gameIniPut($expected)" in put, "$expected is not among $put")
-        // So is a memory card picked for this game alone.
+        // Slot 2 inherits Other.ps2. Reject a duplicate before writing the game's INI.
         FakeCore.calls.clear()
-        host.onUi { MemoryCardViewModel(app).assignToGame(game, 1, MemoryCardItem(File(cards, "Other.ps2"), slot1 = false, slot2 = false, size = 0)) }
+        host.onUi {
+            val vm = MemoryCardViewModel(app)
+            vm.assignToGame(game, 1, MemoryCardItem(File(cards, "Other.ps2"), false, false, 0))
+            assertTrue(vm.state.value.error != null, "mounted the inherited card twice")
+        }
         host.settle()
-        assertTrue("gameIniPut(MemoryCards,Slot1_Filename,Other.ps2)" in FakeCore.calls, "the card is not among ${FakeCore.calls.filter { it.startsWith("gameIniPut") }}")
+        assertTrue(FakeCore.calls.none { it.startsWith("gameIniPut") || it.startsWith("gameIniCommit") })
+        // A distinct memory card picked for this game alone is saved.
+        FakeCore.calls.clear()
+        host.onUi { MemoryCardViewModel(app).assignToGame(game, 1, MemoryCardItem(File(cards, "Game.ps2"), slot1 = false, slot2 = false, size = 0)) }
+        host.settle()
+        assertTrue("gameIniPut(MemoryCards,Slot1_Filename,Game.ps2)" in FakeCore.calls, "the card is not among ${FakeCore.calls.filter { it.startsWith("gameIniPut") }}")
         assertEquals<Map<String, List<String>>>(moved, base(), "a per-game setting changed PCSX2.ini")
+        host.exit()
+    }
+}
+
+class CardSlotsTest {
+    @Test
+    fun assignmentsRespectBothLayers() {
+        val root = Files.createTempDirectory("armsx2-cards").toFile()
+        val cards = File(root, "memcards").apply { mkdirs() }
+        fun card(name: String) = MemoryCardItem(File(cards, name), false, false, 0)
+        card("Mcd001.ps2").file.writeText("original")
+        Files.createLink(card("Alias.ps2").file.toPath(), card("Mcd001.ps2").file.toPath())
+        File(root, "bios").mkdirs()
+        File(root, "bios/scph39001.bin").writeBytes(ByteArray(4 * 1024 * 1024))
+        FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
+        FakeCore.base["GameList/Paths"] = listOf(File(root, "games").apply { mkdirs() }.path)
+        val host = FakeHost(root)
+        host.settle()
+        val game = GameInfo(uri = android.net.Uri.parse("file:///games/one/x.iso"), title = "X", serial = "SLUS-20312")
+        host.onUi {
+            val app = android.app.Activity.application
+            fun rejected(action: MemoryCardViewModel.() -> Unit) {
+                val before = ConfigStore.loadGlobal()
+                val overrides = ConfigStore.loadOverrides(game.settingsKey!!)?.toString()
+                FakeCore.calls.clear()
+                val vm = MemoryCardViewModel(app)
+                vm.action()
+                assertTrue(vm.state.value.error != null, "no warning for a duplicate card")
+                assertEquals(before, ConfigStore.loadGlobal())
+                assertEquals(overrides, ConfigStore.loadOverrides(game.settingsKey!!)?.toString())
+                assertTrue(FakeCore.calls.none { it.startsWith("setBaseSetting") || it.startsWith("gameIniPut") })
+            }
+            rejected { assign(2, card("Mcd001.ps2")) }
+            rejected { assign(2, card("Alias.ps2")) }
+            rejected { assignToGame(game, 2, card("Alias.ps2")) }
+            // Reverting a game override can also put an inherited card in both slots.
+            val vm = MemoryCardViewModel(app)
+            vm.assignToGame(game, 1, card("Game.ps2"))
+            rejected { assign(2, card("Game.ps2")) }
+            vm.assignToGame(game, 2, card("Mcd001.ps2"))
+            assertEquals(null, vm.state.value.error)
+            rejected { clearGameCard(game, 1) }
+            vm.clearGameCard(game, 2)
+            vm.clearGameCard(game, 1)
+            val global = ConfigStore.loadGlobal()
+            ConfigStore.saveGlobal(global.copy(system = global.system.copy(memoryCardSlot1Enabled = false)))
+            vm.assign(2, card("Mcd001.ps2"))
+            assertEquals(null, vm.state.value.error)
+            assertEquals("Mcd001.ps2", ConfigStore.loadGlobal().system.memoryCardSlot2Filename)
+        }
+        host.exit()
+    }
+}
+
+class CardControlsTest {
+    @Test
+    fun switchAndSwapByController() {
+        val root = Files.createTempDirectory("armsx2-card-controls").toFile()
+        File(root, "bios").mkdirs()
+        File(root, "bios/scph39001.bin").writeBytes(ByteArray(4 * 1024 * 1024))
+        val cards = File(root, "memcards").apply { mkdirs() }
+        File(cards, "Mcd001.ps2").writeText("one")
+        File(cards, "Mcd002.ps2").writeText("two")
+        FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
+        FakeCore.base["GameList/Paths"] = listOf(File(root, "games").apply { mkdirs() }.path)
+        val host = FakeHost(root)
+        fun choose(id: String) {
+            assertTrue(host.onUi { SettingsControllerNav.selectById(id) }, "missing $id")
+            host.settle()
+            host.press(host.confirm)
+        }
+        host.onUi { UiNavigator.navigate(AppRoute.MemoryCardManager()) }
+        host.settle()
+        val before = FakeCore.base.toMap()
+        FakeCore.calls.clear()
+        choose("toggle:memcard.enable.2")
+        val disabled = before + ("MemoryCards/Slot2_Enable" to listOf("false"))
+        assertEquals(disabled, FakeCore.base.toMap())
+        choose("memcard.swap")
+        val swapped = disabled + mapOf("MemoryCards/Slot1_Filename" to listOf("Mcd002.ps2"),
+            "MemoryCards/Slot2_Filename" to listOf("Mcd001.ps2"))
+        assertEquals(swapped, FakeCore.base.toMap())
+        assertEquals(2, FakeCore.calls.count { it.startsWith("commitBaseSettings") })
+        val game = GameInfo(uri = android.net.Uri.parse("file:///games/one/x.iso"), title = "X", serial = "SLUS-20312")
+        host.onUi { UiNavigator.navigate(AppRoute.MemoryCardManager(game)) }
+        host.settle()
+        choose("toggle:memcard.enable.2")
+        choose("memcard.swap")
+        val system = host.onUi { ConfigStore.resolveForGame(game.settingsKey).system }
+        assertTrue(system.memoryCardSlot2Enabled)
+        assertEquals("Mcd001.ps2", system.memoryCardSlot1Filename)
+        assertEquals("Mcd002.ps2", system.memoryCardSlot2Filename)
+        assertEquals(swapped, FakeCore.base.toMap())
+        assertEquals("one", File(cards, "Mcd001.ps2").readText())
+        assertEquals("two", File(cards, "Mcd002.ps2").readText())
+        // Disabled slots have no active card row from which to restore the global choice.
+        choose("toggle:memcard.enable.2")
+        choose("memcard.global.2")
+        host.onUi {
+            val overrides = ConfigStore.loadOverrides(game.settingsKey!!)!!
+            assertTrue(!overrides.has("memoryCardSlot2Enabled") && !overrides.has("memoryCardSlot2Filename"))
+            assertEquals("Mcd001.ps2", overrides.getString("memoryCardSlot1Filename"))
+        }
+        assertEquals(swapped, FakeCore.base.toMap())
         host.exit()
     }
 }
