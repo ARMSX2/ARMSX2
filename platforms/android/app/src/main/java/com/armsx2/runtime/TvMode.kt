@@ -293,7 +293,7 @@ object TvMode {
         android.util.Log.i("ARMSX2", "TV mode: game back on the handheld")
     }
 
-    private class Screen(activity: Activity, display: Display) : Presentation(activity, display) {
+    internal class Screen(activity: Activity, display: Display) : Presentation(activity, display) {
         val surface = EmulationSurface(context, isTv = true)
 
         override fun onCreate(savedInstanceState: Bundle?) {

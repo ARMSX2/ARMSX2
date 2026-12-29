@@ -1190,6 +1190,8 @@ object ControllerMappings {
         // Turbo on every button flagged for it, off and on again without opening Button Mapping
         // (requested by Fusion on Discord). Appended last for the persisted-by-ordinal reason above.
         TURBO_TOGGLE("pad.turbotoggle.keycode", "Turbo Buttons (toggle)"),
+        // Appended last for the persisted-by-ordinal reason above.
+        SWAP_SCREENS("pad.swapscreens.keycode", "Swap Screens (toggle)"),
     }
 
     /**
