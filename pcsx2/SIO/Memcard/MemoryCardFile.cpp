@@ -33,6 +33,7 @@
 #include "fmt/format.h"
 
 #include <map>
+#include <set>
 
 #ifndef _WIN32
 #include <cerrno>
@@ -1032,6 +1033,12 @@ void FileMcd_ValidateSlots(Pcsx2Config& config, std::string_view directory, std:
 
 void FileMcd_SetType()
 {
+#if defined(__linux__) && !defined(__ANDROID__)
+	// A game can inherit one slot and override another. Resolve aliases after both
+	// layers are applied, before the file and folder backends open their buffers.
+	std::set<std::pair<dev_t, ino_t>> mounted;
+	std::set<std::string> new_cards;
+#endif
 	// detect inserted memory card types
 	for (uint slot = 0; slot < 8; ++slot)
 	{
@@ -1044,8 +1051,33 @@ void FileMcd_SetType()
 			MemoryCardType type = MemoryCardType::File; // default to file if we can't find anything at the path so it gets auto-generated
 
 			const std::string path(EmuConfig.FullpathToMcd(slot));
+#if defined(__linux__) && !defined(__ANDROID__)
+			if (FileMcd_IsMultitapSlot(slot) && !(FileMcd_GetMtapPort(slot) == 0 ?
+					EmuConfig.Pad.MultitapPort0_Enabled : EmuConfig.Pad.MultitapPort1_Enabled))
+			{
+				EmuConfig.Mcd[slot].Type = MemoryCardType::Empty;
+				continue;
+			}
+			// New custom cards have no inode until FileMemoryCard::Open creates them.
+			struct stat info;
+			const bool exists = stat(path.c_str(), &info) == 0;
+			const bool unique = exists ? mounted.emplace(info.st_dev, info.st_ino).second :
+										 new_cards.insert(Path::RealPath(path)).second;
+			if (!unique)
+			{
+				Console.WarningFmt("Skipping duplicate memory card in slot {}: {}", slot + 1, path);
+				Host::AddIconOSDMessage(fmt::format("DuplicateMemoryCard{}", slot), ICON_PF_MEMORY_CARD,
+					fmt::format(TRANSLATE_FS("MemoryCard", "Slot {} left empty because another slot uses '{}'."),
+						slot + 1, Path::GetFileName(path)),
+					Host::OSD_WARNING_DURATION);
+				type = MemoryCardType::Empty;
+			}
+			else if (exists && S_ISDIR(info.st_mode))
+				type = MemoryCardType::Folder;
+#else
 			if (FileSystem::DirectoryExists(path.c_str()))
 				type = MemoryCardType::Folder;
+#endif
 
 			EmuConfig.Mcd[slot].Type = type;
 		}
