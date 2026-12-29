@@ -198,7 +198,7 @@ TEST(IopThreadEventTest, ThreadedResolvesToThreadedOnAHostWithCoresToSpare)
 	EXPECT_EQ(IopThread::GetMode(), IopThreadMode::Lockstep);
 }
 
-TEST(IopThreadEventTest, ThreadedOnANarrowTierRunsAndOnAHostWithNoSpareCoreFallsBackToOff)
+TEST(IopThreadEventTest, ThreadedOnANarrowTierRunsAndOnAHostWithTooFewCoresFallsBackToOff)
 {
 	SettingsGuard guard;
 	EmuConfig.Speedhacks.iopThread = true;
@@ -210,7 +210,7 @@ TEST(IopThreadEventTest, ThreadedOnANarrowTierRunsAndOnAHostWithNoSpareCoreFalls
 	EXPECT_EQ(g_eventTestShared, cpuEventTestFor(IopThreadMode::Threaded));
 
 	host = Arm64Host();
-	host.total_cores = 4; // the EE, the GS and the IOP need three, and two more for the rest
+	host.total_cores = 2; // the EE, the GS and the IOP need three
 	IopThread::ChooseModeFor(host, IopThread::VmConditions());
 	EXPECT_EQ(IopThread::GetMode(), IopThreadMode::Off);
 	EXPECT_EQ(g_eventTestShared, cpuEventTestFor(IopThreadMode::Off));
