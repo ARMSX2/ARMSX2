@@ -164,15 +164,20 @@ val collectFonts by tasks.registering {
     inputs.files(own, "fonts.txt")
     outputs.dir(out)
     doLast {
-        out.deleteRecursively()
+        val fonts = file("fonts.txt").readLines().filter { it.isNotBlank() && !it.startsWith("#") }
+        val wanted = own.map { it.name } + fonts.map { it.substringBefore(' ') }
         out.mkdirs()
-        own.forEach { it.copyTo(out.resolve(it.name)) }
-        file("fonts.txt").readLines().filter { it.isNotBlank() && !it.startsWith("#") }.forEach { line ->
+        out.listFiles().orEmpty().filter { it.name !in wanted }.forEach { it.delete() }
+        own.forEach { it.copyTo(out.resolve(it.name), overwrite = true) }
+        fonts.forEach { line ->
             val (name, sum, from) = line.split(" ")
+            fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            val target = out.resolve(name)
+            if (target.isFile && digest(target.readBytes()) == sum) return@forEach
             val bytes = uri(from).toURL().openStream().use { it.readBytes() }
-            val got = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            val got = digest(bytes)
             check(got == sum) { "$from has SHA-256 $got, not $sum" }
-            out.resolve(name).writeBytes(bytes)
+            target.writeBytes(bytes)
         }
     }
 }
@@ -205,7 +210,7 @@ tasks.test {
     // The program's class path, in its order, behind the test's own classes.
     dependsOn(collectJars)
     val lib = layout.buildDirectory.dir("ui-lib").get().asFile
-    classpath = files(fakeNatives) + sourceSets.test.get().output + files(provider { lib.listFiles()!!.sortedBy { it.name } }) + classpath
+    classpath = files(fakeNatives) + sourceSets.test.get().output + files(provider { lib.listFiles().orEmpty().sortedBy { it.name } }) + classpath
     systemProperty("test.pictures", layout.buildDirectory.dir("test-pictures").get().asFile.path)
     systemProperty("test.app", app.path)
     dependsOn(collectFonts)
