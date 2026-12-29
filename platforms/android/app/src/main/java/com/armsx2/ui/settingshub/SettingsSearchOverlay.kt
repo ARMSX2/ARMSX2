@@ -115,7 +115,12 @@ internal fun SettingsSearchOverlay(scope: BoxScope, gameSpecific: Boolean, gameM
     val stopped = com.armsx2.runtime.MainActivityRuntime.eState.value == com.armsx2.EmuState.STOPPED
     val results = remember(q, I18n.current, gameSpecific, gameMetadataAvailable, settings, stopped) {
         if (q.isEmpty()) emptyList() else {
-            val entries = SETTINGS_SEARCH_INDEX + hotkeySearchEntries()
+            val inputSearch = SettingsCategoryNav.hostInputSearch
+            val entries = if (inputSearch == null) SETTINGS_SEARCH_INDEX + hotkeySearchEntries() else {
+                SETTINGS_SEARCH_INDEX.filterNot {
+                    it.category == SettingsCategory.Controls || it.category == SettingsCategory.Hotkeys || it.category == SettingsCategory.Skins
+                } + if (gameSpecific) emptyList() else inputSearch()
+            }
             val controls = entries.asSequence()
                 .filter { !(gameSpecific && it.category == SettingsCategory.General) }
                 .filter { gameSpecific || !it.gameOnly }

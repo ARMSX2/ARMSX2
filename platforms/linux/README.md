@@ -45,6 +45,9 @@ with a smaller UI. Neither suite replaces launching the packaged library on a de
   `SettingsSync` writes only the keys that changed; what a launch pushes through `NativeApp.setSetting` goes nowhere.
   `native-app.txt` lists the native methods that are replaced for this. A game's own settings go to its file in
   `gamesettings`, and keys the app does not know stay there.
+- **Controllers.** The global Controls and Hotkeys tabs use the SDL host's controller and hotkey lists.
+  Bindings are lists in the base settings. The input layer captures physical buttons before menu remapping,
+  and waits for the entire combination to be released. A game can still select a separate input profile.
 - **Files.** Android's file picker is `FilePicker`, a list in a panel that a controller works.
 - **Fonts.** The program's Roboto and Twemoji, and those of `fonts.txt`. The system's fonts are not used, so that the
   UI looks the same everywhere.

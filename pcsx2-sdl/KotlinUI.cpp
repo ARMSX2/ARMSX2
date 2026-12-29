@@ -12,7 +12,9 @@
 #include "pcsx2/INISettingsInterface.h"
 #include "pcsx2/ImGui/FullscreenUI.h"
 #include "pcsx2/ImGui/ImGuiManager.h"
+#include "pcsx2/Input/InputManager.h"
 #include "pcsx2/MTGS.h"
+#include "pcsx2/SIO/Pad/Pad.h"
 #include "pcsx2/VMManager.h"
 
 #include "common/Console.h"
@@ -670,6 +672,37 @@ JNIEXPORT void JNICALL Java_com_armsx2_linux_HostBridge_commitBaseSettings(JNIEn
 	Host::RunOnCPUThread([]() { VMManager::ApplySettings(); });
 }
 
+static jobjectArray StringArray(JNIEnv* env, const std::vector<std::string>& items)
+{
+	const jobjectArray array = env->NewObjectArray(static_cast<jsize>(items.size()), env->FindClass("java/lang/String"), nullptr);
+	for (size_t i = 0; array && i < items.size(); i++)
+	{
+		const jstring str = ToJava(env, items[i]);
+		env->SetObjectArrayElement(array, static_cast<jsize>(i), str);
+		env->DeleteLocalRef(str);
+	}
+	return array;
+}
+
+JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getInputOptions(JNIEnv* env, jclass)
+{
+	// Triples of group, settings key and label. Use the same binding names as the active core.
+	std::vector<std::string> items;
+	for (const auto& [type, label] : Pad::GetControllerTypeNames())
+	{
+		items.insert(items.end(), {"Controller", type, label});
+		const Pad::ControllerInfo* info = Pad::GetControllerInfoByName(type);
+		for (const InputBindingInfo& binding : info->bindings)
+		{
+			if (binding.bind_type == InputBindingInfo::Type::Button || binding.bind_type == InputBindingInfo::Type::HalfAxis)
+				items.insert(items.end(), {type, binding.name, binding.display_name});
+		}
+	}
+	for (const HotkeyInfo* key : InputManager::GetHotkeyList())
+		items.insert(items.end(), {"Hotkeys", key->name, key->display_name});
+	return StringArray(env, items);
+}
+
 JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getBaseSettings(JNIEnv* env, jclass)
 {
 	std::vector<std::string> items;
@@ -688,14 +721,7 @@ JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getBaseSettings(
 		}
 	}
 
-	const jobjectArray array = env->NewObjectArray(static_cast<jsize>(items.size()), env->FindClass("java/lang/String"), nullptr);
-	for (size_t i = 0; array && i < items.size(); i++)
-	{
-		const jstring str = ToJava(env, items[i]);
-		env->SetObjectArrayElement(array, static_cast<jsize>(i), str);
-		env->DeleteLocalRef(str);
-	}
-	return array;
+	return StringArray(env, items);
 }
 
 JNIEXPORT void JNICALL Java_com_armsx2_linux_HostBridge_osdMessage(JNIEnv* env, jclass, jstring j_text, jfloat seconds)

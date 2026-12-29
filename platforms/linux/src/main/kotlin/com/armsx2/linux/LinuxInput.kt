@@ -110,6 +110,7 @@ object LinuxInput {
     }
 
     fun axes(id: Int, vararg v: Float) {
+        if (BindingCapture.axes(id, v)) return LinuxUi.inputArrived()
         if (inSetup) { setupStick(if (v[6] != 0f) v[6] else v[0], if (v[7] != 0f) v[7] else v[1]); LinuxUi.inputArrived(); return }
         val p = pads.getOrPut(id, ::Pad)
         p.axes = v
@@ -119,6 +120,8 @@ object LinuxInput {
 
     fun key(id: Int, source: Int, button: Int, scan: Int, isDown: Boolean, repeat: Int) {
         val activity = MainActivityRuntime.instance ?: return
+        if (source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD &&
+            BindingCapture.button(id, scan, isDown, repeat)) return LinuxUi.inputArrived()
         val code = if (swapConfirm) swapped(button) else button
         // The app's on-screen keyboard expects a controller: there Enter types the selected key, and Backspace does nothing.
         if (com.armsx2.ui.home.LibraryKeyboard.visible.value && source and InputDevice.SOURCE_GAMEPAD != InputDevice.SOURCE_GAMEPAD &&

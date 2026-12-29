@@ -72,6 +72,7 @@ public final class HostBridge {
 	public static native void setBaseSetting(String section, String key, String type, String value);
 	public static native void commitBaseSettings();
 	public static native String[] getBaseSettings();
+	public static native String[] getInputOptions();
 	public static native void osdMessage(String text, float seconds);
 	public static native void exitApp();
 }

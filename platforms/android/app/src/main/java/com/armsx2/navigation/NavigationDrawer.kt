@@ -104,7 +104,7 @@ private fun openExternalUrl(context: Context, url: String) {
 }
 
 /** Rows for what the Linux build does not have. The core reads the controllers there. */
-private val NOT_ON_LINUX = setOf("ps2.mode", "tab.controls", "friends.title", "remoteplay.title", "underclock.title")
+private val NOT_ON_LINUX = setOf("ps2.mode", "friends.title", "remoteplay.title", "underclock.title")
 
 private data class DrawerItem(
     val titleKey: String,
@@ -220,7 +220,8 @@ private fun DrawerContent(selected: AppRoute, onNavigate: (AppRoute) -> Unit, on
         DrawerItem("setup.step.bios.title", "📀", AppRoute.BiosManager()),
         DrawerItem("memcard.title", "💾", AppRoute.MemoryCardManager()),
         DrawerItem("savestate.title.loadManage", "📥", AppRoute.SaveManager()),
-        DrawerItem("tab.controls", "🕹️", AppRoute.ControllerManager),
+        DrawerItem("tab.controls", "🕹️",
+            if (com.armsx2.BuildConfig.LINUX) AppRoute.Settings(SettingsCategory.Controls) else AppRoute.ControllerManager),
         DrawerItem("patches.dialog.patchesAndCheats", "🪄", AppRoute.PatchManager),
         DrawerItem("renderer.section.texturePacks", "🖌️", AppRoute.TextureManager),
         // Namco System 246/256 arcade games: their folder, boot files, BIOS and imports.
@@ -396,7 +397,8 @@ private fun DrawerRow(
 
 private fun sameDestination(current: AppRoute, target: AppRoute): Boolean = when (target) {
     AppRoute.Home -> current is AppRoute.Home
-    is AppRoute.Settings -> current is AppRoute.Settings
+    is AppRoute.Settings -> current is AppRoute.Settings && (!com.armsx2.BuildConfig.LINUX ||
+        (target.category == SettingsCategory.Controls) == (current.category == SettingsCategory.Controls))
     is AppRoute.BiosManager -> current is AppRoute.BiosManager
     is AppRoute.MemoryCardManager -> current is AppRoute.MemoryCardManager
     is AppRoute.SaveManager -> current is AppRoute.SaveManager

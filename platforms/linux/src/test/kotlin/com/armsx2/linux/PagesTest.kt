@@ -58,7 +58,7 @@ class PagesTest {
         host.touch(1000f, 600f)
         assertFalse(host.onUi { UiNavigator.drawerOpen.value })
 
-        val left = listOf(SettingsCategory.Controls, SettingsCategory.Hotkeys, SettingsCategory.Skins, SettingsCategory.Underclocking, SettingsCategory.Info, SettingsCategory.About)
+        val left = listOf(SettingsCategory.Skins, SettingsCategory.Underclocking, SettingsCategory.Info, SettingsCategory.About)
         for (c in SettingsCategory.entries - left) visit("settings-$c") { UiNavigator.navigate(AppRoute.Settings(c)) }
         for ((name, r) in listOf(
             "bios" to AppRoute.BiosManager(), "memorycards" to AppRoute.MemoryCardManager(), "saves" to AppRoute.SaveManager(), "patches" to AppRoute.PatchManager,

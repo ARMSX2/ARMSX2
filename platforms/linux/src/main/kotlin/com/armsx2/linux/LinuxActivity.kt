@@ -90,6 +90,8 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
                 if (com.armsx2.CoverRegionIndex.needsIndex()) com.armsx2.CoverRegionIndex.ensureBuilt(app)
             }
             step("pads") {
+                com.armsx2.ui.settingshub.SettingsCategoryNav.hostInputSearch = { inputSearchEntries }
+                com.armsx2.ui.settingshub.SettingsCategoryNav.hostInputTab = { LinuxInputTab(it) }
                 com.armsx2.input.ControllerMappings.installRuntimeCacheInvalidation()
                 com.armsx2.input.PadRouter.loadPins()
                 com.armsx2.ui.touch.TouchControls.refreshGamepadConnected()
