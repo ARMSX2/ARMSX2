@@ -15,6 +15,56 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+private fun openLogin(): FakeHost {
+    val root = Files.createTempDirectory("armsx2-text").toFile()
+    File(root, "bios").mkdirs()
+    File(root, "bios/scph39001.bin").writeBytes(ByteArray(4 * 1024 * 1024))
+    FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
+    FakeCore.base["GameList/Paths"] = listOf(File(root, "games").apply { mkdirs() }.path)
+    val host = FakeHost(root)
+    host.onUi { UiNavigator.navigate(AppRoute.Achievements) }
+    host.settle()
+    return host
+}
+
+class ControllerLoginTest {
+    @Test
+    fun signInByController() {
+        val host = openLogin()
+        fun typed() = host.onUi { LibraryKeyboard.text.value }
+        fun selected() = host.onUi { com.armsx2.ui.settings.SettingsControllerNav.currentSelectedId() }
+        fun enterDigit() {
+            host.press(host.confirm)
+            assertTrue(host.onUi { LibraryKeyboard.visible.value }, "no keyboard for ${selected()}")
+            host.press(host.confirm)
+            assertEquals("1", typed())
+        }
+        fun done() {
+            host.hammer(KeyEvent.KEYCODE_DPAD_DOWN, 4)
+            host.hammer(KeyEvent.KEYCODE_DPAD_RIGHT, 6)
+            host.press(host.confirm)
+            assertTrue(!host.onUi { LibraryKeyboard.visible.value })
+        }
+        repeat(5) { if (selected() != "ra.username") host.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        assertEquals("ra.username", selected())
+        enterDigit()
+        assertTrue(!host.onUi { LibraryKeyboard.password.value })
+        done()
+        host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("ra.password", selected())
+        enterDigit()
+        assertTrue(host.onUi { LibraryKeyboard.password.value })
+        assertEquals("•", host.onUi { LibraryKeyboard.displayText })
+        done()
+        assertEquals("", typed(), "keyboard kept the password")
+        host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("ra.login", selected())
+        host.press(host.confirm)
+        host.waitFor("the sign-in request") { "loginAchievements(1,1)" in FakeCore.calls }
+        host.exit()
+    }
+}
+
 /** Text fields take the app's on-screen keyboard and a real one, and short messages show where the player looks. */
 class TextTest {
     private lateinit var host: FakeHost
@@ -27,14 +77,7 @@ class TextTest {
 
     @Test
     fun typing() {
-        val root = Files.createTempDirectory("armsx2-text").toFile()
-        File(root, "bios").mkdirs()
-        File(root, "bios/scph39001.bin").writeBytes(ByteArray(4 * 1024 * 1024))
-        FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
-        FakeCore.base["GameList/Paths"] = listOf(File(root, "games").apply { mkdirs() }.path)
-        host = FakeHost(root)
-        host.onUi { UiNavigator.navigate(AppRoute.Achievements) }
-        host.settle()
+        host = openLogin()
         host.picture("text-1-page")
         // A web link: nothing here opens it, so its address is shown.
         host.touch(640f, 631f)

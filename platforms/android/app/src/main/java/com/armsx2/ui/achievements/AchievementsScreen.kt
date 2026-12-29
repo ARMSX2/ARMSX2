@@ -37,6 +37,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import com.armsx2.ui.home.LibraryKeyboard
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -790,6 +794,16 @@ private fun LibraryProgressSection() {
 }
 
 @Composable
+private fun Modifier.loginField(id: String, value: String, secret: Boolean = false, update: (String) -> Unit): Modifier {
+    if (!com.armsx2.BuildConfig.LINUX) return this
+    val focus = LocalFocusManager.current
+    return controllerFocusable(id, onConfirm = {
+        focus.clearFocus()
+        LibraryKeyboard.open(value, placeholder = "", punctuation = true, password = secret, onDone = update)
+    })
+}
+
+@Composable
 private fun LoginPanel(loading: Boolean, onLogin: (String, String) -> Unit, modifier: Modifier) {
     val uriHandler = LocalUriHandler.current
     var username by remember { mutableStateOf("") }
@@ -805,7 +819,7 @@ private fun LoginPanel(loading: Boolean, onLogin: (String, String) -> Unit, modi
                     label = { Text(str("ralogin.username.label")) },
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().loginField("ra.username", username) { username = it },
                 )
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
@@ -815,7 +829,8 @@ private fun LoginPanel(loading: Boolean, onLogin: (String, String) -> Unit, modi
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth().loginField("ra.password", password, secret = true) { password = it },
                 )
                 Spacer(Modifier.height(15.dp))
                 Button(
