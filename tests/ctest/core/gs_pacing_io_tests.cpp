@@ -6,6 +6,7 @@
 #include "GS.h"
 #include "GSPace.h"
 #include "Gif_Unit.h"
+#include "IPU/IPU.h"
 #include "R5900.h"
 #include "VMManager.h"
 #include "Vif_Dma.h"
@@ -110,6 +111,31 @@ namespace
 	TEST(GsPacingIO, DmaBusyFixCompletesHeldGifBeforeRegisterWrite)
 	{
 		EXPECT_EXIT(std::_Exit(CheckGifRegisterWrite()), ::testing::ExitedWithCode(0), "");
+	}
+
+	int CheckMovie()
+	{
+		SeedHolds();
+		if (!GSPace::PacingOn() || GSPace::HeldSignalsForTest() != 7)
+			return 1;
+		FMVstarted = true;
+		GSPace::OnVSyncStart(0);
+		if (GSPace::PacingOn() || GSPace::HeldSignalsForTest() != 0)
+			return 2;
+		// The game still has to get the ends that were held.
+		constexpr u32 channels = (1u << DMAC_VIF1) | (1u << DMAC_GIF);
+		if ((cpuRegs.interrupt & channels) != channels || (cpuRegs.dmastall & channels))
+			return 3;
+		FMVstarted = false;
+		GSPace::OnVSyncStart(0);
+		return GSPace::PacingOn() ? 0 : 4;
+	}
+
+	// God of War's vblank handler selects a gameplay buffer in movies until the upload of the next picture has ended. An end that is held back
+	// to the next vblank leaves that buffer on the screen.
+	TEST(GsPacingIO, MoviesAreNotPaced)
+	{
+		EXPECT_EXIT(std::_Exit(CheckMovie()), ::testing::ExitedWithCode(0), "");
 	}
 
 	int CheckRegisterPolls()
