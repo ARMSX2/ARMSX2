@@ -7,6 +7,8 @@
   },
   "resources": [{"glob":"META-INF/services/kotlinx.coroutines.internal.MainDispatcherFactory"}],
   "reflection": [
+    {"type":"sun.net.www.protocol.http.Handler","allPublicConstructors":true},
+    {"type":"sun.net.www.protocol.https.Handler","allPublicConstructors":true},
     {"type":"com.armsx2.linux.MainThreadFactory", "allDeclaredConstructors":true}
   ]
 }
