@@ -96,9 +96,6 @@ namespace
 	/// Guarded by s_state_lock.
 	bool s_stop = false;
 	bool s_run_returned = false;
-	/// jvm.options has Java record its start-up cache (make-aot-cache.sh). Set before Java starts.
-	std::atomic<bool> s_recording{false};
-
 	JavaVM* s_vm = nullptr;
 	jclass s_bridge = nullptr;
 	jmethodID s_methods[NUM_METHODS] = {};
@@ -184,33 +181,11 @@ namespace
 	/// Logs a pending Java exception with its stack and clears it. True if there was one.
 	bool TakeException(JNIEnv* env, const char* where)
 	{
-		const jthrowable thrown = env->ExceptionOccurred();
-		if (!thrown)
+		if (!env->ExceptionCheck())
 			return false;
+		Console.ErrorFmt("Kotlin UI: exception in {}", where);
+		env->ExceptionDescribe();
 		env->ExceptionClear();
-
-		std::string text;
-		const jclass writer_class = env->FindClass("java/io/StringWriter");
-		const jclass printer_class = env->FindClass("java/io/PrintWriter");
-		if (writer_class && printer_class)
-		{
-			const jobject writer = env->NewObject(writer_class, env->GetMethodID(writer_class, "<init>", "()V"));
-			const jobject printer = writer ? env->NewObject(printer_class,
-												 env->GetMethodID(printer_class, "<init>", "(Ljava/io/Writer;Z)V"), writer, JNI_TRUE) :
-											 nullptr;
-			if (printer)
-			{
-				env->CallVoidMethod(thrown,
-					env->GetMethodID(env->GetObjectClass(thrown), "printStackTrace", "(Ljava/io/PrintWriter;)V"), printer);
-				const jobject str = env->ExceptionCheck() ? nullptr :
-															env->CallObjectMethod(writer,
-																env->GetMethodID(writer_class, "toString", "()Ljava/lang/String;"));
-				if (!env->ExceptionCheck())
-					text = FromJava(env, static_cast<jstring>(str));
-			}
-		}
-		env->ExceptionClear();
-		Console.ErrorFmt("Kotlin UI: exception in {}: {}", where, text.empty() ? "(no description)" : text);
 		return true;
 	}
 
@@ -315,45 +290,16 @@ namespace
 		return Path::Combine(EmuFolders::AppRoot, "ui");
 	}
 
-	std::string LibJVMPath()
+	std::string NativeImagePath()
 	{
-		return Path::Combine(UIDirectory(), "jre/lib/server/libjvm.so");
-	}
-
-	std::vector<std::string> BuildJavaOptions(const std::string& ui)
-	{
-		FileSystem::FindResultsArray jars;
-		FileSystem::FindFiles(Path::Combine(ui, "lib").c_str(), "*.jar", FILESYSTEM_FIND_FILES, &jars);
-		std::sort(jars.begin(), jars.end(), [](const auto& a, const auto& b) { return a.FileName < b.FileName; });
-
-		std::string class_path = "-Djava.class.path=";
-		for (const FILESYSTEM_FIND_DATA& jar : jars)
-		{
-			if (class_path.back() != '=')
-				class_path += ':';
-			class_path += jar.FileName;
-		}
-
-		// -Xrs: SIGTERM, SIGINT and SIGHUP stay with the program.
-		std::vector<std::string> options = {std::move(class_path), "-Xrs"};
-		const std::string file = FileSystem::ReadFileToString(Path::Combine(ui, "jvm.options").c_str()).value_or(std::string());
-		for (const std::string_view line : StringUtil::SplitString(file, '\n', true))
-		{
-			const std::string_view option = StringUtil::StripWhitespace(line);
-			if (option.empty() || option[0] == '#')
-				continue;
-			options.push_back(StringUtil::ReplaceAll(option, "@UI@", ui));
-			if (option == "-XX:AOTMode=record")
-				s_recording.store(true, std::memory_order_relaxed);
-		}
-		return options;
+		return Path::Combine(UIDirectory(), "libui.so");
 	}
 
 	/// Creates the Java VM on the calling thread and looks up HostBridge.
 	JNIEnv* CreateJava(const std::string& ui)
 	{
 		// Not closed again: a process cannot unload Java.
-		void* const lib = dlopen(LibJVMPath().c_str(), RTLD_NOW | RTLD_GLOBAL);
+		void* const lib = dlopen(NativeImagePath().c_str(), RTLD_NOW | RTLD_GLOBAL);
 		if (!lib)
 		{
 			Console.ErrorFmt("Kotlin UI: {}", dlerror());
@@ -367,23 +313,13 @@ namespace
 			return nullptr;
 		}
 
-		std::vector<std::string> strings = BuildJavaOptions(ui);
-		std::vector<JavaVMOption> options;
-		for (std::string& str : strings)
-			options.push_back({str.data(), nullptr});
-
-		// When Java ends the process (System.exit, or halt after a recording) it would call exit(), which destroys
-		// this program's static objects while its threads still use them.
-		void (*const exit_hook)(jint) = [](jint code) {
-			std::fflush(nullptr);
-			std::_Exit(code);
-		};
-		options.push_back({const_cast<char*>("exit"), reinterpret_cast<void*>(exit_hook)});
+		std::string skia = "-Dskiko.library.path=" + Path::Combine(ui, "native");
+		JavaVMOption options[] = {{const_cast<char*>("-Xmx192m"), nullptr}, {skia.data(), nullptr}};
 
 		JavaVMInitArgs args = {};
 		args.version = JNI_VERSION_1_8;
-		args.nOptions = static_cast<jint>(options.size());
-		args.options = options.data();
+		args.nOptions = static_cast<jint>(std::size(options));
+		args.options = options;
 		args.ignoreUnrecognized = JNI_FALSE;
 
 		JNIEnv* env = nullptr;
@@ -498,7 +434,7 @@ namespace
 
 bool KotlinUI::IsAvailable()
 {
-	static const bool available = FileSystem::FileExists(LibJVMPath().c_str());
+	static const bool available = FileSystem::FileExists(NativeImagePath().c_str());
 	return available;
 }
 
@@ -549,9 +485,7 @@ void KotlinUI::Stop()
 	}
 	UpcallVoid(REQUEST_EXIT);
 
-	// Java writes a recording while it ends the process itself, from inside `run`. That takes many seconds on a
-	// slow machine, and ending the process here would leave half a file.
-	const std::chrono::seconds limit(s_recording.load(std::memory_order_relaxed) ? 300 : 5);
+	constexpr std::chrono::seconds limit(5);
 	std::unique_lock lock(s_state_lock);
 	if (!s_state_cv.wait_for(lock, limit, []() { return s_run_returned; }))
 		Console.ErrorFmt("Kotlin UI: the UI thread did not end in {} seconds.", limit.count());

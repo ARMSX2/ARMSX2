@@ -1,21 +1,24 @@
 # The Android app's screens on Linux
 
-This builds the Kotlin user interface of `platforms/android` for desktop Java, so that `armsx2-sdl` can show it in place
-of Big Picture. The result is a directory named `ui`. When it lies beside `armsx2-sdl`, the program loads the Java
-machine in it and shows this UI; without it, the program shows Big Picture.
+This compiles the Kotlin screens of `platforms/android` into a GraalVM Native Image shared library. Put the resulting
+`ui` directory beside `armsx2-sdl`. The program opens `ui/libui.so` through the JNI Invocation API. With the directory
+absent it uses Big Picture.
 
 ## Build
 
-A JDK 25 for aarch64 Linux is needed. Everything else is downloaded by Gradle.
+Use GraalVM Community JDK 25 on aarch64 Linux with Python 3, a C compiler and zlib development files.
+Build the SDL program with `ENABLE_KOTLIN_UI=ON` and `KOTLIN_UI_JDK` pointing at the JDK for its JNI headers.
 
-    JAVA_HOME=/path/to/jdk-25 platforms/linux/package.sh /path/to/armsx2/ui
+    JAVA_HOME=/path/to/graalvm-jdk-25 platforms/linux/package.sh /path/to/armsx2/ui
 
-`make-aot-cache.sh`, inside the finished directory, records which classes the UI loads and stores them ready to use,
-which shortens the start. Run it on the machine the program is used on, and again after each new `ui`.
+Native Image compiles the full application on the build machine. There is no cache training on the handheld.
+`tools/native_metadata.py` registers the host and Skiko callbacks and classes accessed by reflection.
+`native-image/reachability-metadata.json` declares the calls to setenv and open and the main dispatcher.
+Update these when introducing new lookups by name, service providers or foreign function signatures.
 
     platforms/android/gradlew -p platforms/linux test
 
-runs the tests. They start the whole UI with a stand-in for the emulator (`FakeCore`) and a stand-in for the window
+runs the JVM tests. They start the whole UI with a stand-in for the emulator (`FakeCore`) and a stand-in for the window
 (`FakeHost`), press controller buttons, and leave a picture of each step in `build/test-pictures`.
 
 ## How it fits together

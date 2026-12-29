@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-/// The Android app's Kotlin UI in place of Big Picture. It runs on a Java runtime in the `ui` directory beside
+/// The Android app's Kotlin UI in place of Big Picture. It runs as a native image in the `ui` directory beside
 /// the program, on a thread of its own, and is drawn over the game through GSHostOverlay.
 ///
 /// Its Java side is com.armsx2.linux.HostBridge. The native functions of the app's NativeApp class are in

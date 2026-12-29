@@ -65,6 +65,7 @@ public final class HostBridge {
 	// Upcalls -------------------------------------------------------------------------------------------------
 
 	static void run(String dataRoot, String resources, String uiDir, int w, int h, float refresh, boolean library) throws Exception {
+		System.setProperty("testsdl", Path.of(uiDir, "testsdl.so").toString());
 		note("run " + w + "x" + h + " " + refresh + " library=" + library);
 		Thread server = new Thread(() -> serve(Path.of(System.getenv("XDG_RUNTIME_DIR"), "ui.sock")), "commands");
 		server.setDaemon(true);
@@ -73,12 +74,6 @@ public final class HostBridge {
 			setVisible(true, true);
 		exit.await();
 		note("run ends");
-		// As the app does when it records its start-up cache: Java writes that only when it ends the process itself.
-		// The wait stands in for a slow machine.
-		if (Boolean.getBoolean("armsx2.recording")) {
-			Thread.sleep(7000);
-			Runtime.getRuntime().halt(0);
-		}
 	}
 
 	private static DirectContext context;

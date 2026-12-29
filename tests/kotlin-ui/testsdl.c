@@ -43,7 +43,8 @@ JNIEXPORT void JNICALL Java_com_armsx2_linux_TestSDL_axis(JNIEnv* env, jclass c,
 
 JNIEXPORT void JNICALL Java_com_armsx2_linux_TestSDL_key(JNIEnv* env, jclass c, jint scancode, jboolean down)
 {
-	SDL_Event ev = {0};
+	SDL_Event ev;
+	memset(&ev, 0, sizeof(ev));
 	ev.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
 	ev.key.scancode = (SDL_Scancode)scancode;
 	ev.key.down = down;
@@ -53,7 +54,8 @@ JNIEXPORT void JNICALL Java_com_armsx2_linux_TestSDL_key(JNIEnv* env, jclass c, 
 JNIEXPORT void JNICALL Java_com_armsx2_linux_TestSDL_text(JNIEnv* env, jclass c, jstring text)
 {
 	// SDL does not copy the text, so it stays.
-	SDL_Event ev = {0};
+	SDL_Event ev;
+	memset(&ev, 0, sizeof(ev));
 	ev.type = SDL_EVENT_TEXT_INPUT;
 	ev.text.text = (*env)->GetStringUTFChars(env, text, NULL);
 	SDL_PushEvent(&ev);
@@ -61,7 +63,8 @@ JNIEXPORT void JNICALL Java_com_armsx2_linux_TestSDL_text(JNIEnv* env, jclass c,
 
 JNIEXPORT void JNICALL Java_com_armsx2_linux_TestSDL_mouse(JNIEnv* env, jclass c, jint type, jfloat x, jfloat y, jfloat wheel)
 {
-	SDL_Event ev = {0};
+	SDL_Event ev;
+	memset(&ev, 0, sizeof(ev));
 	ev.type = type;
 	if (type == SDL_EVENT_MOUSE_MOTION)
 	{
@@ -108,7 +111,8 @@ __attribute__((constructor)) static void start(void)
 
 JNIEXPORT void JNICALL Java_com_armsx2_linux_TestSDL_resize(JNIEnv* env, jclass c, jint w, jint h)
 {
-	SDL_Event ev = {0};
+	SDL_Event ev;
+	memset(&ev, 0, sizeof(ev));
 	ev.type = SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED;
 	ev.window.data1 = w;
 	ev.window.data2 = h;

@@ -1,0 +1,12 @@
+{
+  "foreign": {
+    "downcalls": [
+      {"returnType": "jint", "parameterTypes": ["void*", "void*", "jint"]},
+      {"returnType": "jint", "parameterTypes": ["void*", "jint"], "options": {"firstVariadicArg": 2}}
+    ]
+  },
+  "resources": [{"glob":"META-INF/services/kotlinx.coroutines.internal.MainDispatcherFactory"}],
+  "reflection": [
+    {"type":"com.armsx2.linux.MainThreadFactory", "allDeclaredConstructors":true}
+  ]
+}

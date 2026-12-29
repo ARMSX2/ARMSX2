@@ -37,8 +37,6 @@ public final class HostBridge {
 		}
 		android.os.Looper.loop();
 		LinuxUi.INSTANCE.stop();
-		// make-aot-cache.sh: Java writes its recording only when Java itself ends the process.
-		if (Boolean.getBoolean("armsx2.recording")) Runtime.getRuntime().halt(0);
 	}
 
 	public static boolean gpuInit(long instance, long physicalDevice, long device, long queue, int family, long getInstanceProcAddr, long getDeviceProcAddr, int apiVersion) {

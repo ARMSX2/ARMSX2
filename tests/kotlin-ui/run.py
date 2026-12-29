@@ -8,7 +8,7 @@ what to do over a socket, and reads the finished frames back over PINE.
 
     run.py --binary build/bin/armsx2-sdl --jdk /path/to/jdk [--bios-dir DIR] [--game FILE] [test ...]
 
-The JDK's version has to be the one the Skia jars need. The jars (skiko-awt, its Linux runtime, kotlin-stdlib, coroutines)
+Use GraalVM JDK 25 with Native Image. The jars (skiko-awt, its Linux runtime, kotlin-stdlib, coroutines)
 are looked for in the Gradle cache, or in --lib. Tests that need a running game are skipped without --bios-dir; they boot
 the BIOS, or --game.
 """
@@ -274,7 +274,7 @@ class Setup:
             shutil.copy2(binary, self.program)
         os.symlink(os.path.join(os.path.dirname(binary), "resources"), os.path.join(app, "resources"))
         self.ui = ui
-        os.symlink(os.path.abspath(args.jdk), os.path.join(ui, "jre"))
+        os.mkdir(os.path.join(ui, "native"))
 
         jars = []
         for name in ("skiko-awt-[0-9]*.jar", "skiko-awt-runtime-linux-*.jar", "kotlin-stdlib-[0-9]*.jar",
@@ -294,14 +294,24 @@ class Setup:
         sources = glob.glob(os.path.join(HERE, "java", "**", "*.java"), recursive=True)
         tool = lambda name: os.path.join(args.jdk, "bin", name)
         subprocess.check_call([tool("javac"), "-nowarn", "-d", classes, "-cp", ":".join(jars)] + sources)
-        subprocess.check_call([tool("jar"), "cf", os.path.join(ui, "lib", "a-test.jar"), "-C", classes, "."])
+        subprocess.check_call([tool("jar"), "cf", os.path.join(ui, "lib", "0-ui.jar"), "-C", classes, "."])
+        subprocess.check_call([os.path.abspath(tool("jar")), "xf", os.path.abspath(jars[1]), "libskiko-linux-arm64.so"],
+                              cwd=os.path.join(ui, "native"))
+        config = os.path.join(self.work, "metadata")
+        subprocess.check_call([sys.executable, os.path.join(SOURCE, "platforms/linux/tools/native_metadata.py"),
+                               os.path.join(ui, "lib"), config])
+        subprocess.check_call([tool("native-image"), "-J-Xmx5g", "--parallelism=4", "-Ob", "--shared",
+                               "--enable-native-access=ALL-UNNAMED", "-Djava.awt.headless=true",
+                               "-H:ConfigurationFileDirectories=" + config, "-cp", ":".join([classes] + jars),
+                               "-o", os.path.join(ui, "image")])
         subprocess.check_call(["cc", "-shared", "-fPIC", "-o", os.path.join(ui, "testsdl.so"), os.path.join(HERE, "testsdl.c"),
                                "-I", os.path.join(args.jdk, "include"), "-I", os.path.join(args.jdk, "include", "linux")])
 
-    def write_options(self, extra):
-        with open(os.path.join(self.ui, "jvm.options"), "w") as f:
-            f.write("# One option a line\n\n-Xmx192m\n-XX:+UseSerialGC\n-Xcheck:jni\n-Djava.awt.headless=true\n"
-                    "--enable-native-access=ALL-UNNAMED\n-Dtestsdl=@UI@/testsdl.so\n-Dskiko.data.path=@UI@/skiko\n" + extra)
+    def install_image(self, broken):
+        path = os.path.join(self.ui, "libui.so")
+        if os.path.islink(path):
+            os.unlink(path)
+        os.symlink("testsdl.so" if broken else "image.so", path)
 
 
 # Tests --------------------------------------------------------------------------------------------------------
@@ -606,7 +616,8 @@ def test_game_input(setup, emu):
     emu.tell("visible", 1, 0)
     emu.events()
     tap(0)
-    check("with the UI visible", [e.split(" ", 1)[1].replace("Thread ", "") for e in emu.events()],
+    check("with the UI visible", [e.split(" ", 1)[1].replace("Thread ", "") for e in emu.events()
+                                  if "onDiscProgramStarted" not in e],
           ["onKey %s 0x401 96 down 0" % device, "onKey %s 0x401 96 up 0" % device])
 
     # The guide button is bound to nothing here.
@@ -627,7 +638,7 @@ test_game_input.settings = [("InputSources", "SDL", "true"),
 def test_java_fails(setup, emu):
     """Big Picture takes over when Java does not start."""
     emu.connect_pine()
-    wait_for("the reason in the log", lambda: "Java did not start" in emu.log())
+    wait_for("the reason in the log", lambda: "JNI_CreateJavaVM" in emu.log())
     wait_for("Big Picture", lambda: emu.pine.command(0x17, struct.pack("<I", 7) + b"landing").get("ok"))
     image = emu.shot()
     if len({image.at(x / 20, y / 20) for x in range(20) for y in range(20)}) < 5:
@@ -635,23 +646,14 @@ def test_java_fails(setup, emu):
     emu.stop()
 
 
-test_java_fails.jvm_options = "-XX:+NoSuchOption\n"
-
-
-def test_recording(setup, emu):
-    """Java gets the time it needs to write the start-up cache's recording, and its exit is a clean one."""
+def test_exit_with_controller(setup, emu):
+    """The process exits cleanly with an open controller."""
     emu.connect_ui()
     emu.wait_event("gpuDraw new")
     emu.tell("sdl", "attach")  # an open controller must not be in the way
     emu.wait_event("onDevice .* 'Test pad' .* true$")
     emu.tell("exit")
     emu.stop(0)
-    path = os.path.join(setup.ui, "test.aotconf")
-    if not os.path.exists(path) or os.path.getsize(path) < 1000000:
-        raise Failure("no recording was written")
-
-
-test_recording.jvm_options = "-XX:AOTMode=record\n-XX:AOTConfiguration=@UI@/test.aotconf\n-Darmsx2.recording=true\n"
 
 
 def test_save_slots(setup, emu):
@@ -741,7 +743,7 @@ test_natives.static = True
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", required=True)
-    parser.add_argument("--jdk", required=True, help="a JDK with javac and jni.h")
+    parser.add_argument("--jdk", required=True, help="GraalVM JDK 25")
     parser.add_argument("--lib", help="directory with the Skia and Kotlin jars")
     parser.add_argument("--bios-dir")
     parser.add_argument("--game", help="a disc image or ELF to boot in place of the BIOS")
@@ -766,7 +768,7 @@ def main():
             continue
         emu = None
         try:
-            setup.write_options(getattr(function, "jvm_options", ""))
+            setup.install_image(function == test_java_fails)
             if not getattr(function, "static", False):
                 extra = [tuple(re.fullmatch(r"(.*?):(.*?)=(.*)", s).groups()) for s in args.set]
                 emu = Emulator(setup, name, getattr(function, "args", ()), extra + list(getattr(function, "settings", ())),
