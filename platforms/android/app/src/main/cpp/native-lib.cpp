@@ -92,6 +92,7 @@
 
 #include "common/HostSys.h"
 #include <cctype>
+#include <cerrno>
 #include <condition_variable>
 #include <deque>
 #include <future>
@@ -3155,6 +3156,7 @@ static std::string s_last_boot_error;
 // The VMBootResult of the last boot that failed, 0 (StartupSuccess) when it did not. The frontend picks
 // its own advice by it (NativeApp.BOOT_RESULT_*). Guarded by s_last_boot_error_mutex.
 static int s_last_boot_result = 0;
+static Error::Type s_last_boot_file_error = Error::Type::None;
 static_assert(static_cast<int>(VMBootResult::StartupSuccess) == 0 &&
                   static_cast<int>(VMBootResult::StartupFailure) == 1 &&
                   static_cast<int>(VMBootResult::BIOSNotFound) == 3 &&
@@ -3214,6 +3216,22 @@ JNIEXPORT jint JNICALL
 Java_kr_co_iefriends_pcsx2_NativeApp_getLastBootResult(JNIEnv*, jclass) {
     std::lock_guard<std::mutex> lock(s_last_boot_error_mutex);
     return static_cast<jint>(s_last_boot_result);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_kr_co_iefriends_pcsx2_NativeApp_getLastBootFileError(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lock(s_last_boot_error_mutex);
+    // NativeApp.FILE_*; keep the common Error enum independent of the Java ABI.
+    switch (s_last_boot_file_error)
+    {
+        case Error::Type::FileUnavailable: return 1;
+        case Error::Type::PermissionDenied: return 2;
+        case Error::Type::EmptyFile: return 3;
+        case Error::Type::UnknownFileSize: return 4;
+        case Error::Type::UnrecognizedFormat: return 5;
+        case Error::Type::ReadFailed: return 6;
+        default: return 0;
+    }
 }
 
 /// The JVS_MODE a game ID's cabinet uses (0 generic, 1 light gun, 2 fighting, 3 racing, 4 drums,
@@ -4316,9 +4334,12 @@ int FileSystem::OpenFDFileContent(const char* filename)
 {
     JNIEnv* env = GetJavaFileEnv(s_openContentUri_mid);
     if (env == nullptr)
+    {
+        errno = EIO;
         return -1;
+    }
 
-    int fd = -1;
+    int fd = -EIO;
     jstring j_filename = env->NewStringUTF(filename);
     if (j_filename != nullptr)
     {
@@ -4328,7 +4349,12 @@ int FileSystem::OpenFDFileContent(const char* filename)
     if (env->ExceptionCheck())
     {
         env->ExceptionClear();
-        fd = -1;
+        fd = -EIO;
+    }
+    if (fd < 0)
+    {
+        errno = -fd;
+        return -1;
     }
     return fd;
 }
@@ -4376,6 +4402,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIEnv *env, jclass clazz,
         std::lock_guard<std::mutex> lock(s_last_boot_error_mutex);
         s_last_boot_error.clear();
         s_last_boot_result = 0;
+        s_last_boot_file_error = Error::Type::None;
     }
 
     const char* error;
@@ -4551,6 +4578,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIEnv *env, jclass clazz,
         std::lock_guard<std::mutex> lock(s_last_boot_error_mutex);
         s_last_boot_error = boot_reports.empty() ? boot_error.GetDescription() : std::move(boot_reports);
         s_last_boot_result = static_cast<int>(boot_result);
+        s_last_boot_file_error = boot_error.GetType();
     }
     ////
     Host::PumpMessagesOnCPUThread();

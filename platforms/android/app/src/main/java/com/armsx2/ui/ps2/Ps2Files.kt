@@ -109,7 +109,7 @@ class Ps2Picker internal constructor(
                 }
                 for (e in entries.filter { it.isDir }) add(dirNode("$key/${e.name}", "$where  >  ${e.name}", e, mode, extensions, done))
                 if (mode == Mode.FILE) {
-                    for (e in entries.filter { !it.isDir && (extensions.isEmpty() || it.name.substringAfterLast('.', "").lowercase() in extensions) }) {
+                    for (e in entries.filter { !it.isDir && (extensions.isEmpty() || extensions.any { suffix -> it.name.endsWith(".$suffix", ignoreCase = true) }) }) {
                         add(Ps2Node.Action("$key/${e.name}", e.name, sub = sizeText(e.size), art = Ps2Art.Doc) { done(Picked(e.uri, null, null)) })
                     }
                 }

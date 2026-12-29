@@ -6,7 +6,9 @@ package com.armsx2.runtime
 import com.armsx2.EmuState
 import com.armsx2.LaunchExtras
 import com.armsx2.config.FakeSharedPreferences
+import com.armsx2.data.library.FileProblem
 import com.armsx2.ui.gameWithSerial
+import kr.co.iefriends.pcsx2.NativeApp
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -50,6 +52,48 @@ class RefusedLaunchTest {
     /** A start that is accepted ends where it makes the android.net.Uri the core opens: a JVM test has none. */
     private fun accept(start: () -> Unit) {
         runCatching(start)
+    }
+
+    @Test fun anArchiveDocumentOrSidecarDoesNotReplaceTheRunningGame() {
+        for (name in listOf("Game.ZIP", "._Game.iso", "notes.txt", "link.url", "settings.ini")) {
+            val path = "/sdcard/Games/$name"
+            accept { MainActivityRuntime.launchFromIntent(path, otherExtras) }
+            assertEquals(name, unchanged, known())
+            assertEquals(name, false, MainActivityRuntime.launchGame(path))
+            assertEquals(name, unchanged, known())
+        }
+    }
+
+    @Test fun anUnresolvedTrackListDoesNotReplaceTheRunningGame() {
+        accept { MainActivityRuntime.launchFromIntent("content://games/other.cue", otherExtras) }
+        assertEquals(unchanged, known())
+    }
+
+    @Test fun aRejectedGameNeverCountsAsPlayed() {
+        var calls = 0
+        assertEquals(false, MainActivityRuntime.launchGame("/games/._Disc.iso", other) { calls++ })
+        assertEquals(0, calls)
+        assertEquals(unchanged, known())
+    }
+
+    @Test fun fileErrorsHaveDistinctAdviceAndUnrelatedErrorsKeepTheCoreMessage() {
+        val cases = mapOf(
+            NativeApp.FILE_UNAVAILABLE to FileProblem.Unavailable,
+            NativeApp.FILE_DENIED to FileProblem.Denied,
+            NativeApp.FILE_EMPTY to FileProblem.Empty,
+            NativeApp.FILE_SIZE_UNKNOWN to FileProblem.Size,
+            NativeApp.FILE_UNRECOGNIZED to FileProblem.Layout,
+            NativeApp.FILE_READ_FAILED to FileProblem.Read,
+        )
+        for ((code, expected) in cases) assertEquals(expected, fileProblem(code))
+        assertEquals(null, fileProblem(0))
+        assertEquals(null, fileProblem(99))
+        val external = GameLaunch(accepted, other, otherExtras, null)
+        val access = LaunchRecovery(FileProblem.Unavailable, external)
+        assertEquals("boot.launcher", access.message)
+        assertEquals(listOf("boot.chooseGame", "boot.retry"), access.actions.map { it.label })
+        val track = LaunchRecovery(FileProblem.Track, null)
+        assertEquals(listOf("boot.chooseTrack"), track.actions.map { it.label })
     }
 
     @Test fun aPlaylistFromAnotherAppThatIsRefusedChangesNothing() {

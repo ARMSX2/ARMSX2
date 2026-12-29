@@ -30,7 +30,8 @@ bool FlatFileReader::Open2(std::string filename, Error* error)
 	const s64 filesize = FileSystem::FSize64(m_file);
 	if (filesize <= 0)
 	{
-		Error::SetStringView(error, "Failed to determine file size.");
+		Error::SetString(error, "Failed to determine file size.",
+			filesize == 0 ? Error::Type::EmptyFile : Error::Type::UnknownFileSize);
 		Close2();
 		return false;
 	}

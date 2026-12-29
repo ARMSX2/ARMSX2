@@ -1026,7 +1026,7 @@ std::FILE* FileSystem::OpenCFile(const char* filename, const char* mode, Error* 
 		const int fd = OpenFDFileContent(filename);
 		if (fd < 0)
 		{
-			Error::SetString(error, "Unable to open Android content URI.");
+			Error::SetErrno(error, "Unable to open Android content URI: ", errno);
 			return nullptr;
 		}
 
@@ -1158,7 +1158,7 @@ int FileSystem::OpenFDFile(const char* filename, int flags, int mode, Error* err
 	{
 		const int fd = OpenFDFileContent(filename);
 		if (fd < 0)
-			Error::SetString(error, "Unable to open Android content URI.");
+			Error::SetErrno(error, "Unable to open Android content URI: ", errno);
 		return fd;
 	}
 	#endif
@@ -1236,7 +1236,7 @@ std::FILE* FileSystem::OpenSharedCFile(const char* filename, const char* mode, F
 		const int fd = OpenFDFileContent(filename);
 		if (fd < 0)
 		{
-			Error::SetString(error, "Unable to open Android content URI.");
+			Error::SetErrno(error, "Unable to open Android content URI: ", errno);
 			return nullptr;
 		}
 		std::FILE* fp = fdopen(fd, mode);
@@ -2768,9 +2768,11 @@ bool FileSystem::FileExists(const char* path)
 		return false;
 
 	if (S_ISDIR(sysStatData.st_mode))
+	{
+		errno = EISDIR;
 		return false;
-	else
-		return true;
+	}
+	return true;
 }
 
 bool FileSystem::DirectoryExists(const char* path)

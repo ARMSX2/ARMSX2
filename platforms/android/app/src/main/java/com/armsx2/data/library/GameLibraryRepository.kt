@@ -25,12 +25,6 @@ import org.json.JSONObject
 import java.io.File
 
 class GameLibraryRepository(private val context: Context) {
-    private val gameExtensions = setOf(
-        "iso", "chd", "cso", "zso", "gz", "bin", "mdf", "img", "nrg", "dump", "elf", Arcade.EXTENSION,
-        // A multi-disc playlist, listed in place of its discs (see M3uPlaylist).
-        M3uPlaylist.EXTENSION,
-    )
-
     // Recent-games export runs off the launch/UI thread; exportLock serialises the file
     // write so a quick play-then-remove can't interleave two writers on the same file.
     private val exportScope = CoroutineScope(Dispatchers.IO)
@@ -54,9 +48,11 @@ class GameLibraryRepository(private val context: Context) {
             buildList {
                 repeat(array.length()) { index ->
                     val item = array.getJSONObject(index)
+                    val uri = item.getString("uri").toUri()
+                    if (uri.lastPathSegment?.substringAfterLast('/')?.startsWith("._") == true) return@repeat
                     add(
                         GameInfo(
-                            uri = item.getString("uri").toUri(),
+                            uri = uri,
                             title = item.getString("title"),
                             serial = if (item.isNull("serial")) null else item.optString("serial").takeIf(String::isNotBlank),
                             compatibility = item.optInt("compat", 0),
@@ -89,6 +85,7 @@ class GameLibraryRepository(private val context: Context) {
 
     suspend fun scan(directories: List<String>): List<GameInfo> = withContext(Dispatchers.IO) {
         val collected = linkedMapOf<String, GameInfo>()
+        val previous by lazy { loadCached().games }
         // ELFs only. hostfs holds a whole extracted disc -- CNICON.BIN, GCRES.BIN, NETBIO00.DAT
         // and the rest -- and .bin/.img/.dump are all real game extensions elsewhere, so the
         // default filter turned every one of those data files into a library entry. The ELF is
@@ -102,7 +99,18 @@ class GameLibraryRepository(private val context: Context) {
             if (rawRoot?.isDirectory == true) {
                 scanRawDirectory(rawRoot, collected, 0, maxDepth = maxDepth)
             } else {
-                DocumentFile.fromTreeUri(context, uri)?.let { scanDocumentTree(it, collected, 0, maxDepth) }
+                val root = runCatching { DocumentFile.fromTreeUri(context, uri) }.getOrNull()
+                if (root != null && root.canRead()) {
+                    scanDocumentTree(root, collected, 0, maxDepth)
+                } else {
+                    // A missing card or grant is different from a successful scan of an empty folder.
+                    // Keep only this configured tree's games. A removed root should disappear.
+                    val saved = listOf(rawUri)
+                    for (game in previous) {
+                        if (LaunchFiles.libraryTree(game.uri, saved) != null)
+                            collected.putIfAbsent(game.uri.toString(), game)
+                    }
+                }
             }
         }
         // The discs a playlist lists are reached through it.
@@ -238,7 +246,7 @@ class GameLibraryRepository(private val context: Context) {
                 return@forEach
             }
             val extension = name.substringAfterLast('.', "").lowercase()
-            if (extension !in gameExtensions) return@forEach
+            if (!LaunchFiles.inLibrary(name)) return@forEach
             if (extension == Arcade.EXTENSION) {
                 val game = arcade.games[file.uri.toString()]
                 if (game != null && !treeHasMedia(game, children, names)) return@forEach
@@ -262,7 +270,7 @@ class GameLibraryRepository(private val context: Context) {
         directory: File,
         output: MutableMap<String, GameInfo>,
         depth: Int,
-        accept: Set<String> = gameExtensions,
+        accept: Set<String> = LaunchFiles.libraryExtensions,
         maxDepth: Int = MaxScanDepth,
     ) {
         if (depth > maxDepth) return
@@ -289,7 +297,7 @@ class GameLibraryRepository(private val context: Context) {
                 return@forEach
             }
             val extension = file.extension.lowercase()
-            if (extension !in accept) return@forEach
+            if (!LaunchFiles.inLibrary(file.name, accept)) return@forEach
             val uri = Uri.fromFile(file)
             if (extension == Arcade.EXTENSION) {
                 val game = arcade.games[file.absolutePath]
@@ -497,7 +505,7 @@ class GameLibraryRepository(private val context: Context) {
         /** Bumped when a scan finds different games in the same folders. 2: arcade games kept as their
          *  own files (ArcadeFiles), and their sets no longer listed as PS2 games.
          *  3: gzip images probed for their serial. 4: .m3u playlists, in place of the discs they list. */
-        const val SCAN_RULES = 4
+        const val SCAN_RULES = 5 // Skip AppleDouble files alongside game images.
 
         const val MaxScanDepth = 12
         val probeExtensions = setOf("iso", "bin", "chd", "gz", "img", "mdf", "nrg", "dump")

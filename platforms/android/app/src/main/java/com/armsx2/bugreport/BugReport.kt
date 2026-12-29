@@ -85,7 +85,12 @@ data class BootFailure(
     val message: String,
     val game: ReportGame?,
     val driverId: String,
+    val actions: List<BootAction> = emptyList(),
+    val canReport: Boolean = true,
 )
+
+/** Picking a replacement uses the active interface's own game picker. */
+class BootAction(val label: String, val perform: (pick: () -> Unit) -> Unit)
 
 /**
  * The problem-report feature's entry point and its process-wide state.
@@ -220,12 +225,12 @@ object BugReport {
     }
 
     /** Remembers that the core could not start a game, for [bootFailure]. */
-    fun noteBootFailure(message: String) {
+    fun noteBootFailure(message: String, actions: List<BootAction> = emptyList()) {
         val current = com.armsx2.runtime.MainActivityRuntime.currentGame.value
         // The marker is still armed here (it is cleared once the boot has been dealt with) and holds the CRC.
         val crc = CrashMarker.read(app)?.takeIf { it.pid == Process.myPid() }?.crc.orEmpty()
         val game = current?.let { ReportGame(it.serial.orEmpty(), crc, it.title, it.settingsKey) }
-        bootFailure = BootFailure(message, game, com.armsx2.runtime.MainActivityRuntime.customDriverId.value.orEmpty())
+        bootFailure = BootFailure(message, game, com.armsx2.runtime.MainActivityRuntime.customDriverId.value.orEmpty(), actions)
     }
 
     // ---- startup --------------------------------------------------------------------------

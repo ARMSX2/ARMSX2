@@ -381,6 +381,15 @@ public class NativeApp {
 	/** The core's VMBootResult for the last runVMThread that could not boot, BOOT_RESULT_SUCCESS when it did. */
 	public static native int getLastBootResult();
 
+	/** File failure within a failed boot. The native reader supplies the reason before translation. */
+	public static native int getLastBootFileError();
+	public static final int FILE_UNAVAILABLE = 1;
+	public static final int FILE_DENIED = 2;
+	public static final int FILE_EMPTY = 3;
+	public static final int FILE_SIZE_UNKNOWN = 4;
+	public static final int FILE_UNRECOGNIZED = 5;
+	public static final int FILE_READ_FAILED = 6;
+
 	// VMBootResult values (pcsx2/VMManager.h); native-lib.cpp asserts they match.
 	public static final int BOOT_RESULT_SUCCESS = 0;
 	public static final int BOOT_RESULT_FAILURE = 1;
@@ -1419,9 +1428,13 @@ public class NativeApp {
 				if (filePfd != null) {
 					return filePfd.detachFd();  // Take ownership of the fd.
 				}
+			} catch (SecurityException denied) {
+				return -android.system.OsConstants.EACCES;
+			} catch (java.io.FileNotFoundException unavailable) {
+				return -android.system.OsConstants.ENOENT;
 			} catch (Exception ignored) {}
 		}
-		return -1;
+		return -android.system.OsConstants.EIO;
 	}
 
 	// Fallback directory creation for native FileSystem::CreateDirectoryPath.

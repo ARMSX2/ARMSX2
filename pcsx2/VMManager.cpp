@@ -112,6 +112,7 @@
 // for the sysfs capacity nodes (they report st_size == 0, so buffered reads come back empty).
 #include <algorithm>
 #include <bit>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -2320,13 +2321,26 @@ u32 VMManager::GetCRCForPatches()
 	return Arcade::IsActive() ? 0 : s_current_crc;
 }
 
+// Keep the operation that failed when adding the translated boot message. Android can then
+// offer to restore access without guessing from the display name or the wording of the error.
+static Error::Type FileAccessFailure(int code)
+{
+	return (code == EACCES || code == EPERM) ? Error::Type::PermissionDenied : Error::Type::FileUnavailable;
+}
+
+static void SetMissingGameError(Error* error, const std::string& filename)
+{
+	const Error::Type type = FileAccessFailure(errno);
+	Error::SetString(error, fmt::format(TRANSLATE_FS("VMManager", "Requested filename '{}' does not exist."), filename), type);
+}
+
 bool VMManager::AutoDetectSource(const std::string& filename, Error* error)
 {
 	if (!filename.empty())
 	{
 		if (!FileSystem::FileExists(filename.c_str()))
 		{
-			Error::SetStringFmt(error, TRANSLATE_FS("VMManager", "Requested filename '{}' does not exist."), filename);
+			SetMissingGameError(error, filename);
 			return false;
 		}
 
@@ -2813,8 +2827,7 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 		if (boot_params.source_type.value() == CDVD_SourceType::Iso &&
 			!FileSystem::FileExists(boot_params.filename.c_str()))
 		{
-			Error::SetStringFmt(error,
-				TRANSLATE_FS("VMManager", "Requested filename '{}' does not exist."), boot_params.filename);
+			SetMissingGameError(error, boot_params.filename);
 			return VMBootResult::StartupFailure;
 		}
 
@@ -2893,9 +2906,14 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 	Console.WriteLn("Opening CDVD...");
 	if (!DoCDVDopen(&cdvd_error))
 	{
-		Error::SetStringFmt(error, TRANSLATE_FS("VMManager", "Failed to open CDVD '{}': {}."),
+		Error::Type type = cdvd_error.GetType();
+		if (type == Error::Type::Errno)
+			type = FileAccessFailure(cdvd_error.GetErrno());
+		else if (type == Error::Type::User || type == Error::Type::None)
+			type = Error::Type::ReadFailed;
+		Error::SetString(error, fmt::format(TRANSLATE_FS("VMManager", "Failed to open CDVD '{}': {}."),
 			Path::GetDisplayFileName(CDVDsys_GetFile(CDVDsys_GetSourceType())),
-			cdvd_error.GetDescription());
+			cdvd_error.GetDescription()), type);
 		return VMBootResult::StartupFailure;
 	}
 	ScopedGuard close_cdvd(&DoCDVDclose);

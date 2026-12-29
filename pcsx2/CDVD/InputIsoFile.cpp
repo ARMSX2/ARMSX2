@@ -401,7 +401,8 @@ bool InputIsoFile::IdentifyImage(u32 cue_size, Error* error)
 	}
 	if (cue_size ? (m_blocks < 17 || !tryIsoType(cue_size, 0, cue_size == 2048 ? 24 : 0)) : !Detect())
 	{
-		Error::SetStringFmt(error, "Unable to identify the ISO image type for '{}'", Path::GetDisplayFileName(m_filename));
+		Error::SetString(error, fmt::format("Unable to identify the ISO image type for '{}'", Path::GetDisplayFileName(m_filename)),
+			Error::Type::UnrecognizedFormat);
 		Close();
 		return false;
 	}

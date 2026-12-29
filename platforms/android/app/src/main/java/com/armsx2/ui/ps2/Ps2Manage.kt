@@ -224,7 +224,9 @@ internal fun ps2LaunchGameAction(): Ps2Node.Action {
     val title = str("action.launchGame")
     return Ps2Node.Action("launchgame", title) {
         // The core opens a path as it is; a document as its content Uri.
-        picker.file(title) { uri -> MainActivityRuntime.launchGame(Ps2Picker.pathOf(context, uri) ?: uri.toString(), null) }
+        picker.file(title, com.armsx2.data.library.LaunchFiles.pickerExtensions) { uri ->
+            MainActivityRuntime.launchPickedGame(Ps2Picker.pathOf(context, uri)?.let { Uri.fromFile(java.io.File(it)) } ?: uri)
+        }
     }
 }
 

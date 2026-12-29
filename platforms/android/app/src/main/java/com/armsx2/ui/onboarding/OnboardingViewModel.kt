@@ -335,11 +335,9 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
 
     fun addGameFolder(uri: Uri) {
         val context = getApplication<Application>()
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
+        if (!com.armsx2.data.library.LaunchFiles.keepFolder(context, uri)) {
+            state.value = state.value.copy(error = I18n.get("boot.folderFailed"))
+            return
         }
         val updated = (state.value.gameFolders + uri.toString()).distinct()
         MainActivityRuntime.setRomsDirs(updated)

@@ -14,7 +14,7 @@ import com.armsx2.i18n.I18n
  */
 @Composable
 internal fun Ps2DriverOffer() {
-    val offer = DriverUpdateOffer.pending.value
+    val offer = DriverUpdateOffer.pending.value.takeIf { com.armsx2.bugreport.BugReport.bootFailure == null }
     val context = LocalContext.current
     val c = Ps2Ui.controller
     LaunchedEffect(offer?.stage, offer?.pack) {

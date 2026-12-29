@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
@@ -52,6 +53,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.ViewCompat
 import androidx.lifecycle.lifecycleScope
 import com.armsx2.BuildConfig
+import com.armsx2.bugreport.BootFailure
+import com.armsx2.bugreport.BugReport
+import com.armsx2.data.library.FileProblem
+import com.armsx2.data.library.LaunchFiles
+import com.armsx2.data.library.LibraryRefresh
+import com.armsx2.i18n.I18n
 import com.armsx2.EmuState
 import com.armsx2.FilenameParser
 import com.armsx2.GameInfo
@@ -594,7 +601,9 @@ open class MainActivityRuntime : ComponentActivity() {
         // A library game tapped before native init finished — deferred and fired once
         // nativeReady. Fixes the first-cold-launch / DeX crash: applyRendererPrefs
         // pushed GS settings before the base settings layer existed → native SIGSEGV.
-        private val pendingLaunch = mutableStateOf<Pair<String, GameInfo?>?>(null)
+        private val pendingLaunch = mutableStateOf<GameLaunch?>(null)
+        @Volatile private var acceptedLaunch: GameLaunch? = null
+        @Volatile private var historyOnStart: GameLaunch? = null
 
         /** Names of the memory cards a pending launch found unreadable, when a verified backup
          *  exists to put back. Non-empty holds the boot and shows the recovery prompt; the prompt
@@ -785,6 +794,7 @@ open class MainActivityRuntime : ComponentActivity() {
          *  the block was skipped and the surviving path never reverted anything: the launcher
          *  stayed locked in the game's landscape until the process was killed. Idempotent. */
         private fun onReturnedToLibrary() {
+            historyOnStart = null
             currentGame.value = null
             emulationOwnsOrientation = false
             // Never leave the device pinned once the game is gone (#425).
@@ -930,6 +940,9 @@ open class MainActivityRuntime : ComponentActivity() {
             // would drop the user's "start anyway" on a deferred launch, and ask them again when
             // the restart came round.
             memoryCardRecoveryBypass = false
+            val attempt = acceptedLaunch
+            acceptedLaunch = null
+            historyOnStart = attempt
             resetSpeed()
 
             invoke {
@@ -979,7 +992,8 @@ open class MainActivityRuntime : ComponentActivity() {
                     else
                         NativeApp.runVMThread(m_szGamefile)
                     vmReturned = true
-                    if (!arcadeLaunch) noteBootFailure("bugreport.boot.message", biosAdvice = true)
+                    if (!arcadeLaunch && !vmRestartAfterStop)
+                        noteBootFailure("bugreport.boot.message", biosAdvice = true, attempt = attempt)
                 } finally {
                     if (vmReturned) runCatching { com.armsx2.bugreport.BugReport.clearCrashMarker() }
                     // runVMThread blocks until the VM exits (Stopping/Shutdown
@@ -1095,11 +1109,17 @@ open class MainActivityRuntime : ComponentActivity() {
          * Arcade launches go without it, since Arcade.prepare checks their BIOS before booting and
          * the core's arcade text already says what to do.
          */
-        private fun noteBootFailure(messageKey: String, biosAdvice: Boolean) {
+        private fun noteBootFailure(messageKey: String, biosAdvice: Boolean, attempt: GameLaunch? = null) {
             val error = runCatching { NativeApp.getLastBootError() }.getOrNull().orEmpty()
             if (error.isBlank()) return
             val result = runCatching { NativeApp.getLastBootResult() }.getOrDefault(NativeApp.BOOT_RESULT_FAILURE)
             runCatching {
+                val issue = attempt?.let { fileProblem(NativeApp.getLastBootFileError()) }
+                if (issue != null) {
+                    val recovery = LaunchRecovery(issue, attempt)
+                    BugReport.noteBootFailure(recovery.text(), recovery.actions)
+                    return
+                }
                 val i18n = com.armsx2.i18n.I18n
                 val text = when {
                     biosAdvice && result == NativeApp.BOOT_RESULT_BIOS_NOT_FOUND -> i18n.get("bugreport.boot.biosMissing")
@@ -1317,11 +1337,23 @@ open class MainActivityRuntime : ComponentActivity() {
          * that one changes before the launch is accepted. Returns whether it is, which it also is
          * when it has to wait for the core.
          */
-        fun launchGame(uri: String, info: GameInfo? = null, extras: com.armsx2.LaunchExtras.Extras? = null): Boolean {
+        fun launchGame(
+            uri: String,
+            info: GameInfo? = null,
+            extras: com.armsx2.LaunchExtras.Extras? = null,
+            onStarted: (() -> Unit)? = null,
+        ): Boolean {
             if (uri.isBlank()) {
                 println("@@ANDROID_LAUNCH_REJECT@@ reason=blank_uri title=${info?.title ?: ""}")
                 return false
             }
+            val name = uri.substringBefore('?').substringBefore('#').substringAfterLast('/').substringAfterLast(':')
+            LaunchFiles.problem(name)?.let {
+                showSelectionProblem(it)
+                return false
+            }
+            instance?.selectionJob?.cancel()
+            val request = GameLaunch(uri, info, extras, onStarted)
             println(
                 "@@ANDROID_LAUNCH_GAME@@ title=${info?.title ?: "<direct>"} " +
                     "uri=${uri.take(240)} state=${eState.value} runLoop=$vmRunLoopActive " +
@@ -1334,7 +1366,7 @@ open class MainActivityRuntime : ComponentActivity() {
             // watching pendingLaunch fires it once init completes.
             if (!nativeReady.value) {
                 println("@@ANDROID_LAUNCH_DEFER@@ nativeReady=false — queuing '${info?.title ?: uri.take(80)}'")
-                pendingLaunch.value = uri to info
+                pendingLaunch.value = request
                 return true
             }
             // No game starts while the app works on the data folder, as for a backup or the import of a memory card.
@@ -1352,9 +1384,8 @@ open class MainActivityRuntime : ComponentActivity() {
             if (info != null) contextGame.value = info
             currentGame.value = game
             launchedExternally = extras != null
-            // Counted in the console's play history, as the console counts each disc it boots
-            // (PS2 Mode's startup builds its towers from it).
-            runCatching { com.armsx2.ui.ps2.Ps2History.record(game?.serial) }
+            BugReport.bootFailure = null
+            acceptedLaunch = request.copy(game = game)
             // Arm a one-shot auto-load of the autosave state for this boot (fired by
             // onVmRunning once the game's CRC is set). Set here — not in start() — so
             // a manual Reset Game (which re-enters start() directly) doesn't re-load.
@@ -1441,9 +1472,9 @@ open class MainActivityRuntime : ComponentActivity() {
             if (!setupComplete.value || !nativeReady.value) return
             // A deferred library launch (nativeReady-gated) fires first, keeping its
             // GameInfo so per-game settings / title still apply.
-            pendingLaunch.value?.let { (u, i) ->
+            pendingLaunch.value?.let { deferred ->
                 pendingLaunch.value = null
-                launchGame(u, i)
+                deferred.retry()
                 return
             }
             val (queued, extras) = pendingExternalLaunch.value ?: return
@@ -1504,6 +1535,10 @@ open class MainActivityRuntime : ComponentActivity() {
                 refuseLaunch("<bios>", "data_folder_busy", "games.toast.filesBusy")
                 return
             }
+            instance?.selectionJob?.cancel()
+            acceptedLaunch = null
+            historyOnStart = null
+            BugReport.bootFailure = null
             // Like a game from the library, on the settings alone.
             com.armsx2.LaunchExtras.use(com.armsx2.LaunchExtras.Extras())
             currentGame.value = null
@@ -1973,15 +2008,7 @@ open class MainActivityRuntime : ComponentActivity() {
             runCatching { activity.swapDiscAction.launch(intent) }
         }
 
-        /**
-         * Open a file picker and boot whatever is chosen, without adding it to the library.
-         *
-         * bootDiscAction — the picker result handler that calls launchGame(uri, null) — has been
-         * here all along with nothing to trigger it, the same shape Swap Disc was in before it
-         * got promptSwapDisc(). So "pick a file and run it" was fully built and simply
-         * unreachable. Asked for repeatedly: it is how you try a disc that is not in a scanned
-         * folder, or test one file against another, without disturbing the library.
-         */
+        /** System pickers may label a valid disc as generic binary data. Check the selected name afterwards. */
         fun promptLaunchGame() {
             val activity = instance ?: return
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -1990,6 +2017,18 @@ open class MainActivityRuntime : ComponentActivity() {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             runCatching { activity.bootDiscAction.launch(intent) }
+                .onFailure { activity.showFolderError("boot.unavailable") }
+        }
+
+        fun launchPickedGame(uri: Uri) {
+            instance?.prepareSelection(uri, null)
+        }
+
+        private fun showSelectionProblem(issue: FileProblem) {
+            if (instance == null) return
+            // No boot was attempted. A report here would contain the previous game's log.
+            val recovery = LaunchRecovery(issue, null)
+            BugReport.bootFailure = BootFailure(I18n.get(recovery.message), null, "", recovery.actions, canReport = false)
         }
 
         /** ANGLE (GLES-on-Vulkan) for the OpenGL renderer. Ported from sashkinbro/EmuCoreX:
@@ -2294,6 +2333,12 @@ open class MainActivityRuntime : ComponentActivity() {
          *  the app is out of sight or the game is paused does not count. */
         @JvmStatic
         fun onVmRunning() {
+            // Also called on resume. Count the launch only once and never count a failed start.
+            historyOnStart?.let { attempt ->
+                historyOnStart = null
+                runCatching { com.armsx2.ui.ps2.Ps2History.record(attempt.game?.serial) }
+                attempt.onStarted?.invoke()
+            }
             // The GS device is open by the time the VM runs: record which driver it really got.
             runCatching { com.armsx2.bugreport.BugReport.noteRendererOpened() }
             adoptExternalGameIdentity()
@@ -2713,18 +2758,64 @@ open class MainActivityRuntime : ComponentActivity() {
         }
     }
 
-    val bootDiscAction = registerForActivityResult(
-        StartActivityForResult()
-    ) { result: ActivityResult ->
-        if (result.resultCode == RESULT_OK) {
-            try {
-                val uri = result.data?.dataString ?: ""
-                if (uri.isNotEmpty()) {
-                    println("@@ANDROID_BOOT_DISC@@ uri=${uri.take(240)}")
-                    launchGame(uri, null)
-                }
-            } catch (_: Exception) { }
+    val bootDiscAction = registerForActivityResult(StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) result.data?.data?.let { uri ->
+            println("@@ANDROID_BOOT_DISC@@")
+            launchPickedGame(uri)
         }
+    }
+
+    private var folderRepair: Pair<Uri, GameLaunch>? = null
+    private val repairFolderAction = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+    ) { picked ->
+        val (original, request) = folderRepair ?: return@registerForActivityResult
+        folderRepair = null
+        if (picked == null) return@registerForActivityResult
+        if (picked != original || original.toString() !in romsDirs.value) {
+            showFolderError("boot.sameFolder", request)
+        } else if (!LaunchFiles.keepFolder(this, picked)) {
+            showFolderError("boot.folderFailed", request)
+        } else {
+            LibraryRefresh.request()
+            retryGame(request)
+        }
+    }
+
+    internal fun restoreGameFolder(tree: Uri, request: GameLaunch) {
+        folderRepair = tree to request
+        runCatching {
+            // EXTRA_INITIAL_URI takes a document, while the saved permission names a tree.
+            repairFolderAction.launch(DocumentsContract.buildDocumentUri(tree.authority!!, DocumentsContract.getTreeDocumentId(tree)))
+        }.onFailure {
+            folderRepair = null
+            showFolderError("boot.folderFailed", request)
+        }
+    }
+
+    internal fun retryGame(request: GameLaunch) {
+        val game = request.game ?: return request.retry()
+        val serial = game.serial
+        if (serial.isNullOrBlank()) return request.retry()
+        selectionJob?.cancel()
+        selectionJob = lifecycleScope.launch {
+            // A different disc can now occupy the old path. Never apply the previous game's
+            // settings, memory cards or autosave to a different serial.
+            val disc = game.discs.firstOrNull()?.let(com.armsx2.DiscIdentity::nativePath) ?: request.location
+            val current = withContext(Dispatchers.IO) { externalGameInfo(disc)?.serial }
+            selectionJob = null
+            if (current != null && !current.equals(serial, true)) {
+                LibraryRefresh.request()
+                showFolderError("boot.changed")
+            } else {
+                request.retry()
+            }
+        }
+    }
+
+    private fun showFolderError(key: String, request: GameLaunch? = null) {
+        val actions = request?.let { LaunchRecovery(FileProblem.Unavailable, it).actions }.orEmpty()
+        BugReport.bootFailure = BootFailure(I18n.get(key), null, "", actions, canReport = false)
     }
 
     /**
@@ -3259,12 +3350,15 @@ open class MainActivityRuntime : ComponentActivity() {
         // Setup recovery. Auto Backup can restore our prefs (incl. setupComplete + the
         // ROMs URIs) on reinstall, but SAF/all-files PERMISSIONS are never backed up — so
         // a restored setup can point at a folder we can no longer read, which would strand
-        // the user in an empty library with the wizard skipped. If no configured ROMs
-        // folder is actually reachable, drop setupComplete for this session so the wizard
-        // re-runs (and re-requests the permission); finishSetup re-arms it.
+        // the user in an empty library with the wizard skipped. Cached games can offer
+        // folder repair when launched. Fall back to setup only without such an entry.
         // Only when there is a ROMs folder to lose: a launcher-prepared install has none (see
         // adoptPreparedSetup), and romsAccessible counts an empty list as lost.
-        if (setupComplete.value && romsDirs.value.isNotEmpty() && !romsAccessible(this, romsDirs.value)) {
+        if (setupComplete.value && romsDirs.value.isNotEmpty() && !romsAccessible(this, romsDirs.value) &&
+            com.armsx2.data.library.GameLibraryRepository(this).loadCached().games.none {
+                LaunchFiles.libraryTree(it.uri, romsDirs.value) != null
+            }
+        ) {
             setupComplete.value = false
             setupRecoveryNeeded.value = true
         }
@@ -3434,7 +3528,8 @@ open class MainActivityRuntime : ComponentActivity() {
                 pendingExternalLaunch.value,
             ) {
                 if (setupComplete.value && !setupEditorVisible.value && nativeReady.value &&
-                    eState.value == EmuState.STOPPED && pendingExternalLaunch.value == null
+                    eState.value == EmuState.STOPPED && pendingExternalLaunch.value == null &&
+                    BugReport.bootFailure == null && selectionJob?.isActive != true
                 ) {
                     com.armsx2.DriverUpdateOffer.lookOnce(applicationContext)
                 }
@@ -6843,59 +6938,25 @@ open class MainActivityRuntime : ComponentActivity() {
         val extras = com.armsx2.LaunchExtras.of(applicationContext, intent)
         val raw = extractLaunchUri(intent) ?: return launchFromIntent(null, extras)
         persistReadGrant(intent, raw)
-        // Frontends (Cocoon/Daijisho/ES-DE) list the .cue, since that's the canonical disc
-        // descriptor for a cue+bin rip — but the core has no cue parser and .cue isn't in its
-        // disc whitelist (VMManager::IsDiscFileName), so booting one fails outright. Resolve
-        // the cue's first FILE "<name>" BINARY entry to its sibling track and launch that.
-        // Falls back to the original URI whenever anything fails, so a launch that already
-        // worked (.iso/.bin/.chd) can never be made worse by this.
-        val uri = resolveCueToTrack(raw) ?: raw
-        launchFromIntent(uri.toString(), extras)
+        prepareSelection(raw, extras)
     }
 
-    /** Maps a `.cue` sheet to the track file it points at. Returns null for anything that
-     *  isn't a resolvable cue, so the caller keeps the original URI. */
-    private fun resolveCueToTrack(cue: Uri): Uri? = runCatching {
-        val label = (cue.lastPathSegment ?: cue.path).orEmpty()
-        if (!label.endsWith(".cue", ignoreCase = true)) return null
-        val text = readBounded(cue) ?: return null
-        // FILE "Game.bin" BINARY  — the name may also be unquoted. Strip any directory part;
-        // a cue always references tracks sitting beside it.
-        val m = Regex("""(?im)^\s*FILE\s+(?:"([^"]+)"|(\S+))""").find(text) ?: return null
-        val track = (m.groupValues[1].takeIf(String::isNotBlank) ?: m.groupValues[2])
-            .trim().substringAfterLast('/').substringAfterLast('\\')
-        if (track.isBlank()) return null
-        siblingOf(cue, track)
-    }.getOrNull()
+    private var selectionJob: Job? = null
 
-    /** Bounded read — cue sheets are a few hundred bytes, so never slurp an arbitrary file. */
-    private fun readBounded(uri: Uri, limit: Int = 65536): String? = runCatching {
-        val stream = if (uri.scheme == "content") contentResolver.openInputStream(uri)
-        else uri.path?.let { java.io.File(it).takeIf(java.io.File::isFile)?.inputStream() }
-        stream?.use { s ->
-            val buf = ByteArray(limit)
-            var n = 0
-            while (n < limit) {
-                val r = s.read(buf, n, limit - n)
-                if (r <= 0) break
-                n += r
+    /** A slow document provider must not replace a later selection or block controller input. */
+    private fun prepareSelection(uri: Uri, extras: com.armsx2.LaunchExtras.Extras?) {
+        selectionJob?.cancel()
+        selectionJob = lifecycleScope.launch {
+            val selection = withContext(Dispatchers.IO) { LaunchFiles.resolve(this@MainActivityRuntime, uri) }
+            selectionJob = null
+            val selected = selection.uri.toString()
+            when {
+                selection.problem != null -> showSelectionProblem(selection.problem)
+                extras != null -> launchFromIntent(selected, extras)
+                else -> launchGame(selected)
             }
-            String(buf, 0, n)
         }
-    }.getOrNull()
-
-    /** Sibling file alongside [origin]. Raw/file paths resolve directly (we hold all-files
-     *  access on the sideload build); a content:// URI only resolves when it carries a parent
-     *  — a single-document grant from a frontend does not, so we return null and fall back. */
-    private fun siblingOf(origin: Uri, fileName: String): Uri? = runCatching {
-        if (origin.scheme == null || origin.scheme == "file") {
-            val parent = origin.path?.let { java.io.File(it).parentFile } ?: return null
-            java.io.File(parent, fileName).takeIf { it.isFile }?.absolutePath?.toUri()
-        } else {
-            androidx.documentfile.provider.DocumentFile.fromSingleUri(this, origin)
-                ?.parentFile?.findFile(fileName)?.takeIf { it.isFile }?.uri
-        }
-    }.getOrNull()
+    }
 
     private fun extractLaunchUri(intent: Intent?): Uri? {
         if (intent == null)
