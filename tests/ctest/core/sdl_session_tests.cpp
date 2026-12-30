@@ -927,6 +927,31 @@ TEST_F(SDLDualShock3InAGame, LettingGoOfTriangleOpensThePauseMenu)
 	}
 }
 
+TEST_F(SDLControllerInAGame, PressureSensitiveButtonRequiresTheEntireChord)
+{
+	LayeredSettingsInterface settings;
+	settings.SetLayer(LayeredSettingsInterface::LAYER_BASE, &Base());
+	Base().SetStringList("Pad1", "Cross", {"Pointer-0/Button3 & Pointer-0/Button4"});
+	InputManager::ReloadBindings(settings, settings, settings, false, false);
+	const auto first = InputManager::MakePointerButtonKey(0, 3);
+	const auto second = InputManager::MakePointerButtonKey(0, 4);
+	const auto cross = PadDualshock2::Inputs::PAD_CROSS;
+	InputManager::InvokeEvents(second, 0.5f);
+	EXPECT_FALSE(TheGameSees(cross));
+	InputManager::InvokeEvents(first, 1.0f);
+	EXPECT_TRUE(TheGameSees(cross));
+	EXPECT_LT(Pad::GetPad(0)->GetRawInput(cross), 200);
+	InputManager::InvokeEvents(second, 0.0f);
+	EXPECT_FALSE(TheGameSees(cross));
+	InputManager::InvokeEvents(second, 1.0f);
+	EXPECT_TRUE(TheGameSees(cross));
+	InputManager::ClearBindStateFromSource(first);
+	EXPECT_FALSE(TheGameSees(cross));
+	InputManager::InvokeEvents(first, 1.0f);
+	EXPECT_FALSE(TheGameSees(cross));
+	InputManager::InvokeEvents(first, 0.0f);
+}
+
 TEST_F(SDLControllerInAGame, GuideOrSelectWithTriangleOpensThePauseMenuOnce)
 {
 	for (const SDL_GamepadButton with : {SDL_GAMEPAD_BUTTON_GUIDE, SDL_GAMEPAD_BUTTON_BACK})

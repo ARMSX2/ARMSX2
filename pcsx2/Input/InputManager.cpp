@@ -68,6 +68,7 @@ struct InputBinding
 {
 	InputBindingKey keys[MAX_KEYS_PER_BINDING] = {};
 	InputEventHandler handler;
+	std::array<float, MAX_KEYS_PER_BINDING> pressures{};
 	u8 num_keys = 0;
 	u8 full_mask = 0;
 	u8 current_mask = 0;
@@ -1223,12 +1224,23 @@ bool InputManager::ProcessEvent(InputBindingKey key, float value, bool skip_butt
 			// handle inverting, needed for some wheels.
 			value_to_pass = binding->keys[i].invert ? (1.0f - value_to_pass) : value_to_pass;
 
-			// axes are fired regardless of a state change, unless they're zero
-			// (but going from not-zero to zero will still fire, because of the full state)
-			// for buttons, we can use the state of the last chord key, because it'll be 1 on press,
-			// and 0 on release (when the full state changes).
 			if (IsAxisHandler(binding->handler))
 			{
+				if (binding->num_keys > 1)
+				{
+					// A pad button is pressure sensitive. The lightest press limits the
+					// chord, regardless of the order in which its parts were pressed.
+					const bool was_active = binding->current_mask == binding->full_mask;
+					binding->pressures[i] = skip_button_handlers ? 0.0f : value_to_pass;
+					if (binding->pressures[i] > 0.0f)
+						binding->current_mask |= bit;
+					else
+						binding->current_mask &= ~bit;
+					if (!was_active && binding->current_mask != binding->full_mask)
+						break;
+					const auto first = binding->pressures.begin();
+					value_to_pass = *std::min_element(first, first + binding->num_keys);
+				}
 				if (value_to_pass >= 0.0f && (!skip_button_handlers || value_to_pass == 0.0f))
 					std::get<InputAxisEventHandler>(binding->handler)(key, value_to_pass);
 			}
@@ -1309,6 +1321,8 @@ void InputManager::ClearBindStateFromSource(InputBindingKey key)
 			if (binding->keys[i].MaskDirection() != match_key)
 				continue;
 
+			binding->current_mask = 0;
+			binding->pressures.fill(0.0f);
 			std::get<InputAxisEventHandler>(binding->handler)(key, 0.0f);
 			break;
 		}
