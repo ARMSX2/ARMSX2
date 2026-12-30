@@ -1009,35 +1009,54 @@ open class MainActivityRuntime : ComponentActivity() {
                         noteBootFailure("bugreport.boot.message", biosAdvice = true, attempt = attempt)
                 } finally {
                     if (vmReturned) runCatching { com.armsx2.bugreport.BugReport.clearCrashMarker() }
-                    // runVMThread blocks until the VM exits (Stopping/Shutdown
-                    // observed). Drop back to STOPPED only after native has
-                    // actually unwound, so users can't launch the next game
-                    // while the previous VM is still tearing down.
-                    eState.value = EmuState.STOPPED
-                    val restartNow = synchronized(vmLifecycleLock) {
-                        vmRunLoopActive = false
-                        vmStopInProgress = false
-                        if (vmRestartAfterStop) {
-                            vmRestartAfterStop = false
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    if (restartNow) {
-                        start()
-                    } else {
-                        failPendingFileLoadOnBoot()
-                        WindowImpl.toolbarVisible.value = true
-                        WindowImpl.showLibrary.value = false
-                        WindowImpl.overlayVisible.value = false
-                        // This is the branch that actually fires on a normal game exit (stop()'s
-                        // equivalent block loses the vmRunLoopActive race), so the return-to-library
-                        // cleanup has to happen here or the launcher keeps the game's rotation.
-                        onReturnedToLibrary()
-                        finishToLauncherIfRequested()
-                    }
+                    finishVmRunLoop()
                 }
+            }
+        }
+
+        /** Track a game already running in the host without starting a second VM. */
+        internal fun trackHostGame(path: String, waitForExit: () -> Unit) {
+            synchronized(vmLifecycleLock) {
+                check(!vmRunLoopActive && !vmStopInProgress)
+                m_szGamefile = path
+                quickStateSession = Any()
+                vmRunLoopActive = true
+            }
+            eState.value = EmuState.RUNNING
+            invoke {
+                try {
+                    waitForExit()
+                } finally {
+                    finishVmRunLoop()
+                }
+            }
+        }
+
+        // Both paths wait for native shutdown before allowing another launch.
+        private fun finishVmRunLoop() {
+            eState.value = EmuState.STOPPED
+            val restartNow = synchronized(vmLifecycleLock) {
+                vmRunLoopActive = false
+                vmStopInProgress = false
+                if (vmRestartAfterStop) {
+                    vmRestartAfterStop = false
+                    true
+                } else {
+                    false
+                }
+            }
+            if (restartNow) {
+                start()
+            } else {
+                failPendingFileLoadOnBoot()
+                WindowImpl.toolbarVisible.value = true
+                WindowImpl.showLibrary.value = false
+                WindowImpl.overlayVisible.value = false
+                // This is the branch that actually fires on a normal game exit (stop()'s
+                // equivalent block loses the vmRunLoopActive race), so the return-to-library
+                // cleanup has to happen here or the launcher keeps the game's rotation.
+                onReturnedToLibrary()
+                finishToLauncherIfRequested()
             }
         }
 

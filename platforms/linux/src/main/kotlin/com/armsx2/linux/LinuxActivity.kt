@@ -64,7 +64,7 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
         )
         contextGame.value = currentGame.value
         launchedExternally = externalLauncher
-        eState.value = EmuState.RUNNING
+        trackHostGame(path, HostBridge::waitForVMEnd)
         com.armsx2.input.PadRouter.reset()
         com.armsx2.ui.InGameOverlay.loadRunningGame()
     }

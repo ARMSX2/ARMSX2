@@ -33,6 +33,12 @@ namespace
 	std::condition_variable s_vm_ended_cv;
 	bool s_vm_ended = true;
 
+	void WaitForVMEnd()
+	{
+		std::unique_lock lock(s_mutex);
+		s_vm_ended_cv.wait(lock, []() { return s_vm_ended; });
+	}
+
 	/// The files of the next arcade game, as the app found them.
 	std::string s_arcade_elf;
 	std::string s_arcade_media;
@@ -207,9 +213,13 @@ JNIEXPORT jboolean JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIE
 	if (!booted)
 		return JNI_FALSE;
 
-	std::unique_lock lock(s_mutex);
-	s_vm_ended_cv.wait(lock, []() { return s_vm_ended; });
+	WaitForVMEnd();
 	return JNI_TRUE;
+}
+
+JNIEXPORT void JNICALL Java_com_armsx2_linux_HostBridge_waitForVMEnd(JNIEnv*, jclass)
+{
+	WaitForVMEnd();
 }
 
 JNIEXPORT void JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_shutdownVM(JNIEnv*, jclass, jboolean allow_resume)
@@ -219,8 +229,7 @@ JNIEXPORT void JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_shutdownVM(JNIEnv*, 
 	});
 
 	// The host waits for memory card writes and flushes the resume state before returning to the library.
-	std::unique_lock lock(s_mutex);
-	s_vm_ended_cv.wait(lock, []() { return s_vm_ended; });
+	WaitForVMEnd();
 }
 
 JNIEXPORT jboolean JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_saveStateToSlot(JNIEnv*, jclass, jint slot)

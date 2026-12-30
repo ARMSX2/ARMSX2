@@ -23,6 +23,9 @@ object FakeCore {
     var onInvalidate: () -> Unit = {}
     @Volatile private var game: CountDownLatch? = null
 
+    fun bootFromHost() { game = CountDownLatch(1) }
+    fun endFromHost() { game?.countDown(); game = null }
+
     fun loadIni(f: File) {
         var section = ""
         f.forEachLine { raw ->
@@ -41,7 +44,8 @@ object FakeCore {
             "loadInputProfile" -> a[0] in profiles
             "resumePath" -> resumePath
             "getPresentedFrameCount" -> ++frames
-            "loadStateFromSlot" -> true
+            "waitForVMEnd" -> { game?.await(); null }
+            "saveStateToSlot", "loadStateFromSlot" -> true
             "setVisible" -> { visible = a[0] as Boolean; opaque = a[1] as Boolean; null }
             "invalidate" -> { onInvalidate(); null }
             "setBaseSetting" -> synchronized(base) {
