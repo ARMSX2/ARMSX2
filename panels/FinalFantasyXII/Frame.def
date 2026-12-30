@@ -1,0 +1,15 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+const PARTY 4
+s32 members Members
+s32 leader Leading
+s32 scene Scene
+u8 actor[PARTY] Points+0:0 4
+bool guest[PARTY] Points+0:8 4
+bool gambit[PARTY] Points+0:9 4
+s32 hp[PARTY] Points+1 4
+s32 capacity[PARTY] Points+2 4
+u16 mp[PARTY] Points+3:0 4
+// Thousandths of a full charge, or -1 when the action has no timer.
+s16 charge[PARTY] Points+3:16 4
