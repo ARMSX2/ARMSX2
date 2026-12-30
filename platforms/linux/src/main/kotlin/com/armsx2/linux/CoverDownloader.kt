@@ -136,15 +136,18 @@ internal fun CoverDownloader(games: List<GameInfo>, close: () -> Unit) {
                 templates.addAll(index, lines)
             })
     }
-    PadModal("cover-downloader", onDismiss = ::dismiss, initialFocusId = "covers.add") {
+    // The editor and progress view share no rows. Give each its own focus layer.
+    val running = job != null
+    PadModal(if (running) "cover-progress" else "cover-downloader", onDismiss = ::dismiss,
+        initialFocusId = if (running) "covers.stop" else "covers.add") {
         Surface(Modifier.padding(24.dp).widthIn(max = 600.dp), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Download Covers", style = MaterialTheme.typography.titleLarge)
                 if (status.isNotEmpty()) Text(status)
-                if (job != null) {
+                if (running) {
                     PickerButton("Stop", "covers.stop", ::dismiss)
                 } else {
-                    Text("For missing covers, try each address in order. Use \${serial}, \${title} or \${filetitle}. Clear an address to remove it.")
+                    Text("Try each address in order for missing covers. Clear an address to remove it.\nPlaceholders include \${serial}, \${title} and \${filetitle}.")
                     templates.forEachIndexed { index, text ->
                         PickerButton(text, "covers.$index") { edit(index) }
                     }

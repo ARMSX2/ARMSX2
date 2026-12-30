@@ -193,6 +193,7 @@ class CoverDownloaderTest {
             choose("covers.start")
             host.waitFor("both missing covers") { covers.listFiles().orEmpty().count { it.extension == "png" } == 2 }
             host.settle()
+            assertEquals("covers.add", host.onUi { SettingsControllerNav.currentSelectedId() })
             assertEquals(4, requests.size)
             assertTrue(requests.chunked(2).all { it.first().startsWith("/first/") && it.last().startsWith("/next/") })
             val app = android.app.Activity.application
@@ -217,9 +218,10 @@ class CoverDownloaderTest {
             host.settle()
             choose("covers.start")
             host.waitFor("the active request") { requests.last().startsWith("/slow/") }
-            choose("covers.stop")
+            assertEquals("covers.stop", host.onUi { SettingsControllerNav.currentSelectedId() })
+            host.press(host.confirm)
             release.countDown()
-            host.waitFor("the editor again") { host.onUi { SettingsControllerNav.selectById("covers.add") } }
+            host.waitFor("the editor again") { host.onUi { SettingsControllerNav.currentSelectedId() == "covers.add" } }
             assertFalse(File(covers, "SCUS-97113.png").exists())
             server.close()
             worker.join(2000)
