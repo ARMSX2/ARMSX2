@@ -2,6 +2,7 @@ package com.armsx2.ui
 
 import androidx.compose.runtime.mutableStateOf
 import com.armsx2.EmuState
+import com.armsx2.GameOsd
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.settings.UPSCALE_OPTIONS
 import com.armsx2.config.AutoTuneStore
@@ -18,13 +19,16 @@ object InGameOverlay {
     val hardcoreOn = mutableStateOf(false)
     val frameLimitOn = mutableStateOf(true)
 
-    /** OSD hotkey mode. The hotkey now CYCLES rather than plain on/off (Cotcho): Full (every
-     *  stat) → Min (fps + CPU/EE/VU line) → Custom (the user's saved per-stat selection) → Off →
-     *  Full. Transient and in-game only; never mutates the saved Settings selection, so Custom
-     *  always reflects exactly what the user chose. Starts at Custom so a fresh boot shows their
-     *  stats and the first press advances to Off, matching the old "first press hides". */
+    /** The hotkey cycles the saved mode. Custom keeps the user's per-stat choices. */
     enum class OsdMode { Full, Min, Custom, Off }
     val osdMode = mutableStateOf(OsdMode.Custom)
+    internal val gameOsd = GameOsd(
+        selected = {
+            ensureOsdLoaded()
+            osdMode.value
+        },
+        show = ::applyOsdMode,
+    )
     private val osdCycle = listOf(OsdMode.Full, OsdMode.Min, OsdMode.Custom, OsdMode.Off)
     private const val OsdModeKey = "ui.osdMode"
     private var osdLoaded = false
@@ -42,35 +46,12 @@ object InGameOverlay {
      *  persist it so it survives a relaunch — matching the old per-stat toggles' persistence. */
     fun setOsdMode(mode: OsdMode) {
         ensureOsdLoaded()
-        applyOsdMode(mode)
+        osdMode.value = mode
+        gameOsd.apply()
         runCatching { MainActivityRuntime.prefs.edit().putString(OsdModeKey, mode.name).apply() }
     }
 
-    /** Re-assert the stored OSD mode after a game's settings apply on boot, so a non-Custom
-     *  choice (Full / Min / Off) isn't reset to the per-stat selection every launch. */
-    fun applyStoredOsdMode() {
-        ensureOsdLoaded()
-        applyOsdMode(osdMode.value)
-    }
-
-    /**
-     * Re-assert a non-Custom OSD mode after [com.armsx2.config.Settings.applyTo] has run.
-     *
-     * applyTo pushes the per-stat osdShow* flags unconditionally, and it runs on EVERY settings
-     * change — so changing anything at all, brightness, a speedhack, a controller binding, would
-     * silently replace an active Full / Minimal / Off mode with the Custom flag set. For most
-     * users the Custom set is mostly off, so what that looks like is the OSD vanishing whenever
-     * you touch settings.
-     *
-     * Custom needs nothing done: applyTo just wrote exactly what Custom means. Only the three
-     * modes that OVERRIDE the per-stat flags have to be restored, which is what
-     * [reapplyOsdMode] already does for the second-display case.
-     */
-    fun reassertOsdModeAfterSettingsApply() {
-        ensureOsdLoaded()
-        if (osdMode.value != OsdMode.Custom)
-            runCatching { applyOsdMode(osdMode.value) }
-    }
+    fun applyStoredOsdMode() = gameOsd.apply()
 
     /** Short label for [mode], shown by the hotkey toast and the menu selector. */
     fun osdModeLabel(mode: OsdMode): String = when (mode) {
@@ -137,7 +118,7 @@ object InGameOverlay {
                 // override. That is the reported "OSD still says Minimal but it's off after
                 // changing upscale" (confirmed by bmdhacks). Re-pushing the current mode restores
                 // exactly what the user had, without touching any saved setting.
-                runCatching { reapplyOsdMode() }
+                runCatching { gameOsd.apply() }
             }
         }
 
@@ -286,13 +267,7 @@ object InGameOverlay {
         return "OSD: " + osdModeLabel(next)
     }
 
-    /** Re-push the CURRENT osd mode to native. Used when something suppressed the OSD live (the
-     *  second-display panel routing it to the other screen) and needs to hand it back exactly as
-     *  the user had it, without touching any saved setting. */
-    fun reapplyOsdMode() = applyOsdMode(osdMode.value)
-
-    private fun applyOsdMode(mode: OsdMode) {
-        osdMode.value = mode
+    private fun applyOsdMode(mode: OsdMode, settings: Settings?) {
         // Every mode also drives the GPU pipeline-stats line (VSI/PSI) explicitly: it has its
         // own setter outside osdApplyFlags' 12 flags, so leaving it out is what let it survive
         // the old "off" toggle and stay on screen (Cotcho).
@@ -306,7 +281,7 @@ object InGameOverlay {
                 NativeApp.osdApplyFlags(true, false, false, true, false, false, false, false, false, false, false, false)
                 NativeApp.osdShowGpuStats(false)
             }
-            OsdMode.Custom -> applyOsdFlags(customOsd())
+            OsdMode.Custom -> applyOsdFlags(settings ?: customOsd())
             OsdMode.Off -> {
                 NativeApp.osdApplyFlags(false, false, false, false, false, false, false, false, false, false, false, false)
                 NativeApp.osdShowGpuStats(false)

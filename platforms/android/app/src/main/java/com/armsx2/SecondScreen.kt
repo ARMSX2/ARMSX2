@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toArgb
+import com.armsx2.config.Settings
 import com.armsx2.gamepanel.BarColours
 import com.armsx2.gamepanel.BarText
 import com.armsx2.gamepanel.GamePanel
@@ -27,6 +28,8 @@ import com.armsx2.gamepanel.PanelBar
 import com.armsx2.i18n.I18n
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.runtime.TvMode
+import com.armsx2.ui.InGameOverlay
+import com.armsx2.ui.InGameOverlay.OsdMode
 import com.armsx2.ui.achievements.baseSet
 import kr.co.iefriends.pcsx2.NativeApp
 
@@ -43,14 +46,25 @@ internal fun secondScreenRoute(
     else -> null
 }
 
-/** The performance display over the game: [hide] takes it off while the second screen shows it, and
- *  [restore] puts back what the player has. Without a second screen neither happens. */
-internal class GameOsd(private val hide: () -> Unit, private val restore: () -> Unit) {
-    private var hidden = false
+/** The panel can temporarily suppress the game's overlay without changing the player's choice. */
+internal class GameOsd(
+    private val selected: () -> OsdMode,
+    private val show: (OsdMode, Settings?) -> Unit,
+) {
+    private var onPanel = false
 
+    @Synchronized
     fun route(toPanel: Boolean) {
-        if (toPanel) hide() else if (hidden) restore()
-        hidden = toPanel
+        if (!toPanel && !onPanel) return
+        onPanel = toPanel
+        apply()
+    }
+
+    // Game startup and the UI can both reapply settings while a display is changing.
+    @Synchronized
+    fun apply(settings: Settings? = null) {
+        val mode = selected()
+        show(if (onPanel) OsdMode.Off else mode, settings)
     }
 }
 
@@ -215,20 +229,9 @@ object SecondScreen {
     }
 
     /** Suppress the on-game OSD while the panel is up; restore the user's own flags when it isn't. */
-    private fun applyOsdRouting() = gameOsd.route(toPanel = moveOsd.value && isUp)
-
-    private val gameOsd = GameOsd(
-        hide = {
-            runCatching {
-                NativeApp.osdApplyFlags(
-                    false, false, false, false, false, false, false, false, false, false, false, false,
-                )
-            }
-        },
-        // Re-assert the user's own OSD mode rather than blanket-true, so someone who had
-        // most stats off doesn't get them all switched on when the panel goes away.
-        restore = { runCatching { com.armsx2.ui.InGameOverlay.reapplyOsdMode() } },
-    )
+    private fun applyOsdRouting() {
+        runCatching { InGameOverlay.gameOsd.route(toPanel = moveOsd.value && isUp) }
+    }
 
     /** User toggle (App settings). Default OFF — dual-screen owners turn it on themselves, and it
      *  should never surprise someone who plugs into a TV or casts (asked for by Shane [TDD]). The
