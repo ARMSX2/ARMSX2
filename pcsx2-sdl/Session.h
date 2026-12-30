@@ -8,9 +8,9 @@
 #pragma once
 
 #include "pcsx2/Input/InputManager.h"
+#include "pcsx2/SIO/Memcard/CardWriteDeadline.h"
 
 #include <atomic>
-#include <chrono>
 
 class SettingsInterface;
 struct VMBootParameters;
@@ -72,10 +72,10 @@ namespace SDLFrontend
 	class CardWait
 	{
 	public:
-		using Clock = std::chrono::steady_clock;
+		using Clock = CardWriteDeadline::Clock;
 
 		/// A game that goes on writing for longer is stopped all the same: a firmware may end the program by force.
-		static constexpr std::chrono::seconds LIMIT{15};
+		static constexpr auto LIMIT = CardWriteDeadline::LIMIT;
 
 		enum class State
 		{
@@ -97,7 +97,7 @@ namespace SDLFrontend
 
 	private:
 		State m_state = State::None;
-		Clock::time_point m_since; // when the game last began to run in the Saving state
+		CardWriteDeadline m_deadline{Clock::time_point{}};
 	};
 
 	/// GS thread, when `state` is a new one: tells the player what a stop waits for, over the game and over an open window of

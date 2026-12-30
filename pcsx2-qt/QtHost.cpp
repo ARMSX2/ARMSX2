@@ -33,6 +33,7 @@
 #include "pcsx2/IopThread/OwnerAsserts.h"
 #ifdef ENABLE_KOTLIN_UI
 #include "KotlinBridge.h"
+#include "pcsx2/SIO/Memcard/CardWriteDeadline.h"
 #include "pcsx2/SIO/Pad/FirstPad.h"
 #include "pcsx2/SIO/Sio.h"
 #include "KotlinUI.h"
@@ -111,7 +112,12 @@ static bool s_nogui_mode = false;
 // Only the fullscreen session owns the controller and pause menu.
 static std::atomic_bool s_kotlin_fullscreen{false};
 // CPU thread only. A card write needs the game to run to completion.
-static std::optional<bool> s_kotlin_stop_after_write;
+struct PendingCardStop
+{
+	bool save_state;
+	CardWriteDeadline deadline{CardWriteDeadline::Clock::now()};
+};
+static std::optional<PendingCardStop> s_kotlin_stop_after_write;
 #endif
 static bool s_start_big_picture_mode = false;
 static bool s_start_fullscreen = false;
@@ -1434,10 +1440,14 @@ void KotlinBridge::RequestGameShutdown(bool save_state)
 
 	if (MemcardBusy::IsWriting())
 	{
-		s_kotlin_stop_after_write = save_state;
+		if (!s_kotlin_stop_after_write)
+			s_kotlin_stop_after_write = PendingCardStop{save_state};
+		else
+			s_kotlin_stop_after_write->save_state = save_state;
 		VMManager::SetPaused(false);
 		return;
 	}
+	s_kotlin_stop_after_write.reset();
 	g_emu_thread->shutdownVM(save_state);
 }
 #endif
@@ -1448,9 +1458,10 @@ void Host::PumpMessagesOnCPUThread()
 #ifdef ENABLE_KOTLIN_UI
 	if (s_kotlin_fullscreen)
 		GamePanelHost::Update();
-	if (s_kotlin_stop_after_write && !MemcardBusy::IsWriting())
+	if (s_kotlin_stop_after_write &&
+		!s_kotlin_stop_after_write->deadline.Waiting(MemcardBusy::IsWriting(), CardWriteDeadline::Clock::now()))
 	{
-		const bool save_state = *s_kotlin_stop_after_write;
+		const bool save_state = s_kotlin_stop_after_write->save_state;
 		s_kotlin_stop_after_write.reset();
 		g_emu_thread->shutdownVM(save_state);
 	}

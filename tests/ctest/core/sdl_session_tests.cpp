@@ -21,6 +21,7 @@
 #include "Input/SDLInputSource.h"
 #include "LayeredSettingsInterface.h"
 #include "MTGS.h"
+#include "SIO/Memcard/CardWriteDeadline.h"
 #include "SIO/Pad/FirstPad.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadDualshock2.h"
@@ -198,6 +199,16 @@ TEST(SDLSession, ASignalResumesASaveThatWasWaitingForThePlayer)
 	EXPECT_EQ(wait.Update(true, false, false, start + 2s), State::Saving);
 	EXPECT_EQ(wait.Update(true, true, false, start + 3s), State::Saving);
 	EXPECT_EQ(wait.Update(false, true, false, start + 4s), State::None);
+}
+
+TEST(CardWriteDeadline, StopWhenWriteFinishesOrFifteenSecondsElapse)
+{
+	const CardWriteDeadline::Clock::time_point start{};
+	const CardWriteDeadline deadline(start);
+	EXPECT_FALSE(deadline.Waiting(false, start));
+	EXPECT_TRUE(deadline.Waiting(true, start + 14999ms));
+	EXPECT_FALSE(deadline.Waiting(true, start + 15s));
+	EXPECT_FALSE(deadline.Waiting(true, start + 1h));
 }
 
 TEST(SDLSession, AnUnattendedStopResumesOnlyForWritesAndKeepsItsDeadline)

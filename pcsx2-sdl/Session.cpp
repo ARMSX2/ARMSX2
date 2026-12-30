@@ -84,9 +84,9 @@ SDLFrontend::CardWait::State SDLFrontend::CardWait::Update(bool writing, bool ru
 	// An unattended stop resumes a paused writer. Keep the original deadline if it pauses again.
 	const bool can_save = running || !waits_for_resume;
 	if (can_save && m_state != State::Saving)
-		m_since = now;
+		m_deadline = CardWriteDeadline(now);
 
-	if (writing && can_save && now - m_since < LIMIT)
+	if (can_save && m_deadline.Waiting(writing, now))
 		m_state = State::Saving;
 	else if (writing && !can_save)
 		m_state = State::Paused;
