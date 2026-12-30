@@ -1657,6 +1657,11 @@ int main(int argc, char* argv[])
 		Pcsx2SDL::CPUThreadMain(std::move(params), start_in_fsui, &thread_ret);
 	});
 
+#ifdef ENABLE_KOTLIN_UI
+	if (start_in_fsui)
+		KotlinUI::PrefetchLibrary();
+#endif
+
 	// VK_KHR_display has no host event loop; SDL3 input pumping happens
 	// inside InputManager on the CPU thread; signals are async. The main
 	// thread just waits for shutdown.

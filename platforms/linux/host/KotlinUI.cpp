@@ -40,6 +40,7 @@
 #include <dlfcn.h>
 #include <mutex>
 #include <pthread.h>
+#include <sys/mman.h>
 #include <utility>
 #include <vector>
 
@@ -463,6 +464,27 @@ bool KotlinUI::IsAvailable()
 {
 	static const bool available = FileSystem::FileExists(NativeImagePath().c_str());
 	return available;
+}
+
+void KotlinUI::PrefetchLibrary()
+{
+#ifdef MADV_POPULATE_READ
+	if (!IsAvailable())
+		return;
+
+	for (const auto& path : {NativeImagePath(), Path::Combine(UIDirectory(), "native/libskiko-linux-arm64.so")})
+	{
+		const auto file = FileSystem::MapBinaryFileForRead(path.c_str());
+		if (file.empty())
+			continue;
+		// The loader reads the ELF header on every launch. Skip populating a warm image.
+		void* const data = const_cast<u8*>(file.data());
+		unsigned char resident = 0;
+		if (mincore(data, 1, &resident) == 0 && !(resident & 1))
+			madvise(data, file.size(), MADV_POPULATE_READ);
+		FileSystem::UnmapFile(file);
+	}
+#endif
 }
 
 void KotlinUI::InstallHooks(bool has_desktop)

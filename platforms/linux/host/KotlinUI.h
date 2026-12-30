@@ -20,6 +20,9 @@ namespace KotlinUI
 	/// Whether the UI's files are there. Without them the program shows Big Picture.
 	bool IsAvailable();
 
+	/// Warm the file cache for the native image and Skia while controllers are being detected.
+	void PrefetchLibrary();
+
 	/// CPU thread, before input is polled. Has the pause menu hotkey and the guide button open this UI.
 	void InstallHooks(bool has_desktop);
 
