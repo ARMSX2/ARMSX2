@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Katamari, KatamariGauges())
+DISC(Katamari, "SLUS-21008", 0xFA7E3081)

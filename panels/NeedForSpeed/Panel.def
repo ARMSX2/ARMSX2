@@ -1,0 +1,18 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Underground2, NeedForSpeedGauges(Underground2))
+PANEL(MostWanted, NeedForSpeedGauges(MostWanted))
+PANEL(MostWantedBlack, NeedForSpeedGauges(MostWantedBlack))
+PANEL(Underground2Europe, NeedForSpeedGauges(Underground2Europe))
+PANEL(MostWantedEurope, NeedForSpeedGauges(MostWantedEurope))
+PANEL(MostWantedEurope2, NeedForSpeedGauges(MostWantedEurope2))
+DISC(Underground2, "SLUS-21065", 0xF5C7B45F)
+DISC(MostWanted, "SLUS-21267", 0x270F8C03)
+DISC(MostWantedBlack, "SLUS-21351", 0x0518D274)
+DISC(MostWantedBlack, "SLUS-21267", 0x0518D275) // with the serial of the normal edition
+DISC(Underground2Europe, "SLES-52725", 0x0197EBD0)
+DISC(MostWantedEurope, "SLES-53557", 0x692CBA8E)
+DISC(MostWantedEurope, "SLES-53559", 0xCA2A1B04)
+DISC(MostWantedEurope, "SLES-53857", 0x805C3B3A) // the Black Edition
+DISC(MostWantedEurope2, "SLES-53558", 0x1FA82CDF)

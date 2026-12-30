@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(OutRun2006, OutRunGauges())
+DISC(OutRun2006, "SLES-53998", 0x03F8D7E0)

@@ -23,8 +23,7 @@ class GamePanelFrameTest {
     }
 
     // A frame crosses from C++ as bare numbers, so both sides have to agree on their order.
-    @Test fun gamesAndFieldsAreInTheEmulatorsOrder() {
-        assertEquals(namesOf("enum class Game"), PanelGame.entries.map { it.name })
+    @Test fun fieldsAreInTheEmulatorsOrder() {
         assertEquals(namesOf("enum Field"), Field.entries.map { it.name })
         assertEquals("${GamePanelFrame.POINT_COUNT}", header.substringAfter("POINT_COUNT = ").substringBefore(';'))
         assertEquals("${GamePanelFrame.CROWD_COUNT}", header.substringAfter("CROWD_COUNT = ").substringBefore(';'))

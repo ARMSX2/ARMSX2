@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(DirgeOfCerberus, DirgeGauges())
+DISC(DirgeOfCerberus, "SLUS-21419", 0x44A5FA15)

@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(UltimateSpiderMan, UltimateSpiderManGauges())
+DISC(UltimateSpiderMan, "SLUS-20870", 0xFDD12792)

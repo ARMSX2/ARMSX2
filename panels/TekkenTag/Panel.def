@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(TekkenTag, TekkenTagGauges())
+PANEL(TekkenTagEurope, TekkenTagGauges())
+PANEL(TekkenTagJapan, TekkenTagGauges())
+DISC(TekkenTag, "SLUS-20001", 0x67454C1E)
+DISC(TekkenTagEurope, "SCES-50001", 0xD07E8F35)
+DISC(TekkenTagJapan, "SLPS-20015", 0x06979F19)

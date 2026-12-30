@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(JustCause, JustCauseGauges())
+PANEL(JustCauseEurope, JustCauseGauges())
+DISC(JustCause, "SLUS-21436", 0x34C62B5C)
+DISC(JustCauseEurope, "SLES-54137", 0x5CC61637)

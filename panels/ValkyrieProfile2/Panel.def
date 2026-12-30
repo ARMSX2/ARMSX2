@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(ValkyrieProfile2, ValkyrieGauges())
+PANEL(ValkyrieProfile2Japan, ValkyrieGauges(japanese = true))
+DISC(ValkyrieProfile2, "SLUS-21452", 0xCC96CE93)
+DISC(ValkyrieProfile2Japan, "SLPM-66419", 0x774DE8E2)

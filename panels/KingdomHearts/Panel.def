@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(KingdomHearts, HeartsGauges())
+DISC(KingdomHearts, "SLUS-20370", 0x0F6B6315)

@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(SmackDown, SmackDownGauges())
+PANEL(SmackDownEurope, SmackDownGauges())
+DISC(SmackDown, "SLUS-20787", 0x9B85B093)
+DISC(SmackDownEurope, "SLES-52036", 0xF418F2EC)

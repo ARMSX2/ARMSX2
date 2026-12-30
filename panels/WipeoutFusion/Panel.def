@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(WipeoutFusion, WipeoutGauges())
+DISC(WipeoutFusion, "SLUS-20462", 0x4C2D1E6D)

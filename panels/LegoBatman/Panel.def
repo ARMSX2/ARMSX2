@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(LegoBatman, LegoBatmanGauges())
+DISC(LegoBatman, "SLUS-21785", 0xE01F57EC)

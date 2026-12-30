@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(ShaolinMonks, ShaolinMonksGauges())
+PANEL(ShaolinMonksEurope, ShaolinMonksGauges())
+DISC(ShaolinMonks, "SLUS-21087", 0x455DD546)
+DISC(ShaolinMonksEurope, "SLES-53524", 0x3D02E0BF)

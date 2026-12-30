@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(DownhillDomination, DownhillDominationGauges())
+PANEL(DownhillDominationEurope, DownhillDominationGauges())
+DISC(DownhillDomination, "SCUS-97177", 0x5AE01D98)
+DISC(DownhillDominationEurope, "SLES-52202", 0x73671EFD)

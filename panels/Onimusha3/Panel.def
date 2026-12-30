@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Onimusha3, SamuraiGauges())
+DISC(Onimusha3, "SLUS-20694", 0x6BF11378)

@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Okami, OkamiGauges())
+DISC(Okami, "SLUS-21115", 0x21068223)

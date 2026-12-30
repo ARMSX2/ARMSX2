@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(TekkenFour, TekkenFourGauges())
+DISC(TekkenFour, "SLPS-25100", 0x26173F9A)

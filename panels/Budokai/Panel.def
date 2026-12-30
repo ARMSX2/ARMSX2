@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Budokai3, BudokaiGauges())
+DISC(Budokai3, "SLUS-20998", 0x2A4B60EB)

@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(HotPursuit, HotPursuitGauges())
+DISC(HotPursuit, "SLUS-20362", 0x1D2818AF)

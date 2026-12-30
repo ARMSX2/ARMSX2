@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(WarriorWithin, WarriorWithinGauges())
+PANEL(WarriorWithinEurope, WarriorWithinGauges())
+DISC(WarriorWithin, "SLUS-21022", 0x6B17B39F)
+DISC(WarriorWithinEurope, "SLES-52822", 0x105CC366)

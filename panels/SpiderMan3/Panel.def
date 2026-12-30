@@ -1,0 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(SpiderMan3, SpiderManGauges())
+DISC(SpiderMan3, "SLUS-21552", 0x29873A0C)
+DISC(SpiderMan3, "SLES-54723", 0x0C881B25)

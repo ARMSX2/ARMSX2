@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(SpiderMan2, SpiderMan2Gauges())
+PANEL(SpiderMan2Europe, SpiderMan2Gauges())
+DISC(SpiderMan2, "SLUS-20776", 0xE2DFCE12)
+DISC(SpiderMan2Europe, "SLES-52372", 0x6B68932C)

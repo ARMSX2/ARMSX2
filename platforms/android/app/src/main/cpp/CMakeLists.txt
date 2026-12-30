@@ -392,6 +392,7 @@ if(ARMSX2_HAVE_DISCORD)
 endif()
 
 target_link_libraries(emucore PRIVATE
+	GamePanels
 	PCSX2
 	PCSX2_FLAGS
 	common

@@ -1,0 +1,8 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Godfather, GodfatherGauges())
+PANEL(GodfatherEurope, GodfatherGauges())
+DISC(Godfather, "SLUS-21385", 0xD850707E)
+DISC(Godfather, "SLUS-21406", 0xD850707E) // Limited Edition
+DISC(GodfatherEurope, "SLES-53967", 0x9C5C1478)

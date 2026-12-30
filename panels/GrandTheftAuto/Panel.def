@@ -1,0 +1,21 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(LibertyCity, CityGauges(LibertyCity))
+PANEL(ViceCity, CityGauges(ViceCity))
+PANEL(SanAndreas, CityGauges(SanAndreas))
+PANEL(SanAndreas3, CityGauges(SanAndreas3))
+PANEL(LibertyStories, CityGauges(LibertyStories))
+PANEL(SanAndreasEurope, CityGauges(SanAndreas))
+PANEL(SanAndreasEurope2, CityGauges(SanAndreas3))
+PANEL(ViceCityEarlier, CityGauges(ViceCity))
+PANEL(ViceCityEurope, CityGauges(ViceCity))
+DISC(LibertyCity, "SLUS-20062", 0x5E115FB6)
+DISC(ViceCity, "SLUS-20552", 0x248E6126)
+DISC(SanAndreas, "SLUS-20946", 0x399A49CA)
+DISC(SanAndreas3, "SLUS-20946", 0x2C6BE434)
+DISC(LibertyStories, "SLUS-21423", 0x7EA439F5)
+DISC(SanAndreasEurope, "SLES-52541", 0xA1B3F232)
+DISC(SanAndreasEurope2, "SLES-52541", 0xB440A8FE)
+DISC(ViceCityEarlier, "SLUS-20552", 0x20B19E49)
+DISC(ViceCityEurope, "SLES-51061", 0x26954C46)

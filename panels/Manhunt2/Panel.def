@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Manhunt2, Manhunt2Gauges())
+PANEL(Manhunt2Europe, Manhunt2Gauges())
+DISC(Manhunt2, "SLUS-21613", 0x3B0ADBEF)
+DISC(Manhunt2Europe, "SLES-54819", 0x887AD3A0)

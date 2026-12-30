@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Burnout3, BurnoutGauges())
+PANEL(Burnout3Europe, BurnoutGauges())
+DISC(Burnout3, "SLUS-21050", 0xBEBF8793)
+DISC(Burnout3Europe, "SLES-52584", 0x75BECC18)
