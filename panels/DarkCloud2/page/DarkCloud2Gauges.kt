@@ -45,6 +45,17 @@ internal class DarkCloud2Gauges : GameGauges() {
         }
         glow("shine", "menu", 4, 8, 18, 16, 0xffe5ff, 2)
         glow("selected", "frame", 133, 203, 51, 51, 0xbcefff, 1)
+        textures["floor"]?.let { sheet ->
+            // Android filters across cell boundaries. Double the tiles to sharpen
+            // the walls and repeat the outermost pixel on every side.
+            val pixels = IntArray(sheet.width * sheet.height)
+            sheet.getPixels(pixels, 0, sheet.width, 0, 0, sheet.width, sheet.height)
+            val width = 16 * STRIDE
+            val height = 12 * STRIDE
+            fun source(p: Int) = p / STRIDE * 16 + ((p % STRIDE - 1) / 2).coerceIn(0, 15)
+            val tiles = IntArray(width * height) { pixels[source(it / width) * sheet.width + source(it % width)] }
+            put("floor", Bitmap.createBitmap(tiles, width, height, Bitmap.Config.ARGB_8888))
+        }
         textures["type"]?.let { sheet ->
             val pixels = IntArray(sheet.width * sheet.height)
             sheet.getPixels(pixels, 0, sheet.width, 0, 0, sheet.width, sheet.height)
@@ -144,11 +155,11 @@ internal class DarkCloud2Gauges : GameGauges() {
         pictures.part(canvas, "menu", 0, 32, 231, 65, 638f, at(35f), 590f, 69f * tall)
         val area = map.area.ifBlank { if (map.floorNumber > 0) "Floor ${map.floorNumber}" else "Dungeon" }
         label(area, 930f, at(84f), 51f, IVORY, CENTER, width = 524f)
-        label(map.title, 640f, at(183f), 56f, IVORY, CENTER, width = 960f)
+        label(map.title, 640f, at(189f), 54f, IVORY, CENTER, width = 960f)
         val equipped = map.fighter in 0..1
         val end = if (equipped) 485f else 742f
         val goals = map.timeLimit > 0
-        val bottom = if (goals) end - 50f else end
+        val bottom = if (goals) end - 53f else end
         layout(map, 200f, bottom)
         onTap(84f, at(200f), 1112f, (bottom - 200f) * tall, holds = false) { follow = !follow }
         if (goals) medals(map, at(end - 15f))
@@ -156,7 +167,7 @@ internal class DarkCloud2Gauges : GameGauges() {
     }
 
     private fun Pen.holders(map: DarkCloud2Frame) {
-        val y = at(77f)
+        val y = at(74f)
         val sockets = pictures.part(canvas, "frame", 236, 0, 384, 46, 146f, y - 51f, 399.6f, 120f)
         for (i in 0..2) {
             val x = 200f + i * 113.4f
@@ -213,7 +224,9 @@ internal class DarkCloud2Gauges : GameGauges() {
             if (tile !in 0..191) continue
             val tx = x0 + (i % width - .5f) * size
             val ty = y0 + (i / width - .5f) * size
-            if (!pictures.cell(canvas, "floor", tile, 16, 16, 16, tx, ty, size, size)) {
+            val u = tile % 16 * STRIDE + 1
+            val v = tile / 16 * STRIDE + 1
+            if (!pictures.part(canvas, "floor", u, v, u + 32, v + 32, tx, ty, size, size)) {
                 box(tx + 1f, ty + 1f, size - 2f, size - 2f, 0xff447da5.toInt(), 2f)
             }
             if (!map.revealed(i)) box(tx, ty, size, size, 0x82081424.toInt(), 0f)
@@ -222,7 +235,7 @@ internal class DarkCloud2Gauges : GameGauges() {
             val mx = x0 + size * map.markX(i) / 128f
             val my = y0 + size * map.markZ(i) / 128f
             val kind = map.kind(i)
-            if (kind in MARK_COLOURS.indices) marker(mx, my, kind)
+            if (kind in MARK_COLOURS.indices) marker(mx, my, kind, (size * .22f).coerceIn(4f, 7f))
         }
 
         // The game's arrow points down at zero yaw.
@@ -238,16 +251,16 @@ internal class DarkCloud2Gauges : GameGauges() {
 
     }
 
-    private fun Pen.marker(x: Float, y: Float, kind: Int) {
+    private fun Pen.marker(x: Float, y: Float, kind: Int, r: Float) {
         val color = MARK_COLOURS[kind]
         if (kind == 1) {
             rotated(45f, x, y) {
-                box(x - 7f, y - 7f, 14f, 14f, SHADOW, 1f)
-                box(x - 6f, y - 6f, 12f, 12f, color, 1f)
+                box(x - r, y - r, 2 * r, 2 * r, SHADOW, 1f)
+                box(x - r + 1, y - r + 1, 2 * r - 2, 2 * r - 2, color, 1f)
             }
         } else {
-            disc(x, y, 8f, SHADOW)
-            disc(x, y, 7f, color)
+            disc(x, y, r + 1, SHADOW)
+            disc(x, y, r, color)
         }
     }
 
@@ -399,6 +412,7 @@ internal class DarkCloud2Gauges : GameGauges() {
     }
 
     private companion object {
+        const val STRIDE = 34
         val DIGITS = Sheet("frame", "0123456789/", 11, 12, 12, top = 232)
         val CHALLENGES = arrayOf(
             "???", "Items only", "Max's right-hand weapon only", "Max's gun only", "Monica's sword only",

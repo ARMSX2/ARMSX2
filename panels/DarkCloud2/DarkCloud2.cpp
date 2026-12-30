@@ -272,7 +272,10 @@ namespace GamePanels
 		bool FindLeather(Bytes bytes, Texture& t)
 		{
 			// The workshop and dungeon keep the menu in different texture packs.
-			const u32 base = Memory{bytes}.Read(0x1b74910) == 0x324d4954 ? 0x1b74910 : 0x5a91e0;
+			const Memory m{bytes};
+			const u32 base = m.Read(0x1b74910) == 0x324d4954 ? 0x1b74910 : 0x5a91e0;
+			if (m.Read(base) != 0x324d4954)
+				return false;
 			t.pixels = base + 0x40;
 			t.palette = base + 0x30040;
 			return true;

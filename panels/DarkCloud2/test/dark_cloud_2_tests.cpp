@@ -21,6 +21,10 @@ TEST(GamePanels, DarkCloud2UsesTheResidentMenuAndTheGamesEnglishLetters)
 	mem.Put<u8>(0x5a9220, 7);
 	mem.Put<u8>(0x1b74950, 42);
 	CaptureMain(shots, mem.Bytes());
+	EXPECT_FALSE(shots.front().captured);
+	mem.Put<u32>(0x5a91e0, 0x324d4954);
+	CaptureMain(shots, mem.Bytes());
+	ASSERT_TRUE(shots.front().captured);
 	ASSERT_EQ(shots.front().pixels.size(), 768u * 512u / 2u);
 	EXPECT_EQ(shots.front().pixels.front(), 7);
 	mem.Put<u32>(0x1b74910, 0x324d4954);

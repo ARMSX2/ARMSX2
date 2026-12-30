@@ -3,12 +3,25 @@
 
 package com.armsx2.gamepanel
 
+import android.graphics.Bitmap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DarkCloud2GaugesTest : FrameValues {
+    @Test fun eachMapTileHasItsOwnBorderForFiltering() {
+        val colours = IntArray(256 * 192) { if (it % 256 < 16 && it / 256 < 16) -1 else 0 }
+        val atlas = Bitmap.createBitmap(colours, 256, 192, Bitmap.Config.ARGB_8888) ?: return
+        val tiles = DarkCloud2Gauges().pictures(mapOf("floor" to atlas)).getValue("floor")
+        val side = tiles.width / 16
+        assertEquals(34, side)
+        val pixels = IntArray((side + 1) * (side + 1))
+        tiles.getPixels(pixels, 0, side + 1, 0, 0, side + 1, side + 1)
+        for (i in pixels.indices)
+            assertEquals(if (i % (side + 1) < side && i / (side + 1) < side) -1 else 0, pixels[i])
+    }
+
     @Test fun theFontUsesTheGamesAlphabet() {
         val letters = (DarkCloud2Gauges().gameFont.places as GameFont.Grid).characters
         assertEquals('0', letters[16])
