@@ -16,6 +16,7 @@ object FakeCore {
     val played = linkedMapOf<String, Pair<Long, Long>>()
     val checksums = mutableMapOf<String, String>()
     var canReset = true
+    var copyTo: File? = null
     var desktop = false
     var circleConfirm = false
     private var frames = 0
@@ -57,6 +58,10 @@ object FakeCore {
                 listOf(serial, time.first.toString(), time.second.toString())
             }.toTypedArray()
             "resetPlayTime" -> canReset && played.remove(a[0] as String) != null
+            "copyGameSettings" -> copyTo?.also {
+                check(a[0] == "SLUS-20312" && a[1] == "FF000001")
+                it.writeText("[SPU2/Output]\nStandardVolume = 73\n")
+            }?.let { arrayOf("SPU2/Output/StandardVolume", "73") }
             "hasDesktop" -> desktop
             "regionalCircleConfirm" -> circleConfirm
             "getPresentedFrameCount" -> ++frames

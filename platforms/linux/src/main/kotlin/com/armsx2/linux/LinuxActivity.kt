@@ -61,6 +61,13 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
         historyLoaded = true
     }
 
+    override val copyGameSettings: (String, String) -> Unit = { serial, crc ->
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) { SettingsSync.copyGameSettings(serial, crc) }
+            Toasts.show(com.armsx2.i18n.I18n.get(if (ok) "games.settingsCopied" else "games.copySettingsFailed"), 4000)
+        }
+    }
+
     override val resetPlayTime: (String) -> Unit = { serial ->
         lifecycleScope.launch {
             if (withContext(Dispatchers.IO) { HostBridge.resetPlayTime(serial) })

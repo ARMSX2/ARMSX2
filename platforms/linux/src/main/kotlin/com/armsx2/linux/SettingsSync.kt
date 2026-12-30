@@ -178,10 +178,38 @@ object SettingsSync : SharedPreferences.OnSharedPreferenceChangeListener, Settin
 
     override fun exists(serial: String): Boolean = gameFile(serial) != null
 
+    // A copied deviation stays explicit when the next edit touches another setting.
+    // Limit this to keys already present so editing one field cannot claim a whole group.
+    override fun pinnedKeys(serial: String): Set<String> {
+        val overrides = ConfigStore.loadOverrides(serial) ?: return emptySet()
+        val file = gameFile(serial) ?: return emptySet()
+        val defaults = Settings()
+        val stock = defaults.emittedKeys()
+        val explicit = Settings.merge(defaults, overrides).emittedKeys()
+        return ConfigStore.parseIni(file.readText()).keys.filterTo(HashSet()) { explicit[it] != stock[it] }
+    }
+
     override fun foreignKeys(serial: String?, known: Set<String>): Map<String, String> {
         val file = gameFile(serial ?: return emptyMap()) ?: return emptyMap()
         // The writer clears only these sections; keys in others stay by themselves.
         return ConfigStore.parseIni(file.readText()).filterKeys { id -> id !in known && OWNED.any { id.startsWith("$it/") && !id.startsWith("$it/Hosts/Host") } }
+    }
+
+    @Synchronized
+    fun copyGameSettings(serial: String, crc: String): Boolean {
+        if (!ConfigStore.canExport(serial)) return false
+        return Settings.holdingGameIni {
+            val entries = HostBridge.copyGameSettings(serial, crc) ?: return@holdingGameIni false
+            val layer = buildMap {
+                for (i in entries.indices step 2) put(entries[i], entries[i + 1])
+            }
+            // The native layer is sparse. Keep its explicit choices pinned even when
+            // they currently equal global, without sending a second write to disk.
+            val defaults = Settings()
+            val overrides = Settings.diff(defaults, defaults.readFromIni(layer))
+            importing = true
+            try { ConfigStore.saveOverrides(serial, overrides) } finally { importing = false }
+        }
     }
 
     private fun gameChanged(serial: String) {

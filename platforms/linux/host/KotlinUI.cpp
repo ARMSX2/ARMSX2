@@ -721,6 +721,42 @@ JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getPlayHistory(J
 	return StringArray(env, items);
 }
 
+JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_copyGameSettings(
+	JNIEnv* env, jclass, jstring j_serial, jstring j_crc)
+{
+	const std::string serial = FromJava(env, j_serial);
+	const std::string crc_text = FromJava(env, j_crc);
+	if (serial.empty() || crc_text.size() != 8 || crc_text.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
+		return nullptr;
+	const auto crc = StringUtil::FromChars<u32>(crc_text, 16);
+	if (!crc || !*crc || VMManager::HasValidVM())
+		return nullptr;
+
+	INISettingsInterface game(VMManager::FindGameSettingsPath(serial, *crc));
+	if (!game.LoadForEdit())
+		return nullptr;
+	{
+		auto lock = Host::GetSettingsLock();
+		Pcsx2Config::CopyConfiguration(&game, *Host::Internal::GetBaseSettingsLayer(), serial);
+	}
+	Pcsx2Config::ClearInvalidPerGameConfiguration(&game);
+	game.RemoveEmptySections();
+	if (!game.SaveOrDelete())
+		return nullptr;
+
+	// Return the exact layer saved, even for a legacy CRC-only filename.
+	std::vector<std::string> items;
+	for (const auto& section : game.GetSectionNames())
+	{
+		for (const auto& [key, value] : game.GetKeyValueList(section.c_str()))
+		{
+			items.push_back(section + "/" + key);
+			items.push_back(value);
+		}
+	}
+	return StringArray(env, items);
+}
+
 JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_HostBridge_resetPlayTime(JNIEnv* env, jclass, jstring serial)
 {
 	return GameList::ClearPlayedTimeForSerial(FromJava(env, serial));

@@ -1086,6 +1086,18 @@ fun HomeScreen(
                 }
                 val resetTime = MainActivityRuntime.instance?.resetPlayTime
                 val serial = game.serial
+                val copySettings = MainActivityRuntime.instance?.copyGameSettings
+                val crc = menuCRC
+                if (copySettings != null && !serial.isNullOrBlank() && !crc.isNullOrBlank()) {
+                    val title = str("games.copySettings")
+                    val message = str("games.copySettingsPrompt").format(game.displayTitle(EnglishTitles.enabled.value), serial, crc)
+                    GameMenuAction("⚙", title, "game-menu.copySettings") {
+                        menuGame = null
+                        com.armsx2.ui.common.GlobalConfirm.ask(title, message, title, destructive = true) {
+                            copySettings(serial, crc)
+                        }
+                    }
+                }
                 if (resetTime != null && !serial.isNullOrBlank()) {
                     val time = com.armsx2.PlayTime.formatPlayed(com.armsx2.PlayTime.playedSeconds(serial))
                     if (time.isNotEmpty()) {

@@ -6,6 +6,7 @@ package com.armsx2.linux
 import android.view.KeyEvent
 import com.armsx2.EmuState
 import com.armsx2.PlayTime
+import com.armsx2.config.ConfigStore
 import com.armsx2.ui.common.GlobalConfirm
 import com.armsx2.i18n.I18n
 import com.armsx2.runtime.MainActivityRuntime
@@ -130,6 +131,63 @@ class FastBootTest {
 
 class FullBootTest {
     @Test fun once() = checkBootMode(false)
+}
+
+class CopySettingsTest {
+    @Test fun confirmedCopy() {
+        val root = library()
+        val serial = "SLUS-20312"
+        FakeCore.checksums[serial] = "FF000001"
+        FakeCore.base["SPU2/Output/StandardVolume"] = listOf("73")
+        val file = File(root, "gamesettings/${serial}_FF000001.ini")
+        file.parentFile.mkdirs()
+        file.writeText("[SPU2/Output]\nStandardVolume = 40\n")
+        val host = FakeHost(root)
+        host.waitFor("the library") { host.onUi { serial in MainActivityRuntime.prefs.getString("gamesCache", "").orEmpty() } }
+        host.settle()
+        fun volume() = host.onUi { ConfigStore.resolveForGame(serial).audio.audioVolume }
+        assertEquals(40, volume())
+        host.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        fun prompt() {
+            host.press(KeyEvent.KEYCODE_BUTTON_X)
+            repeat(15) {
+                if (host.onUi { SettingsControllerNav.currentSelectedId() } == "game-menu.copySettings") {
+                    host.press(host.confirm)
+                    assertTrue(host.onUi { GlobalConfirm.pending.value?.let { it.destructive && serial in it.message } == true })
+                    return
+                }
+                host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+            }
+            error("Missing Copy Settings")
+        }
+        prompt()
+        host.press(host.back)
+        assertFalse(FakeCore.calls.any { it.startsWith("copyGameSettings(") })
+        prompt()
+        host.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        host.press(host.confirm)
+        host.settle()
+        assertTrue("copyGameSettings($serial,FF000001)" in FakeCore.calls)
+        assertEquals(40, volume())
+        FakeCore.copyTo = file
+        prompt()
+        host.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        host.press(host.confirm)
+        host.waitFor("the copied volume") { volume() == 73 }
+        assertFalse(FakeCore.calls.any { it.startsWith("gameIniPut(") })
+        host.onUi {
+            val now = ConfigStore.resolveForGame(serial)
+            ConfigStore.save(com.armsx2.config.SettingsScope.Game, serial,
+                now.copy(cpu = now.cpu.copy(eeCycleRate = 1)), now)
+        }
+        assertTrue("gameIniPut(SPU2/Output,StandardVolume,73)" in FakeCore.calls)
+        host.onUi {
+            val g = ConfigStore.loadGlobal()
+            ConfigStore.saveGlobal(g.copy(audio = g.audio.copy(audioVolume = 45)))
+        }
+        assertEquals(73, volume())
+        host.exit()
+    }
 }
 
 class PlayTimeTest {

@@ -1810,6 +1810,7 @@ data class Settings(
         val claims = runCatching { GameDbOverrides.claimsFor(claimsFor, this, global, effective) }
             .getOrDefault(GameDbOverrides.Claims.NONE)
         forced.addAll(claims.keys)
+        if (claimsFor != null) gameFiles?.let { forced.addAll(it.pinnedKeys(claimsFor)) }
         for ((id, value) in effective) {
             if (baseline[id] == value && id !in forced) continue
             val cut = id.lastIndexOf('/')
@@ -2381,6 +2382,7 @@ data class Settings(
          *  a launch leaves it alone, and a rewrite keeps the keys this app does not know. Null on Android. */
         internal interface GameFiles {
             fun exists(serial: String): Boolean
+            fun pinnedKeys(serial: String): Set<String>
             fun foreignKeys(serial: String?, known: Set<String>): Map<String, String>
         }
         internal var gameFiles: GameFiles? = null
