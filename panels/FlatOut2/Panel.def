@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(FlatOut2, FlatOutGauges())
+DISC(FlatOut2, "SLUS-21251", 0x45DEB7AC)

@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Black, BlackGauges())
+PANEL(BlackEurope, BlackGauges())
+DISC(Black, "SLUS-21376", 0x5C891FF1)
+DISC(BlackEurope, "SLES-54030", 0xCAA04879)

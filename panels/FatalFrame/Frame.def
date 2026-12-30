@@ -1,0 +1,12 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 clip Clip
+s32 held Held
+s32 score Score
+
+s32 item[8] Points+0
+s32 upgrade[3] Points+8
+s32 record[2] Points+11

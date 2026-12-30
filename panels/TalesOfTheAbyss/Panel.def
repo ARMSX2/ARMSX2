@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(TalesOfTheAbyss, AbyssGauges())
+DISC(TalesOfTheAbyss, "SLUS-21386", 0x14FE77F7)

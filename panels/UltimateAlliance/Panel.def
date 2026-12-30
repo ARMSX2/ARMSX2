@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(UltimateAlliance, AllianceGauges())
+DISC(UltimateAlliance, "SLUS-21374", 0x960C7892)

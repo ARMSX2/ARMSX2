@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+use Snowblind
+s32 scene Scene
+
+const SLOTS 8
+u8 skill[SLOTS] Points+0
+u8 controls[4] Points+2

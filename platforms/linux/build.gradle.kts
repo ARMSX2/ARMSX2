@@ -65,7 +65,10 @@ val leftOut = listOf(
     "kr/co/iefriends/pcsx2/NativeApp.java",
     "org/libsdl/**",
 )
-val appCode = listOf(app.resolve("main/java"), app.resolve("github/java"))
+val panelRoot = file("../../panels")
+val panelFolders = panelRoot.listFiles { folder -> folder.resolve("Panel.def").isFile }
+    .orEmpty().sortedBy { it.name }
+val appCode = listOf(app.resolve("main/java"), app.resolve("github/java")) + panelFolders.map { it.resolve("page") }
 fun leftOutOfApp(e: FileTreeElement) = appCode.any { e.file.startsWith(it) } && leftOut.any { p ->
     if (p.endsWith("/**")) e.path.startsWith(p.removeSuffix("**")) else e.path == p
 }
@@ -77,6 +80,33 @@ fun tool(vararg args: Any) = listOf(java25.get().executablePath.asFile.path, fil
 
 interface Exec { @get:Inject val exec: ExecOperations }
 val run = objects.newInstance<Exec>().exec
+
+// Use the same panel pages, frame layout and game names as Android. GamePanelNative
+// resolves the reader's numeric IDs by name when the second display is opened.
+val generatePanelGames by tasks.registering {
+    val generator = file("../../pcsx2/GamePanels/GenerateFrames.cmake")
+    val definitions = panelFolders.map { it.resolve("Panel.def") }
+    val out = layout.buildDirectory.dir("generated/panels").get().asFile
+    inputs.files(definitions, generator, fileTree(panelRoot) { include("*/Frame.def") },
+        fileTree(generator.parentFile) { include("*.def", "Fields.inc") })
+    outputs.dir(out)
+    doLast {
+        run.exec { commandLine("cmake", "-DOUTPUT_DIR=$out", "-P", generator) }
+        val entry = Regex("""PANEL\(\s*(\w+)\s*,\s*(.+)\)""")
+        val games = definitions.flatMap { it.readLines() }.mapNotNull { line ->
+            val code = line.substringBefore("//").trim()
+            if (!code.startsWith("PANEL")) return@mapNotNull null
+            val (name, page) = requireNotNull(entry.matchEntire(code)) { "Invalid panel: $line" }.destructured
+            "    $name({ $page }),"
+        }
+        require(games.isNotEmpty()) { "Missing panels/*/Panel.def" }
+        out.resolve("kotlin/PanelGame.kt").writeText(
+            "package com.armsx2.gamepanel\n\n@androidx.annotation.Keep\n" +
+                "internal enum class PanelGame(val gauges: (() -> GameGauges)?) {\n    None(null),\n" +
+                games.joinToString("\n") + "\n}\n")
+    }
+}
+kotlin.sourceSets.main { kotlin.srcDir(generatePanelGames) }
 
 val androidClasses by tasks.registering {
     val out = jars.resolve("android-classes.jar")

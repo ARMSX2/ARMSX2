@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(SpiderMan2002, SpiderMan2002Gauges())
+DISC(SpiderMan2002, "SLUS-20336", 0x015CB6F4)

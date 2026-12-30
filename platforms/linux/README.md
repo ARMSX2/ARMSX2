@@ -9,7 +9,9 @@ to the library unless Qt is running in batch mode. Rebuild the image and host to
 
 ## Build
 
-Use GraalVM Community JDK 25 on aarch64 Linux with Python 3, a C compiler and zlib development files.
+Use GraalVM Community JDK 25 on aarch64 Linux with CMake 3.20 or newer, Python 3, a C compiler and zlib development files.
+Gradle reads the Android panel pages in `panels/*/page` and generates their Kotlin frame accessors with
+`pcsx2/GamePanels/GenerateFrames.cmake`. Rebuild both the host and image after changing panel definitions.
 Build the selected Linux frontend with `ENABLE_KOTLIN_UI=ON` and `KOTLIN_UI_JDK` pointing at the JDK for its JNI headers.
 
     JAVA_HOME=/path/to/graalvm-jdk-25 platforms/linux/package.sh /path/to/armsx2/ui

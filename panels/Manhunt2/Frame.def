@@ -1,0 +1,27 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 nearby Nearby
+s32 scene Scene
+
+s32 showsBar Points+0
+s32 showsRadar Points+1
+// in thousandths
+s32 health Points+2
+// of the bar: 1 while he is hunted and 2 while he is hidden
+s32 look Points+3
+// from 1 on, where the weapon in his hand belongs, or 0 without one
+s32 slot Points+4
+s32 hasRounds Points+5
+s32 loaded Points+6
+s32 spare Points+7
+
+// Coordinates in ten thousandths of the radar radius.
+const MARKS 192
+s16 right[MARKS] Crowd+0:16 2
+s16 down[MARKS] Crowd+0:0 2
+u4 shape[MARKS] Crowd+1:0 2
+u5 colour[MARKS] Crowd+1:4 2
+u8 light[MARKS] Crowd+1:9 2
+// Degrees, or the radius of a noise in tenths of a metre.
+u15 turn[MARKS] Crowd+1:17 2

@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(BurnoutRevenge, BurnoutRevengeGauges())
+PANEL(BurnoutRevengeEurope, BurnoutRevengeGauges())
+DISC(BurnoutRevenge, "SLUS-21242", 0xD224D348)
+DISC(BurnoutRevengeEurope, "SLES-53507", 0x7E83CC5B)

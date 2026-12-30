@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Bully, BullyGauges())
+DISC(Bully, "SLUS-21269", 0x28703748)

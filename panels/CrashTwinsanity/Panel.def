@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(CrashTwinsanity, CrashTwinsanityGauges())
+PANEL(CrashTwinsanityEurope, CrashTwinsanityGauges())
+DISC(CrashTwinsanity, "SLUS-20909", 0x8CFAB4EA)
+DISC(CrashTwinsanityEurope, "SLES-52568", 0x1510E1D1)

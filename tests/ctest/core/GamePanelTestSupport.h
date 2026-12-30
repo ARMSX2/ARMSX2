@@ -7,6 +7,7 @@
 #pragma once
 
 #include "GamePanels/GamePanels.h"
+#include "GamePanels/GuestMemory.h"
 
 #include <gtest/gtest.h>
 
@@ -17,8 +18,6 @@
 namespace GamePanelTest
 {
 	using namespace GamePanels;
-
-	constexpr u32 MEMORY_SIZE = 0x2000000;
 
 	class GuestMemory
 	{

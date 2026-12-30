@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 selected Selected
+s32 lapTime LapTime
+s32 score Score
+s32 goals Goals
+
+// The last point is the ball.
+s16 right[23] Points+0:16 1
+s16 down[23] Points+0:0 1
+s32 colour[2] Points+23
+
+// Each team has one heading followed by eleven shirts.
+utf8 abbreviation[2] Crowd+0 192 4
+utf8 teamName[2] Crowd+4 192 12
+utf8 homeName[11] Crowd+16 16 15
+utf8 homeNumber[11] Crowd+31 16 1
+utf8 awayName[11] Crowd+208 16 15
+utf8 awayNumber[11] Crowd+223 16 1

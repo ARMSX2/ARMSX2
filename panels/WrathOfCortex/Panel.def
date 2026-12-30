@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(WrathOfCortex, WrathOfCortexGauges())
+PANEL(WrathOfCortexRevised, WrathOfCortexGauges())
+DISC(WrathOfCortex, "SLUS-20238", 0x103B5706)
+DISC(WrathOfCortexRevised, "SLUS-20238", 0x5188ABCA)

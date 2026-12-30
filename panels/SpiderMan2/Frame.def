@@ -1,0 +1,13 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 east East
+s32 north North
+s32 facing Facing
+s32 charging Charging
+s32 nearby Nearby
+s32 indoors Indoors
+s32 turned Turned
+s32 slowMotion SlowMotion

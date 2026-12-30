@@ -1,0 +1,13 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// Diameters are in hundredths of a millimetre. Zero means no goal.
+s32 diameter Diameter
+s32 startDiameter StartDiameter
+s32 goalDiameter GoalDiameter
+
+// Nearest first, in hundredths of the current diameter along the camera axes.
+s32 nearby Nearby
+const OBJECTS 32
+s16 right[OBJECTS] Points+0:16 1
+s16 down[OBJECTS] Points+0:0 1

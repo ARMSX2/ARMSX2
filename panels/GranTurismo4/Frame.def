@@ -1,0 +1,29 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+use Race
+s32 nearby Nearby
+s32 scene Scene
+s32 miles Miles
+s32 gear Gear
+s32 revs Revs
+s32 redLine RedLine
+s32 dialEnd DialEnd
+s32 lastLap LastLap
+s32 bestLap BestLap
+s32 throttle Throttle
+s32 brake Brake
+s32 turbo Turbo
+s32 boost Boost
+s32 fuel Fuel
+s32 tank Tank
+s32 halted Halted
+s32 goldTime GoldTime
+
+s32 silverTime SilverTime
+s32 bronzeTime BronzeTime
+
+const MAX_CARS 6
+s16 right[MAX_CARS] Points+0:16 2
+s16 down[MAX_CARS] Points+0:0 2
+s32 gap[MAX_CARS] Points+1 2

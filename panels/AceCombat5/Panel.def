@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(AceCombat5, AceCombatGauges())
+DISC(AceCombat5, "SLUS-20851", 0x39B574F0)

@@ -1,0 +1,77 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 money Money
+s32 area Area
+s32 inFight InFight
+s32 members Members
+// Index of the party member acting now, or -1.
+s32 selected Selected
+
+// The fighters come first, followed by the reserves outside a fight.
+const PARTY 6
+const TECHS 6
+u8 face[PARTY] Points+0:0 8
+u8 level[PARTY] Points+0:8 8
+u4 action[PARTY] Points+0:16 8
+u4 boosts[PARTY] Points+0:20 8
+u6 name[PARTY] Points+0:24 8
+bool front[PARTY] Points+0:31 8
+u16 health[PARTY] Points+1:0 8
+u16 healthMost[PARTY] Points+1:16 8
+u16 ether[PARTY] Points+2:0 8
+u16 etherMost[PARTY] Points+2:16 8
+s32 next[PARTY] Points+3 8
+s32 experience[PARTY] Points+4 8
+u16 techPoints[PARTY] Points+5:0 8
+u16 etherPoints[PARTY] Points+5:16 8
+u16 skillPoints[PARTY] Points+6:0 8
+u16 gauge[PARTY] Points+6:16 8
+u16 state[PARTY] Points+7:0 8
+u16 icon[PARTY] Points+7:16 8
+
+// In a fight, the last turn position is for a boost. Faces above FACES are enemy kinds.
+const FACES 12
+const TURN_PLACES 5
+u8 turn[TURN_PLACES] Points+48
+u8 eventSlot Points+49:8
+u12 attackKinds Points+49:16
+u16 targetName Points+50:0
+u16 targetKind Points+50:16
+s32 targetHealth Points+51
+
+const MARK_COUNT 8
+u8 markX[MARK_COUNT] Points+52:0 1
+u8 markY[MARK_COUNT] Points+52:8 1
+bool markFoe[MARK_COUNT] Points+52:16 1
+u2 markColour[MARK_COUNT] Points+52:17 1
+bool markTarget[MARK_COUNT] Points+52:19 1
+bool markVisible[MARK_COUNT] Points+52:20 1
+
+// A machine has three weapons in place of attacks. Rounds are one-based, zero for unlimited.
+const ATTACK_COUNT 12
+const MACHINE -1
+const MACHINE_WEAPONS 3
+u8 attack[ATTACK_COUNT] Points+60
+u16 machineName[MACHINE_WEAPONS] Points+60:0 1
+u16 machineRounds[MACHINE_WEAPONS] Points+60:16 1
+s32 weapon Points+63
+u16 weaponName Points+63:0
+u16 weaponRounds Points+63:16
+
+// Outside a fight, each member has six techs. The first six attacks follow face order when usual is set.
+// Each kinds mask has one bit per attack in the game's second colour.
+u8 tech[PARTY][TECHS] Points+48 2
+u12 techKinds[PARTY] Points+49:16 2
+bool usual[PARTY] Points+49:28 2
+
+// Pictures and rows in the table of names from the disc.
+const LARGER 3
+const NAME_PARTS 6
+const PLACE_PARTS 4
+const PEOPLE_AT 98
+const PEOPLE 33
+const FIRST_FOE 33
+const FOES 134
+const STATES 65
+const WEAPONS 292

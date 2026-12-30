@@ -1,0 +1,10 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 stamina Stamina
+s32 staminaCap StaminaCap
+s32 camo Camo
+s32 uniform Uniform
+s32 face Face

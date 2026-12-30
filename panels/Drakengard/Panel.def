@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Drakengard, DrakengardGauges())
+DISC(Drakengard, "SLUS-20732", 0x9679D44C)

@@ -1,0 +1,16 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Points+0
+// this moment, as it does when there is little of it
+s32 healthFlashes Points+1
+s32 respect Points+2
+s32 respectFlashes Points+3
+s32 stars Points+4
+s32 hasGun Points+5
+// or -1 when the game says nothing of them
+s32 rounds Points+6
+// or -1 without one
+s32 foe Points+7
+s32 foeFlashes Points+8
+s32 money Points+9

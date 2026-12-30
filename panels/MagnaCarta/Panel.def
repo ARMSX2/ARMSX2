@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(MagnaCarta, MagnaGauges())
+DISC(MagnaCarta, "SLUS-21221", 0xC0AC5781)

@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 facing Facing
+s32 heat Heat
+s32 energy Energy
+s32 charging Charging
+s32 selected Selected
+s32 weapons Weapons
+s32 nearby Nearby
+s32 dial Dial
+s32 radar Radar
+
+const WEAPON_SIZE 6
+const WEAPONS 10
+u16 left[WEAPONS] Points+0:16 WEAPON_SIZE
+u16 most[WEAPONS] Points+0:0 WEAPON_SIZE
+s32 mount[WEAPONS] Points+1 WEAPON_SIZE
+text kind[WEAPONS] Points+2 WEAPON_SIZE 4
+
+// The first four words after the weapons hold the two radar borders.
+// The mark index starts at weapons * WEAPON_SIZE, after those four words.
+s16 borderFirst[64] Points+0:16 1
+s16 borderSecond[64] Points+0:0 1
+const MARKS 60
+s11 right[MARKS] Points+4:21 1
+s11 ahead[MARKS] Points+4:10 1
+u2 markKind[MARKS] Points+4:8 1
+s8 lower[MARKS] Points+4:0 1

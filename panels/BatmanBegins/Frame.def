@@ -1,0 +1,23 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// the segments of the bat that are full, of seven
+s32 health Points+0
+// the one after them: 0 is dark, 1 red, 2 orange and 3 yellow
+s32 part Points+1
+// the red glow around it
+s32 hurt Points+2
+// 1 while there is one, for the next four and the name
+s32 foe Points+3
+// from 1: fists, pistol, knife, bat, sword and crowbar
+s32 weapon Points+4
+s32 heart Points+5
+// ARGB
+s32 heartColour Points+6
+s32 foeHealth Points+7
+s32 reputation Points+8
+s32 fear Points+9
+// red, orange or yellow
+s32 fearColour Points+10
+s32 weakness Points+11
+text foeName Points+12 8

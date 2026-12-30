@@ -1,0 +1,13 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Carbon, CarbonGauges())
+PANEL(CarbonCollectors, CarbonGauges())
+PANEL(CarbonEurope, CarbonGauges())
+PANEL(CarbonEuropeCollectors, CarbonGauges())
+PANEL(CarbonRussian, CarbonGauges())
+DISC(Carbon, "SLUS-21493", 0x7841A89E)
+DISC(CarbonCollectors, "SLUS-21494", 0x52565480)
+DISC(CarbonEurope, "SLES-54321", 0xECCEEC09)
+DISC(CarbonEuropeCollectors, "SLES-54492", 0xC2909885)
+DISC(CarbonRussian, "SLES-54324", 0x26DFEE66)

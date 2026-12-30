@@ -1,0 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(DevilMayCry2, HunterGauges())
+DISC(DevilMayCry2, "SLUS-20484", 0x08995DEE) // Dante's disc
+DISC(DevilMayCry2, "SLUS-20627", 0x08995DEE) // Lucia's disc

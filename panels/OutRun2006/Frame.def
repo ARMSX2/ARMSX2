@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 speed Speed
+s32 facing Facing
+s32 scene Scene
+s32 miles Miles
+s32 gear Gear
+s32 revs Revs
+s32 dialEnd DialEnd
+s32 rank Rank
+s32 cars Cars
+s32 lap Lap
+s32 laps Laps
+s32 lapTime LapTime
+s32 turbo Turbo
+s32 foe Foe
+s32 room Room
+s32 orbs Orbs
+s32 score Score
+s32 timeLeft TimeLeft
+s32 covered Covered
+s32 event Event
+s32 pilot Pilot
+s32 aim Aim
+s32 aimCount AimCount
+
+const STAGES 15
+u5 stageName[STAGES] Points+0:0 1
+u4 row[STAGES] Points+0:5 1
+u4 column[STAGES] Points+0:9 1
+u4 nextLeft[STAGES] Points+0:13 1
+u4 nextRight[STAGES] Points+0:17 1
+bool passed[STAGES] Points+0:21 1
+const CARS 6
+s32 place[CARS] Points+15
+u16 east[CARS] Points+15:16 1
+u16 south[CARS] Points+15:0 1
+const WAY 5
+s32 won[WAY] Points+21

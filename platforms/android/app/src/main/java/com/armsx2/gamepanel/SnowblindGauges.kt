@@ -16,7 +16,10 @@ internal abstract class SnowblindGauges : GameGauges() {
     /** The map and the words change while he plays. They are the first two pictures in the game's memory. */
     override val changing: Int get() = GamePanelNative.DISC_PART shl 1 or (GamePanelNative.DISC_PART shl 2)
 
-    override fun painted(v: GamePanelFrame): Int = ((v[Field.Area] * 31 + v[Field.Uncovered]) * 31 + v[Field.Words]).let { if (it == 0) 1 else it }
+    override fun painted(v: GamePanelFrame): Int {
+        val panel = SnowblindFrame(v)
+        return ((panel.area * 31 + panel.uncovered) * 31 + panel.wordCount).let { if (it == 0) 1 else it }
+    }
 
     /** Whether the map shows what is around him, turned as he sees it, instead of all that he knows. */
     protected var near = false
@@ -72,7 +75,7 @@ internal abstract class SnowblindGauges : GameGauges() {
 
     /** The left side of a page: the map with the last quest below it, or all of the quests in an area without a map. */
     protected fun Pen.mapAndQuests(v: GamePanelFrame, from: Float, low: Float, w: Float, gap: Float) {
-        if (v[Field.Uncovered] != 0) {
+        if (SnowblindFrame(v).uncovered != 0) {
             val quest = quest(0, w)
             // Before the first quest the map has all of the height.
             val mapLow = if (quest == null) low else low - quest.height - gap
@@ -157,9 +160,11 @@ internal abstract class SnowblindGauges : GameGauges() {
     /** One mark on the map: its kind, how clear it is, and its place in cells. */
     class Mark(val kind: Int, val clear: Float, val east: Float, val north: Float)
 
-    fun marks(v: GamePanelFrame): List<Mark> = List(v[Field.Nearby].coerceIn(0, MARKS)) {
-        val bits = v.values[Field.Points.ordinal + MARKS_AT + it]
-        Mark(bits ushr 28, (bits ushr 24 and 15) / 15f, (bits ushr 12 and 0xfff) / 16f, (bits and 0xfff) / 16f)
+    fun marks(v: GamePanelFrame): List<Mark> {
+        val panel = SnowblindFrame(v)
+        return List(panel.nearby.coerceIn(0, SnowblindFrame.MARKS)) {
+            Mark(panel.kind(it), panel.clear(it) / 15f, panel.markEast(it) / 16f, panel.markNorth(it) / 16f)
+        }
     }
 
     /** Draws a mark around a place, [size] units large, with [turn] degrees for one that points somewhere on the map. */
@@ -167,14 +172,15 @@ internal abstract class SnowblindGauges : GameGauges() {
 
     /** Draws the map into a window, below a title [above] units high, and lets a tap change what it shows. */
     protected fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float, above: Float) {
-        val part = part(pictures)?.takeIf { it.area == v[Field.Area] && it.width > 0 && it.height > 0 }
-        val east = v[Field.East] / 100f
-        val north = v[Field.North] / 100f
+        val panel = SnowblindFrame(v)
+        val part = part(pictures)?.takeIf { it.area == panel.area && it.width > 0 && it.height > 0 }
+        val east = panel.east / 100f
+        val north = panel.north / 100f
         canvas.save()
         canvas.clipRect(x, y, x + w, y + h)
         if (part != null) {
             val view =
-                if (near) MapView(x + w / 2, y + h / 2, east, north, w / NEAR_CELLS, -v[Field.View].toFloat())
+                if (near) MapView(x + w / 2, y + h / 2, east, north, w / NEAR_CELLS, -panel.view.toFloat())
                 else MapView(
                     x + w / 2, y + (h + above) / 2, part.west + part.width / 2, part.south + part.height / 2,
                     min(w / part.width, (h - above) / part.height), 0f,
@@ -187,7 +193,7 @@ internal abstract class SnowblindGauges : GameGauges() {
             }
             val size = if (near) 84f else grow(56f, 62f)
             for (mark in marks(v)) mark(mark, view.across(mark.east, mark.north), view.down(mark.east, mark.north), size, view.turn)
-            player(view.across(east, north), view.down(east, north), if (near) 34f else 26f, v[Field.Facing] + view.turn, if (near) null else v[Field.View].toFloat())
+            player(view.across(east, north), view.down(east, north), if (near) 34f else 26f, panel.facing + view.turn, if (near) null else panel.view.toFloat())
         }
         canvas.restore()
         onTap(x, y, w, h) { near = !near }
@@ -227,12 +233,14 @@ internal abstract class SnowblindGauges : GameGauges() {
 
     /** What is missing to the next level, in the middle of a line, or nothing on the last one. */
     protected fun Pen.toNext(v: GamePanelFrame, x: Float, w: Float, y: Float, size: Float) {
-        if (v[Field.ExperienceCap] > 0) write("${grouped(v[Field.ExperienceCap] - v[Field.Experience])} to next level", x + w / 2, y, size, LEAF, CENTER, w)
+        val panel = SnowblindFrame(v)
+        if (panel.experienceCap > 0) write("${grouped(panel.experienceCap - panel.experience)} to next level", x + w / 2, y, size, LEAF, CENTER, w)
     }
 
     /** The potions of both kinds, and the arrows of one who has a quiver. */
     protected fun Pen.counts(v: GamePanelFrame, x: Float, y: Float, w: Float, icon: Float) {
-        val counts = listOf("health" to v[Field.HealthPotions], "mana" to v[Field.ManaPotions], "arrows" to v[Field.Reserve]).filter { it.second >= 0 }
+        val panel = SnowblindFrame(v)
+        val counts = listOf("health" to panel.healthPotions, "mana" to panel.manaPotions, "arrows" to panel.reserve).filter { it.second >= 0 }
         for ((i, count) in counts.withIndex()) {
             val at = x + w * i / counts.size
             if (!picture(count.first, at, y, icon, icon)) disc(at + icon / 2, y + icon / 2, icon * .3f, COUNT_COLOURS[i])
@@ -242,11 +250,12 @@ internal abstract class SnowblindGauges : GameGauges() {
 
     /** The gold, and what everything that he carries weighs. */
     protected fun Pen.purse(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = SnowblindFrame(v)
         val middle = y + h / 2
         pictures.fitted(canvas, "gold", x, middle - h * .58f, h * .86f, h * .96f)
-        write(grouped(v[Field.Money]), x + h * .9f, middle, h * .84f, YELLOW, room = w * .6f - h * .9f)
-        val heavy = v[Field.Burden] > v[Field.BurdenCap] * 10
-        write("${tenths(v[Field.Burden])}/${v[Field.BurdenCap]}", x + w, middle, h * .84f, if (heavy) EMBER else PALE, RIGHT, w * .42f)
+        write(grouped(panel.money), x + h * .9f, middle, h * .84f, YELLOW, room = w * .6f - h * .9f)
+        val heavy = panel.burden > panel.burdenCap * 10
+        write("${tenths(panel.burden)}/${panel.burdenCap}", x + w, middle, h * .84f, if (heavy) EMBER else PALE, RIGHT, w * .42f)
     }
 
     /** A number with a comma before every three digits, as these games write them. */
@@ -269,8 +278,6 @@ internal abstract class SnowblindGauges : GameGauges() {
         private const val LINE = 50
         const val QUEST_LINE = 4
         const val QUESTS = 4
-        const val MARKS_AT = 4
-        private const val MARKS = GamePanelFrame.POINT_COUNT - MARKS_AT
         private const val RIM_SCALE = 1.7f
         private val CORNERS = listOf(1f to 1f, -1f to 1f, 1f to -1f, -1f to -1f)
         private val RIM = listOf(-2f to 0f, 2f to 0f, 0f to -2f, 0f to 3f)

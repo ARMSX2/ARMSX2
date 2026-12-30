@@ -1,0 +1,12 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(MidnightClub3, MidnightClubGauges())
+PANEL(MidnightClub3Later, MidnightClubGauges())
+PANEL(MidnightClub3Remix, MidnightClubGauges())
+PANEL(MidnightClub3RemixEurope, MidnightClubGauges())
+DISC(MidnightClub3, "SLUS-21029", 0x4A0E5B3A)
+DISC(MidnightClub3Later, "SLUS-21029", 0x0DD3417A)
+DISC(MidnightClub3Remix, "SLUS-21355", 0x60A42FF5)
+DISC(MidnightClub3Remix, "SLUS-21355", 0x10BF5792) // an altered copy of it
+DISC(MidnightClub3RemixEurope, "SLES-53717", 0x208183AF)

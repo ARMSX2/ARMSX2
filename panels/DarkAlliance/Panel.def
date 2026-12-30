@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(DarkAlliance, DarkAllianceGauges(second = false))
+PANEL(DarkAlliance2, DarkAllianceGauges(second = true))
+DISC(DarkAlliance, "SLUS-20035", 0x773A8DAB)
+DISC(DarkAlliance2, "SLUS-20675", 0xB0859096)

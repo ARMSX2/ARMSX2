@@ -1,0 +1,32 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 east East
+s32 north North
+s32 scene Scene
+s32 turned Turned
+s32 mapSide MapSide
+
+// what the game shows now, an UnleashedPart each
+s32 parts Points+0
+// what is left in a mission, otherwise what has passed
+s32 time Points+1
+s32 targetTime Points+2
+// the one for that time: 0 to 2 for S, A and B, and 3 when they are gone
+s32 medal Points+3
+s32 lifeCount Points+4
+// what a mission has him gather, and how much he needs
+s32 count Points+5
+s32 goal Points+6
+s32 rings Points+7
+// the parts of the boost gauge
+s32 cells Points+8
+s32 energy Points+9
+// the Werehog's health
+s32 vital Points+10
+// the gauge below it
+s32 rage Points+11
+s32 suns Points+12
+s32 moons Points+13
+s32 ringTurn Points+14
+s32 arrowTurn Points+15

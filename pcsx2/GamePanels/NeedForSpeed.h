@@ -6,11 +6,107 @@
 #pragma once
 
 #include "GamePanels/Panel.h"
+#include "GamePanels/RoadFrame.h"
 
 #include <algorithm>
 #include <cmath>
 #include <string_view>
 #include <vector>
+
+namespace GamePanels
+{
+	/// In Need for Speed Points holds markers like those of a city, with one of these in the lowest bits instead of an icon
+	/// or a form. East, North and the places of the markers are in parts of the map's width from its middle there, of which
+	/// it has ROAD_MAP, whatever the size of its picture.
+	inline constexpr float ROAD_MAP = 51200;
+
+	enum class RoadMark : u32
+	{
+		Rival,
+		Showcase,
+		SafeHouse,
+		CarLot,
+		Paint,
+		Body,
+		Audio,
+		Performance,
+		Circuit,
+		Sprint,
+		Drag,
+		Drift,
+		StreetX,
+		League,
+		OffRoad,
+		Knockout,
+		Tollbooth,
+		SpeedTrap,
+		Blacklist, // a race against the one who is next on it
+		HidingPlace,
+		PursuitBreaker,
+		Camera,
+		Checkpoint,
+		Shop,
+		Police,
+		Helicopter,
+		Start,
+		Finish,
+		Roadblock,
+	};
+
+	/// From MILESTONE_AT on, while there is a chase in Most Wanted, it holds this many values for each of Milestones things to reach
+	/// in it: a RoadMilestone, with ROAD_DONE when it is reached; how far he is, or for Evasion what is left; and how far he has to
+	/// get. Times are in milliseconds.
+	inline constexpr u32 MILESTONE_SIZE = 3;
+	inline constexpr u32 MILESTONE_ROWS = 4;
+	inline constexpr u32 MILESTONE_AT = POINT_COUNT - MILESTONE_SIZE * MILESTONE_ROWS;
+
+	enum class RoadMilestone : u32
+	{
+		SpikeStrips,
+		Length,
+		Evasion,
+		Bounty,
+		CopsWrecked,
+		CostToState,
+		Roadblocks,
+		CopsDamaged,
+		Infractions,
+	};
+
+	enum RoadChase : s32
+	{
+		ROAD_NO_CHASE,
+		ROAD_CHASE,
+		ROAD_COOLDOWN, // they have lost sight of him
+	};
+
+	/// Set for the marker the game leads the player to, and for a race he has won.
+	inline constexpr u32 ROAD_GOAL = 0x40;
+	inline constexpr u32 ROAD_DONE = 0x20;
+
+	/// From BOARD_AT on it holds this many values for each of Board cars in a race, the first one first: the driver's name, up to
+	/// BOARD_NAME characters in ASCII, four to a value with the first lowest; how far he is behind the player,
+	/// less than 0 when ahead, or BOARD_NO_GAP; and whether he is the player. In Underground 2 the gap is in milliseconds, in Most
+	/// Wanted in the game's own units of length: metres, or feet with Miles. Undercover has no table, and Board is how many of the
+	/// names make up the message of what he has just done well.
+	inline constexpr u32 BOARD_AT = 28;
+	inline constexpr u32 BOARD_SIZE = 6;
+	inline constexpr s32 BOARD_ROWS = 6;
+	inline constexpr u32 BOARD_NAME = 16, BOARD_GAP = 4, BOARD_OWN = 5;
+	inline constexpr s32 BOARD_CREW = 2; // in place of 1 for the player, for one of his crew
+	inline constexpr s32 BOARD_NO_GAP = INT32_MIN;
+	static_assert(BOARD_AT + BOARD_ROWS * BOARD_SIZE <= POINT_COUNT);
+
+	/// Where the game's map has an arrow for each car and names for its courses, there are fewer markers. From HEADING_AT on follow
+	/// where each of the markers heads, like Facing or -1, and before the table the name of the course, in ASCII, four characters to a
+	/// value with the first lowest, up to a 0.
+	inline constexpr u32 HEADING_AT = 14, HEADING_COUNT = HEADING_AT / MARKER_SIZE;
+	inline constexpr u32 COURSE_AT = HEADING_AT + HEADING_COUNT, COURSE_SIZE = BOARD_AT - COURSE_AT;
+
+	/// Outside of a race it holds the Route from ROUTE_AT on, a place in each value like those of the markers.
+	inline constexpr u32 ROUTE_AT = 36;
+	inline constexpr u32 ROUTE_COUNT = POINT_COUNT - ROUTE_AT;
+}
 
 namespace GamePanels::NeedForSpeed
 {
@@ -75,29 +171,30 @@ namespace GamePanels::NeedForSpeed
 	}
 
 	/// Copies a driver's name of plain characters into a row of the table.
-	inline void CopyName(const Memory& m, u32 from, s32* row)
+	inline void CopyName(const Memory& m, u32 from, Frame& f, u32 row)
 	{
 		for (u32 c = 0; c < BOARD_NAME; c++)
 		{
 			const u8 letter = m.Read<u8>(from + c);
 			if (letter < 0x20 || letter > 0x7e)
 				break;
-			row[c / 4] |= s32(letter) << c % 4 * 8;
+			RoadFrame{f}.setLetter(row, c, letter);
 		}
 	}
 
 	/// Adds a mark while there is room. What marks the player's goal goes on top.
 	inline void AddMark(Frame& f, s32 most, const Square& map, float east, float north, RoadMark kind, u32 colour, u32 flags)
 	{
-		if (f[Nearby] >= most || !IsPlace(east, north))
+		RoadFrame panel{f};
+		if (panel.nearby() >= most || !IsPlace(east, north))
 			return;
-		const u32 at = Points + f[Nearby]++ * MARKER_SIZE;
-		f[at] = map.Pack(east, north);
-		f[at + 1] = static_cast<s32>((colour & 0xffffff) << 8 | flags | static_cast<u32>(kind));
+		const u32 at = panel.nearby()++;
+		panel.place(at) = map.Pack(east, north);
+		panel.look(at) = static_cast<s32>((colour & 0xffffff) << 8 | flags | static_cast<u32>(kind));
 		if (flags & ROAD_GOAL)
 		{
-			std::swap(f[at], f[Points]);
-			std::swap(f[at + 1], f[Points + 1]);
+			std::swap(panel.place(at), panel.place(0));
+			std::swap(panel.look(at), panel.look(0));
 		}
 	}
 

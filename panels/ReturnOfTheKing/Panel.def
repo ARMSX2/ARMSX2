@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(ReturnOfTheKing, ReturnOfTheKingGauges())
+DISC(ReturnOfTheKing, "SLUS-20770", 0x4CE187F6)

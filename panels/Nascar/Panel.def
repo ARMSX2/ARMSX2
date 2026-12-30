@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Nascar, NascarGauges())
+DISC(Nascar, "SLUS-21003", 0x6FF45DB2)

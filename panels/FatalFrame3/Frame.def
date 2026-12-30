@@ -1,0 +1,26 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 east East
+s32 north North
+s32 facing Facing
+s32 room Room
+s32 held Held
+s32 score Score
+s32 pilot Pilot
+s32 area Area
+s32 storey Storey
+// An empty lens slot holds 15.
+u4 lens[3] TormentedLenses
+u20 lensSlots TormentedLenses:12
+s32 tormentedOrbs TormentedOrbs
+s32 tormentedSpirit TormentedSpirit
+s32 tormentedCandle TormentedCandle
+s32 tormentedFlash TormentedFlash
+s32 tormentedStone TormentedStone
+
+u2 roomState[125] Points+0
+u2 doorState[96] Points+8
+u8 quantity[69] Points+14

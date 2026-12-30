@@ -1,0 +1,10 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 selected Selected
+const GUNS 32
+u16 left[GUNS] Points+0:16 2
+u16 most[GUNS] Points+0:0 2
+u16 number[GUNS] Points+1:16 2
+u8 version[GUNS] Points+1:8 2
+u8 progress[GUNS] Points+1:0 2

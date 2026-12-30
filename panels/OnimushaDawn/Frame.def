@@ -1,0 +1,28 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 money Money
+s32 scene Scene
+s32 experience Experience
+s32 destination Destination
+s32 held Held
+s32 orbs Orbs
+s32 style Style
+
+s32 visited[32] Points+0
+const HEROES 2
+// Health, magic and power for the controlled hero and their companion.
+s32 gauge[HEROES][3] Points+32 6
+u8 level[HEROES] Points+35:0 6
+u8 weaponLevel[HEROES] Points+35:8 6
+u3 element[HEROES] Points+35:16 6
+s32 mapPosition[HEROES] Points+36 6
+bool visible[HEROES] Points+36:0 6
+u9 bearing[HEROES] Points+36:1 6
+u11 mapX[HEROES] Points+36:10 6
+u11 mapY[HEROES] Points+36:21 6
+s32 next[HEROES] Points+37 6
+const SUPPLIES 40
+u16 supply[SUPPLIES] Points+44

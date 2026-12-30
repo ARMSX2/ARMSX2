@@ -1,0 +1,15 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 money Money
+s32 heat Heat
+s32 covered Covered
+s32 slowMotion SlowMotion
+s32 chaseTime ChaseTime
+s32 police Police
+s32 wrecked Wrecked
+s32 backup Backup
+s32 caught Caught
+s32 hidden Hidden
+s32 gate Gate
+s32 gates Gates

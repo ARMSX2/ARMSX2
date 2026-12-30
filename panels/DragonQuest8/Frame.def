@@ -1,0 +1,31 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 money Money
+s32 east East
+s32 north North
+s32 facing Facing
+s32 scene Scene
+s32 members Members
+s32 foes Foes
+s32 bank Bank
+s32 night Night
+s32 room Room
+s32 height Height
+
+const PARTY 4
+text name[PARTY] Points+0 7 3
+s16 health[PARTY] Points+3:16 7
+s16 mostHealth[PARTY] Points+3:0 7
+s16 magic[PARTY] Points+4:16 7
+s16 mostMagic[PARTY] Points+4:0 7
+s32 toNext[PARTY] Points+5 7
+u8 level[PARTY] Points+6:0 7
+u8 tension[PARTY] Points+6:8 7
+u16 ailments[PARTY] Points+6:16 7
+
+// Enemy groups replace the place name during combat.
+text place Points+28 13
+const GROUPS 4
+text foeName[GROUPS] Points+28 7 6
+s32 foeCount[GROUPS] Points+34 7

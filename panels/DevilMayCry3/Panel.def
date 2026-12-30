@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(DevilMayCry3, DevilMayCryGauges())
+PANEL(DevilMayCry3Special, DevilMayCryGauges())
+PANEL(DevilMayCry3Europe, DevilMayCryGauges())
+PANEL(DevilMayCry3SpecialEurope, DevilMayCryGauges())
+DISC(DevilMayCry3, "SLUS-20964", 0x0BED0AF9)
+DISC(DevilMayCry3Special, "SLUS-21361", 0x25FC361B)
+DISC(DevilMayCry3Europe, "SLES-53038", 0x7ADCB24A)
+DISC(DevilMayCry3SpecialEurope, "SLES-54186", 0x18C9343F)

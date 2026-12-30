@@ -1,0 +1,31 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 money Money
+s32 magic Magic
+s32 magicCap MagicCap
+s32 scene Scene
+s32 experience Experience
+s32 experienceCap ExperienceCap
+s32 style Style
+s32 styleLevel StyleLevel
+s32 triggered Triggered
+u4 button[8] Controls
+s32 moves Moves
+s32 styleMoves StyleMoves
+
+// An empty weapon slot is -1.
+const ARMS 4
+s32 arm[ARMS] Points+0
+u8 armNumber[ARMS] Points+0:0 1
+u8 armLevel[ARMS] Points+0:8 1
+bool inHand[ARMS] Points+0:16 1
+s32 itemCount[5] Points+4
+
+// Weapon moves, then style moves.
+const MOVE_COUNT 55
+u16 moveNumber[MOVE_COUNT] Points+9:0 1
+u8 sheet[MOVE_COUNT] Points+9:16 1
+u8 cell[MOVE_COUNT] Points+9:24 1

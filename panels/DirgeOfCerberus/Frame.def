@@ -1,0 +1,52 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 money Money
+s32 east East
+s32 north North
+s32 facing Facing
+s32 magic Magic
+s32 magicCap MagicCap
+s32 selected Selected
+s32 nearby Nearby
+s32 scene Scene
+s32 experience Experience
+s32 experienceCap ExperienceCap
+s32 level Level
+s32 storyStep StoryStep
+s32 materia Materia
+s32 materiaLevel MateriaLevel
+s32 ailments Ailments
+s32 chain Chain
+s32 chosen Chosen
+s32 bagRows BagRows
+s32 bagged Bagged
+s32 bagCap BagCap
+s32 killchains Killchains
+s32 accuracy Accuracy
+s32 criticals Criticals
+s32 tasks Tasks
+s32 chapter Chapter
+
+// The fourth gun is temporary. Six items occupy two words per gun.
+const GUNS 4
+u10 attachment[GUNS][6] Points+0 4
+s16 rounds[GUNS] Points+2:16 4
+s16 holds[GUNS] Points+2:0 4
+s16 remaining[GUNS] Points+3:16 4
+u3 gunFrame[GUNS] Points+3:0 4
+u2 barrel[GUNS] Points+3:4 4
+const MARKS 8
+u4 markKind[MARKS] Points+16:28 1
+s14 markEast[MARKS] Points+16:14 1
+s14 markNorth[MARKS] Points+16:0 1
+const TASKS 4
+u8 task[TASKS] Points+24:24 1
+u12 done[TASKS] Points+24:12 1
+u12 total[TASKS] Points+24:0 1
+const ROWS 36
+u15 item[ROWS] Points+28:0 1
+bool fitted[ROWS] Points+28:15 1
+u16 count[ROWS] Points+28:16 1

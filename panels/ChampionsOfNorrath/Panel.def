@@ -1,0 +1,10 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(ChampionsOfNorrath, NorrathGauges())
+PANEL(ChampionsOfNorrathEurope, NorrathGauges())
+PANEL(ChampionsOfNorrathSpain, NorrathGauges())
+DISC(ChampionsOfNorrath, "SLUS-20565", 0x90E66BC5)
+DISC(ChampionsOfNorrath, "SLUS-20565", 0xB0C64BE5) // with other texts
+DISC(ChampionsOfNorrathEurope, "SLES-52325", 0x75D86958)
+DISC(ChampionsOfNorrathSpain, "SLES-52373", 0xD18EF711)

@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+use Snowblind
+s32 face Face
+s32 selected Selected
+
+const SPELLS 15
+u8 spell[SPELLS] Points+0

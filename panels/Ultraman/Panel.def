@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Ultraman, UltramanGauges())
+DISC(Ultraman, "SLPS-25529", 0x4E811100)

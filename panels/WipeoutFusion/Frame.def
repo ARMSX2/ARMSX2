@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+use Race
+s32 health Health
+s32 capacity Capacity
+s32 east East
+s32 north North
+s32 facing Facing
+s32 clip Clip
+s32 nearby Nearby
+s32 scene Scene
+s32 dialEnd DialEnd
+s32 lastLap LastLap
+s32 bestLap BestLap
+s32 halted Halted
+s32 held Held
+s32 level Level
+s32 score Score
+s32 timeLeft TimeLeft
+s32 event Event
+s32 pilot Pilot
+s32 lapRecord LapRecord
+s32 factor Factor
+s32 aim Aim
+s32 medal Medal
+s32 aimCount AimCount
+s32 eliminated Eliminated
+
+s32 bronzeTime BronzeTime
+s32 silverTime SilverTime
+s32 goldTime GoldTime
+const SHIPS 16
+s32 shipEast[SHIPS] Points+0 3
+s32 shipNorth[SHIPS] Points+1 3
+u8 shipRank[SHIPS] Points+2:0 3
+u8 shipPilot[SHIPS] Points+2:8 3
+bool shipOut[SHIPS] Points+2:16 3
+const LAP_TIMES 3
+s32 lapTimes[LAP_TIMES] Points+48

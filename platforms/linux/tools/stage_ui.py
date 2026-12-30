@@ -15,7 +15,7 @@ SOURCE = Path(__file__).resolve().parents[3]
 def check_exports(program):
     symbols = subprocess.check_output(["nm", "-D", "--defined-only", program], text=True)
     panel = set(re.findall(r"Java_com_armsx2_gamepanel_GamePanelNative_(\w+)", symbols))
-    missing = {"read", "load", "draws"} - panel
+    missing = {"games", "read", "load", "draws"} - panel
     if missing:
         raise ValueError(f"{program} lacks game panel exports: {sorted(missing)}")
     for root, cls, minimum in [

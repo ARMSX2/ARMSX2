@@ -1,0 +1,43 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 money Money
+s32 east East
+s32 north North
+s32 facing Facing
+s32 nearby Nearby
+s32 scene Scene
+s32 inFight InFight
+s32 members Members
+s32 magnaTurn MagnaTurn
+s32 magnaChi MagnaChi
+u4 chi[8] MagnaChi
+s32 magnaLead MagnaLead
+s32 magnaLeadCost MagnaLeadCost
+s32 magnaFoeLead MagnaFoeLead
+s32 magnaFoeLeadCost MagnaFoeLeadCost
+
+const PARTY 11
+s32 identity[PARTY] Points+0 2
+u8 who[PARTY] Points+0:0 2
+u8 level[PARTY] Points+0:8 2
+u8 gained[PARTY] Points+0:16 2
+bool fights[PARTY] Points+0:24 2
+u16 health[PARTY] Points+1:0 2
+u16 most[PARTY] Points+1:16 2
+text place Points+22 6
+
+const MARKS 18
+s16 markEast[MARKS] Points+28:16 2
+s16 markNorth[MARKS] Points+28:0 2
+u8 markKind[MARKS] Points+29:0 2
+s24 heading[MARKS] Points+29:8 2
+
+// In battle the three fighters' skills replace the map.
+const FIGHTERS 3
+u4 element[FIGHTERS] Points+28:0 11
+u3 buttons[FIGHTERS] Points+28:4 11
+bool known[FIGHTERS] Points+28:7 11
+bool chosen[FIGHTERS] Points+28:8 11
+text skill[FIGHTERS] Points+29 11 5
+text style[FIGHTERS] Points+34 11 5

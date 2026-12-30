@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Driver3, DriverGauges())
+DISC(Driver3, "SLUS-20587", 0x7566BFB0)

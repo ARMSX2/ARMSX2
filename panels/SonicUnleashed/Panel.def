@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(SonicUnleashed, SonicUnleashedGauges())
+PANEL(SonicUnleashedEurope, SonicUnleashedGauges())
+DISC(SonicUnleashed, "SLUS-21846", 0xFB236A46)
+DISC(SonicUnleashedEurope, "SLES-55380", 0x8C913264)

@@ -1,0 +1,28 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 money Money
+s32 east East
+s32 north North
+s32 facing Facing
+s32 selected Selected
+s32 nearby Nearby
+s32 scene Scene
+s32 unexplored Unexplored
+s32 inFight InFight
+
+const PARTY 3
+s32 who[PARTY] Points+0 9
+s32 level[PARTY] Points+1 9
+s32 health[PARTY] Points+2 9
+s32 healthCap[PARTY] Points+3 9
+s32 ability[PARTY] Points+4 9
+s32 abilityCap[PARTY] Points+5 9
+s32 experience[PARTY] Points+6 9
+s32 needed[PARTY] Points+7 9
+s32 action[PARTY] Points+8 9
+text place Points+27 10
+const MARKS 27
+u4 markKind[MARKS] Points+37:28 1
+s14 markEast[MARKS] Points+37:14 1
+s14 markNorth[MARKS] Points+37:0 1

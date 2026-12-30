@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// What the file of a game gives to the table of supported games in GamePanels.cpp, and what these files share to
+// What the reader of a game gives to the table of supported games in GamePanels.cpp, and what the readers share to
 // describe and read their pictures.
 
 #pragma once
@@ -170,104 +170,12 @@ namespace GamePanels
 		bool (*readable)(const Memory& m) = nullptr;
 	};
 
-	// Each is in the file of its game.
-	extern const Panel LIBERTY_CITY_PANEL, VICE_CITY_PANEL, SAN_ANDREAS_PANEL, SAN_ANDREAS_3_PANEL, LIBERTY_STORIES_PANEL;
-	extern const Panel SAN_ANDREAS_EUROPE_PANEL, SAN_ANDREAS_EUROPE_2_PANEL, VICE_CITY_EARLIER_PANEL, VICE_CITY_EUROPE_PANEL;
-	extern const Panel GOD_OF_WAR_2_PANEL, GOD_OF_WAR_2_EUROPE_PANEL, ARMORED_CORE_3_PANEL, KATAMARI_PANEL;
-	extern const Panel SNAKE_EATER_PANEL, SNAKE_EATER_ORIGINAL_PANEL, SNAKE_EATER_EUROPE_PANEL;
-	extern const Panel BURNOUT_3_PANEL, BURNOUT_3_EUROPE_PANEL;
-	extern const Panel GRAN_TURISMO_4_PANEL, GRAN_TURISMO_4_EUROPE_PANEL;
-	extern const Panel COLOSSUS_PANEL;
-	extern const Panel RATCHET_CLANK_3_PANEL;
-	extern const Panel SPIDER_MAN_3_PANEL;
-	extern const Panel ROGUE_GALAXY_PANEL;
-	extern const Panel DRAGON_QUEST_8_PANEL;
-	extern const Panel GOD_OF_WAR_PANEL, GOD_OF_WAR_EUROPE_PANEL;
-	extern const Panel RESIDENT_EVIL_4_PANEL, RESIDENT_EVIL_4_EUROPE_PANEL;
-	extern const Panel GOD_HAND_PANEL, GOD_HAND_EUROPE_PANEL;
-	extern const Panel BLACK_PANEL, BLACK_EUROPE_PANEL;
-	extern const Panel FINAL_FANTASY_X_PANEL, FINAL_FANTASY_X_EARLIER_PANEL, FINAL_FANTASY_X_INTERNATIONAL_PANEL;
-	extern const Panel ACE_COMBAT_5_PANEL;
-	extern const Panel SONS_OF_LIBERTY_PANEL, SONS_OF_LIBERTY_EUROPE_PANEL, SUBSTANCE_PANEL;
-	extern const Panel SCARFACE_PANEL, SCARFACE_EUROPE_PANEL;
-	extern const Panel UNDERGROUND_2_PANEL, UNDERGROUND_2_EUROPE_PANEL, MOST_WANTED_PANEL, MOST_WANTED_BLACK_PANEL, MOST_WANTED_EUROPE_PANEL, MOST_WANTED_EUROPE_2_PANEL;
-	extern const Panel SHAOLIN_MONKS_PANEL, SHAOLIN_MONKS_EUROPE_PANEL;
-	extern const Panel DEVIL_MAY_CRY_3_PANEL, DEVIL_MAY_CRY_3_SPECIAL_PANEL;
-	extern const Panel DEVIL_MAY_CRY_3_EUROPE_PANEL, DEVIL_MAY_CRY_3_SPECIAL_EUROPE_PANEL;
-	extern const Panel SLY_3_PANEL, SLY_3_EUROPE_PANEL;
-	extern const Panel JAK_2_PANEL, JAK_3_PANEL, JAK_3_EUROPE_PANEL;
-	extern const Panel WIPEOUT_FUSION_PANEL;
-	extern const Panel DIRGE_OF_CERBERUS_PANEL;
-	extern const Panel SLY_COOPER_PANEL, SLY_RACCOON_PANEL;
-	extern const Panel KINGDOM_HEARTS_PANEL;
-	extern const Panel PERSONA_4_PANEL;
-	extern const Panel CHAMPIONS_OF_NORRATH_PANEL, CHAMPIONS_OF_NORRATH_EUROPE_PANEL, CHAMPIONS_OF_NORRATH_SPAIN_PANEL;
-	extern const Panel DARK_ALLIANCE_PANEL;
-	extern const Panel DARK_ALLIANCE_2_PANEL;
-	extern const Panel UNDERGROUND_PANEL;
-	extern const Panel CARBON_PANEL, CARBON_COLLECTORS_PANEL, CARBON_EUROPE_PANEL, CARBON_EUROPE_COLLECTORS_PANEL, CARBON_RUSSIAN_PANEL;
-	extern const Panel UNDERCOVER_PANEL;
-	extern const Panel ULTIMATE_ALLIANCE_PANEL;
-	extern const Panel MODERN_COMBAT_PANEL, MODERN_COMBAT_EUROPE_PANEL;
-	extern const Panel CALL_OF_DUTY_3_PANEL, CALL_OF_DUTY_3_EUROPE_PANEL;
-	extern const Panel OKAMI_PANEL;
-	extern const Panel VALKYRIE_PROFILE_2_PANEL, VALKYRIE_PROFILE_2_JAPAN_PANEL;
-	extern const Panel TALES_OF_THE_ABYSS_PANEL;
-	extern const Panel JAK_X_PANEL;
-	extern const Panel DEVIL_MAY_CRY_PANEL, DEVIL_MAY_CRY_2_PANEL;
-	extern const Panel MIDNIGHT_CLUB_3_PANEL, MIDNIGHT_CLUB_3_LATER_PANEL, MIDNIGHT_CLUB_3_REMIX_PANEL, MIDNIGHT_CLUB_3_REMIX_EUROPE_PANEL;
-	extern const Panel FLATOUT_2_PANEL;
-	extern const Panel OUTRUN_2006_PANEL;
-	extern const Panel DIGITAL_DEVIL_SAGA_2_PANEL;
-	extern const Panel DRIVER_3_PANEL;
-	extern const Panel TRUE_CRIME_PANEL;
-	extern const Panel ONIMUSHA_3_PANEL, ONIMUSHA_DAWN_PANEL;
-	extern const Panel GODFATHER_PANEL, GODFATHER_EUROPE_PANEL;
-	extern const Panel BEYOND_GOOD_AND_EVIL_PANEL;
-	extern const Panel FATAL_FRAME_3_PANEL, PROJECT_ZERO_3_PANEL;
-	extern const Panel XENOSAGA_PANEL;
-	extern const Panel STUNTMAN_PANEL;
-	extern const Panel MAGNA_CARTA_PANEL;
-	extern const Panel SPIDER_MAN_2_PANEL, SPIDER_MAN_2_EUROPE_PANEL;
-	extern const Panel ULTIMATE_SPIDER_MAN_PANEL;
-	extern const Panel HALF_LIFE_PANEL, HALF_LIFE_EUROPE_PANEL;
-	extern const Panel LEGO_BATMAN_PANEL;
-	extern const Panel CRASH_TWINSANITY_PANEL, CRASH_TWINSANITY_EUROPE_PANEL;
-	extern const Panel SIN_TZU_PANEL;
-	extern const Panel RETURN_OF_THE_KING_PANEL;
-	extern const Panel RATCHET_CLANK_PANEL;
-	extern const Panel KINGDOM_HEARTS_2_PANEL;
-	extern const Panel DOWNHILL_DOMINATION_PANEL, DOWNHILL_DOMINATION_EUROPE_PANEL;
-	extern const Panel DRAKENGARD_PANEL;
-	extern const Panel SAMURAI_CHAMPLOO_PANEL;
-	extern const Panel BATMAN_BEGINS_PANEL;
-	extern const Panel SONIC_HEROES_PANEL;
-	extern const Panel SONIC_UNLEASHED_PANEL, SONIC_UNLEASHED_EUROPE_PANEL;
-	extern const Panel SONIC_RIDERS_PANEL;
-	extern const Panel SPIDER_MAN_2002_PANEL;
-	extern const Panel EVERYBODYS_GOLF_4_PANEL, HOT_SHOTS_GOLF_FORE_PANEL;
-	extern const Panel APE_ESCAPE_2_PANEL;
-	extern const Panel MANHUNT_2_PANEL, MANHUNT_2_EUROPE_PANEL;
-	extern const Panel SOPRANOS_PANEL;
-	extern const Panel ULTRAMAN_PANEL;
-	extern const Panel FIFA_14_PANEL;
-	extern const Panel WARRIOR_WITHIN_PANEL, WARRIOR_WITHIN_EUROPE_PANEL;
-	extern const Panel TEKKEN_FOUR_PANEL;
-	extern const Panel HOT_PURSUIT_PANEL;
-	extern const Panel JUST_CAUSE_PANEL, JUST_CAUSE_EUROPE_PANEL;
-	extern const Panel GUITAR_HERO_PANEL;
-	extern const Panel KUNG_FU_PANDA_PANEL;
-	extern const Panel FATAL_FRAME_PANEL;
-	extern const Panel SMACK_DOWN_PANEL, SMACK_DOWN_EUROPE_PANEL;
-	extern const Panel BUDOKAI_3_PANEL;
-	extern const Panel BURNOUT_REVENGE_PANEL, BURNOUT_REVENGE_EUROPE_PANEL;
-	extern const Panel NASCAR_PANEL;
-	extern const Panel BULLY_PANEL;
-	extern const Panel DOKAPON_PANEL;
-	extern const Panel WRATH_OF_CORTEX_PANEL, WRATH_OF_CORTEX_REVISED_PANEL;
-	extern const Panel PARAPPA_2_PANEL, PARAPPA_2_EU_PANEL;
-	extern const Panel TEKKEN_TAG_PANEL, TEKKEN_TAG_EUROPE_PANEL, TEKKEN_TAG_JAPAN_PANEL;
-	extern const Panel TENKAICHI_3_PANEL, TENKAICHI_3_EUROPE_PANEL, SPARKING_METEOR_PANEL;
+	// Each is in the reader of its game.
+#define PANEL(name, page) extern const Panel name##Panel;
+#define DISC(name, serial, crc)
+#include "GamePanels/PanelList.h"
+#undef PANEL
+#undef DISC
 
 	/// The panel of a game, or null without one.
 	const Panel* FindPanel(Game game);

@@ -1,0 +1,38 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 speed Speed
+s32 facing Facing
+s32 scene Scene
+s32 miles Miles
+s32 gear Gear
+s32 revs Revs
+s32 rank Rank
+s32 cars Cars
+s32 lap Lap
+s32 laps Laps
+s32 lapTime LapTime
+s32 dial Dial
+s32 turned Turned
+s32 score Score
+s32 timeLeft TimeLeft
+s32 nitrous Nitrous
+s32 event Event
+s32 aim Aim
+
+const DRIVERS 8
+text driverName[DRIVERS] Points+0 7 4
+u16 east[DRIVERS] Points+4:16 7
+u16 south[DRIVERS] Points+4:0 7
+u24 colour[DRIVERS] Points+5:8 7
+u8 left[DRIVERS] Points+5:0 7
+bool own[DRIVERS] Points+6:0 7
+bool wrecked[DRIVERS] Points+6:1 7
+bool finished[DRIVERS] Points+6:2 7
+bool seen[DRIVERS] Points+6:3 7
+u4 number[DRIVERS] Points+6:8 7
+u4 face[DRIVERS] Points+6:12 7
+
+// Stunts store the preceding two scores in place of map position and appearance.
+s32 before[DRIVERS] Points+4 7
+s32 last[DRIVERS] Points+5 7

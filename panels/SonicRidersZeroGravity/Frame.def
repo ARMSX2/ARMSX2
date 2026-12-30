@@ -1,0 +1,29 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 scene Scene
+// what the game shows now, a RidersPart each
+s32 parts Points+0
+// in hundredths of a second
+s32 time Points+1
+s32 speed Points+2
+// the gauge, and where it still goes down from
+s32 gravity Points+3
+s32 gravityBefore Points+4
+s32 rings Points+5
+s32 mostRings Points+6
+// from 1, or 0 without one
+s32 place Points+7
+s32 lap Points+8
+// 0 where the game shows none
+s32 laps Points+9
+
+// Parts and racers use one-based picture numbers. Zero leaves a gap.
+u8 part[3] Points+10:0 1
+bool ready[3] Points+10:8 1
+bool used[3] Points+10:9 1
+
+// Tenths of a pixel from the corner of the course, biased by 1000.
+u8 racer[8] Points+13:24 1
+u12 across[8] Points+13:12 1
+u12 down[8] Points+13:0 1

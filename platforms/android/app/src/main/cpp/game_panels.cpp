@@ -221,6 +221,21 @@ void GamePanelHost::Update()
 	}
 }
 
+// The names of the games that have a panel, in the order of the numbers that the frames and load() have for them.
+extern "C" JNIEXPORT jobjectArray JNICALL Java_com_armsx2_gamepanel_GamePanelNative_games(JNIEnv* env, jobject)
+{
+	const std::span<const char* const> names = GameNames();
+	const jclass string = env->FindClass("java/lang/String");
+	const jobjectArray array = env->NewObjectArray(static_cast<jsize>(names.size()), string, nullptr);
+	for (jsize i = 0; array && i < static_cast<jsize>(names.size()); i++)
+	{
+		const jstring name = env->NewStringUTF(names[i]);
+		env->SetObjectArrayElement(array, i, name);
+		env->DeleteLocalRef(name);
+	}
+	return array;
+}
+
 // Copies the last sample into `output` and asks for the next one. All zero when there is none of this generation.
 extern "C" JNIEXPORT void JNICALL Java_com_armsx2_gamepanel_GamePanelNative_read(JNIEnv* env, jobject, jintArray output)
 {

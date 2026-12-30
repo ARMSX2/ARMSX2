@@ -23,7 +23,7 @@ target_include_directories(LinuxKotlinUI
 		"${CMAKE_BINARY_DIR}/common/include"
 		"${CMAKE_SOURCE_DIR}/pcsx2"
 )
-target_link_libraries(LinuxKotlinUI PRIVATE PCSX2_FLAGS PCSX2 SDL3::SDL3)
+target_link_libraries(LinuxKotlinUI PRIVATE PCSX2_FLAGS GamePanels PCSX2 SDL3::SDL3)
 target_link_options(LinuxKotlinUI INTERFACE
 	"LINKER:--export-dynamic-symbol=Java_*"
 	"LINKER:--export-dynamic-symbol=JNI_OnLoad_*"

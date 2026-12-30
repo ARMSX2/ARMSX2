@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(ModernCombat, CombatGauges())
+PANEL(ModernCombatEurope, CombatGauges())
+DISC(ModernCombat, "SLUS-21026", 0xAE1F3139)
+DISC(ModernCombatEurope, "SLES-53729", 0x0BC3B265)

@@ -68,7 +68,7 @@ internal open class RoadMap(private val accent: Int, private val veil: Int = 0) 
     fun Pen.views(v: GamePanelFrame, signs: List<RoadSign>, left: Float, top: Float, w: Float, h: Float, near: Float) {
         findCourse(pictures)
         val course = course
-        first = if (course != null) First.Course else if (v[Field.Chase] != 0) First.Near else First.City
+        first = if (course != null) First.Course else if (RoadFrame(v).chase != 0) First.Near else First.City
         val whole = course?.size(w, h)?.coerceAtLeast(w) ?: w
         when {
             (first == First.Near) != (first in changed) -> map(v, signs, left, top, w, h, if (course != null) max(near, whole * 2) else near, 1.45f, 1.35f)
@@ -99,17 +99,18 @@ internal open class RoadMap(private val accent: Int, private val veil: Int = 0) 
         canvas.clipPath(path)
         val middleX = left + w / 2
         val middleY = top + h / 2
+        val panel = RoadFrame(v)
         val k = size / RoadSign.MAP
         turn.sample(v)
         val turns = around == null && size > max(w, h)
         val view = if (turns) {
-            MapView(middleX, middleY, v[Field.East].toFloat(), v[Field.North].toFloat(), k, turn.degrees)
+            MapView(middleX, middleY, panel.east.toFloat(), panel.north.toFloat(), k, turn.degrees)
         } else {
             // Nothing beyond the map's own edges.
             val roomX = ((size - w) / 2 / k).coerceAtLeast(0f)
             val roomY = ((size - h) / 2 / k).coerceAtLeast(0f)
-            val east = around?.run { (west + east) / 2 } ?: v[Field.East].toFloat().coerceIn(-roomX, roomX)
-            val north = around?.run { (south + north) / 2 } ?: v[Field.North].toFloat().coerceIn(-roomY, roomY)
+            val east = around?.run { (west + east) / 2 } ?: panel.east.toFloat().coerceIn(-roomX, roomX)
+            val north = around?.run { (south + north) / 2 } ?: panel.north.toFloat().coerceIn(-roomY, roomY)
             MapView(middleX, middleY, east, north, k, 0f)
         }
         rotated(view.turn, middleX, middleY) {
@@ -127,12 +128,12 @@ internal open class RoadMap(private val accent: Int, private val veil: Int = 0) 
             canvas.drawRect(left, top, left + w, top + h, paint)
         }
         under(view, larger)
-        val route = v[Field.Route]
+        val route = panel.route
         if (route > 1) {
             path.rewind()
             for (i in 0 until route) {
-                val px = view.across(v.pointX(RoadSign.ROUTE_AT + i), v.pointY(RoadSign.ROUTE_AT + i))
-                val py = view.down(v.pointX(RoadSign.ROUTE_AT + i), v.pointY(RoadSign.ROUTE_AT + i))
+                val px = view.across(panel.routeEast(i), panel.routeNorth(i))
+                val py = view.down(panel.routeEast(i), panel.routeNorth(i))
                 if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
             }
             for ((color, width) in listOf(Pen.BLACK to 15f, GOAL to 9f)) {
@@ -145,12 +146,12 @@ internal open class RoadMap(private val accent: Int, private val veil: Int = 0) 
         if (turns) northAtEdge(view, w, h, above = if (signs.any { it.goal }) PLATE else 0f, below = PLATE)
         // Beyond the view of the course he waits at its edge.
         val edge = if (around != null) 40f else -size
-        val playerX = view.across(v[Field.East], v[Field.North]).coerceIn(left + edge, left + w - edge)
-        val playerY = view.down(v[Field.East], v[Field.North]).coerceIn(top + edge, top + h - edge)
+        val playerX = view.across(panel.east, panel.north).coerceIn(left + edge, left + w - edge)
+        val playerY = view.down(panel.east, panel.north).coerceIn(top + edge, top + h - edge)
         // The first ones go on top, and the other cars over the player's own, whose arrow is larger than they are.
         for (sign in signs.asReversed().filter { !it.kind.car } + null + signs.filter { it.kind.car }) {
             if (sign == null) {
-                enlarged(arrow, playerX, playerY) { arrow(playerX, playerY, v[Field.Facing] + view.turn, accent) }
+                enlarged(arrow, playerX, playerY) { arrow(playerX, playerY, panel.facing + view.turn, accent) }
                 continue
             }
             val dx = view.right(sign.east, sign.north)

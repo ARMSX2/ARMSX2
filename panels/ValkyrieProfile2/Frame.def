@@ -1,0 +1,53 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 money Money
+s32 east East
+s32 north North
+s32 selected Selected
+s32 nearby Nearby
+s32 members Members
+s32 room Room
+s32 mapped Mapped
+s32 valkyriePlace ValkyriePlace
+s32 crystals Crystals
+s32 outfit Outfit
+s32 treasures Treasures
+s32 explored Explored
+s32 actionPoints ActionPoints
+s32 heatLeft HeatLeft
+s32 leading Leading
+
+const PARTY 4
+s32 health[PARTY] Points+0 4
+s32 most[PARTY] Points+1 4
+s32 next[PARTY] Points+2 4
+u8 name[PARTY] Points+3:0 4
+u8 level[PARTY] Points+3:8 4
+u2 button[PARTY] Points+3:16 4
+u8 ill[PARTY] Points+3:24 4
+const HELD 8
+const AROUND 16
+u8 heldEffect[HELD] Points+16
+u8 areaEffect[AROUND] Points+18
+
+// Dungeon map and the enemies in the party's room.
+bool visited[64] Points+22
+const BODIES 12
+s16 left[BODIES] Points+24:16 2
+s16 feet[BODIES] Points+24:0 2
+s16 width[BODIES] Points+25:16 2
+s16 height[BODIES] Points+25:0 2
+
+// Battlefield positions and sight cones replace the dungeon map.
+s32 stand[PARTY] Points+22 2
+s32 direction[PARTY] Points+23 2
+const FOES 8
+s32 foeStand[FOES] Points+30 4
+s32 foeSight[FOES] Points+31 4
+u9 foeDirection[FOES] Points+31:0 4
+u23 angle[FOES] Points+31:9 4
+s16 farReach[FOES] Points+32:16 4
+s16 nearReach[FOES] Points+32:0 4
+u16 foeHealth[FOES] Points+33:16 4
+u16 foeName[FOES] Points+33:0 4

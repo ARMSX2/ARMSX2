@@ -1,0 +1,42 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 east East
+s32 north North
+s32 facing Facing
+s32 nearby Nearby
+s32 scene Scene
+s32 miles Miles
+s32 gear Gear
+s32 revs Revs
+s32 dialEnd DialEnd
+s32 turned Turned
+s32 nitrous Nitrous
+s32 board Board
+s32 route Route
+s32 chase Chase
+
+// The table, route and headings share space with the end of the marker list.
+const MARKS 32
+s32 place[MARKS] Points+0 2
+s32 look[MARKS] Points+1 2
+s16 markEast[MARKS] Points+0:16 2
+s16 markNorth[MARKS] Points+0 2
+u24 colour[MARKS] Points+1:8 2
+bool goal[MARKS] Points+1:6 2
+bool done[MARKS] Points+1:5 2
+u5 kind[MARKS] Points+1 2
+const HEADINGS 7
+s32 heading[HEADINGS] Points+14
+
+const ROWS 6
+const LETTERS 16
+text driver[ROWS] Points+28 6 4
+u8 letter[ROWS][LETTERS] Points+28 6
+s32 gap[ROWS] Points+32 6
+s32 owner[ROWS] Points+33 6
+
+const ROUTE_POINTS 28
+s32 routePoint[ROUTE_POINTS] Points+36
+s16 routeEast[ROUTE_POINTS] Points+36:16 1
+s16 routeNorth[ROUTE_POINTS] Points+36 1

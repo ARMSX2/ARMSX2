@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+use Pursuit
+use Road
+use Race
+s32 redLine RedLine
+s32 score Score
+s32 crew Crew
+s32 wingman Wingman
+s32 painted Painted
