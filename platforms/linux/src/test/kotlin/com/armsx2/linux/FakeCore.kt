@@ -68,7 +68,7 @@ object FakeCore {
             // The serial is the first word of the file's name, if it looks like one.
             "getGameSerialFromFd" -> Files.readSymbolicLink(File("/proc/self/fd/${a[0]}").toPath()).fileName.toString().substringBefore(' ').takeIf { it.matches(Regex("[A-Z]{4}-\\d{5}")) }
             "getBiosInfoFromFd" -> com.armsx2.BiosInfo(0x0230, 1, "USA v02.30", "USA")
-            "runVMThread" -> {
+            "runVMThread", "runWithBootMode" -> {
                 val over = CountDownLatch(1)
                 game = over
                 NativeApp.vmSetPaused(false)

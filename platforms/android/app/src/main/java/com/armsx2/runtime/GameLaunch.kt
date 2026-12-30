@@ -18,9 +18,10 @@ internal data class GameLaunch(
     val game: GameInfo?,
     val extras: LaunchExtras.Extras?,
     val onStarted: (() -> Unit)?,
+    val fastBoot: Boolean? = null,
 ) {
     fun retry() {
-        MainActivityRuntime.launchGame(location, game, extras, onStarted)
+        MainActivityRuntime.launchGame(location, game, extras, fastBoot, onStarted)
     }
 
     fun folder(): Uri? = if (extras == null && game != null)

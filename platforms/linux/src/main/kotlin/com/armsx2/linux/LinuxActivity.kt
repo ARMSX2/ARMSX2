@@ -46,6 +46,8 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
     override val returnToDesktop: (() -> Unit)? =
         if (HostBridge.hasDesktop()) HostBridge::returnToDesktop else null
 
+    override val bootDisc = HostBridge::runWithBootMode
+
     override fun askToResume(path: String, proceed: (Boolean?) -> Unit): Boolean {
         selectionJob = lifecycleScope.launch {
             val state = withContext(Dispatchers.IO) { HostBridge.resumePath(com.armsx2.DiscIdentity.nativePath(Uri.parse(path))) }

@@ -88,4 +88,5 @@ public final class HostBridge {
 	public static native void waitForVMEnd();
 	public static native void answerResume(boolean load);
 	public static native String resumePath(String disc);
+	public static native boolean runWithBootMode(String disc, boolean fastBoot);
 }

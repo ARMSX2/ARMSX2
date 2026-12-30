@@ -19,6 +19,7 @@
 
 #include <condition_variable>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <utility>
 
@@ -194,10 +195,11 @@ JNIEXPORT jint JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_getLastBootResult(JN
 }
 
 // Returns when the game has ended, or false when it did not start (getLastBootError() says why).
-JNIEXPORT jboolean JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIEnv* env, jclass, jstring path)
+static jboolean RunVMThread(JNIEnv* env, jstring path, std::optional<bool> fast_boot)
 {
 	VMBootParameters params;
 	params.filename = GetJavaString(env, path);
+	params.fast_boot = fast_boot;
 	{
 		std::lock_guard lock(s_mutex);
 		params.arcade_elf = std::exchange(s_arcade_elf, {});
@@ -215,6 +217,16 @@ JNIEXPORT jboolean JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIE
 
 	WaitForVMEnd();
 	return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIEnv* env, jclass, jstring path)
+{
+	return RunVMThread(env, path, std::nullopt);
+}
+
+JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_HostBridge_runWithBootMode(JNIEnv* env, jclass, jstring path, jboolean fast_boot)
+{
+	return RunVMThread(env, path, fast_boot == JNI_TRUE);
 }
 
 JNIEXPORT void JNICALL Java_com_armsx2_linux_HostBridge_waitForVMEnd(JNIEnv*, jclass)

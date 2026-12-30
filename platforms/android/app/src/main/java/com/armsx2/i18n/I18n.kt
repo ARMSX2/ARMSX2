@@ -537,6 +537,8 @@ private val BASE_EN: Map<String, String> = mapOf(
     "app.launcherRotation.desc" to "Rotation for the launcher/library only. Games use the rotation on the Renderer settings page.",
     // --- common actions ---
     "action.play" to "Play",
+    "games.fastBoot" to "Fast Boot",
+    "games.fullBoot" to "Full Boot",
     "action.resume" to "Resume",
     "action.fastForward" to "Fast-Forward",
     "action.fastForward.detail" to "Resume at max speed",

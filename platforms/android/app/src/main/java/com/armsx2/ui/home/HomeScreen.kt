@@ -1040,6 +1040,20 @@ fun HomeScreen(
                     menuGame = null
                     viewModel.launch(game)
                 }
+                if (MainActivityRuntime.instance?.bootDisc != null &&
+                    !com.armsx2.ArcadeOnly.isArcade(game) &&
+                    !game.uri.toString().endsWith(".elf", ignoreCase = true) &&
+                    !game.extension.equals("ELF", ignoreCase = true)
+                ) {
+                    GameMenuAction("⏩", str("games.fastBoot"), "game-menu.fast") {
+                        menuGame = null
+                        viewModel.launch(game, fastBoot = true)
+                    }
+                    GameMenuAction("💿", str("games.fullBoot"), "game-menu.full") {
+                        menuGame = null
+                        viewModel.launch(game, fastBoot = false)
+                    }
+                }
                 // Save states for this game, straight from the library. Only offered when some
                 // exist — a "Load state" row that opens onto nothing is worse than no row.
                 val hasSaves by androidx.compose.runtime.produceState(initialValue = false, game.serial) {

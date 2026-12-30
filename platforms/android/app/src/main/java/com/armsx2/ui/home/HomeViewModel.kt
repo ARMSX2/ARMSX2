@@ -158,9 +158,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         state.value = buildState(state.value.copy(categoryFilter = category, selectedIndex = 0))
     }
 
-    fun launch(game: GameInfo) {
+    fun launch(game: GameInfo, fastBoot: Boolean? = null) {
         val launchPath = if (game.uri.scheme == "file") game.uri.path ?: game.uri.toString() else game.uri.toString()
-        MainActivityRuntime.launchGame(launchPath, game) {
+        MainActivityRuntime.launchGame(launchPath, game, fastBoot = fastBoot) {
             repository.markPlayed(game)
             state.value = buildState(state.value)
         }

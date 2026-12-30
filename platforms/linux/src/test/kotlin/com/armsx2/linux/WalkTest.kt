@@ -91,6 +91,43 @@ class WalkTest {
     }
 }
 
+private fun checkBootMode(fast: Boolean) {
+    val root = library()
+    val state = File(root, "test.resume.p2s").apply { writeText("resume") }
+    FakeCore.resumePath = state.path
+    val before = LinkedHashMap(FakeCore.base)
+    val host = FakeHost(root)
+    host.waitFor("the library") { host.onUi { "SLUS-20312" in MainActivityRuntime.prefs.getString("gamesCache", "").orEmpty() } }
+    host.settle()
+    host.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+    host.press(KeyEvent.KEYCODE_BUTTON_X)
+    repeat(if (fast) 1 else 2) { host.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+    assertEquals(if (fast) "game-menu.fast" else "game-menu.full", host.onUi { SettingsControllerNav.currentSelectedId() })
+    host.press(host.confirm)
+    host.waitFor("the selected boot mode") {
+        !FakeCore.visible && FakeCore.calls.any { it.startsWith("runWithBootMode(") && it.endsWith(".iso,$fast)") }
+    }
+    assertFalse(FakeCore.calls.any { it.startsWith("resumePath(") || it.startsWith("loadStateFrom") })
+    assertEquals("resume", state.readText())
+    assertEquals<Map<String, List<String>>>(before, FakeCore.base)
+    FakeCore.endFromHost()
+    host.waitFor("the library again") { FakeCore.visible && FakeCore.opaque }
+    host.settle()
+    host.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+    host.press(host.confirm)
+    host.waitFor("ordinary Play to ask about resuming") { FakeCore.calls.any { it.startsWith("resumePath(") } }
+    host.press(host.back)
+    host.exit()
+}
+
+class FastBootTest {
+    @Test fun once() = checkBootMode(true)
+}
+
+class FullBootTest {
+    @Test fun once() = checkBootMode(false)
+}
+
 private fun library(): File {
     val root = Files.createTempDirectory("armsx2-ui").toFile()
     val games = File(root, "games").apply { mkdirs() }
