@@ -58,6 +58,23 @@ class SetupByControllerTest {
         host.settle()
         picture("welcome")
         assertTrue(!host.onUi { MainActivityRuntime.setupComplete.value })
+        fun tilt(id: Int) {
+            HostBridge.onAxes(id, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 0f)
+            host.settle()
+            assertTrue(host.onUi { LinuxInput.setupFocus() != null }, "First tilt from controller $id should focus Next")
+        }
+        tilt(3)
+        // Unplug while holding down. A replacement may reuse the same device ID.
+        HostBridge.onDevice(3, "", 0, 0, false, false)
+        HostBridge.onDevice(3, "Test pad", 0x45e, 0x28e, false, true)
+        host.onUi { LinuxInput.focus.clearFocus(force = true) }
+        tilt(3)
+        HostBridge.onDevice(4, "Second pad", 0x45e, 0x28e, false, true)
+        host.onUi { LinuxInput.focus.clearFocus(force = true) }
+        tilt(4)
+        HostBridge.onDevice(4, "", 0, 0, false, false)
+        HostBridge.onAxes(3, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
+        host.onUi { LinuxInput.focus.clearFocus(force = true) }
         down()
         picture("welcome-next")
         confirm()

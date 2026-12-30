@@ -26,7 +26,13 @@ import com.armsx2.ui.common.PadInput
 
 /** Turns what the host sends into the events the app's own controller code and Compose expect. UI thread. */
 object LinuxInput {
-    private class Pad { var hatX = 0f; var hatY = 0f; var axes = FloatArray(8); val held = HashSet<Int>() }
+    private class Pad {
+        var hatX = 0f
+        var hatY = 0f
+        var axes = FloatArray(8)
+        val held = HashSet<Int>()
+        var setupDirection: FocusDirection? = null
+    }
     private val pads = HashMap<Int, Pad>()
     private val down = HashMap<Pair<Int, Int>, Long>()
 
@@ -90,7 +96,6 @@ object LinuxInput {
     /** Setup is the one place of the app without rows for a controller. There Compose's own focus is moved instead. */
     lateinit var focus: FocusManager
     private val inSetup get() = MainActivityRuntime.instance?.setupTakesPad() == true
-    private var stick: FocusDirection? = null
 
     /** The control in setup that a press would work, to draw a ring around, or null. */
     fun setupFocus(): Rect? = if (inSetup && PadInput.active.value) LinuxUi.scene.focusManager.getFocusRect(afterLayout = false) else null
@@ -119,7 +124,7 @@ object LinuxInput {
         return true
     }
 
-    private fun setupStick(x: Float, y: Float) {
+    private fun setupStick(pad: Pad, x: Float, y: Float) {
         val d = when {
             y < -0.6f -> FocusDirection.Up
             y > 0.6f -> FocusDirection.Down
@@ -127,14 +132,21 @@ object LinuxInput {
             x > 0.6f -> FocusDirection.Right
             else -> null
         }
-        if (d != null && d != stick) { PadInput.active.value = true; moveFocus(d) }
-        stick = d
+        if (d != null && d != pad.setupDirection) {
+            PadInput.active.value = true
+            moveFocus(d)
+        }
+        pad.setupDirection = d
     }
 
     fun axes(id: Int, vararg v: Float) {
         if (BindingCapture.axes(id, v)) return LinuxUi.inputArrived()
-        if (inSetup) { setupStick(if (v[6] != 0f) v[6] else v[0], if (v[7] != 0f) v[7] else v[1]); LinuxUi.inputArrived(); return }
         val p = pads.getOrPut(id, ::Pad)
+        if (inSetup) {
+            setupStick(p, if (v[6] != 0f) v[6] else v[0], if (v[7] != 0f) v[7] else v[1])
+            return LinuxUi.inputArrived()
+        }
+        p.setupDirection = null
         p.axes = v
         MainActivityRuntime.instance?.dispatchGenericMotionEvent(motion(id, p))
         LinuxUi.inputArrived()
