@@ -4,7 +4,7 @@ This compiles the Kotlin screens of `platforms/android` into a GraalVM Native Im
 `ui` directory beside `armsx2-sdl` or `armsx2-qt`. Both frontends use the same `ui/libui.so` through the JNI
 Invocation API. With the directory absent they use Big Picture. In Qt, open the fullscreen library with
 `armsx2-qt -bigpicture`. The regular Qt window does not start the image. With `-bigpicture` and a disc on the command line,
-Qt starts the game first and loads the image when the pause menu or library is needed. Closing the game returns
+Qt starts the game first and loads the image when the pause menu, library or enabled second screen needs it. Closing the game returns
 to the library unless Qt is running in batch mode. Rebuild the image and host together when HostBridge changes.
 
 ## Build
@@ -56,11 +56,12 @@ with a smaller UI. Neither suite replaces launching the packaged library on a de
   class has, which Java would otherwise report only when the call is made.
 - **The host.** `HostBridge` handles input, window size, drawing and `PCSX2.ini`. The app also calls its own
   `NativeApp` and `GamePanelNative` methods in the executable.
-- **Second screen.** With two monitors, the Qt fullscreen UI offers Android's second-screen switch in App settings.
-  Gran Turismo 4 can show its race dashboard on the monitor opposite the game. For direct launches, open the pause
-  menu once to start the UI. The same native image draws the dashboard and the menus. The window checks each
-  picture against the current game and track before telling the emulator which instruments it can hide.
-  Disconnecting the monitor restores them. SDL has the game reader but no second window yet.
+- **Second screen.** With two monitors, Qt fullscreen and SDL on Wayland offer Android's second-screen switch
+  in General settings. Gran Turismo 4 can show its race dashboard on the other monitor. On a direct launch,
+  the host checks for a second monitor and the saved preference before starting the UI for the panel.
+  The same native image draws the dashboard and the menus. The window checks each picture against the
+  current game and track before telling the emulator which instruments it can hide. Disconnecting the
+  monitor restores them. Direct Vulkan display on handhelds without a compositor uses a single screen.
 - **Threads.** `HostBridge.run` stays in the UI thread's loop, which is Android's main thread to the app. Compose lays
   out and records a frame there as a Skia picture. The GS thread draws the last picture into the image it is given.
 - **Settings.** `PCSX2.ini` is the master. At the start the app's settings are read from it. After a change in the app,

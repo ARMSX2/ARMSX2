@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "KotlinUI.h"
+#include "GamePanelWindow.h"
 
 #include "pcsx2/GS/GSHostOverlay.h"
 #include "pcsx2/Host.h"
@@ -229,6 +230,8 @@ namespace
 
 	void HandleWindowEvent(const SDL_Event* event)
 	{
+		if (GamePanelWindow::Handle(*event))
+			return;
 		switch (event->type)
 		{
 			case SDL_EVENT_QUIT:
@@ -376,6 +379,7 @@ void KotlinUI::Input::InstallWindow()
 
 void KotlinUI::Input::PollWindow()
 {
+	GamePanelWindow::Poll();
 	const bool visible = GSHostOverlay::IsVisible();
 	// A physical keyboard's text. The UI has its own on-screen keyboard.
 	if (s_text_input != visible)
@@ -383,7 +387,10 @@ void KotlinUI::Input::PollWindow()
 		int count = 0;
 		SDL_Window** const windows = SDL_GetWindows(&count);
 		for (int i = 0; i < count; i++)
-			visible ? SDL_StartTextInput(windows[i]) : SDL_StopTextInput(windows[i]);
+		{
+			if (!GamePanelWindow::Owns(windows[i]))
+				visible ? SDL_StartTextInput(windows[i]) : SDL_StopTextInput(windows[i]);
+		}
 		SDL_free(windows);
 		s_text_input = visible;
 		UpdateMouseMode();

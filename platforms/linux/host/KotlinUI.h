@@ -28,6 +28,8 @@ namespace KotlinUI
 	/// `library`: show the library. Otherwise a game runs, and the UI stays hidden until the pause menu is asked
 	/// for. The GS must be open.
 	void Start(bool library, std::string resume_state = {});
+	/// CPU thread, once a directly launched game has a second display.
+	void StartForPanel();
 
 	/// CPU thread. The command-line disc waits for a choice before booting.
 	std::optional<bool> TakeResumeAnswer();

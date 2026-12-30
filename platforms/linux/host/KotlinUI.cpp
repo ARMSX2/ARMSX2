@@ -6,6 +6,7 @@
 #include "platforms/android/app/src/main/cpp/game_panels.h"
 
 #include "pcsx2/Config.h"
+#include "pcsx2/Catalog/Json.h"
 #include "pcsx2/GameList.h"
 #include "pcsx2/GS.h"
 #include "pcsx2/GS/GSHostOverlay.h"
@@ -523,6 +524,26 @@ void KotlinUI::Start(bool library, std::string resume_state)
 	s_ui_thread.SetStackSize(UI_THREAD_STACK_SIZE);
 	s_ui_thread.Start([library, width, height, path = VMManager::GetDiscPath(), serial = VMManager::GetDiscSerial(),
 						  title = VMManager::GetTitle(false)]() { UIThreadMain(library, width, height, path, serial, title); });
+}
+
+void KotlinUI::StartForPanel()
+{
+	if (HasRun() || !VMManager::HasValidVM() || !MTGS::IsOpen() || !IsAvailable())
+		return;
+
+	// FilePrefs stores a type tag followed by the value. Read the same switch without
+	// starting the UI or keeping another copy in the host settings.
+	const auto path = Path::Combine(EmuFolders::DataRoot, "ui/ARMSX2.json");
+	const auto text = FileSystem::ReadFileToString(path.c_str());
+	rapidjson::Document doc;
+	if (!text || !Catalog::ParseJson(*text, &doc) || !doc.IsObject())
+		return;
+	const auto pref = doc.FindMember("secondScreen.enabled");
+	if (pref == doc.MemberEnd())
+		return;
+	const auto& value = pref->value;
+	if (value.IsArray() && value.Size() == 2 && value[0] == "b" && value[1].IsTrue())
+		Start(false);
 }
 
 std::optional<bool> KotlinUI::TakeResumeAnswer()

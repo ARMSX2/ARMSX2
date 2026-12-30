@@ -95,6 +95,7 @@
 
 #ifdef ENABLE_KOTLIN_UI
 #include "KotlinBridge.h"
+#include "GamePanelWindow.h"
 #include "KotlinUI.h"
 #include "platforms/android/app/src/main/cpp/game_panels.h"
 #endif
@@ -558,6 +559,9 @@ static bool BuildWaylandWindowInfo(WindowInfo& wi)
 
 	int px_w = 0, px_h = 0;
 	SDL_GetWindowSizeInPixels(s_wayland_window, &px_w, &px_h);
+#ifdef ENABLE_KOTLIN_UI
+	GamePanelWindow::Watch(s_wayland_window);
+#endif
 
 	wi.type = WindowInfo::Type::Wayland;
 	wi.display_connection = wl_display;
@@ -1531,6 +1535,7 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 		s_cpu_queue_closed = true;
 	}
 	Pcsx2SDL::DrainCPUThreadQueue();
+	GamePanelWindow::Shutdown();
 	KotlinUI::Stop();
 #endif
 

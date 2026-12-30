@@ -4,6 +4,7 @@
 #include "GamePanelWindow.h"
 #include "KotlinUI.h"
 #include "QtHost.h"
+#include "pcsx2/Host.h"
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QTimer>
@@ -48,6 +49,7 @@ namespace
 		void discover()
 		{
 			detach();
+			m_checked = false;
 			// With more than two displays the intended one is ambiguous.
 			if (QGuiApplication::screens().size() == 2)
 				m_timer.start();
@@ -58,6 +60,14 @@ namespace
 		void tick()
 		{
 			const auto screens = QGuiApplication::screens();
+			if (!m_checked && !KotlinUI::IsStarted() && g_emu_thread && g_emu_thread->isRunningFullscreenUI() && QtHost::IsVMValid())
+			{
+				m_checked = true;
+				Host::RunOnCPUThread([]() {
+					if (g_emu_thread->isRunningFullscreenUI())
+						KotlinUI::StartForPanel();
+				});
+			}
 			if (!m_game->isVisible() || !g_emu_thread || !g_emu_thread->isRunningFullscreenUI() ||
 				!KotlinUI::IsStarted() || screens.size() != 2 || !screens.contains(m_game->screen()))
 			{
@@ -145,6 +155,7 @@ namespace
 		QTimer m_timer;
 		QElapsedTimer m_press;
 		bool m_connected = false;
+		bool m_checked = false;
 		bool m_painted = false;
 	};
 }

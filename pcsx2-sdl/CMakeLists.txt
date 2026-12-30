@@ -18,7 +18,7 @@ target_sources(pcsx2-sdl PRIVATE
 )
 
 if(ENABLE_KOTLIN_UI)
-	target_sources(pcsx2-sdl PRIVATE KotlinInput.cpp)
+	target_sources(pcsx2-sdl PRIVATE KotlinInput.cpp GamePanelWindow.cpp GamePanelWindow.h)
 	target_link_libraries(pcsx2-sdl PRIVATE LinuxKotlinUI)
 endif()
 
