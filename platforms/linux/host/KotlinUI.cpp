@@ -16,6 +16,7 @@
 #include "pcsx2/ImGui/FullscreenUI.h"
 #include "pcsx2/ImGui/ImGuiManager.h"
 #include "pcsx2/Input/InputManager.h"
+#include "pcsx2/Input/SDLInputSource.h"
 #include "pcsx2/MTGS.h"
 #include "pcsx2/SIO/Pad/Pad.h"
 #include "pcsx2/USB/USB.h"
@@ -922,6 +923,19 @@ JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getVibrationMoto
 		}
 	}, true);
 	return StringArray(env, motors);
+}
+
+JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_HostBridge_testRumble(JNIEnv* env, jclass, jstring large, jstring small)
+{
+	const std::string large_binding = FromJava(env, large);
+	const std::string small_binding = FromJava(env, small);
+	bool sent = false;
+	Host::RunOnCPUThread([&]() {
+		auto* source = static_cast<SDLInputSource*>(InputManager::GetInputSourceInterface(InputSourceType::SDL));
+		if (source)
+			sent = source->TestRumble(large_binding, small_binding);
+	}, true);
+	return sent;
 }
 
 JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_HostBridge_mapController(JNIEnv* env, jclass, jint port, jstring j_device)

@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.armsx2.i18n.str
 import com.armsx2.navigation.SettingsCategory
 import com.armsx2.ui.InGameOverlay
 import com.armsx2.ui.common.PadModal
@@ -47,6 +48,7 @@ internal val inputSearchEntries by lazy {
         add(SettingsSearchEntry("Load input profile", false, SettingsCategory.Controls, focusId = "profile.load"))
         add(SettingsSearchEntry("Menu buttons", false, SettingsCategory.Controls, focusId = "section.Menu buttons"))
         add(SettingsSearchEntry("Automatic mapping", false, SettingsCategory.Controls, focusId = "input.map"))
+        add(SettingsSearchEntry("Test rumble", false, SettingsCategory.Controls, focusId = "input.testRumble"))
         add(SettingsSearchEntry("Macros", false, SettingsCategory.Controls, focusId = "section.Macros"))
         for (label in listOf("Controller port", "Controller type", "Stick dead zone", "Stick sensitivity", "Multitap"))
             add(SettingsSearchEntry(label, false, SettingsCategory.Controls))
@@ -197,7 +199,9 @@ private fun DeviceMapping(settings: InputSettings, slot: Int, port: String) {
 
 @Composable
 private fun MotorBindings(settings: InputSettings, section: String, type: String) {
-    for ((name, label) in inputOptions["$type.motors"].orEmpty()) key(name) {
+    val outputs = inputOptions["$type.motors"].orEmpty()
+    if (outputs.isEmpty()) return
+    for ((name, label) in outputs) key(name) {
         val id = "$section/$name"
         var motors by remember { mutableStateOf<Array<String>?>(null) }
         DescribedActionRow(id, label, settings.read(id) ?: "Unbound") { motors = HostBridge.getVibrationMotors() }
@@ -210,6 +214,21 @@ private fun MotorBindings(settings: InputSettings, section: String, type: String
                 }
                 PickerButton("Unbind", "input.unbind") { set(null) }
             }
+        }
+    }
+    val large = settings.read("$section/LargeMotor").orEmpty()
+    val small = settings.read("$section/SmallMotor").orEmpty()
+    val label = when (section) {
+        "Pad1" -> str("pad.testRumble.player1")
+        "Pad2" -> str("pad.testRumble.player2")
+        else -> "Test rumble"
+    }
+    var result by remember(large, small) { mutableStateOf("") }
+    DescribedActionRow("input.testRumble", label, result.ifEmpty { "Pulse the assigned motors for half a second." }) {
+        result = when {
+            large.isEmpty() && small.isEmpty() -> "No motors assigned."
+            HostBridge.testRumble(large, small) -> "Rumble sent."
+            else -> "No assigned motor responded."
         }
     }
 }

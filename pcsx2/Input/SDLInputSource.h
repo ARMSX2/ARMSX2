@@ -31,6 +31,7 @@ public:
 	void PollEvents() override;
 	std::vector<std::pair<std::string, std::string>> EnumerateDevices() override;
 	std::vector<InputBindingKey> EnumerateMotors() override;
+	bool TestRumble(std::string_view large_binding, std::string_view small_binding);
 	bool GetGenericBindingMapping(const std::string_view device, InputManager::GenericInputBindingMapping* mapping) override;
 	InputLayout GetControllerLayout(u32 index) override;
 	void UpdateMotorState(InputBindingKey key, float intensity) override;
@@ -96,7 +97,7 @@ private:
 	bool HandleJoystickAxisEvent(const SDL_JoyAxisEvent* ev);
 	bool HandleJoystickButtonEvent(const SDL_JoyButtonEvent* ev);
 	bool HandleJoystickHatEvent(const SDL_JoyHatEvent* ev);
-	void SendRumbleUpdate(ControllerData* cd);
+	bool SendRumbleUpdate(ControllerData* cd, u16 large, u16 small, u32 pulse_ms = 0);
 
 	bool IsControllerSixaxis(const ControllerData& cd);
 

@@ -18,6 +18,7 @@
 #include "ImGui/FullscreenUI_Internal.h"
 #include "ImGui/ImGuiFullscreen.h"
 #include "ImGui/ImGuiManager.h"
+#include "Input/SDLInputSource.h"
 #include "LayeredSettingsInterface.h"
 #include "MTGS.h"
 #include "SIO/Pad/FirstPad.h"
@@ -958,9 +959,31 @@ class SDLGamepadWithRumble : public SDLControllerInAGame
 protected:
 	void Describe(SDL_VirtualJoystickDesc& desc) override
 	{
-		desc.Rumble = [](void*, Uint16, Uint16) { return true; };
+		desc.userdata = this;
+		desc.Rumble = [](void* data, Uint16 large, Uint16 small) {
+			auto* pad = static_cast<SDLGamepadWithRumble*>(data);
+			pad->m_large = large;
+			pad->m_small = small;
+			return true;
+		};
 	}
+
+	Uint16 m_large = 0;
+	Uint16 m_small = 0;
 };
+
+TEST_F(SDLGamepadWithRumble, TestPulseUsesOnlySelectedMotorAndStops)
+{
+	auto* source = static_cast<SDLInputSource*>(InputManager::GetInputSourceInterface(InputSourceType::SDL));
+	ASSERT_NE(source, nullptr);
+	EXPECT_FALSE(source->TestRumble("", ""));
+	ASSERT_TRUE(source->TestRumble(m_device + "/SmallMotor", ""));
+	EXPECT_EQ(m_large, 0);
+	EXPECT_GT(m_small, 0);
+	SDL_Delay(550);
+	InputManager::PollSources();
+	EXPECT_EQ(m_small, 0);
+}
 
 TEST_F(SDLGamepadWithRumble, ListsAndMapsBothMotors)
 {

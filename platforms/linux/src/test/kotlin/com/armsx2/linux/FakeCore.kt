@@ -68,7 +68,7 @@ object FakeCore {
             "keyboardName" -> when (a[0]) { 224 -> "Control"; 4 -> "A"; else -> "" }
             "getMappingDevices" -> arrayOf("SDL-1", "Test gamepad")
             "getVibrationMotors" -> arrayOf("SDL-1/LargeMotor", "SDL-1/SmallMotor")
-            "mapController" -> true
+            "mapController", "testRumble" -> true
             "getInputOptions" -> arrayOf("Controller", "None", "Not connected", "Controller", "DualShock2", "DualShock 2",
                 "DualShock2.motors", "LargeMotor", "Large motor", "DualShock2", "Cross", "Cross", "DualShock2", "LRight", "Left stick right",
                 "Hotkeys", "OpenPauseMenu", "Open pause menu",

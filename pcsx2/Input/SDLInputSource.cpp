@@ -1840,7 +1840,7 @@ void SDLInputSource::UpdateMotorState(InputBindingKey key, float intensity)
 		return;
 
 	it->rumble_intensity[key.data] = static_cast<u16>(intensity * 65535.0f);
-	SendRumbleUpdate(&(*it));
+	SendRumbleUpdate(&(*it), it->rumble_intensity[0], it->rumble_intensity[1]);
 }
 
 void SDLInputSource::UpdateMotorState(InputBindingKey large_key, InputBindingKey small_key, float large_intensity, float small_intensity)
@@ -1860,49 +1860,57 @@ void SDLInputSource::UpdateMotorState(InputBindingKey large_key, InputBindingKey
 
 	it->rumble_intensity[large_key.data] = static_cast<u16>(large_intensity * 65535.0f);
 	it->rumble_intensity[small_key.data] = static_cast<u16>(small_intensity * 65535.0f);
-	SendRumbleUpdate(&(*it));
+	SendRumbleUpdate(&(*it), it->rumble_intensity[0], it->rumble_intensity[1]);
 }
 
-void SDLInputSource::SendRumbleUpdate(ControllerData* cd)
+bool SDLInputSource::TestRumble(std::string_view large_binding, std::string_view small_binding)
 {
-	// we'll update before this duration is elapsed
-	static constexpr u32 DURATION = 65535; // SDL_MAX_RUMBLE_DURATION_MS
-
-	if (cd->use_gamepad_rumble)
+	// Pulse only the selected outputs. Leave the game's cached motor levels alone.
+	bool sent = false;
+	for (ControllerData& cd : m_controllers)
 	{
-		SDL_RumbleGamepad(cd->gamepad, cd->rumble_intensity[0], cd->rumble_intensity[1], DURATION);
-		return;
+		const auto selected = [&](const char* motor) {
+			const std::string name = fmt::format("SDL-{}/{}", cd.player_id, motor);
+			return name == large_binding || name == small_binding;
+		};
+		const bool large = cd.HasDualMotors() ? selected("LargeMotor") : cd.haptic && selected("Haptic");
+		const bool small = cd.HasDualMotors() && selected("SmallMotor");
+		if (large || small)
+		{
+			constexpr u16 intensity = static_cast<u16>(0.9f * 65535.0f);
+			sent |= SendRumbleUpdate(&cd, large ? intensity : 0, small ? intensity : 0, 500);
+		}
 	}
+	return sent;
+}
+
+bool SDLInputSource::SendRumbleUpdate(ControllerData* cd, u16 large, u16 small, u32 pulse_ms)
+{
+	// The game refreshes continuous rumble before the SDL timeout.
+	const u32 duration = pulse_ms ? pulse_ms : 65535;
+	if (cd->use_gamepad_rumble)
+		return SDL_RumbleGamepad(cd->gamepad, large, small, duration);
 
 	// A saved binding can refer to a different controller after a reconnect.
 	if (!cd->haptic)
-		return;
+		return false;
 
 	if (cd->haptic_left_right_effect >= 0)
 	{
-		if ((static_cast<u32>(cd->rumble_intensity[0]) + static_cast<u32>(cd->rumble_intensity[1])) > 0)
-		{
-			SDL_HapticEffect ef;
-			ef.type = SDL_HAPTIC_LEFTRIGHT;
-			ef.leftright.large_magnitude = cd->rumble_intensity[0];
-			ef.leftright.small_magnitude = cd->rumble_intensity[1];
-			ef.leftright.length = DURATION;
-			SDL_UpdateHapticEffect(cd->haptic, cd->haptic_left_right_effect, &ef);
-			SDL_RunHapticEffect(cd->haptic, cd->haptic_left_right_effect, SDL_HAPTIC_INFINITY);
-		}
-		else
-		{
-			SDL_StopHapticEffect(cd->haptic, cd->haptic_left_right_effect);
-		}
+		if (!large && !small)
+			return SDL_StopHapticEffect(cd->haptic, cd->haptic_left_right_effect);
+
+		SDL_HapticEffect ef = {};
+		ef.type = SDL_HAPTIC_LEFTRIGHT;
+		ef.leftright.large_magnitude = large;
+		ef.leftright.small_magnitude = small;
+		ef.leftright.length = duration;
+		return SDL_UpdateHapticEffect(cd->haptic, cd->haptic_left_right_effect, &ef) &&
+			SDL_RunHapticEffect(cd->haptic, cd->haptic_left_right_effect, pulse_ms ? 1 : SDL_HAPTIC_INFINITY);
 	}
-	else
-	{
-		const float strength = static_cast<float>(std::max(cd->rumble_intensity[0], cd->rumble_intensity[1])) * (1.0f / 65535.0f);
-		if (strength > 0.0f)
-			SDL_PlayHapticRumble(cd->haptic, strength, DURATION);
-		else
-			SDL_StopHapticRumble(cd->haptic);
-	}
+
+	const float strength = static_cast<float>(std::max(large, small)) * (1.0f / 65535.0f);
+	return strength > 0.0f ? SDL_PlayHapticRumble(cd->haptic, strength, duration) : SDL_StopHapticRumble(cd->haptic);
 }
 
 bool SDLInputSource::IsControllerSixaxis(const ControllerData& cd)
