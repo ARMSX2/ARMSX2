@@ -417,6 +417,24 @@ TEST(MemcardSnapshot, AGoodCardIsSnapshottedWithItsManifest)
 		EXPECT_EQ(entry.path().extension().string(), ".zip");
 }
 
+#ifdef __linux__
+TEST(MemcardSnapshot, ListingBackupsReleasesTheArchive)
+{
+	Fixture f;
+	f.PutCard("a.ps2", CardImage('a'));
+	ASSERT_EQ(f.store().SnapshotIfChanged("a.ps2", Reason::Session, "SLUS-12345"), CardStatus::Snapshotted);
+	const auto list = f.store().List("a.ps2");
+	ASSERT_EQ(list.size(), 1u);
+	ASSERT_TRUE(list.front().healthy);
+	const fs::path archive = fs::canonical(list.front().path);
+	for (const auto& entry : fs::directory_iterator("/proc/self/fd"))
+	{
+		std::error_code error;
+		EXPECT_NE(fs::read_symlink(entry, error), archive);
+	}
+}
+#endif
+
 TEST(MemcardSnapshot, TheZipHoldsTheManifestAndTheCardInTheAndroidLayout)
 {
 	Fixture f;
