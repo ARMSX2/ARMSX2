@@ -756,7 +756,12 @@ def test_panel(setup, emu):
     game, generation, _, scene = wait_for("a panel sample for the running game", reading, 120)
     print("    panel id %d, generation %d" % (game, generation))
     if setup.gt4_state:
-        check("US GT4", game, 11)
+        # GamePanels::Game reserves zero for None, then follows Panel.def files in path order.
+        games = ["None"]
+        for path in sorted(glob.glob(os.path.join(SOURCE, "panels", "*", "Panel.def"))):
+            with open(path, encoding="utf-8") as definitions:
+                games.extend(re.findall(r"^\s*PANEL\(\s*(\w+)\s*,", definitions.read(), re.MULTILINE))
+        check("US GT4", game, games.index("GranTurismo4"))
         slot = emu.tell("slot", 0)
         check("private test slot", os.path.commonpath([emu.data, os.path.realpath(slot)]), emu.data)
         shutil.copyfile(setup.gt4_state, slot)
