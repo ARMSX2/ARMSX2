@@ -12,11 +12,68 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class GaugeTest {
+    private fun radarClip() {
+        val gauges = object : GameGauges() {
+            override val bar = GranTurismoGauges().bar
+            override fun Pen.ground() = box(0f, 0f, 1280f, 800f, 0xff000000.toInt(), 0f)
+            override fun Pen.draw(v: GamePanelFrame) {
+                streets(MapView(200f, 200f, 0f, 0f, 1f, 0f), 100f, 100f, false)
+                picture("map", 450f, 100f, 200f, 200f, 0xff00ff00.toInt())
+                streets(MapView(900f, 200f, 0f, 0f, 1f, 0f), 100f, 100f)
+                val history = History()
+                repeat(120) { history.add(50, (it + 1) * 250L) }
+                curve(history, 100f, 500f, 200f, 100f, 0, 100, -1)
+            }
+        }
+        val bitmap = Bitmap.createBitmap(1280, 800, Bitmap.Config.ARGB_8888)
+        val tile = Bitmap.createBitmap(intArrayOf(-1, 0xffff0000.toInt()), 2, 1, Bitmap.Config.ARGB_8888)
+        org.jetbrains.skia.Canvas(bitmap.skia).use {
+            PanelDrawing().draw(it, 1280, 800, gauges, GamePanelFrame(), Pictures(mapOf("map" to tile)))
+        }
+        tile.recycle()
+        assertEquals(-1, bitmap.getPixel(200, 550), "painted path")
+        assertEquals(0xff000000.toInt(), bitmap.getPixel(130, 115), "outside circular clip")
+        assertEquals(0xff00ff00.toInt(), bitmap.getPixel(550, 200), "icon tint")
+        assertEquals(-1, bitmap.getPixel(835, 200), "west tile")
+        assertEquals(0xffff0000.toInt(), bitmap.getPixel(965, 200), "east tile")
+        bitmap.recycle()
+    }
+
+    private fun dashboardsWithoutArtwork() {
+        val bitmap = Bitmap.createBitmap(640, 400, Bitmap.Config.ARGB_8888)
+        val panel = PanelDrawing()
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        for (game in PanelGame.entries) {
+            val gauges = game.gauges?.invoke() ?: continue
+            assertTrue(PanelOutput.selected(gauges, GamePanelPage.Gauges) === gauges, "$game excluded")
+            val frame = GamePanelFrame()
+            // Some readings use a capacity or a scale as a divisor.
+            frame.values.fill(1)
+            frame.values[Field.Id.ordinal] = game.ordinal
+            if (gauges is DevilMayCryGauges) frame.values[Field.Points.ordinal] = 1 shl 16 // equipped arm
+            gauges.sample(frame, 1000L)
+            // Allow pages that wait for game pictures to switch to their fallback.
+            gauges.sample(frame, 6000L)
+            val pictures = Pictures(emptyMap())
+            org.jetbrains.skia.Canvas(bitmap.skia).use {
+                it.clear(0)
+                panel.draw(it, bitmap.width, bitmap.height, gauges, frame, pictures)
+            }
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            assertTrue(pixels.any { it != 0 }, "$game did not paint")
+            if (gauges.draws(pictures).isNotEmpty())
+                assertTrue(pixels.any { it != pixels[0] }, "$game hid instruments with a blank page")
+        }
+        bitmap.recycle()
+    }
+
     @Test fun raceDashboard() {
         val host = FakeHost(Files.createTempDirectory("armsx2-panel").toFile())
         host.settle()
         try {
             host.onUi {
+                dashboardsWithoutArtwork()
+                radarClip()
                 val gauges = GranTurismoGauges()
                 val frame = GamePanelFrame()
                 with(frame.values) {

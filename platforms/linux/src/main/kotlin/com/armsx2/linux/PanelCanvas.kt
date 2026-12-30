@@ -6,6 +6,7 @@ package com.armsx2.linux
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -71,6 +72,13 @@ private class PanelCanvas(private val target: org.jetbrains.skia.Canvas) : Canva
     override fun translate(dx: Float, dy: Float) { target.translate(dx, dy) }
     override fun rotate(degrees: Float) { target.rotate(degrees) }
     override fun scale(sx: Float, sy: Float) { target.scale(sx, sy) }
+    override fun clipPath(path: Path) = path.builder.snapshot().use {
+        target.clipPath(it)
+        !it.isEmpty
+    }
+    override fun drawPath(path: Path, paint: Paint) {
+        path.builder.snapshot().use { target.drawPath(it, paint.brush) }
+    }
     override fun clipRect(l: Float, t: Float, r: Float, b: Float): Boolean {
         target.clipRect(Bounds(l, t, r, b))
         return l < r && t < b

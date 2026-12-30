@@ -63,9 +63,15 @@ public class Paint {
 	public float getStrokeWidth() { return brush.getStrokeWidth(); }
 	public void setStrokeWidth(float value) { brush.setStrokeWidth(value); }
 	public ColorFilter getColorFilter() { return filter; }
-	public ColorFilter setColorFilter(ColorFilter value) { return filter = value; }
+	public ColorFilter setColorFilter(ColorFilter value) {
+		PanelGraphicsKt.applyTint(brush, value);
+		return filter = value;
+	}
 	public Shader getShader() { return shader; }
-	public Shader setShader(Shader value) { return shader = value; }
+	public Shader setShader(Shader value) {
+		PanelGraphicsKt.applyShader(brush, value);
+		return shader = value;
+	}
 	public Align getTextAlign() { return align; }
 	public void setTextAlign(Align align) { this.align = align; }
 	public float getTextSize() { return size; }

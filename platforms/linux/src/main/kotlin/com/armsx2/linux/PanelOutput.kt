@@ -71,8 +71,8 @@ internal object PanelOutput {
             drawing = PanelDrawing()
         }
         GamePanel.poll()
-        val gauges = GamePanel.gauges
-        if (gauges !is GranTurismoGauges || GamePanel.page() != GamePanelPage.Gauges) {
+        val gauges = selected(GamePanel.gauges, GamePanel.page())
+        if (gauges == null) {
             ready.set(empty)
             revision = -1
             return
@@ -91,4 +91,7 @@ internal object PanelOutput {
         ready.set(pixels)
         revision = GamePanel.revision
     }
+
+    internal fun selected(gauges: GameGauges?, page: GamePanelPage) =
+        gauges?.takeIf { page == GamePanelPage.Gauges }
 }

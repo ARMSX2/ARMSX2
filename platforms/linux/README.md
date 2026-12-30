@@ -59,10 +59,10 @@ with a smaller UI. Neither suite replaces launching the packaged library on a de
 - **The host.** `HostBridge` handles input, window size, drawing and `PCSX2.ini`. The app also calls its own
   `NativeApp` and `GamePanelNative` methods in the executable.
 - **Second screen.** With two monitors, Qt fullscreen and SDL on Wayland offer Android's second-screen switch
-  in General settings. Gran Turismo 4 can show its race dashboard on the other monitor. On a direct launch,
+  in General settings. Games with an Android dashboard can show it on the other monitor. On a direct launch,
   the host checks for a second monitor and the saved preference before starting the UI for the panel.
   The same native image draws the dashboard and the menus. The window checks each picture against the
-  current game and track before telling the emulator which instruments it can hide. Disconnecting the
+  current game and scene before telling the emulator which instruments it can hide. Disconnecting the
   monitor restores them. Direct Vulkan display on handhelds without a compositor uses a single screen.
 - **Threads.** `HostBridge.run` stays in the UI thread's loop, which is Android's main thread to the app. Compose lays
   out and records a frame there as a Skia picture. The GS thread draws the last picture into the image it is given.
