@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -31,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -91,18 +94,37 @@ private fun buildCells(groups: List<SaveGameGroup>, openBackups: Set<String>): L
 private val AutosaveColor = Color(0xFFFFB347)
 private val DeleteColor = Color(0xFFFFB4A2)
 
+// Controller navigation only sees composed controls. Leave room on either side
+// of the selected row so the grid also lays out the next row in each direction.
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private object SaveGridScroll : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val space = (containerSize - size).coerceAtLeast(0f)
+        val margin = minOf(containerSize / 3f, space / 2f)
+        return offset - offset.coerceIn(margin, space - margin)
+    }
+}
+
 /**
  * Load / Manage Saves: every game's save states, grouped under the game's title, as the same
  * thumbnail tiles the in-game picker uses. One tap loads (booting the game first if it is not the
  * one running); a long press, or the trash button's delete mode, deletes. Opened from a game's
  * long-press menu it is the same list, scrolled to that game, so the two entry points can't differ.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SaveManagerScreen(
     onBack: () -> Unit,
     focusSerial: String? = null,
     viewModel: SaveManagerViewModel = viewModel(),
 ) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides SaveGridScroll) {
+        SaveManagerContent(onBack, focusSerial, viewModel)
+    }
+}
+
+@Composable
+private fun SaveManagerContent(onBack: () -> Unit, focusSerial: String?, viewModel: SaveManagerViewModel) {
     val state = viewModel.state.value
     // The view model outlives the screen, so clear what the last visit left on the status lines.
     LaunchedEffect(Unit) {
