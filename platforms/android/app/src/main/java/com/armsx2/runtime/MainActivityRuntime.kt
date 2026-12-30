@@ -5900,7 +5900,9 @@ open class MainActivityRuntime : ComponentActivity() {
             eState.value != EmuState.RUNNING
 
     /** The setup is on the screen, and no modal is over it. */
-    private fun setupTakesPad(): Boolean =
+    // A Linux frontend can boot a disc before the library has ever opened.
+    internal fun setupTakesPad(): Boolean =
+        (!BuildConfig.LINUX || eState.value == EmuState.STOPPED) &&
         (!setupComplete.value || setupEditorVisible.value) && !com.armsx2.ui.common.PadModals.visible
 
     // B / BACK from any frontend surface EXCEPT the pause overlay and the library
