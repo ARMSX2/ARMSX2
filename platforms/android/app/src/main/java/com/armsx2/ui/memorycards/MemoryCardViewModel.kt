@@ -508,7 +508,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun warnDuplicate(game: String? = null) {
         val warning = I18n.get("memcard.duplicateSlots")
-        state.value = state.value.copy(message = null, error = if (game == null) warning else "$game — $warning")
+        state.value = state.value.copy(message = null, error = if (game == null) warning else "$game\n$warning")
     }
 
     /** Check changes to inherited slots against the games that override the other slot. */
