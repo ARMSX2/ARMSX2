@@ -38,6 +38,21 @@ class DirectGameTest {
     }
 }
 
+class SaveStateAndExitTest {
+    @Test fun saveBeforeClosing() {
+        val root = Files.createTempDirectory("armsx2-save-exit").toFile()
+        FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
+        FakeCore.bootFromHost()
+        val host = FakeHost(root, library = false)
+        HostBridge.adoptGame(File(root, "game.iso").path, "SLUS-20312", "Game", false)
+        HostBridge.saveStateAndExit()
+        host.waitFor("shutdown after saving") { FakeCore.calls.any { it.startsWith("shutdownVM(") } }
+        assertEquals(listOf("saveAutosaveState", "shutdownVM"), FakeCore.calls.map { it.substringBefore('(') }
+            .filter { it == "saveAutosaveState" || it == "shutdownVM" })
+        host.exit()
+    }
+}
+
 class FirstPauseTest {
     @Test fun navigateBeforeLibrarySetup() {
         val root = Files.createTempDirectory("armsx2-first-pause").toFile()

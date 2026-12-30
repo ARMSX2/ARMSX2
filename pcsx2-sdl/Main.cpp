@@ -1259,6 +1259,17 @@ const char* InputManager::ConvertHostKeyboardCodeToIcon(u32 code)
 }
 
 BEGIN_HOTKEY_LIST(g_host_hotkeys)
+#ifdef ENABLE_KOTLIN_UI
+DEFINE_HOTKEY("SaveStateAndExit", "System", "Save State & Exit", [](s32 pressed) {
+	if (!pressed && VMManager::HasValidVM())
+	{
+		if (KotlinUI::IsAvailable() && (!KotlinUI::HasRun() || KotlinUI::IsStarted()))
+			KotlinUI::SaveStateAndExit();
+		else
+			Host::RequestVMShutdown(true, true, true);
+	}
+})
+#endif
 END_HOTKEY_LIST()
 
 //////////////////////////////////////////////////////////////////////////

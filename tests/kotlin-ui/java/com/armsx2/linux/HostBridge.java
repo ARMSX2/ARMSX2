@@ -192,6 +192,7 @@ public final class HostBridge {
 		setVisible(true, false);
 	}
 	static void resumeFailed() { note("resumeFailed"); }
+	static void saveStateAndExit() { note("saveStateAndExit"); }
 	static void adoptGame(String path, String serial, String title, boolean externalLauncher)
 	{
 		note("adoptGame '" + path + "' '" + serial + "' '" + title + "' externalLauncher=" + externalLauncher);

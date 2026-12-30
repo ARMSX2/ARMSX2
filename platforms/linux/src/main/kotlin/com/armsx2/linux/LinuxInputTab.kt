@@ -28,7 +28,7 @@ private val inputOptions by lazy {
             "OpenPauseMenu", "SaveStateToSlot", "LoadStateFromSlot", "NextSaveStateSlot", "PreviousSaveStateSlot",
             "ToggleTextureDumping", "Screenshot", "ToggleOSD", "HoldTurbo", "ToggleTurbo", "ToggleSlowMotion",
             "IncreaseUpscaleMultiplier", "DecreaseUpscaleMultiplier", "OpenAchievementsList",
-            "ShutdownVM", "QuitApplication", "ResetVM", "ToggleFullscreen", "ToggleMouseLock",
+            "SaveStateAndExit", "ShutdownVM", "QuitApplication", "ResetVM", "ToggleFullscreen", "ToggleMouseLock",
         ))
         for (slot in 1..10) {
             add("SaveStateToSlot$slot")

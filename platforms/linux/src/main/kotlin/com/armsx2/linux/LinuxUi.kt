@@ -232,6 +232,11 @@ object LinuxUi {
 
     // ---- Requests from the host ----
 
+    fun saveStateAndExit() {
+        val state = MainActivityRuntime.eState.value
+        if (state == EmuState.RUNNING || state == EmuState.PAUSED) MainActivityRuntime.closeGame(saveAutosave = true)
+    }
+
     fun resumeFailed() {
         hideUntilGame = false
         activity.resumeFailed.value = true

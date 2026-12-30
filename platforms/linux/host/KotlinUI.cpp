@@ -61,6 +61,7 @@ namespace
 		ON_TEXT,
 		ON_DEVICE,
 		OPEN_PAUSE_MENU,
+		SAVE_STATE_AND_EXIT,
 		RESUME_FAILED,
 		ADOPT_GAME,
 		REQUEST_EXIT,
@@ -88,6 +89,7 @@ namespace
 		{"onText", "(Ljava/lang/String;)V"},
 		{"onDevice", "(ILjava/lang/String;IIZZ)V"},
 		{"openPauseMenu", "()V"},
+		{"saveStateAndExit", "()V"},
 		{"resumeFailed", "()V"},
 		{"adoptGame", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V"},
 		{"requestExit", "()V"},
@@ -103,8 +105,9 @@ namespace
 	std::optional<bool> s_resume_answer;
 	std::atomic<bool> s_has_desktop{false};
 	std::atomic<bool> s_started{false};
-	/// CPU thread: the pause menu was asked for before Java ran.
-	std::atomic<bool> s_open_menu_when_ready{false};
+	// CPU thread. A direct launch queues the first action until adoptGame has been posted.
+	std::optional<Method> s_pending_action;
+	bool s_accept_actions = false;
 
 	std::mutex s_state_lock;
 	std::condition_variable s_state_cv;
@@ -373,7 +376,13 @@ namespace
 			GSHostOverlay::SetPauseMenuHandler(nullptr);
 			GSHostOverlay::Unregister();
 			s_started.store(false, std::memory_order_release);
-			if (s_open_menu_when_ready.exchange(false))
+			s_accept_actions = false;
+			const auto pending = std::exchange(s_pending_action, std::nullopt);
+			if (pending == SAVE_STATE_AND_EXIT)
+			{
+				Host::AddOSDMessage("Could not open the UI to save the game.", 5.0f);
+			}
+			else if (pending == OPEN_PAUSE_MENU)
 			{
 				FullscreenUI::OpenPauseMenu();
 			}
@@ -406,8 +415,9 @@ namespace
 				static_cast<jboolean>(KotlinBridge::UsesExternalLauncher()));
 		Host::RunOnCPUThread([]() {
 			KotlinUI::Input::SendDevices();
-			if (s_open_menu_when_ready.exchange(false))
-				UpcallVoid(OPEN_PAUSE_MENU);
+			s_accept_actions = true;
+			if (const auto pending = std::exchange(s_pending_action, std::nullopt); pending && VMManager::HasValidVM())
+				UpcallVoid(*pending);
 		});
 
 		{
@@ -596,21 +606,31 @@ void KotlinUI::NoteRefreshRate(float refresh_rate)
 		s_refresh_rate.store(refresh_rate, std::memory_order_relaxed);
 }
 
-void KotlinUI::OpenPauseMenu()
+static void RequestGameAction(Method action)
 {
-	if (!VMManager::HasValidVM())
+	if (!VMManager::HasValidVM() || s_pending_action)
 		return;
 
-	if (s_ready.load(std::memory_order_acquire))
+	if (s_accept_actions)
 	{
-		UpcallVoid(OPEN_PAUSE_MENU);
+		UpcallVoid(action);
 		return;
 	}
 
-	// The game goes on until the menu is there: the app pauses it, and resumes only what it has paused.
-	s_open_menu_when_ready.store(true);
-	Host::AddIconOSDMessage("KotlinUIStart", ICON_FA_BARS, TRANSLATE_STR("KotlinUI", "Opening the menu..."), 3.0f);
-	Start(false);
+	s_pending_action = action;
+	if (action == OPEN_PAUSE_MENU)
+		Host::AddIconOSDMessage("KotlinUIStart", ICON_FA_BARS, TRANSLATE_STR("KotlinUI", "Opening the menu..."), 3.0f);
+	KotlinUI::Start(false);
+}
+
+void KotlinUI::OpenPauseMenu()
+{
+	RequestGameAction(OPEN_PAUSE_MENU);
+}
+
+void KotlinUI::SaveStateAndExit()
+{
+	RequestGameAction(SAVE_STATE_AND_EXIT);
 }
 
 void KotlinUI::OnVMPaused()

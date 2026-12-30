@@ -53,7 +53,8 @@ object FakeCore {
             "regionalCircleConfirm" -> circleConfirm
             "getPresentedFrameCount" -> ++frames
             "waitForVMEnd" -> { game?.await(); null }
-            "saveStateToSlot", "loadStateFromSlot" -> true
+            "saveStateToSlot", "loadStateFromSlot", "saveAutosaveState" -> true
+            "getVMState" -> if (game == null) 0 else 2
             "setVisible" -> { visible = a[0] as Boolean; opaque = a[1] as Boolean; null }
             "invalidate" -> { onInvalidate(); null }
             "setBaseSetting" -> synchronized(base) {
@@ -69,6 +70,7 @@ object FakeCore {
             "getInputOptions" -> arrayOf("Controller", "None", "Not connected", "Controller", "DualShock2", "DualShock 2",
                 "DualShock2.motors", "LargeMotor", "Large motor", "DualShock2", "Cross", "Cross", "DualShock2", "LRight", "Left stick right",
                 "Hotkeys", "OpenPauseMenu", "Open pause menu",
+                "Hotkeys", "SaveStateAndExit", "Save State & Exit",
                 "Hotkeys", "ToggleSoftwareRendering", "Toggle software rendering",
                 "Hotkeys", "GSDumpSingleFrame", "Dump frame",
                 "Hotkeys", "ToggleMouseLock", "Lock mouse",

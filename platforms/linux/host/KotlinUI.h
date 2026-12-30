@@ -67,6 +67,7 @@ namespace KotlinUI
 
 	/// CPU thread. Opens the pause menu, starting Java first if it does not run yet.
 	void OpenPauseMenu();
+	void SaveStateAndExit();
 
 	// Host:: callbacks.
 	void OnDeviceConnected(std::string_view identifier, std::string_view name);

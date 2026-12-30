@@ -54,7 +54,8 @@ class BindingsTest {
         assertEquals(2, FakeCore.calls.count { it.startsWith("commitBaseSettings") })
         page(SettingsCategory.Hotkeys)
         val visible = inputSearchEntries.filter { it.category == SettingsCategory.Hotkeys }.map { it.focusId }
-        assertEquals(setOf("Hotkeys/OpenPauseMenu", "Hotkeys/ToggleMouseLock", "Hotkeys/SaveStateToSlot10"), visible.toSet())
+        assertEquals(setOf("Hotkeys/OpenPauseMenu", "Hotkeys/ToggleMouseLock", "Hotkeys/SaveStateToSlot10",
+            "Hotkeys/SaveStateAndExit"), visible.toSet())
         assertTrue(host.onUi { !SettingsControllerNav.selectById("Hotkeys/ToggleSoftwareRendering") })
         choose("Hotkeys/OpenPauseMenu")
         choose("binding.add")
