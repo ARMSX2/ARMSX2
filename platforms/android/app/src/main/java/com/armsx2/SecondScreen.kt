@@ -31,6 +31,19 @@ import com.armsx2.runtime.TvMode
 import com.armsx2.ui.achievements.baseSet
 import kr.co.iefriends.pcsx2.NativeApp
 
+internal enum class SecondScreenRole { Panel, Game }
+
+internal fun secondScreenRoute(
+    swap: Boolean, inGame: Boolean, displayId: Int, state: Int, flags: Int, type: Int, hasProduct: Boolean,
+): SecondScreenRole? = when {
+    !swap || !inGame -> SecondScreenRole.Panel
+    state != Display.STATE_ON || flags and Display.FLAG_PRIVATE != 0 -> null
+    // Built-in, wired and wireless displays. Some handhelds omit FLAG_PRESENTATION.
+    type in 1..3 -> SecondScreenRole.Game
+    type == -1 && (displayId == Display.DEFAULT_DISPLAY || hasProduct) -> SecondScreenRole.Game
+    else -> null
+}
+
 /** The performance display over the game: [hide] takes it off while the second screen shows it, and
  *  [restore] puts back what the player has. Without a second screen neither happens. */
 internal class GameOsd(private val hide: () -> Unit, private val restore: () -> Unit) {
@@ -233,11 +246,31 @@ object SecondScreen {
     /** Swap screens: while a game is up it is drawn on the second display, and the panel on the main screen. */
     val swap = mutableStateOf(false)
 
-    fun setSwap(context: Context, value: Boolean) {
+    fun setSwap(context: Context, value: Boolean, hotkey: Boolean = false): Boolean {
+        val error = when {
+            !enabled.value -> "secondScreen.swap.disabled"
+            hotkey && !inGame -> "secondScreen.swap.noGame"
+            inGame && (TvMode.active.value || TvMode.appOnTv) -> "secondScreen.swap.tv"
+            hotkey && !isUp -> "secondScreen.swap.unavailable"
+            inGame && !trySwap(context, value) -> "secondScreen.swap.unavailable"
+            else -> null
+        }
+        if (error != null) {
+            com.armsx2.ui.ps2.ps2Toast(context, I18n.get(error), long = false)
+            return false
+        }
         swap.value = value
         runCatching { MainActivityRuntime.prefs.edit().putBoolean(PREF_SWAP, value).apply() }
-        detach()
-        attach(context)
+        return true
+    }
+
+    private fun trySwap(context: Context, value: Boolean): Boolean {
+        if (!foreground) return false
+        val target = freeDisplay(context, value) ?: return false
+        return runCatching { show(context, target) }.onFailure {
+            // Restore the previous arrangement if Android refused the new window.
+            refresh(context)
+        }.isSuccess
     }
 
     /** The panel's views while the screens are swapped, for the activity to show under its menus. */
@@ -303,7 +336,10 @@ object SecondScreen {
     /** Start watching for a second display and show the panel on one if present. */
     fun attach(context: Context) {
         if (!enabled.value || !foreground) return
-        if (listener == null) listener = watchDisplays(context) { refresh(context) }
+        if (listener == null) {
+            val app = context.applicationContext
+            listener = watchDisplays(app) { if (enabled.value && foreground) refresh(app) }
+        }
         refresh(context)
     }
 
@@ -313,7 +349,7 @@ object SecondScreen {
         val l = object : DisplayManager.DisplayListener {
             override fun onDisplayAdded(displayId: Int) = changed()
             override fun onDisplayRemoved(displayId: Int) = changed()
-            override fun onDisplayChanged(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) = changed()
         }
         return runCatching { dm.registerDisplayListener(l, handler) }.map { l }.getOrNull()
     }
@@ -437,14 +473,23 @@ object SecondScreen {
         MainActivityRuntime.instance?.let { refresh(it.applicationContext) }
     }
 
-    private fun secondaryDisplay(context: Context): Display? {
+    private data class Target(val display: Display, val role: SecondScreenRole)
+
+    private fun secondaryDisplay(context: Context, swapping: Boolean): Target? {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return null
         val hostId = hostDisplayId(context)
         val ignored = ignoredDisplays.value
         // A TV or monitor is TV mode's while it is on (TvMode.isTv): the panel keeps to built-in
         // second screens then.
-        fun usable(d: Display) = d.displayId != hostId && d.name !in ignored &&
-            !(com.armsx2.runtime.TvMode.enabled.value && com.armsx2.runtime.TvMode.isTv(d))
+        fun target(d: Display): Target? {
+            if (d.displayId == hostId || d.name in ignored) return null
+            if (TvMode.enabled.value && TvMode.isTv(d)) return null
+            val role = secondScreenRoute(
+                swapping, inGame, d.displayId, d.state, d.flags, TvMode.typeOf(d),
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && d.deviceProductInfo != null,
+            ) ?: return null
+            return Target(d, role)
+        }
         // PRESENTATION category is the one Android intends for this; fall back to "any display the
         // app itself isn't on" because some handhelds don't tag their second panel. Both paths
         // exclude the host — a display can be PRESENTATION-tagged and still be the one showing the
@@ -452,18 +497,18 @@ object SecondScreen {
         val presentationDisplays = runCatching {
             dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
         }.getOrNull()
-        presentationDisplays?.firstOrNull { usable(it) }?.let { return it }
+        presentationDisplays?.firstNotNullOfOrNull(::target)?.let { return it }
         return runCatching {
-            dm.displays?.firstOrNull { usable(it) }
+            dm.displays?.firstNotNullOfOrNull(::target)
         }.getOrNull()
     }
 
     /** The display the panel goes on now, or null when there is none for it. */
-    private fun freeDisplay(context: Context): Display? {
+    private fun freeDisplay(context: Context, swapping: Boolean = swap.value): Target? {
         // TV mode has the app (or the game) on a TV: the handheld shows the remote screen or the
         // cover, and the panel would sit over it.
         if (com.armsx2.runtime.TvMode.active.value || com.armsx2.runtime.TvMode.appOnTv) return null
-        return secondaryDisplay(context)
+        return secondaryDisplay(context, swapping)
     }
 
     /** Whether there is a second display for the panel, on or off. */
@@ -478,20 +523,8 @@ object SecondScreen {
         }
         if (!enabled.value || !foreground) { detach(); return }
         val target = freeDisplay(context)
-        if (target == null || (swap.value && !inGame)) { detach(); return }
-        // Already showing on this display? Leave it alone.
-        (gameScreen ?: presentation)?.let { if (it.display?.displayId == target.displayId && it.isShowing) return }
-        detach()
-        runCatching {
-            if (swap.value) {
-                showSwapped(target)
-            } else {
-                val p = Panel(context, target)
-                p.show()
-                presentation = p
-            }
-            applyOsdRouting()
-        }.onFailure { e ->
+        if (target == null) { detach(); return }
+        runCatching { show(context, target) }.onFailure { e ->
             // Cold start: the host window isn't visible yet, so the system rejects the panel. Retry.
             // Contributed by LuK1337 (PR #1088). Each wait twice the last, 50 ms to 1.6 s (about three
             // seconds in all), so a slow first frame is still caught without twenty quick tries.
@@ -501,6 +534,19 @@ object SecondScreen {
                 handler.postDelayed(retryRefresh, RETRY_MS[retries++])
             }
         }.onSuccess { retries = 0 }
+    }
+
+    private fun show(context: Context, target: Target) {
+        val swapped = target.role == SecondScreenRole.Game
+        val current = if (swapped) gameScreen else presentation
+        if (current?.isShowing == true && current.display?.displayId == target.display.displayId) return
+        detach()
+        if (swapped) {
+            showSwapped(target.display)
+        } else {
+            presentation = Panel(context, target.display).also { it.show() }
+        }
+        applyOsdRouting()
     }
 
     private fun showSwapped(target: Display) {

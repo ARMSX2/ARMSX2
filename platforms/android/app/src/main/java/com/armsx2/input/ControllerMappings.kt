@@ -1206,6 +1206,7 @@ object ControllerMappings {
             SysHotkey.PRESSURE_MOD_TOGGLE to SysHotkey.TURBO_TOGGLE,
             SysHotkey.CLOSE_GAME to SysHotkey.CLOSE_GAME_NOW,
             SysHotkey.QUIT_APP to SysHotkey.QUIT_APP_NOW,
+            SysHotkey.SECOND_SCREEN to SysHotkey.SWAP_SCREENS,
         )
         val out = SysHotkey.entries.filter { hk -> placed.none { it.second == hk } }.toMutableList()
         for ((after, hk) in placed) out.add(out.indexOf(after) + 1, hk)

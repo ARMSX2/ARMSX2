@@ -113,7 +113,8 @@ internal fun SettingsSearchOverlay(scope: BoxScope, gameSpecific: Boolean, gameM
     I18n.current // subscribe: results relabel live on language switch
     val settings = com.armsx2.ui.InGameOverlay.settingsState.value
     val stopped = com.armsx2.runtime.MainActivityRuntime.eState.value == com.armsx2.EmuState.STOPPED
-    val results = remember(q, I18n.current, gameSpecific, gameMetadataAvailable, settings, stopped) {
+    val panelEnabled = com.armsx2.SecondScreen.enabled.value
+    val results = remember(q, I18n.current, gameSpecific, gameMetadataAvailable, settings, stopped, panelEnabled) {
         if (q.isEmpty()) emptyList() else {
             val entries = SETTINGS_SEARCH_INDEX + hotkeySearchEntries()
             val controls = entries.asSequence()
@@ -134,7 +135,9 @@ internal fun SettingsSearchOverlay(scope: BoxScope, gameSpecific: Boolean, gameM
                         }
                     }
                     if (!matchesQuery(q, words)) return@mapNotNull null
-                    SettingsSearch.Result(label, e.category, e.sections.map { I18n.get(it) }, e.focusId)
+                    val focusId = if (e.text == "secondScreen.swap" && !panelEnabled)
+                        "toggle:" + I18n.get("secondScreen.label") else e.focusId
+                    SettingsSearch.Result(label, e.category, e.sections.map { I18n.get(it) }, focusId)
                 }
                 .toList()
             val topics = settingsDestinations(gameSpecific, gameMetadataAvailable).mapNotNull { destination ->

@@ -5134,8 +5134,9 @@ open class MainActivityRuntime : ComponentActivity() {
 
     private fun toggleSwapScreens() {
         val on = !com.armsx2.SecondScreen.swap.value
-        com.armsx2.SecondScreen.setSwap(applicationContext, on)
-        hotkeyToast(if (on) "Swap screens ON" else "Swap screens OFF")
+        if (com.armsx2.SecondScreen.setSwap(this, on, hotkey = true)) {
+            hotkeyToast(com.armsx2.i18n.I18n.get(if (on) "secondScreen.swap.on" else "secondScreen.swap.off"))
+        }
     }
 
     private fun cycleDisplayRefresh() {

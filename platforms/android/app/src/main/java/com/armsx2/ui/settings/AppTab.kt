@@ -340,15 +340,22 @@ fun AppTab() {
                 description = str("tvmode.desc"),
                 onChange = { com.armsx2.runtime.TvMode.setEnabled(it) },
             )
-            ToggleRow(
-                label = str("secondScreen.label"),
-                value = com.armsx2.SecondScreen.enabled.value,
-                description = str("secondScreen.desc"),
-                onChange = { com.armsx2.SecondScreen.set(appContext, it) },
-            )
         }
 
+        ToggleRow(
+            label = str("secondScreen.label"),
+            value = com.armsx2.SecondScreen.enabled.value,
+            description = str("secondScreen.desc"),
+            onChange = { com.armsx2.SecondScreen.set(appContext.applicationContext, it) },
+        )
         if (com.armsx2.SecondScreen.enabled.value) {
+            ToggleRow(
+                label = str("secondScreen.swap"),
+                value = com.armsx2.SecondScreen.swap.value,
+                description = str("secondScreen.swap.desc"),
+                onChange = { com.armsx2.SecondScreen.setSwap(appContext.applicationContext, it) },
+            )
+
             // The panel now takes its colours from whichever theme is selected, so this is only
             // about the GROUND behind the tiles: the theme's own, the library's backdrop for
             // continuity with the screen it sits beside, or black for an OLED second display.
@@ -375,12 +382,6 @@ fun AppTab() {
                 value = com.armsx2.SecondScreen.topBar.value,
                 description = str("secondScreen.topBar.desc"),
                 onChange = { com.armsx2.SecondScreen.setTopBar(it) },
-            )
-
-            ToggleRow(
-                label = str("secondScreen.swap"),
-                value = com.armsx2.SecondScreen.swap.value,
-                onChange = { com.armsx2.SecondScreen.setSwap(appContext, it) },
             )
 
             val panelBgPicker = rememberLauncherForActivityResult(

@@ -58,7 +58,10 @@ object TvMode {
     fun setEnabled(on: Boolean) {
         enabled.value = on
         runCatching { MainActivityRuntime.prefs.edit().putBoolean(PREF_ENABLED, on).apply() }
-        MainActivityRuntime.instance?.let { refresh(it) }
+        MainActivityRuntime.instance?.let {
+            refresh(it)
+            com.armsx2.SecondScreen.attach(it.applicationContext)
+        }
     }
 
     private fun apply(activity: Activity) {
@@ -218,7 +221,7 @@ object TvMode {
 
     // Display.getType(), hidden: 1 = built in, 2 = a TV or monitor on a cable, 3 = a Wi-Fi display,
     // 4 = overlay, 5 = virtual. -1 where it can't be read.
-    private fun typeOf(d: Display): Int =
+    internal fun typeOf(d: Display): Int =
         runCatching { Display::class.java.getMethod("getType").invoke(d) as Int }.getOrDefault(-1)
 
     /** "Play on this screen" on the handheld: TV mode off, and the app comes back now, mid-game too. */
