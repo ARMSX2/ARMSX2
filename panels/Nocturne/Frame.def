@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 members Members
+s32 selected Selected
+
+// Full and flashing Press Turn icons. Side is zero while the banner is hidden.
+const PLAYER 1
+const ENEMY 2
+const ICONS 8
+u4 full TurnIcons:0
+u4 flashing TurnIcons:4
+u2 side TurnIcons:8
+
+// Active rows in screen order. The player uses a role caption instead of a personal name.
+const PARTY 4
+const LETTERS 12
+u16 health[PARTY] Points+0:0 5
+u16 maxHealth[PARTY] Points+0:16 5
+u16 magic[PARTY] Points+1:0 5
+u16 maxMagic[PARTY] Points+1:16 5
+u8 letter[PARTY][LETTERS] Points+2 5
