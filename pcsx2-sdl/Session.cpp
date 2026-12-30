@@ -81,12 +81,14 @@ bool SDLFrontend::StopRequest::Take(bool by_default, bool has_game)
 
 SDLFrontend::CardWait::State SDLFrontend::CardWait::Update(bool writing, bool running, bool waits_for_resume, Clock::time_point now)
 {
-	if (running && m_state != State::Saving)
+	// An unattended stop resumes a paused writer. Keep the original deadline if it pauses again.
+	const bool can_save = running || !waits_for_resume;
+	if (can_save && m_state != State::Saving)
 		m_since = now;
 
-	if (writing && running && now - m_since < LIMIT)
+	if (writing && can_save && now - m_since < LIMIT)
 		m_state = State::Saving;
-	else if (writing && !running && waits_for_resume)
+	else if (writing && !can_save)
 		m_state = State::Paused;
 	else
 		m_state = State::None;

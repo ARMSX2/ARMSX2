@@ -129,13 +129,16 @@ static SDLFrontend::StopRequest s_stop_request;
 // How a stop waits for a game that writes its memory card. CPU thread.
 static SDLFrontend::CardWait s_card_wait;
 
-// The program ends although the player has paused the game during that wait: the system asks for it, or the player, who
-// was told that what is not saved is lost.
+// An unattended exit cannot wait for the player to resume a paused write.
 static std::atomic<bool> s_exit_while_paused{false};
 
-// The Shut Down Virtual Machine hotkey was pressed while the game wrote its memory card: the stop follows the save.
-// The value is the answer for s_stop_request. CPU thread.
-static std::optional<bool> s_hotkey_stop;
+// A confirmed menu close has already dismissed the controls for resuming a paused write.
+struct PendingStop
+{
+	bool save_state;
+	bool wait_for_resume;
+};
+static std::optional<PendingStop> s_pending_stop;
 
 // Display mode requested via --fullscreen-mode (0 = let the renderer pick the
 // display's preferred mode).
@@ -917,9 +920,13 @@ static bool StopWaitsForMemoryCard()
 {
 	using State = SDLFrontend::CardWait::State;
 	const State before = s_card_wait.GetState();
-	const bool running = (VMManager::GetState() == VMState::Running);
-	const State state = s_card_wait.Update(MemcardBusy::IsWriting(), running, !s_exit_while_paused.load(std::memory_order_acquire),
+	const VMState vm_state = VMManager::GetState();
+	const bool wait_for_resume = (!s_pending_stop || s_pending_stop->wait_for_resume) &&
+		!s_exit_while_paused.load(std::memory_order_acquire);
+	const State state = s_card_wait.Update(MemcardBusy::IsWriting(), vm_state == VMState::Running, wait_for_resume,
 		SDLFrontend::CardWait::Clock::now());
+	if (state == State::Saving && vm_state == VMState::Paused)
+		VMManager::SetPaused(false);
 	if (state != before && state != State::None)
 		MTGS::RunOnGSThread([state]() { SDLFrontend::ShowCardWait(state); });
 	return state != State::None;
@@ -927,11 +934,11 @@ static bool StopWaitsForMemoryCard()
 
 void Host::PumpMessagesOnCPUThread()
 {
-	const bool stop = s_hotkey_stop.has_value() || s_shutdown_requested.load(std::memory_order_acquire);
+	const bool stop = s_pending_stop.has_value() || s_shutdown_requested.load(std::memory_order_acquire);
 	if (stop && VMManager::HasValidVM() && !StopWaitsForMemoryCard())
 	{
-		if (s_hotkey_stop.has_value())
-			s_stop_request.Ask(s_hotkey_stop.value());
+		if (s_pending_stop)
+			s_stop_request.Ask(s_pending_stop->save_state);
 		VMManager::SetState(VMState::Stopping);
 	}
 
@@ -1078,7 +1085,8 @@ bool KotlinBridge::UsesExternalLauncher()
 
 void KotlinBridge::RequestGameShutdown(bool save_state)
 {
-	Host::RequestVMShutdown(true, save_state, save_state);
+	if (VMManager::HasValidVM())
+		s_pending_stop = PendingStop{save_state, false};
 }
 
 void Host::RunOnGSThread(std::function<void()> function)
@@ -1157,7 +1165,7 @@ void Host::RequestVMShutdown(bool allow_confirm, bool allow_save_state, bool def
 	// Only the hotkey allows a question. The other callers have asked it themselves (Big Picture) or want none.
 	if (allow_confirm && StopWaitsForMemoryCard())
 	{
-		s_hotkey_stop = save_state;
+		s_pending_stop = PendingStop{save_state, true};
 		return;
 	}
 
@@ -1284,7 +1292,7 @@ void Pcsx2SDL::ShutdownVM()
 	if (program_ends)
 		MTGS::SetRunIdle(false);
 
-	s_hotkey_stop.reset();
+	s_pending_stop.reset();
 	s_card_wait = {};
 	MTGS::RunOnGSThread([]() { SDLFrontend::ShowCardWait(SDLFrontend::CardWait::State::None); });
 	const bool has_game = VMManager::GetDiscCRC() != 0 || ArcadeInput::IsActive(); // an arcade game has no CRC

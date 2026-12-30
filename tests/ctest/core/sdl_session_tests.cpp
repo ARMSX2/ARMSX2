@@ -187,23 +187,26 @@ TEST(SDLSession, APausedGameThatNoLongerSavesIsStopped)
 	EXPECT_EQ(wait.Update(false, false, true, start + 2s), State::None);
 }
 
-TEST(SDLSession, ASignalStopsAGameThatWasPausedInTheMiddleOfItsSave)
+TEST(SDLSession, ASignalResumesASaveThatWasWaitingForThePlayer)
 {
 	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
 	SDLFrontend::CardWait wait;
 	EXPECT_EQ(wait.Update(true, true, true, start), State::Saving);
 	EXPECT_EQ(wait.Update(true, false, true, start + 1s), State::Paused);
-	EXPECT_EQ(wait.Update(true, false, false, start + 2s), State::None);
+	EXPECT_EQ(wait.Update(true, false, false, start + 2s), State::Saving);
+	EXPECT_EQ(wait.Update(true, true, false, start + 3s), State::Saving);
+	EXPECT_EQ(wait.Update(false, true, false, start + 4s), State::None);
 }
 
-// A signal from the system. A paused game does not get on with its save.
-TEST(SDLSession, AStopThatDoesNotWaitForAResumeEndsAPausedGame)
+TEST(SDLSession, AnUnattendedStopResumesOnlyForWritesAndKeepsItsDeadline)
 {
 	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
 	SDLFrontend::CardWait wait;
-	EXPECT_EQ(wait.Update(true, false, false, start), State::None);
-	EXPECT_EQ(wait.Update(true, true, false, start), State::Saving);
-	EXPECT_EQ(wait.Update(true, false, false, start + 1s), State::None);
+	EXPECT_EQ(wait.Update(false, false, false, start), State::None);
+	EXPECT_EQ(wait.Update(true, false, false, start), State::Saving);
+	EXPECT_EQ(wait.Update(true, true, false, start + 1s), State::Saving);
+	EXPECT_EQ(wait.Update(true, false, false, start + 2s), State::Saving);
+	EXPECT_EQ(wait.Update(true, false, false, start + SDLFrontend::CardWait::LIMIT), State::None);
 }
 
 namespace
