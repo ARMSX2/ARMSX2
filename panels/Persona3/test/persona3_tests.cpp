@@ -122,3 +122,80 @@ TEST(GamePanels, Persona3LooksUpAPortraitByCharacter)
 	EXPECT_FALSE(face.find(mem.Bytes(), face));
 	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
 }
+
+TEST(GamePanels, Persona3OnlyReportsLiveTargetsInTheirOriginalSlots)
+{
+	GuestMemory mem = Battle();
+	constexpr u32 battle = 0x1100000, group = 0x1200000, units = group + 12, actor = 0x1500000;
+	mem.Put(0x7ce3ec, battle);
+	mem.Put(battle + 0xbbc, group);
+	mem.Put(group + 4, units);
+	mem.Put(0x7ce4e8, 0x887eb0);
+	std::memcpy(&mem.Bytes()[0x889566], "Test", 5);
+	mem.Put(battle + 0x158, actor);
+	mem.Put(actor + 0x9c, 8);
+	mem.Put(actor + 0xa4, 0x132);
+	mem.Put(actor + 0xa2c, units + 0x78);
+	mem.Put(units + 0x78, 0x01320005);
+	mem.Put(units + 0x80, 174);
+	mem.Put(units + 0x84, 0x100000);
+	const Frame hit = mem.Read(GAME);
+	EXPECT_EQ(hit[Points + 16], 0x404);
+	EXPECT_EQ(hit[Points + 17], 0);
+	EXPECT_EQ(hit[Points + 27], 0x74736554);
+	mem.Put(units + 0x80, 120);
+	EXPECT_EQ(hit, mem.Read(GAME));
+	mem.Put(units + 0x84, 0);
+	EXPECT_EQ(mem.Read(GAME)[Points + 16], 4);
+	mem.Put(units + 0x84, 0x80000);
+	EXPECT_EQ(mem.Read(GAME)[Points + 16], 0);
+	mem.Put(units + 0x84, 0);
+	mem.Put(actor + 0xa34, actor);
+	EXPECT_EQ(mem.Read(GAME)[Points + 16], 0);
+	mem.Put(actor + 0xa34, 0);
+	mem.Put(actor + 0x9c, 0);
+	EXPECT_EQ(mem.Read(GAME)[Points + 16], 0);
+	mem.Put(actor + 0x9c, 8);
+	mem.Put(0x7ce4e8, MEMORY_SIZE - 0x1000);
+	EXPECT_EQ(mem.Read(GAME)[Points + 27], 0);
+	mem.Put(actor + 0xa2c, units + 4);
+	EXPECT_EQ(mem.Read(GAME)[Points + 16], 0);
+	EXPECT_EQ(mem.Read(GAME)[Valid], 1);
+}
+
+TEST(GamePanels, Persona3RequiresOneLoadedNavigator)
+{
+	GuestMemory mem = Battle();
+	constexpr u32 window = 0x1200000;
+	mem.Put(0x7ce67c, window);
+	mem.Put(window + 0x4c, 2);
+	mem.Put(window + 0x50, 4);
+	mem.Put(window + 0x54, 0x1400000);
+	mem.Put(0x5e37e0, 0x820000);
+	std::memcpy(&mem.Bytes()[0x820000], "Name", 5);
+	const Frame f = mem.Read(GAME);
+	EXPECT_EQ(f[Points + 16], 0x40000);
+	EXPECT_EQ(f[Points + 47], 0x656d614e);
+	EXPECT_EQ(f[Scene], 0x40251);
+	mem.Put(window + 0x64, 2);
+	mem.Put(window + 0x68, 6);
+	mem.Put(window + 0x6c, 0x1500000);
+	EXPECT_EQ(mem.Read(GAME)[Points + 16], 0);
+}
+
+TEST(GamePanels, Persona3OnlySkipsThePartyGaugeDraw)
+{
+	GuestMemory mem = Battle();
+	mem.Put(0x22e2c4, 0x0260202d);
+	mem.Put(0x22e2c8, 0x2405000a);
+	const Frame shown = mem.Read(GAME);
+	OwnDisplay display;
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), Bit(Item::Party), false));
+	EXPECT_EQ(Memory{mem.Bytes()}.Read(0x22e2c4), 0x100000f8u);
+	EXPECT_EQ(Memory{mem.Bytes()}.Read(0x22e2c8), 0x2405000au);
+	EXPECT_EQ(mem.Read(GAME), shown);
+	display.Update(GAME, mem.Bytes(), 0, false);
+	EXPECT_EQ(Memory{mem.Bytes()}.Read(0x22e2c4), 0x0260202du);
+	mem.Put(0x22e2c4, 0x0260202c);
+	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), Bit(Item::Party), false));
+}

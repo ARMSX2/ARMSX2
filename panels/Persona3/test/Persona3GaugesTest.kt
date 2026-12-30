@@ -27,8 +27,9 @@ class Persona3GaugesTest : FrameValues {
         assertEquals(3, pen.texts.count { it.text == "HP" })
         assertTrue(pen.has("Leader") && pen.has("02") && pen.has("Last"))
         assertTrue(pen.has("0") && pen.has("/ 80"))
-        assertTrue(pen.texts.first { it.text == "Second" }.y < pen.texts.first { it.text == "Last" }.y)
+        assertTrue(pen.texts.first { it.text == "Second" }.left < pen.texts.first { it.text == "Last" }.left)
         assertFalse(pen.has("04"))
+        assertTrue(pen.has("No target"))
     }
 
     @Test fun soloHealthAndSpiritKeepTheirOwnRows() {
@@ -39,5 +40,31 @@ class Persona3GaugesTest : FrameValues {
         assertTrue(pen.has("/ 240") && pen.has("/ 99"))
         assertTrue(pen.texts.first { it.text == "220" }.y < pen.texts.first { it.text == "38" }.y)
         assertFalse(pen.has("02"))
+    }
+
+    @Test fun threeMatchingTargetsShareANameAndKeepTheirOwnKnockdownMarkers() {
+        val v = frame(Field.Members to 1, Field.Selected to 0)
+            .put(0, 100 shl 16 or 32, 82 shl 16 or 14)
+            .put(16, 0x107).put(17, "Shadow").put(22, "Shadow").put(27, "Shadow")
+        val pen = NotingPen(896f)
+        pen.page(Persona3Gauges(), v)
+        assertTrue(pen.has("A") && pen.has("B") && pen.has("C"))
+        assertEquals(1, pen.texts.count { it.text == "Shadow" })
+        assertEquals(1, pen.texts.count { it.text == "DOWN" })
+        assertEquals(2, pen.texts.count { it.text == "Standing" })
+        assertTrue(pen.has("Unknown"))
+        v.put(16, 5).put(27, 0, 0).put(27, "Other")
+        pen.page(Persona3Gauges(), v)
+        assertTrue(pen.has("Shadow") && pen.has("Other") && pen.has("C"))
+        assertFalse(pen.has("B") || pen.has("DOWN"))
+    }
+
+    @Test fun typeStartsAfterTheSpace() {
+        val grid = Persona3Gauges().gameFont.places as GameFont.Grid
+        assertEquals('!', grid.characters[0])
+        assertEquals('/', grid.characters[14])
+        assertEquals('0', grid.characters[15])
+        assertEquals('A', grid.characters[32])
+        assertEquals('a', grid.characters[64])
     }
 }

@@ -13,3 +13,10 @@ u16 maxHealth[PARTY] Points+0:16 4
 u16 spirit[PARTY] Points+1:0 4
 u16 maxSpirit[PARTY] Points+1:16 4
 u8 letter[PARTY][LETTERS] Points+2 4
+
+const TARGETS 6
+u8 targets Points+16:0
+u8 down Points+16:8
+u8 navigator Points+16:16
+text enemy[TARGETS] Points+17 5 5
+text operatorName Points+47 2

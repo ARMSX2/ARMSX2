@@ -10,6 +10,13 @@ internal object Persona3Frames : PanelFrames {
             v.put(i * 4, 999 shl 16 or 999, 999 shl 16 or 999)
             if (i != 0) v.put(i * 4 + 2, "WWWWWWWW")
         }
+        if (count == 3) {
+            v.put(16, 0x40107).put(47, "Support")
+            repeat(3) { v.put(17 + it * 5, "Shadow") }
+        } else if (count == 4) {
+            v.put(16, 0x153f)
+            repeat(6) { v.put(17 + it * 5, "WWWWWWWWWWWWWWWW$it") }
+        }
         PanelGame.Persona3 to v
     }
 }
