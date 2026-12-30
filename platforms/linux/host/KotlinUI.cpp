@@ -5,6 +5,7 @@
 #include "KotlinBridge.h"
 
 #include "pcsx2/Config.h"
+#include "pcsx2/GameList.h"
 #include "pcsx2/GS.h"
 #include "pcsx2/GS/GSHostOverlay.h"
 #include "pcsx2/GS/Renderers/Common/GSDevice.h"
@@ -707,6 +708,22 @@ static jobjectArray StringArray(JNIEnv* env, const std::vector<std::string>& ite
 		env->DeleteLocalRef(str);
 	}
 	return array;
+}
+
+JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getPlayHistory(JNIEnv* env, jclass)
+{
+	std::vector<std::string> items;
+	GameList::EnumeratePlayedTime([&items](const std::string& serial, std::time_t total, std::time_t last) {
+		items.push_back(serial);
+		items.push_back(std::to_string(total));
+		items.push_back(std::to_string(last));
+	});
+	return StringArray(env, items);
+}
+
+JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_HostBridge_resetPlayTime(JNIEnv* env, jclass, jstring serial)
+{
+	return GameList::ClearPlayedTimeForSerial(FromJava(env, serial));
 }
 
 JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getInputProfiles(JNIEnv* env, jclass)

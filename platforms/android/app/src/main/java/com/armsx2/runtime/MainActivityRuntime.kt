@@ -145,6 +145,7 @@ private const val COMBO_MIN_GAP_MS = 40L
 open class MainActivityRuntime : ComponentActivity() {
     open val returnToDesktop: (() -> Unit)? = null
     open val bootDisc: ((String, Boolean) -> Boolean)? = null
+    open val resetPlayTime: ((String) -> Unit)? = null
 
     /** A desktop host can defer an ordinary library boot to offer its resume slot. */
     protected open fun askToResume(path: String, proceed: (Boolean?) -> Unit): Boolean = false

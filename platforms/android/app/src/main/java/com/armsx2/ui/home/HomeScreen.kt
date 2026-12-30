@@ -1077,6 +1077,22 @@ fun HomeScreen(
                     menuGame = null
                     onOpenGameSettings(game)
                 }
+                val resetTime = MainActivityRuntime.instance?.resetPlayTime
+                val serial = game.serial
+                if (resetTime != null && !serial.isNullOrBlank()) {
+                    val time = com.armsx2.PlayTime.formatPlayed(com.armsx2.PlayTime.playedSeconds(serial))
+                    if (time.isNotEmpty()) {
+                        val title = str("games.resetTime")
+                        val message = str("games.resetTimePrompt").format(game.displayTitle(EnglishTitles.enabled.value), serial, time)
+                        val reset = str("action.reset")
+                        GameMenuAction("🕐", title, "game-menu.resetTime", time) {
+                            menuGame = null
+                            com.armsx2.ui.common.GlobalConfirm.ask(title, message, reset, destructive = true) {
+                                resetTime(serial)
+                            }
+                        }
+                    }
+                }
                 // Per-game BIOS: open the BIOS manager scoped to THIS game (no need to load it),
                 // since the BIOS manager isn't reachable from the in-game menu.
                 // Not on Linux, where a launch leaves the core's BIOS setting as it is.
@@ -2118,7 +2134,7 @@ private fun GameMetadata(game: GameInfo) {
             Text("★".repeat(game.compatibility), color = Color(0xFFFFC857), fontSize = 9.sp, maxLines = 1)
         }
         // Playtime and last-known achievement progress, shown only when there is something to show
-        // so an untouched library looks exactly as before. Playtime is app-side per serial; the
+        // so an untouched library looks exactly as before. Playtime is per serial; the
         // achievement counts are whatever the game last reported while running (the core cannot be
         // asked about a game it has not loaded).
         val rev = com.armsx2.PlayTime.revision.value

@@ -13,6 +13,8 @@ import java.util.concurrent.CountDownLatch
 object FakeCore {
     private val profiles = mutableSetOf<String>()
     var resumePath = ""
+    val played = linkedMapOf<String, Pair<Long, Long>>()
+    var canReset = true
     var desktop = false
     var circleConfirm = false
     private var frames = 0
@@ -45,6 +47,10 @@ object FakeCore {
             "saveInputProfile" -> profiles.add(a[0] as String) || a[1] == true
             "loadInputProfile" -> a[0] in profiles
             "resumePath" -> resumePath
+            "getPlayHistory" -> played.flatMap { (serial, time) ->
+                listOf(serial, time.first.toString(), time.second.toString())
+            }.toTypedArray()
+            "resetPlayTime" -> canReset && played.remove(a[0] as String) != null
             "hasDesktop" -> desktop
             "regionalCircleConfirm" -> circleConfirm
             "getPresentedFrameCount" -> ++frames

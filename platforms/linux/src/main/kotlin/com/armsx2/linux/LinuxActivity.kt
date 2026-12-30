@@ -23,6 +23,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.armsx2.EmuState
 import com.armsx2.GameInfo
+import com.armsx2.PlayTime
 import com.armsx2.i18n.str
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.WindowImpl
@@ -47,6 +48,27 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
         if (HostBridge.hasDesktop()) HostBridge::returnToDesktop else null
 
     override val bootDisc = HostBridge::runWithBootMode
+
+    private var historyLoaded = false
+
+    private suspend fun refreshHistory() {
+        val records = withContext(Dispatchers.IO) {
+            HostBridge.getPlayHistory().asList().chunked(3).associate { (serial, seconds, last) ->
+                serial to PlayTime.Record(seconds.toLong(), last.toLong() * 1000L)
+            }
+        }
+        PlayTime.setHostHistory(records)
+        historyLoaded = true
+    }
+
+    override val resetPlayTime: (String) -> Unit = { serial ->
+        lifecycleScope.launch {
+            if (withContext(Dispatchers.IO) { HostBridge.resetPlayTime(serial) })
+                refreshHistory()
+            else
+                Toasts.show(com.armsx2.i18n.I18n.get("games.resetTimeFailed"), 4000)
+        }
+    }
 
     override fun askToResume(path: String, proceed: (Boolean?) -> Unit): Boolean {
         selectionJob = lifecycleScope.launch {
@@ -85,6 +107,7 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
 
             step("language") { com.armsx2.i18n.I18n.init(app) }
             step("library") {
+                PlayTime.setHostHistory(emptyMap())
                 com.armsx2.CoverArtStyle.load()
                 com.armsx2.CoverSource.load()
                 com.armsx2.GridLabels.load()
@@ -201,7 +224,9 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
         val state = eState.value
         val serial = currentGame.value?.serial
         LaunchedEffect(state, serial) {
-            if (state == EmuState.RUNNING) com.armsx2.PlayTime.startSession(serial) else com.armsx2.PlayTime.endSession()
+            if (state != EmuState.RUNNING) PlayTime.endSession()
+            if (!historyLoaded || state == EmuState.STOPPED) refreshHistory()
+            if (state == EmuState.RUNNING) PlayTime.startSession(serial)
         }
         LaunchedEffect(state, serial) {
             // While the game is loaded the core knows its achievements; the library shows the last numbers taken.

@@ -5,6 +5,8 @@ package com.armsx2.linux
 
 import android.view.KeyEvent
 import com.armsx2.EmuState
+import com.armsx2.PlayTime
+import com.armsx2.ui.common.GlobalConfirm
 import com.armsx2.i18n.I18n
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.WindowImpl
@@ -126,6 +128,53 @@ class FastBootTest {
 
 class FullBootTest {
     @Test fun once() = checkBootMode(false)
+}
+
+class PlayTimeTest {
+    @Test fun resetFromLibrary() {
+        val root = library()
+        val serial = "SLUS-20312"
+        FakeCore.played[serial] = 3720L to 1700000000L
+        FakeCore.played["SCUS-97113"] = 45L to 1700000100L
+        val host = FakeHost(root)
+        host.waitFor("the library") { host.onUi { serial in MainActivityRuntime.prefs.getString("gamesCache", "").orEmpty() } }
+        host.settle()
+        assertEquals(3720L, PlayTime.playedSeconds(serial))
+        assertEquals(1700000000000L, PlayTime.lastPlayedMillis(serial))
+        host.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        fun prompt() {
+            host.press(KeyEvent.KEYCODE_BUTTON_X)
+            repeat(18) {
+                if (host.onUi { SettingsControllerNav.currentSelectedId() } == "game-menu.resetTime") {
+                    host.press(host.confirm)
+                    val request = host.onUi { requireNotNull(GlobalConfirm.pending.value) }
+                    assertTrue(request.destructive && serial in request.message && "1h 2m" in request.message)
+                    return
+                }
+                host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+            }
+            error("No Reset Play Time row")
+        }
+        prompt()
+        host.press(host.back)
+        assertFalse(FakeCore.calls.any { it.startsWith("resetPlayTime(") })
+        FakeCore.canReset = false
+        prompt()
+        host.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        host.press(host.confirm)
+        host.waitFor("the denied reset") { "resetPlayTime($serial)" in FakeCore.calls }
+        host.settle()
+        assertEquals(3720L, PlayTime.playedSeconds(serial))
+        FakeCore.canReset = true
+        prompt()
+        host.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        host.press(host.confirm)
+        host.waitFor("the cleared history") { PlayTime.playedSeconds(serial) == 0L }
+        assertEquals(0L, PlayTime.lastPlayedMillis(serial))
+        assertEquals(45L, PlayTime.playedSeconds("SCUS-97113"))
+        assertEquals(1, PlayTime.allPlayed().size)
+        host.exit()
+    }
 }
 
 private fun library(): File {

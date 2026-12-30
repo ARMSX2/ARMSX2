@@ -78,6 +78,9 @@ public final class HostBridge {
 	public static native String[] getMappingDevices();
 	public static native String[] getVibrationMotors();
 	public static native boolean mapController(int port, String device);
+	// Triples of serial, total seconds, last played (Unix seconds).
+	public static native String[] getPlayHistory();
+	public static native boolean resetPlayTime(String serial);
 	public static native String[] getInputProfiles();
 	public static native boolean saveInputProfile(String name, boolean overwrite);
 	public static native boolean loadInputProfile(String name);
