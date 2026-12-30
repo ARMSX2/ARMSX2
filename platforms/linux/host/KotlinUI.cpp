@@ -81,7 +81,7 @@ namespace
 		{"onAxes", "(IFFFFFFFF)V"},
 		{"onPointer", "(IIFFZIF)V"},
 		{"onText", "(Ljava/lang/String;)V"},
-		{"onDevice", "(ILjava/lang/String;IIZ)V"},
+		{"onDevice", "(ILjava/lang/String;IIZZ)V"},
 		{"openPauseMenu", "()V"},
 		{"adoptGame", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V"},
 		{"requestExit", "()V"},
@@ -604,11 +604,11 @@ void KotlinUI::SendText(const char* text)
 	});
 }
 
-void KotlinUI::SendDevice(int device_id, const std::string& name, int vendor, int product, bool connected)
+void KotlinUI::SendDevice(int device_id, const std::string& name, int vendor, int product, bool nintendo, bool connected)
 {
 	Upcall(ON_DEVICE, false, [&](JNIEnv* env, jmethodID id) {
 		env->CallStaticVoidMethod(s_bridge, id, static_cast<jint>(device_id), ToJava(env, name), static_cast<jint>(vendor),
-			static_cast<jint>(product), static_cast<jboolean>(connected));
+			static_cast<jint>(product), static_cast<jboolean>(nintendo), static_cast<jboolean>(connected));
 		return true;
 	});
 }
@@ -853,6 +853,11 @@ JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getInputOptions(
 	for (const HotkeyInfo* key : InputManager::GetHotkeyList())
 		items.insert(items.end(), {"Hotkeys", key->name, key->display_name});
 	return StringArray(env, items);
+}
+
+JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_HostBridge_regionalCircleConfirm(JNIEnv*, jclass)
+{
+	return FullscreenUI::RegionalCircleConfirm();
 }
 
 JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getBaseSettings(JNIEnv* env, jclass)

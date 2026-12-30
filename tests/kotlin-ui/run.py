@@ -364,10 +364,11 @@ def test_input(setup, emu):
     """Controller, keyboard and text, and who gets them."""
     emu.connect_ui()
     emu.wait_event("gpuDraw new")
+    check("default region", emu.tell("circle"), "false")
     check("attach", emu.tell("sdl", "attach"), "true")
     seen = []
     # There can be real ones.
-    device = emu.wait_event("onDevice .* 'Test pad' .* true$", seen).split(" onDevice ")[1].split()[0]
+    device = emu.wait_event("onDevice .* 'Test pad' .* nintendo=true true$", seen).split(" onDevice ")[1].split()[0]
 
     keys = {0: 96, 1: 97, 2: 99, 3: 100, 11: 19, 12: 20, 13: 21, 14: 22, 6: 108, 4: 109, 5: 110, 9: 102, 10: 103}
     for button, code in keys.items():

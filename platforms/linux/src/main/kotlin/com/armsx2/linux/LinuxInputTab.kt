@@ -29,6 +29,7 @@ internal val inputSearchEntries by lazy {
         add(SettingsSearchEntry("Input profile", false, SettingsCategory.Controls, gameOnly = true, focusId = "profile.game"))
         add(SettingsSearchEntry("Save new input profile", false, SettingsCategory.Controls, focusId = "profile.new"))
         add(SettingsSearchEntry("Load input profile", false, SettingsCategory.Controls, focusId = "profile.load"))
+        add(SettingsSearchEntry("Menu buttons", false, SettingsCategory.Controls, focusId = "section.Menu buttons"))
         add(SettingsSearchEntry("Automatic mapping", false, SettingsCategory.Controls, focusId = "input.map"))
         add(SettingsSearchEntry("Macros", false, SettingsCategory.Controls, focusId = "section.Macros"))
         for (label in listOf("Controller port", "Controller type", "Stick dead zone", "Stick sensitivity", "Multitap"))
@@ -100,6 +101,20 @@ internal fun LinuxInputTab(category: SettingsCategory) {
             }
         }
         if (!hotkeys) {
+            CollapsibleSection("Menu buttons") {
+                val modes = listOf("auto", "false", "true")
+                SegmentedGridRow("Confirm button", listOf("Automatic", "Bottom", "Right"),
+                    modes.indexOf(settings.read("UI/SwapOKFullscreenUI") ?: "auto"),
+                    description = "Automatic uses the controller layout, system language and BIOS region.") {
+                    settings.set("UI/SwapOKFullscreenUI", "string", modes[it])
+                    LinuxInput.readSettings()
+                }
+                SegmentedGridRow("Swap X and Y on Nintendo controllers", listOf("Automatic", "Off", "On"),
+                    modes.indexOf(settings.read("UI/SDL2NintendoLayout") ?: "false")) {
+                    settings.set("UI/SDL2NintendoLayout", "string", modes[it])
+                    LinuxInput.readSettings()
+                }
+            }
             CollapsibleSection("Multitap") {
                 for (port in 1..2) {
                     val id = "Pad/MultitapPort$port"

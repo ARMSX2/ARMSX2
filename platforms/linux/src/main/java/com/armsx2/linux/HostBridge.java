@@ -58,8 +58,8 @@ public final class HostBridge {
 		post(() -> LinuxInput.INSTANCE.pointer(action, id, x, y, touch, buttons, scrollY));
 	}
 	public static void onText(String text) { post(() -> LinuxInput.INSTANCE.text(text)); }
-	public static void onDevice(int deviceId, String name, int vendor, int product, boolean connected) {
-		post(() -> LinuxInput.INSTANCE.device(deviceId, name, vendor, product, connected));
+	public static void onDevice(int deviceId, String name, int vendor, int product, boolean nintendo, boolean connected) {
+		post(() -> LinuxInput.INSTANCE.device(deviceId, name, vendor, product, nintendo, connected));
 	}
 	public static void openPauseMenu() { post(LinuxUi.INSTANCE::openPauseMenu); }
 	public static void adoptGame(String path, String serial, String title, boolean externalLauncher) { post(() -> LinuxUi.INSTANCE.adoptGame(path, serial, title, externalLauncher)); }
@@ -72,6 +72,7 @@ public final class HostBridge {
 	public static native void setBaseSetting(String section, String key, String type, String value);
 	public static native void commitBaseSettings();
 	public static native String[] getBaseSettings();
+	public static native boolean regionalCircleConfirm();
 	public static native String[] getInputOptions();
 	public static native String keyboardName(int scan);
 	public static native String[] getMappingDevices();

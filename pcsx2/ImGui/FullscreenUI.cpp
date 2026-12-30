@@ -216,67 +216,25 @@ void FullscreenUI::ApplyLayoutSettings(const SettingsInterface* bsi)
 
 	const InputLayout layout = ImGuiFullscreen::GetGamepadLayout();
 
-	if ((sdl2_nintendo_mode == "true" || sdl2_nintendo_mode == "auto") && layout == InputLayout::Nintendo)
-	{
-		// Apply
-		ImGuiManager::SwapGamepadNorthWest(true);
-
-		// Check swap_mode if A/B should also be swapped
-		if (swap_mode == "auto")
-		{
-			io.ConfigNavSwapGamepadButtons = true;
-			return;
-		}
-	}
-	else
-		ImGuiManager::SwapGamepadNorthWest(false);
-
-	if (swap_mode == "true")
-		io.ConfigNavSwapGamepadButtons = true;
-	else if (swap_mode == "false")
-		io.ConfigNavSwapGamepadButtons = false;
-	else if (swap_mode == "auto")
-	{
-		// Check gamepad
-		if (layout == InputLayout::Nintendo)
-		{
-			io.ConfigNavSwapGamepadButtons = true;
-			return;
-		}
-
-		// Check language
-		if (Host::LocaleCircleConfirm())
-		{
-			io.ConfigNavSwapGamepadButtons = true;
-			return;
-		}
-
-		// Check BIOS
-		SmallString bios_selection = GET_SETTINGS_VALUE(SmallString, "Filenames", "BIOS", "");
-
-		if (bios_selection != "")
-		{
-			u32 bios_version, bios_region;
-			std::string bios_description, bios_zone;
-			if (IsBIOS(Path::Combine(EmuFolders::Bios, bios_selection).c_str(), bios_version, bios_description, bios_region, bios_zone))
-			{
-				// Japan, Asia, China
-				if (bios_region == 0 || bios_region == 4 || bios_region == 6)
-				{
-					io.ConfigNavSwapGamepadButtons = true;
-					return;
-				}
-			}
-		}
-
-		// X is confirm
-		io.ConfigNavSwapGamepadButtons = false;
-		return;
-	}
-	// Invalid setting
-	else
-		io.ConfigNavSwapGamepadButtons = false;
+	const bool nintendo = layout == InputLayout::Nintendo;
+	ImGuiManager::SwapGamepadNorthWest(nintendo && (sdl2_nintendo_mode == "true" || sdl2_nintendo_mode == "auto"));
+	io.ConfigNavSwapGamepadButtons = swap_mode == "true" ||
+		(swap_mode == "auto" && (nintendo || RegionalCircleConfirm(bsi)));
 #undef GET_SETTINGS_VALUE
+}
+
+bool FullscreenUI::RegionalCircleConfirm(const SettingsInterface* bsi)
+{
+	if (Host::LocaleCircleConfirm())
+		return true;
+
+	const SmallString bios = bsi ? bsi->GetSmallStringValue("Filenames", "BIOS", "") :
+		Host::GetBaseSmallStringSettingValue("Filenames", "BIOS", "");
+	u32 version, region;
+	std::string description, zone;
+	// Japan, Asia and China use Circle for confirm.
+	return !bios.empty() && IsBIOS(Path::Combine(EmuFolders::Bios, bios).c_str(), version, description, region, zone) &&
+		(region == 0 || region == 4 || region == 6);
 }
 
 void FullscreenUI::LocaleChanged()

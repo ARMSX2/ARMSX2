@@ -65,7 +65,7 @@ namespace KotlinUI
 	void SendAxes(int device_id, const float (&axes)[6]);
 	void SendPointer(int action, int id, float x, float y, bool touch, int buttons, float scroll_y);
 	void SendText(const char* text);
-	void SendDevice(int device_id, const std::string& name, int vendor, int product, bool connected);
+	void SendDevice(int device_id, const std::string& name, int vendor, int product, bool nintendo, bool connected);
 
 	namespace Input
 	{

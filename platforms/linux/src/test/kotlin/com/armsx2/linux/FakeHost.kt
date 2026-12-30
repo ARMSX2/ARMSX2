@@ -39,7 +39,7 @@ class FakeHost(val root: File, val w: Int = 1280, val h: Int = 720, library: Boo
         android.os.Looper.onFailure = java.util.function.Consumer { problems += it }
         thread("GS") { present() }
         thread("UI") { HostBridge.run(root.path, "", ui.path, w, h, 60f, library, resumeState) }
-        HostBridge.onDevice(3, "Test pad", 0x45e, 0x28e, true)
+        HostBridge.onDevice(3, "Test pad", 0x45e, 0x28e, false, true)
         kr.co.iefriends.pcsx2.NativeApp.hasNoNativeBinary = false
         waitFor("the first frame") { FakeCore.calls.any { it.startsWith("setVisible") || it == "invalidate()" } }
     }

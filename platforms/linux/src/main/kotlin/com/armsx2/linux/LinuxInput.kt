@@ -31,10 +31,15 @@ object LinuxInput {
     private val pads = HashMap<Int, Pad>()
     private val down = HashMap<Pair<Int, Int>, Long>()
 
-    fun device(id: Int, name: String, vendor: Int, product: Int, connected: Boolean) {
+    private val nintendoPads = mutableSetOf<Int>()
+    private val facePresses = mutableMapOf<Pair<Int, Int>, Int>()
+
+    fun device(id: Int, name: String, vendor: Int, product: Int, nintendo: Boolean, connected: Boolean) {
+        if (connected && nintendo) nintendoPads.add(id) else nintendoPads.remove(id)
         if (connected) InputDevice.connect(id, name, vendor, product)
         else {
             InputDevice.disconnect(id)
+            facePresses.keys.removeAll { it.first == id }
             // Whatever it held is let go, or a list would scroll for ever.
             pads.remove(id)?.let { MainActivityRuntime.instance?.dispatchGenericMotionEvent(motion(id, Pad())) }
         }
@@ -42,18 +47,36 @@ object LinuxInput {
     }
 
     private var swapConfirm = false
+    private var autoConfirm = true
+    private var swapNorthWest = false
 
-    /** [UI] SwapOKFullscreenUI in PCSX2.ini: "true" makes the right button confirm and the bottom one go back. Big Picture's
-     *  "auto" also looks at the letters on the controller, which the host does not tell, so here "auto" does not swap. */
     fun readSettings() {
         val flat = HostBridge.getBaseSettings() ?: return
-        swapConfirm = (0 until flat.size / 3).lastOrNull { flat[it * 3] == "UI" && flat[it * 3 + 1] == "SwapOKFullscreenUI" }?.let { flat[it * 3 + 2] } == "true"
+        fun setting(key: String) = (0 until flat.size / 3).lastOrNull {
+            flat[it * 3] == "UI" && flat[it * 3 + 1] == key
+        }?.let { flat[it * 3 + 2] }
+        val confirm = setting("SwapOKFullscreenUI") ?: "auto"
+        autoConfirm = confirm == "auto"
+        swapConfirm = confirm == "true" || (autoConfirm && HostBridge.regionalCircleConfirm())
+        swapNorthWest = setting("SDL2NintendoLayout") in listOf("true", "auto")
     }
 
-    private fun swapped(code: Int) = when (code) {
-        KeyEvent.KEYCODE_BUTTON_A -> KeyEvent.KEYCODE_BUTTON_B
-        KeyEvent.KEYCODE_BUTTON_B -> KeyEvent.KEYCODE_BUTTON_A
-        else -> code
+    // Keep repeats and release paired with the press even if it changed the setting.
+    internal fun menuButton(id: Int, button: Int, pressed: Boolean): Int {
+        if (button != KeyEvent.KEYCODE_BUTTON_A && button != KeyEvent.KEYCODE_BUTTON_B &&
+            button != KeyEvent.KEYCODE_BUTTON_X && button != KeyEvent.KEYCODE_BUTTON_Y) return button
+        val key = id to button
+        if (!pressed) return facePresses.remove(key) ?: button
+        return facePresses.getOrPut(key) {
+            val nintendo = id in nintendoPads
+            val swap = swapConfirm || (autoConfirm && nintendo)
+            when (button) {
+                KeyEvent.KEYCODE_BUTTON_A -> if (swap) KeyEvent.KEYCODE_BUTTON_B else button
+                KeyEvent.KEYCODE_BUTTON_B -> if (swap) KeyEvent.KEYCODE_BUTTON_A else button
+                KeyEvent.KEYCODE_BUTTON_X -> if (swapNorthWest && nintendo) KeyEvent.KEYCODE_BUTTON_Y else button
+                else -> if (swapNorthWest && nintendo) KeyEvent.KEYCODE_BUTTON_X else button
+            }
+        }
     }
 
     private fun motion(id: Int, p: Pad): MotionEvent = MotionEvent.joystick(
@@ -125,7 +148,7 @@ object LinuxInput {
             BindingCapture.button(id, scan, isDown, repeat)) return LinuxUi.inputArrived()
         if (source == InputDevice.SOURCE_KEYBOARD && (BindingCapture.keyboard(scan, isDown, repeat) || button == 0))
             return LinuxUi.inputArrived()
-        val code = if (swapConfirm) swapped(button) else button
+        val code = if (source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD) menuButton(id, button, isDown) else button
         // The app's on-screen keyboard expects a controller: there Enter types the selected key, and Backspace does nothing.
         if (com.armsx2.ui.home.LibraryKeyboard.visible.value && source and InputDevice.SOURCE_GAMEPAD != InputDevice.SOURCE_GAMEPAD &&
             (code == KeyEvent.KEYCODE_DEL || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER)) {

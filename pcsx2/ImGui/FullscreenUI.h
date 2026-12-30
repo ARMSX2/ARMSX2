@@ -13,6 +13,7 @@
 #include <optional>
 
 struct Pcsx2Config;
+class SettingsInterface;
 
 namespace FullscreenUI
 {
@@ -45,6 +46,7 @@ namespace FullscreenUI
 	bool OpenResumePrompt(const std::string& path, const std::string& serial, u32 crc, std::optional<bool> fast_boot);
 	void LocaleChanged();
 	void GamepadLayoutChanged();
+	bool RegionalCircleConfirm(const SettingsInterface* bsi = nullptr);
 	void PreferEnglishGameListChanged();
 
 	void Shutdown(bool clear_state);

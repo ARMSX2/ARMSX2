@@ -256,7 +256,9 @@ void KotlinUI::OnDeviceConnected(std::string_view identifier, std::string_view n
 		}
 	}
 	SDL_free(joysticks);
-	SendDevice(DeviceId(static_cast<u32>(player)), std::string(name), vendor, product, true);
+	InputSource* const source = InputManager::GetInputSourceInterface(InputSourceType::SDL);
+	const bool nintendo = source && source->GetControllerLayout(static_cast<u32>(player)) == InputLayout::Nintendo;
+	SendDevice(DeviceId(static_cast<u32>(player)), std::string(name), vendor, product, nintendo, true);
 }
 
 void KotlinUI::OnDeviceDisconnected(std::string_view identifier)
@@ -274,5 +276,5 @@ void KotlinUI::OnDeviceDisconnected(std::string_view identifier)
 		return true;
 	});
 	s_sticks.erase(static_cast<u32>(player));
-	SendDevice(device_id, std::string(), 0, 0, false);
+	SendDevice(device_id, std::string(), 0, 0, false, false);
 }

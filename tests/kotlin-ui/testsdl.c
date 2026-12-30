@@ -23,8 +23,9 @@ JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_TestSDL_attachPad(JNIEnv* env, 
 	desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
 	desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
 	desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
-	desc.vendor_id = 0x1234;
-	desc.product_id = 0x5678;
+	// SDL identifies this as a Switch Pro controller with A on the right.
+	desc.vendor_id = 0x057e;
+	desc.product_id = 0x2009;
 	desc.name = "Test pad";
 	const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
 	s_pad = id ? SDL_OpenJoystick(id) : NULL;

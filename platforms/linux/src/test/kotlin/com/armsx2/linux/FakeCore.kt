@@ -13,6 +13,7 @@ import java.util.concurrent.CountDownLatch
 object FakeCore {
     private val profiles = mutableSetOf<String>()
     var resumePath = ""
+    var circleConfirm = false
     private var frames = 0
     /** PCSX2.ini as the program holds it. */
     val base = LinkedHashMap<String, List<String>>()
@@ -43,6 +44,7 @@ object FakeCore {
             "saveInputProfile" -> profiles.add(a[0] as String) || a[1] == true
             "loadInputProfile" -> a[0] in profiles
             "resumePath" -> resumePath
+            "regionalCircleConfirm" -> circleConfirm
             "getPresentedFrameCount" -> ++frames
             "waitForVMEnd" -> { game?.await(); null }
             "saveStateToSlot", "loadStateFromSlot" -> true

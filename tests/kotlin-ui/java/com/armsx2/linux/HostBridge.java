@@ -49,6 +49,7 @@ public final class HostBridge {
 	public static native void setBaseSetting(String section, String key, String type, String value);
 	public static native void commitBaseSettings();
 	public static native String[] getBaseSettings();
+	public static native boolean regionalCircleConfirm();
 	public static native void osdMessage(String text, float seconds);
 	public static native void exitApp();
 
@@ -179,8 +180,8 @@ public final class HostBridge {
 		note(String.format("onPointer %d %d %.0f %.0f %b %d %.1f", action, id, x, y, touch, buttons, scroll));
 	}
 	static void onText(String text) { note("onText " + text); }
-	static void onDevice(int device, String name, int vendor, int product, boolean connected) {
-		note("onDevice " + device + " '" + name + "' " + vendor + ":" + product + " " + connected);
+	static void onDevice(int device, String name, int vendor, int product, boolean nintendo, boolean connected) {
+		note("onDevice " + device + " '" + name + "' " + vendor + ":" + product + " nintendo=" + nintendo + " " + connected);
 	}
 	static void openPauseMenu() {
 		note("openPauseMenu");
@@ -231,6 +232,7 @@ public final class HostBridge {
 			case "throw": throwInDraw = true; version++; invalidate(); return "ok";
 			case "set": setBaseSetting(c[1], c[2], c[3], c.length > 4 ? c[4].replace("\\n", "\n") : null); return "ok";
 			case "commit": commitBaseSettings(); return "ok";
+			case "circle": return Boolean.toString(regionalCircleConfirm());
 			case "settings": return String.join("\u001f", getBaseSettings());
 			case "osd": osdMessage(c[1], Float.parseFloat(c[2])); return "ok";
 			case "events":
