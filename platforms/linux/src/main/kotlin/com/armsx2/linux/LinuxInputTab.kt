@@ -21,7 +21,23 @@ import com.armsx2.ui.settingshub.SettingsSearchEntry
 import kotlin.math.roundToInt
 
 private val inputOptions by lazy {
-    HostBridge.getInputOptions().asList().chunked(3).groupBy({ it[0] }, { it[1] to it[2] })
+    // Host names for Android's SysHotkey actions plus window and pointer control.
+    // Filter only the editor and search. The host still owns all saved bindings.
+    val hotkeys = buildSet {
+        addAll(listOf(
+            "OpenPauseMenu", "SaveStateToSlot", "LoadStateFromSlot", "NextSaveStateSlot", "PreviousSaveStateSlot",
+            "ToggleTextureDumping", "Screenshot", "ToggleOSD", "HoldTurbo", "ToggleTurbo", "ToggleSlowMotion",
+            "IncreaseUpscaleMultiplier", "DecreaseUpscaleMultiplier", "OpenAchievementsList",
+            "ShutdownVM", "QuitApplication", "ResetVM", "ToggleFullscreen", "ToggleMouseLock",
+        ))
+        for (slot in 1..10) {
+            add("SaveStateToSlot$slot")
+            add("LoadStateFromSlot$slot")
+        }
+    }
+    HostBridge.getInputOptions().asList().chunked(3)
+        .filter { it[0] != "Hotkeys" || it[1] in hotkeys }
+        .groupBy({ it[0] }, { it[1] to it[2] })
 }
 
 internal val inputSearchEntries by lazy {
