@@ -245,6 +245,7 @@ void EmuThread::stopFullscreenUI()
 #ifdef ENABLE_KOTLIN_UI
 	if (s_kotlin_fullscreen.exchange(false))
 	{
+		m_resume_boot.reset();
 		GamePanelHost::Presented(0, 0, 0);
 		GamePanelHost::OnStateSaving();
 		GSHostOverlay::SetPauseMenuHandler(nullptr);
@@ -286,6 +287,29 @@ void EmuThread::startVM(std::shared_ptr<VMBootParameters> boot_params)
 		return;
 	}
 
+#ifdef ENABLE_KOTLIN_UI
+	// Only an interactive fullscreen disc launch can wait for the player's answer.
+	if (s_kotlin_fullscreen && !KotlinUI::HasRun() && !Host::InBatchMode() && !s_boot_and_debug &&
+		!boot_params->filename.empty() && !boot_params->source_type && !boot_params->state_index &&
+		boot_params->save_state.empty() && boot_params->elf_override.empty() && boot_params->arcade_elf.empty())
+	{
+		std::string serial;
+		u32 crc;
+		if (GameList::GetSerialAndCRCForFilename(boot_params->filename.c_str(), &serial, &crc) &&
+			VMManager::HasSaveStateInSlot(serial.c_str(), crc, -1))
+		{
+			m_resume_boot = std::move(boot_params);
+			m_resume_boot->save_state = VMManager::GetSaveStateFileName(serial.c_str(), crc, -1);
+			KotlinUI::Start(true, m_resume_boot->save_state);
+			return;
+		}
+	}
+#endif
+	bootVM(std::move(boot_params), false);
+}
+
+void EmuThread::bootVM(std::shared_ptr<VMBootParameters> boot_params, bool loading_resume)
+{
 	// Determine whether to start fullscreen or not.
 	m_is_rendering_to_main = shouldRenderToMain();
 	if (boot_params->fullscreen.has_value())
@@ -293,18 +317,30 @@ void EmuThread::startVM(std::shared_ptr<VMBootParameters> boot_params)
 	else
 		m_is_fullscreen = Host::GetBaseBoolSettingValue("UI", "StartFullscreen", false);
 
-	auto hardcore_disable_callback = [](std::string reason, VMBootRestartCallback restart_callback) {
-		QtHost::RunOnUIThread([reason = std::move(reason), restart_callback = std::move(restart_callback)]() {
+	const auto resume = loading_resume ? boot_params : nullptr;
+	auto hardcore_disable_callback = [resume](std::string reason, VMBootRestartCallback restart_callback) {
+		QtHost::RunOnUIThread([resume, reason = std::move(reason), restart_callback = std::move(restart_callback)]() {
 			QString title(Achievements::GetHardcoreModeDisableTitle());
 			QString text(QString::fromStdString(Achievements::GetHardcoreModeDisableText(reason.c_str())));
 			if (g_main_window->confirmMessage(title, text))
 				Host::RunOnCPUThread(restart_callback);
+#ifdef ENABLE_KOTLIN_UI
+			else if (resume)
+				Host::RunOnCPUThread([resume]() { g_emu_thread->resumeFailed(resume); });
+#endif
 		});
 	};
 
-	auto done_callback = [](VMBootResult result, const Error& error) {
+	auto done_callback = [resume](VMBootResult result, const Error& error) {
 		if (result != VMBootResult::StartupSuccess)
 		{
+#ifdef ENABLE_KOTLIN_UI
+			if (resume && g_emu_thread->resumeFailed(resume))
+			{
+				Console.ErrorFmt("Could not resume: {}", error.GetDescription());
+				return;
+			}
+#endif
 			Host::ReportErrorAsync(TRANSLATE_STR("QtHost", "Startup Error"), error.GetDescription());
 			return;
 		}
@@ -334,6 +370,18 @@ void EmuThread::startVM(std::shared_ptr<VMBootParameters> boot_params)
 
 	VMManager::InitializeAsync(*boot_params, std::move(hardcore_disable_callback), std::move(done_callback));
 }
+
+#ifdef ENABLE_KOTLIN_UI
+bool EmuThread::resumeFailed(const std::shared_ptr<VMBootParameters>& params)
+{
+	if (!s_kotlin_fullscreen || !KotlinUI::IsStarted() || VMManager::GetState() != VMState::Shutdown)
+		return false;
+
+	m_resume_boot = params;
+	KotlinUI::ResumeFailed();
+	return true;
+}
+#endif
 
 void EmuThread::resetVM()
 {
@@ -568,7 +616,22 @@ void EmuThread::doBackgroundControllerPoll()
 	VMManager::IdlePollUpdate();
 #ifdef ENABLE_KOTLIN_UI
 	if (s_kotlin_fullscreen)
+	{
 		KotlinUI::PollInput();
+		if (!m_resume_boot)
+			return;
+		if (!KotlinUI::IsStarted())
+		{
+			// Startup failed and Big Picture took over. Never infer consent to start over.
+			m_resume_boot.reset();
+		}
+		else if (const auto load = KotlinUI::TakeResumeAnswer())
+		{
+			if (!*load)
+				m_resume_boot->save_state.clear();
+			bootVM(std::move(m_resume_boot), *load);
+		}
+	}
 #endif
 }
 

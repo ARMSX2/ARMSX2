@@ -174,6 +174,10 @@ private:
 	static constexpr u32 FULLSCREEN_UI_CONTROLLER_POLLING_INTERVAL = 8;
 
 	void destroyVM();
+	void bootVM(std::shared_ptr<VMBootParameters> params, bool loading_resume);
+#ifdef ENABLE_KOTLIN_UI
+	bool resumeFailed(const std::shared_ptr<VMBootParameters>& params);
+#endif
 
 	void createBackgroundControllerPollTimer();
 	void destroyBackgroundControllerPollTimer();
@@ -191,6 +195,9 @@ private:
 	QSemaphore m_started_semaphore;
 	QEventLoop* m_event_loop = nullptr;
 	QTimer* m_background_controller_polling_timer = nullptr;
+#ifdef ENABLE_KOTLIN_UI
+	std::shared_ptr<VMBootParameters> m_resume_boot;
+#endif
 
 	std::atomic_bool m_shutdown_flag{false};
 	std::atomic_bool m_run_fullscreen_ui{false};

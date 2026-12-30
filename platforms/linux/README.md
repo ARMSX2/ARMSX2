@@ -75,6 +75,9 @@ with a smaller UI. Neither suite replaces launching the packaged library on a de
   and waits for the entire combination to be released. A game can still select a separate input profile.
   In the Kotlin UI, Save State & Exit uses Android's autosave slot even when automatic saving is off.
   The host's SaveStateOnShutdown option controls its separate resume file.
+  When you launch a disc directly in interactive Qt fullscreen mode (`-bigpicture`), an existing
+  resume file opens the same prompt as the library. Explicit state files, numbered slots and
+  batch launches skip the prompt.
 - **Files.** Android's file picker is `FilePicker`, a list in a panel that a controller works.
 - **Fonts.** The program's Roboto and Twemoji, and those of `fonts.txt`. The system's fonts are not used, so that the
   UI looks the same everywhere.
