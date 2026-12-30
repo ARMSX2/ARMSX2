@@ -62,7 +62,9 @@ import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.i18n.I18n
 import com.armsx2.i18n.str
 import com.armsx2.ui.common.ArmsLogo
+import com.armsx2.ui.common.PadInput
 import com.armsx2.ui.common.StatusChip
+import com.armsx2.ui.settings.SettingsControllerNav
 import com.armsx2.ui.settings.controllerFocusable
 
 // Warm gold for the RetroAchievements trophy, matching the old (refresh) UI's
@@ -311,13 +313,20 @@ private fun DrawerSection(
         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
     )
     items.filterNot { com.armsx2.BuildConfig.LINUX && it.titleKey in NOT_ON_LINUX }.forEachIndexed { index, item ->
+        val controllerId = "drawer.${item.titleKey}"
+        if (focusFirst && index == 0) {
+            // Wait for the row to register. Opening by touch leaves the selection hidden.
+            LaunchedEffect(controllerId) {
+                if (PadInput.active.value) SettingsControllerNav.selectById(controllerId)
+            }
+        }
         DrawerRow(
             // Keyed by titleKey, NOT by the destination class: SettingsControllerNav keys both
             // register() and setPosition() by this id, so two rows sharing one id collapse into a
             // single entry at whichever row composed last -- and the other becomes unreachable by
             // controller while still clickable by touch. Every row here happens to carry a distinct
             // destination today, but that is luck; titleKeys are unique by construction.
-            controllerId = "drawer.${item.titleKey}",
+            controllerId = controllerId,
             title = str(item.titleKey),
             glyph = item.glyph,
             iconRes = item.iconRes,

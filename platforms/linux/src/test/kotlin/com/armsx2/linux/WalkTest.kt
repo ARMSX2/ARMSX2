@@ -133,6 +133,12 @@ private fun checkDesktop(enabled: Boolean) {
     host.settle()
     host.press(KeyEvent.KEYCODE_DPAD_RIGHT)
     host.press(host.back)
+    assertEquals("drawer.games.section.library", host.onUi { SettingsControllerNav.currentSelectedId() })
+    host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+    assertEquals("drawer.bios.boot.title", host.onUi { SettingsControllerNav.currentSelectedId() })
+    host.press(host.back)
+    host.press(host.back)
+    assertEquals("drawer.games.section.library", host.onUi { SettingsControllerNav.currentSelectedId() })
     val id = "drawer.games.desktop"
     val rows = mutableListOf<String?>()
     for (i in 0..32) {
