@@ -605,7 +605,7 @@ class ReportCollector(
      * report made on the next launch has the modes but no request.
      */
     private fun displayJson(panel: JSONObject?): JSONObject? = runCatching {
-        val surface = EmulationSurface.owner ?: EmulationSurface.handheld
+        val surface = EmulationSurface.output
         val display = surface?.display
             ?: context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
             ?: return null

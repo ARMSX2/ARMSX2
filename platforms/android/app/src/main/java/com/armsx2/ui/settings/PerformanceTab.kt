@@ -447,7 +447,7 @@ internal fun SpeedOutputRows(state: MutableState<Settings>) {
                 description = str("perf.displayResolution.description"),
                 onChange = {
                     apply(s.copy(output = s.output.copy(hwScaler = when (it) { 1 -> 3; 2 -> 2; 3 -> 1; else -> 0 })))
-                    com.armsx2.runtime.MainActivityRuntime.surface.value?.applyOutputScale()
+                    com.armsx2.runtime.EmulationSurface.output?.applyOutputScale()
                 },
                 field = "hwScaler",
             )
@@ -468,7 +468,7 @@ internal fun SpeedOutputRows(state: MutableState<Settings>) {
                 description = str("perf.screenRes.description"),
                 onChange = { idx ->
                     apply(s.copy(output = s.output.copy(screenResOverride = presets[idx])))
-                    com.armsx2.runtime.MainActivityRuntime.surface.value?.applyOutputScale()
+                    com.armsx2.runtime.EmulationSurface.output?.applyOutputScale()
                 },
                 field = "screenResOverride",
             )

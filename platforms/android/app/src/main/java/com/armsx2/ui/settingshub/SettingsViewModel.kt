@@ -73,7 +73,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             MainActivityRuntime.eState.value != EmuState.STOPPED
         if (running && !pacingOnly) {
             if (category == SettingsCategory.Performance) InGameOverlay.refreshFrameLimit()
-            if (category == SettingsCategory.Graphics) MainActivityRuntime.surface.value?.applyOutputScale()
+            if (category == SettingsCategory.Graphics) com.armsx2.runtime.EmulationSurface.output?.applyOutputScale()
         }
     }
 }

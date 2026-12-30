@@ -1991,7 +1991,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 usbKeyboardActive = settings.system.usbKeyboard
                 upscale.value = settings.output.upscaleFloat
                 NativeApp.renderUpscalemultiplier(upscale.value)
-                surface.value?.applyOutputScale()
+                EmulationSurface.output?.applyOutputScale()
                 // A game with nothing of its own keeps its settings file as it is, as at a boot.
                 if (com.armsx2.config.ConfigStore.loadOverrides(serial) == null) settings.applyTo()
                 else com.armsx2.config.ConfigStore.resolveForGame(serial).applyToRunningGame(serial, base = settings)

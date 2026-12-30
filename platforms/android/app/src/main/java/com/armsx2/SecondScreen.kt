@@ -25,7 +25,6 @@ import com.armsx2.gamepanel.GamePanelSwitch
 import com.armsx2.gamepanel.GamePanelView
 import com.armsx2.gamepanel.PanelBar
 import com.armsx2.i18n.I18n
-import com.armsx2.runtime.EmulationSurface
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.runtime.TvMode
 import com.armsx2.ui.achievements.baseSet
@@ -375,12 +374,8 @@ object SecondScreen {
         presentation = null
         mainScreenPanel.value = null
         gameScreen?.let { screen ->
-            // As TvMode.stop: the emulator gets the main screen's surface before this one goes away.
             gameScreen = null
-            EmulationSurface.owner = null
-            EmulationSurface.handheld?.redeliverSurface()
-            screen.surface.setGameActive(false)
-            handler.post { runCatching { screen.dismiss() } }
+            screen.closeGame()
         }
         // Hand the OSD back to the game screen the moment the panel is gone.
         applyOsdRouting()
@@ -556,10 +551,8 @@ object SecondScreen {
         screen.setOnDismissListener { if (gameScreen === screen) { detach(); refresh(activity) } }
         val panel = Panel(activity, checkNotNull(activity.window.decorView.display))
         val views = panel.viewsOnly()
-        screen.show()
+        screen.showGame()
         gameScreen = screen
-        EmulationSurface.owner = screen.surface
-        screen.surface.setGameActive(true)
         presentation = panel
         panel.startTicking()
         mainScreenPanel.value = views

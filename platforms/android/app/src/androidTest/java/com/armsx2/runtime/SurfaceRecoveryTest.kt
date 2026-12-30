@@ -106,10 +106,10 @@ class SurfaceRecoveryTest {
         try {
             await("game launch", 60000) {
                 MainActivityRuntime.eState.value == EmuState.RUNNING && NativeApp.hasActiveVM() &&
-                    EmulationSurface.handheld?.holder?.surface?.isValid == true
+                    MainActivityRuntime.surface.value?.holder?.surface?.isValid == true
             }
-            val handheld = checkNotNull(EmulationSurface.handheld)
-            check(EmulationSurface.owner == null)
+            val handheld = checkNotNull(MainActivityRuntime.surface.value)
+            check(EmulationSurface.output === handheld)
             moving(handheld)
             val displays = checkNotNull(context.getSystemService(DisplayManager::class.java))
             ImageReader.newInstance(960, 540, PixelFormat.RGBA_8888, 3).use { sink ->
@@ -130,12 +130,17 @@ class SurfaceRecoveryTest {
                         }
                         try {
                             ui {
-                                EmulationSurface.owner = tv
+                                EmulationSurface.showOn(tv)
                                 window.show()
                             }
                             moving(tv)
                             ui { handheld.surfaceDestroyed(handheld.holder) }
                             moving(tv)
+                            com.armsx2.config.AutoTuneStore.onDisplayScale(1)
+                            await("trial scale applied to the game") {
+                                val frame = tv.holder.surfaceFrame
+                                minOf(frame.width(), frame.height()) == 448
+                            }
                             menuCycles(tv)
                             if (hold) {
                                 ui {
@@ -145,11 +150,15 @@ class SurfaceRecoveryTest {
                                 paused()
                             }
                             ui {
-                                EmulationSurface.owner = null
-                                handheld.redeliverSurface()
+                                EmulationSurface.returnFrom(tv)
                             }
                             // Queue the old owner's destroy behind the posted redelivery.
                             ui { tv.surfaceDestroyed(tv.holder) }
+                            await("trial scale follows the game back") {
+                                val frame = handheld.holder.surfaceFrame
+                                EmulationSurface.output === handheld && minOf(frame.width(), frame.height()) == 448
+                            }
+                            com.armsx2.config.AutoTuneStore.onDisplayScale(-1)
                             if (hold) {
                                 // Wait past the automatic resume check, including after detachment.
                                 repeat(15) {
@@ -161,10 +170,8 @@ class SurfaceRecoveryTest {
                             moving(handheld)
                         } finally {
                             ui {
-                                if (EmulationSurface.owner === tv) {
-                                    EmulationSurface.owner = null
-                                    handheld.redeliverSurface()
-                                }
+                                EmulationSurface.returnFrom(tv)
+                                com.armsx2.config.AutoTuneStore.onDisplayScale(-1)
                                 window.dismiss()
                             }
                         }

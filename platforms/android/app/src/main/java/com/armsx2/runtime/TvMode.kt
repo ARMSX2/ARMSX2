@@ -26,7 +26,7 @@ import androidx.compose.runtime.mutableStateOf
  *
  * The handheld keeps ARMSX2's window: the controllers, the touch controls and the menus stay there,
  * with black behind them where the game was. The emulator only ever draws into one window, the one
- * [EmulationSurface.owner] names.
+ * [EmulationSurface.output] names.
  */
 object TvMode {
     /** True while the game is on the TV; the handheld draws black behind its controls. */
@@ -260,21 +260,16 @@ object TvMode {
             // The second-screen panel would take the same display.
             com.armsx2.SecondScreen.detach()
             val screen = Screen(activity, display)
-            // Hand the emulator to the TV's surface before it exists: the handheld's stops talking
-            // to it now, and the TV's delivers itself the moment Android creates it.
-            EmulationSurface.owner = screen.surface
-            screen.show()
-            screen.surface.setGameActive(true)
+            screen.showGame()
             presentation = screen
             active.value = true
             AynClocks.refresh()
             android.util.Log.i("ARMSX2", "TV mode: game on display ${display.displayId} (${display.name}, ${display.mode.physicalWidth}x${display.mode.physicalHeight} @ ${display.mode.refreshRate} Hz)")
         }.onFailure { e ->
             android.util.Log.w("ARMSX2", "TV mode: could not show on display ${display.displayId}: ${e.message}")
-            EmulationSurface.owner = null
+            presentation?.closeGame()
             presentation = null
             active.value = false
-            EmulationSurface.handheld?.redeliverSurface()
         }
     }
 
@@ -283,13 +278,8 @@ object TvMode {
         presentation = null
         active.value = false
         AynClocks.refresh()
-        // Back to the handheld first, so the emulator never holds a window that is going away, then
-        // take the TV window down.
-        EmulationSurface.owner = null
-        EmulationSurface.handheld?.redeliverSurface()
-        runCatching { screen.surface.setGameActive(false) }
+        screen.closeGame()
         handler.post {
-            runCatching { screen.dismiss() }
             // The second-screen panel may have the display again, if it is turned on.
             appContext?.let { runCatching { com.armsx2.SecondScreen.attach(it) } }
         }
@@ -297,7 +287,26 @@ object TvMode {
     }
 
     internal class Screen(activity: Activity, display: Display) : Presentation(activity, display) {
-        val surface = EmulationSurface(context, isTv = true)
+        private val surface = EmulationSurface(context, isTv = true)
+
+        fun showGame() {
+            // The first surface callback can arrive during show().
+            EmulationSurface.showOn(surface)
+            try {
+                show()
+                surface.setGameActive(true)
+            } catch (e: Exception) {
+                closeGame()
+                throw e
+            }
+        }
+
+        fun closeGame() {
+            // Queue the handheld's surface before dismissing the window the game was using.
+            EmulationSurface.returnFrom(surface)
+            runCatching { surface.setGameActive(false) }
+            handler.post { runCatching { dismiss() } }
+        }
 
         override fun onCreate(savedInstanceState: Bundle?) {
             super.onCreate(savedInstanceState)
