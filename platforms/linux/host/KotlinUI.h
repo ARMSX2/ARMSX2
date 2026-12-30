@@ -20,7 +20,7 @@ namespace KotlinUI
 	bool IsAvailable();
 
 	/// CPU thread, before input is polled. Has the pause menu hotkey and the guide button open this UI.
-	void InstallHooks();
+	void InstallHooks(bool has_desktop);
 
 	/// CPU thread, after VMManager::Internal::CPUThreadInitialize: that installs the fault handlers, and Java
 	/// has to find them in place, so that it passes on the faults that are not its own.

@@ -198,7 +198,7 @@ void EmuThread::startFullscreenUI(bool fullscreen, bool booting)
 	if (use_kotlin)
 	{
 		s_kotlin_fullscreen = true;
-		KotlinUI::InstallHooks();
+		KotlinUI::InstallHooks(!Host::InNoGUIMode() && !Host::InBatchMode());
 		if (KotlinUI::IsStarted())
 		{
 			GSHostOverlay::SetVisible(true, true);

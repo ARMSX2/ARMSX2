@@ -43,6 +43,9 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
     private class LibraryResume(val file: File, val proceed: (Boolean?) -> Unit)
     private var libraryResume = mutableStateOf<LibraryResume?>(null)
 
+    override val returnToDesktop: (() -> Unit)? =
+        if (HostBridge.hasDesktop()) HostBridge::returnToDesktop else null
+
     override fun askToResume(path: String, proceed: (Boolean?) -> Unit): Boolean {
         selectionJob = lifecycleScope.launch {
             val state = withContext(Dispatchers.IO) { HostBridge.resumePath(com.armsx2.DiscIdentity.nativePath(Uri.parse(path))) }

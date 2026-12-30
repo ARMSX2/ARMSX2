@@ -42,14 +42,7 @@ class WalkTest {
 
     @Test
     fun walk() {
-        val root = Files.createTempDirectory("armsx2-ui").toFile()
-        val games = File(root, "games").apply { mkdirs() }
-        for (n in listOf("SLUS-20312 Final Fantasy X", "SCUS-97113 ICO", "SCES-53326 Shadow of the Colossus")) File(games, "$n.iso").writeBytes(ByteArray(4096))
-        File(root, "bios").mkdirs()
-        File(root, "bios/scph39001.bin").writeBytes(ByteArray(4 * 1024 * 1024))
-        FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
-        FakeCore.base["GameList/RecursivePaths"] = listOf(games.path)
-        FakeCore.base["Filenames/BIOS"] = listOf("scph39001.bin")
+        val root = library()
         val before = LinkedHashMap<String, List<String>>(FakeCore.base)
 
         host = FakeHost(root)
@@ -96,4 +89,51 @@ class WalkTest {
         host.waitFor("the message") { FakeCore.calls.any { it.startsWith("osdMessage(Saved to slot 1") } }
         host.exit()
     }
+}
+
+private fun library(): File {
+    val root = Files.createTempDirectory("armsx2-ui").toFile()
+    val games = File(root, "games").apply { mkdirs() }
+    for (n in listOf("SLUS-20312 Final Fantasy X", "SCUS-97113 ICO", "SCES-53326 Shadow of the Colossus")) File(games, "$n.iso").writeBytes(ByteArray(4096))
+    File(root, "bios").mkdirs()
+    File(root, "bios/scph39001.bin").writeBytes(ByteArray(4 * 1024 * 1024))
+    FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
+    FakeCore.base["GameList/RecursivePaths"] = listOf(games.path)
+    FakeCore.base["Filenames/BIOS"] = listOf("scph39001.bin")
+    return root
+}
+
+private fun checkDesktop(enabled: Boolean) {
+    val root = library()
+    FakeCore.desktop = enabled
+    val host = FakeHost(root)
+    host.waitFor("the library") { host.onUi { "Final Fantasy X" in MainActivityRuntime.prefs.getString("gamesCache", "").orEmpty() } }
+    host.settle()
+    host.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+    host.press(host.back)
+    val id = "drawer.games.desktop"
+    val rows = mutableListOf<String?>()
+    for (i in 0..32) {
+        rows += host.onUi { SettingsControllerNav.currentSelectedId() }
+        if (rows.last() == "drawer.games.toolbar.exit") break
+        host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+    }
+    assertEquals("drawer.games.toolbar.exit", rows.last(), rows.toString())
+    assertEquals(enabled, id in rows, rows.toString())
+    if (enabled) {
+        host.press(KeyEvent.KEYCODE_DPAD_UP)
+        assertEquals(id, host.onUi { SettingsControllerNav.currentSelectedId() })
+        host.press(host.confirm)
+        assertTrue("returnToDesktop()" in FakeCore.calls)
+        assertFalse("exitApp()" in FakeCore.calls)
+        assertFalse(host.onUi { com.armsx2.navigation.UiNavigator.drawerOpen.value })
+    }
+}
+
+class DesktopModeTest {
+    @Test fun desktopMode() = checkDesktop(true)
+}
+
+class DesktopAbsentTest {
+    @Test fun desktopAbsentOnHandheld() = checkDesktop(false)
 }

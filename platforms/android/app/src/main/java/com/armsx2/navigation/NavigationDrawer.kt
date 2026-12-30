@@ -253,7 +253,12 @@ private fun DrawerContent(selected: AppRoute, onNavigate: (AppRoute) -> Unit, on
     )
     // Exit gets its own trailing section. It was briefly filed under ABOUT, next to the Discord and
     // GitHub links, where nobody would think to look for "quit".
-    val session = listOf(
+    val session = listOfNotNull(
+        MainActivityRuntime.instance?.returnToDesktop?.takeIf {
+            MainActivityRuntime.eState.value == com.armsx2.EmuState.STOPPED
+        }?.let { desktop ->
+            DrawerItem("games.desktop", "🖥", onAction = { onDismiss(); desktop() })
+        },
         DrawerItem("games.toolbar.exit", "⏻", iconRes = com.armsx2.R.drawable.ic_power,
             iconTint = ExitRed, onAction = { exitConfirm.value = true }),
     )

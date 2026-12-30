@@ -3089,6 +3089,11 @@ void MainWindow::releaseRenderWindow()
 	m_display_created = false;
 	m_display_is_exclusive_fullscreen = false;
 
+	// The fullscreen surface may have been the last visible window. Restore
+	// the desktop before Qt processes its deferred deletion.
+	if (g_emu_thread->isRunningFullscreenUI() && !s_vm_valid && !Host::InBatchMode() && !Host::InNoGUIMode())
+		updateWindowState(true);
+
 	m_ui.actionViewSystemDisplay->setEnabled(false);
 	m_ui.actionFullscreen->setEnabled(false);
 }

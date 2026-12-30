@@ -94,6 +94,7 @@ namespace
 	// Set before the UI thread starts. The answer is delivered on the CPU thread.
 	std::string s_resume_state;
 	std::optional<bool> s_resume_answer;
+	std::atomic<bool> s_has_desktop{false};
 	std::atomic<bool> s_started{false};
 	/// CPU thread: the pause menu was asked for before Java ran.
 	std::atomic<bool> s_open_menu_when_ready{false};
@@ -447,8 +448,9 @@ bool KotlinUI::IsAvailable()
 	return available;
 }
 
-void KotlinUI::InstallHooks()
+void KotlinUI::InstallHooks(bool has_desktop)
 {
+	s_has_desktop.store(has_desktop);
 	Input::Install();
 	GSHostOverlay::SetPauseMenuHandler([]() { Host::RunOnCPUThread(&KotlinUI::OpenPauseMenu); });
 }
@@ -890,6 +892,19 @@ JNIEXPORT void JNICALL Java_com_armsx2_linux_HostBridge_osdMessage(JNIEnv* env, 
 JNIEXPORT void JNICALL Java_com_armsx2_linux_HostBridge_answerResume(JNIEnv*, jclass, jboolean load)
 {
 	Host::RunOnCPUThread([load]() { s_resume_answer = (load == JNI_TRUE); });
+}
+
+JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_HostBridge_hasDesktop(JNIEnv*, jclass)
+{
+	return s_has_desktop.load() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_com_armsx2_linux_HostBridge_returnToDesktop(JNIEnv*, jclass)
+{
+	Host::RunOnCPUThread([]() {
+		if (s_has_desktop.load() && VMManager::GetState() == VMState::Shutdown)
+			Host::RequestExitBigPicture();
+	});
 }
 
 JNIEXPORT void JNICALL Java_com_armsx2_linux_HostBridge_exitApp(JNIEnv*, jclass)

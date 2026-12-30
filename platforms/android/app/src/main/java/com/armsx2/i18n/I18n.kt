@@ -984,6 +984,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "games.toolbar.cover3d" to "Cover 3D",
     "games.toolbar.elf" to "ELF",
     "games.section.app" to "Application",
+    "games.desktop" to "Desktop Mode",
     "games.toolbar.exit" to "Exit",
     "games.toolbar.less" to "Less",
     "games.toolbar.more" to "More",
