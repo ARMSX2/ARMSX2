@@ -8,6 +8,7 @@ final class TestSDL {
 	static { System.load(System.getProperty("testsdl")); }
 
 	static native boolean attachPad();
+	static native boolean detachPad();
 	static native void button(int button, boolean down);
 	static native void axis(int axis, int value);
 	static native void key(int scancode, boolean down);
@@ -20,6 +21,7 @@ final class TestSDL {
 		switch (c[1]) {
 			case "focus": focus(c[2].equals("1")); break;
 			case "attach": return Boolean.toString(attachPad());
+			case "detach": return Boolean.toString(detachPad());
 			case "button": button(Integer.parseInt(c[2]), c[3].equals("1")); break;
 			case "axis": axis(Integer.parseInt(c[2]), Integer.parseInt(c[3])); break;
 			case "key": key(Integer.parseInt(c[2]), c[3].equals("1")); break;

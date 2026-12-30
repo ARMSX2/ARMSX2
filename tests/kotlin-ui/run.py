@@ -420,6 +420,36 @@ def test_input(setup, emu):
     emu.stop()
 
 
+def test_reconnect(setup, emu):
+    """Unplug a tilted pad while the D-pad is repeating, then use its replacement."""
+    emu.connect_ui()
+    emu.wait_event("gpuDraw new")
+
+    def attach():
+        check("attach", emu.tell("sdl", "attach"), "true")
+        return emu.wait_event("onDevice .* 'Test pad' .*nintendo=true true$").split(" onDevice ")[1].split()[0]
+
+    device = attach()
+    emu.tell("sdl", "axis", 1, 32767)
+    emu.wait_event(f"onAxes {device} 0.00 1.00 ")
+    emu.tell("sdl", "button", 12, 1)
+    emu.wait_event(f"onKey {device} 0x401 20 down repeat")
+    check("detach", emu.tell("sdl", "detach"), "true")
+    seen = []
+    emu.wait_event(f"onDevice {device} '' .* false$", seen)
+    check("released once", sum(f"onKey {device} 0x401 20 up" in e for e in seen), 1)
+    time.sleep(0.3)
+    check("no further repeats", [e for e in emu.events() if f"onKey {device} " in e], [])
+    replacement = attach()
+    emu.tell("sdl", "axis", 0, 32767)
+    emu.wait_event(f"onAxes {replacement} 1.00 0.00 ")
+    emu.tell("sdl", "button", 12, 1)
+    emu.wait_event(f"onKey {replacement} 0x401 20 down 0")
+    emu.tell("sdl", "button", 12, 0)
+    emu.wait_event(f"onKey {replacement} 0x401 20 up")
+    emu.stop()
+
+
 def test_settings(setup, emu):
     emu.connect_ui()
     emu.wait_event("gpuDraw new")

@@ -32,6 +32,15 @@ JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_TestSDL_attachPad(JNIEnv* env, 
 	return s_pad != NULL;
 }
 
+JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_TestSDL_detachPad(JNIEnv* env, jclass c)
+{
+	if (!s_pad || !SDL_DetachVirtualJoystick(SDL_GetJoystickID(s_pad)))
+		return JNI_FALSE;
+	SDL_CloseJoystick(s_pad);
+	s_pad = NULL;
+	return JNI_TRUE;
+}
+
 JNIEXPORT void JNICALL Java_com_armsx2_linux_TestSDL_button(JNIEnv* env, jclass c, jint button, jboolean down)
 {
 	SDL_SetJoystickVirtualButton(s_pad, button, down);
