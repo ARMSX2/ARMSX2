@@ -106,6 +106,9 @@ class SharedMenuTest {
         host.press(KeyEvent.KEYCODE_BUTTON_X)
         host.press(KeyEvent.KEYCODE_DPAD_DOWN)
         assertEquals("game-menu.settings", host.onUi { SettingsControllerNav.currentSelectedId() })
+        assertTrue(host.onUi { SettingsControllerNav.selectById("game-menu.memcard") })
+        host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("game-menu.quickload", host.onUi { SettingsControllerNav.currentSelectedId() })
         host.exit()
     }
 }

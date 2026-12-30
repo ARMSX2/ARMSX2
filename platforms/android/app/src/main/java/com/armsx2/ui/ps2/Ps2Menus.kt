@@ -260,9 +260,11 @@ internal fun ps2GameOptionsOpener(home: HomeViewModel, controller: Ps2Controller
                 if (next != null && next != 0) CoverRegionIndex.ensureBuilt(context)
             }
         }
-        actions += Ps2Node.Action("pin", I18n.get("games.addToHome")) {
-            scope.launch {
-                if (!HomeShortcuts.pin(context, game)) controller.tell(I18n.get("games.addToHome.unsupported"))
+        if (HomeShortcuts.hasLauncher) {
+            actions += Ps2Node.Action("pin", I18n.get("games.addToHome")) {
+                scope.launch {
+                    if (!HomeShortcuts.pin(context, game)) controller.tell(I18n.get("games.addToHome.unsupported"))
+                }
             }
         }
         // No Remove from Recently Played: PS2 Mode has no Recently Played row to take a game from.
