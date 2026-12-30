@@ -250,6 +250,43 @@ namespace
 		EXPECT_EQ(pages, std::set<u32>{static_cast<u32>(tex.TBP0) >> 5});
 	}
 
+	// The conversion shader can repack a target into a different number of pages per row.
+	TEST_F(GSTextureMemoryCounters, AnIndexedCopyAtTheTargetBaseUsesTheTexturePageStride)
+	{
+		BringUp();
+		for (u32 psm : {PSMCT32, PSMCT16})
+		{
+			const u32 bp = (psm == PSMCT32) ? 0x800 : 0x2000;
+			GSTextureCache::Target* const t = MakeTarget(bp, psm, 192);
+			ASSERT_NE(t, nullptr);
+			for (u32 tbw : {8u, 20u})
+			{
+				SCOPED_TRACE(::testing::Message() << "target PSM " << psm << " texture TBW " << tbw);
+				GIFRegTEX0 tex = GIFRegTEX0::Create(bp, tbw, PSMT8);
+				tex.TW = tex.TH = 7;
+				const auto lookup = [&]() {
+					return g_texture_cache->LookupSource(true, tex, GIFRegTEXA{}, GIFRegCLAMP{},
+						GSVector4i(0, 0, 128, 128), nullptr, false, false, GIFRegFRAME{});
+				};
+				const auto* src = lookup();
+				ASSERT_NE(src, nullptr);
+				ASSERT_EQ(src->m_from_target, t);
+				ASSERT_FALSE(src->m_shared_texture);
+
+				// The copy spans two 128x64 pages, one per row. The page to the right is outside it.
+				const auto write_page = [&](u32 page) {
+					g_texture_cache->InvalidateVideoMem(m_gs->m_mem.GetOffset(bp + page * 32, 10, psm),
+						GSVector4i(0, 0, 64, GSLocalMemory::m_psm[psm].pgs.y), false);
+				};
+				write_page(1);
+				EXPECT_FALSE(g_texture_cache->GetSources().empty());
+				ASSERT_NE(lookup(), nullptr);
+				write_page(tbw / 2);
+				EXPECT_TRUE(g_texture_cache->GetSources().empty());
+			}
+		}
+	}
+
 	TEST_F(GSTextureMemoryCounters, AConvertedCopyThatOutlivesItsTargetGivesItsBytesBack)
 	{
 		BringUp();
