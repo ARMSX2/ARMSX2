@@ -1256,11 +1256,21 @@ void GSDeviceVK::ResolveDeviceIdentity(u32 max_push_descriptors)
 		GpuProfileDetector::ResolveVulkanDeviceRules(m_gpu_profile, driver_context, m_device_properties.deviceName);
 }
 
-bool GSDeviceVK::CreateAllocator()
+VmaAllocator GSDeviceVK::GetUploadGrowthAllocator()
+{
+	// Only the GS thread calls this. The worker can allocate the next ring while the GS
+	// thread flushes or retires the previous one, so keep VMA locking on for this allocator.
+	if (!m_upload_growth_allocator)
+		CreateAllocator(&m_upload_growth_allocator);
+	return m_upload_growth_allocator;
+}
+
+bool GSDeviceVK::CreateAllocator(VmaAllocator* allocator)
 {
 	VmaAllocatorCreateInfo ci = {};
 	ci.vulkanApiVersion = VK_API_VERSION_1_1;
-	ci.flags = VMA_ALLOCATOR_CREATE_EXTERNALLY_SYNCHRONIZED_BIT;
+	if (allocator == &m_allocator)
+		ci.flags = VMA_ALLOCATOR_CREATE_EXTERNALLY_SYNCHRONIZED_BIT;
 	ci.physicalDevice = m_physical_device;
 	ci.device = m_device;
 	ci.instance = m_instance;
@@ -1311,7 +1321,7 @@ bool GSDeviceVK::CreateAllocator()
 			ci.pHeapSizeLimit = heap_size_limits.data();
 	}
 
-	VkResult res = vmaCreateAllocator(&ci, &m_allocator);
+	VkResult res = vmaCreateAllocator(&ci, allocator);
 	if (res != VK_SUCCESS)
 	{
 		LOG_VULKAN_ERROR(res, "vmaCreateAllocator failed: ");
@@ -2809,11 +2819,14 @@ void GSDeviceVK::ExecuteCommandBuffer(WaitType wait_for_completion)
 	m_dirty_flags |= DIRTY_FLAG_VS_PUSH_CONSTANTS;
 }
 
-void GSDeviceVK::DeferBufferDestruction(VkBuffer object, VmaAllocation allocation)
+void GSDeviceVK::DeferBufferDestruction(VkBuffer object, VmaAllocation allocation, VmaAllocator allocator)
 {
 	FrameResources& resources = m_frame_resources[m_current_frame];
-	resources.cleanup_resources.push_back(
-		[this, object, allocation]() { vmaDestroyBuffer(m_allocator, object, allocation); });
+	if (!allocator)
+		allocator = m_allocator;
+	resources.cleanup_resources.push_back([allocator, object, allocation]() {
+		vmaDestroyBuffer(allocator, object, allocation);
+	});
 }
 
 void GSDeviceVK::DeferFramebufferDestruction(VkFramebuffer object)
@@ -4665,7 +4678,7 @@ bool GSDeviceVK::CreateDeviceAndSwapChain()
 	NoteFrameGenerationCapability();
 
 	// And critical resources.
-	if (!CreateAllocator() || !CreateGlobalDescriptorPool() || !CreateCommandBuffers())
+	if (!CreateAllocator(&m_allocator) || !CreateGlobalDescriptorPool() || !CreateCommandBuffers())
 		return false;
 
 	VKShaderCache::Create();
@@ -8629,6 +8642,8 @@ void GSDeviceVK::DestroyResources()
 	m_render_pass_cache.clear();
 	m_late_depth_stencil_clears.clear();
 
+	if (m_upload_growth_allocator != VK_NULL_HANDLE)
+		vmaDestroyAllocator(m_upload_growth_allocator);
 	if (m_allocator != VK_NULL_HANDLE)
 		vmaDestroyAllocator(m_allocator);
 }

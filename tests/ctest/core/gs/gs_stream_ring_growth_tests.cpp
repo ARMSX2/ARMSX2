@@ -8,6 +8,8 @@
 #include "GS/Renderers/Common/GSStreamRingGrowth.h"
 
 #include <gtest/gtest.h>
+#include <future>
+#include <thread>
 
 namespace
 {
@@ -47,4 +49,42 @@ TEST(GSStreamRingGrowth, NoOverflowNearTheTopOfTheRange)
 {
 	// Doubling happens in 64 bits, so a ring near 4 GiB still clamps to its cap.
 	EXPECT_EQ(GSStreamRingGrowth::SizeInsteadOfWait(0x80000000u, 0xFFFFFFFFu, 4 * KiB), 0xFFFFFFFFu);
+}
+
+TEST(GSStreamRingGrowth, DoesNotBlockOrStartTwiceWhilePreparing)
+{
+	std::promise<void> release;
+	auto ready = release.get_future();
+	GSStreamRingGrowth::Preparation<u32> pending;
+	ASSERT_TRUE(pending.Start([&](u32& size) {
+		ready.wait();
+		size = 64 * MiB;
+	}));
+	EXPECT_TRUE(pending.Busy());
+	EXPECT_FALSE(pending.Start([](u32&) {}));
+	EXPECT_FALSE(pending.TakeReady());
+	release.set_value();
+	auto result = pending.Finish();
+	ASSERT_TRUE(result);
+	EXPECT_EQ(*result, 64 * MiB);
+	EXPECT_FALSE(pending.Busy());
+	EXPECT_FALSE(pending.TakeReady());
+}
+
+TEST(GSStreamRingGrowth, TakesReadyStorageOnceAndReleasesUnusedStorageOnShutdown)
+{
+	auto allocation = std::make_shared<int>(1);
+	{
+		GSStreamRingGrowth::Preparation<std::shared_ptr<int>> pending;
+		ASSERT_TRUE(pending.Start([&](auto& out) { out = allocation; }));
+		std::unique_ptr<std::shared_ptr<int>> taken;
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+		while (!(taken = pending.TakeReady()) && std::chrono::steady_clock::now() < deadline)
+			std::this_thread::yield();
+		ASSERT_TRUE(taken);
+		EXPECT_EQ(*taken, allocation);
+		EXPECT_FALSE(pending.TakeReady());
+		ASSERT_TRUE(pending.Start([&](auto& out) { out = allocation; }));
+	}
+	EXPECT_EQ(allocation.use_count(), 1);
 }

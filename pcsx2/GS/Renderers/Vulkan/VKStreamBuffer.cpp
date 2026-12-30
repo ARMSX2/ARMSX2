@@ -13,6 +13,23 @@
 #include <algorithm>
 #include <cstring>
 #include <string>
+#include <utility>
+
+struct VKStreamBuffer::Storage
+{
+	VmaAllocator allocator = VK_NULL_HANDLE;
+	VmaAllocation allocation = VK_NULL_HANDLE;
+	VkBuffer buffer = VK_NULL_HANDLE;
+	u8* host_pointer = nullptr;
+	u32 size = 0;
+	bool non_coherent = false;
+
+	~Storage()
+	{
+		if (buffer)
+			vmaDestroyBuffer(allocator, buffer, allocation);
+	}
+};
 
 VKStreamBuffer::VKStreamBuffer() = default;
 
@@ -35,6 +52,21 @@ VKStreamBuffer::~VKStreamBuffer()
 
 bool VKStreamBuffer::Create(VkBufferUsageFlags usage, u32 size, const char* name, u32 max_size)
 {
+	GSDeviceVK* const dev = GSDeviceVK::GetInstance();
+	Storage storage;
+	if (!Allocate(storage, dev->GetAllocator(), usage, size, name, IsValid(),
+			dev->GetStreamRingMemory().extra_required_flags,
+			dev->GetDeviceProperties().deviceType != VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU))
+		return false;
+
+	Install(storage, usage, name, max_size);
+	return true;
+}
+
+bool VKStreamBuffer::Allocate(Storage& storage, VmaAllocator allocator, VkBufferUsageFlags usage, u32 size,
+	const char* name, bool dedicated, VkMemoryPropertyFlags required, bool touch)
+{
+	storage.size = size;
 	const VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, nullptr, 0, static_cast<VkDeviceSize>(size),
 		usage, VK_SHARING_MODE_EXCLUSIVE, 0, nullptr};
 
@@ -47,7 +79,7 @@ bool VKStreamBuffer::Create(VkBufferUsageFlags usage, u32 size, const char* name
 	// that memory would stay resident inside its VMA block; a dedicated allocation hands it back to
 	// the driver. The first buffer is allocated exactly as before rings could grow, so a title that
 	// never grows its rings sees no change at all.
-	if (IsValid())
+	if (dedicated)
 		aci.flags |= VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
 
 	// Which memory the rings get was decided once, at device creation, from the driver database and
@@ -55,14 +87,12 @@ bool VKStreamBuffer::Create(VkBufferUsageFlags usage, u32 size, const char* name
 	// default and adds nothing, so an unnamed device gets literally the selection it had before the
 	// decision existed rather than a reconstruction of it; on the two cached roads it adds the bits
 	// the policy already proved some type carries.
-	const GSStreamRingMemoryDecision& memory = GSDeviceVK::GetInstance()->GetStreamRingMemory();
-	aci.requiredFlags |= static_cast<VkMemoryPropertyFlags>(memory.extra_required_flags);
+	aci.requiredFlags |= required;
 
 	VmaAllocationInfo ai = {};
 	VkBuffer new_buffer = VK_NULL_HANDLE;
 	VmaAllocation new_allocation = VK_NULL_HANDLE;
-	VkResult res =
-		vmaCreateBuffer(GSDeviceVK::GetInstance()->GetAllocator(), &bci, &aci, &new_buffer, &new_allocation, &ai);
+	VkResult res = vmaCreateBuffer(allocator, &bci, &aci, &new_buffer, &new_allocation, &ai);
 	if (res != VK_SUCCESS && aci.requiredFlags != 0)
 	{
 		// The policy read the device's memory types, not this buffer's. A driver may narrow which
@@ -75,7 +105,7 @@ bool VKStreamBuffer::Create(VkBufferUsageFlags usage, u32 size, const char* name
 					  "falling back to the write-combined road for this ring.",
 			name);
 		aci.requiredFlags = 0;
-		res = vmaCreateBuffer(GSDeviceVK::GetInstance()->GetAllocator(), &bci, &aci, &new_buffer, &new_allocation, &ai);
+		res = vmaCreateBuffer(allocator, &bci, &aci, &new_buffer, &new_allocation, &ai);
 	}
 	if (res != VK_SUCCESS)
 	{
@@ -86,27 +116,12 @@ bool VKStreamBuffer::Create(VkBufferUsageFlags usage, u32 size, const char* name
 	// A ring on a memory type without HOST_COHERENT needs a real cache clean before the GPU
 	// reads it; CommitMemory's deferred flush is what pays for that.
 	VkMemoryPropertyFlags mem_flags = 0;
-	vmaGetMemoryTypeProperties(GSDeviceVK::GetInstance()->GetAllocator(), ai.memoryType, &mem_flags);
-
-	// Destroy flushes the old buffer's pending writes and clears the coherence flag, so it goes
-	// before either is set for the new buffer.
-	if (IsValid())
-		Destroy(true);
-
-	m_non_coherent = (mem_flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0;
-	m_pending_flush.Reset();
-
-	// Replace with the new buffer
-	m_usage = usage;
-	m_name = name;
-	m_size = size;
-	m_max_size = std::max(size, max_size);
-	m_current_offset = 0;
-	m_current_gpu_position = 0;
-	m_tracked_fences.clear();
-	m_allocation = new_allocation;
-	m_buffer = new_buffer;
-	m_host_pointer = static_cast<u8*>(ai.pMappedData);
+	vmaGetMemoryTypeProperties(allocator, ai.memoryType, &mem_flags);
+	storage.allocator = allocator;
+	storage.buffer = new_buffer;
+	storage.allocation = new_allocation;
+	storage.host_pointer = static_cast<u8*>(ai.pMappedData);
+	storage.non_coherent = (mem_flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0;
 
 	// Touch every page of the mapping once, here, at creation, so the first-touch fault cost is
 	// paid at startup instead of smeared across the ring's first lap. These are persistent
@@ -122,23 +137,42 @@ bool VKStreamBuffer::Create(VkBufferUsageFlags usage, u32 size, const char* name
 	// stores across the bus buying nothing -- paid again on every device recreation (renderer
 	// switch, fullscreen toggle). Integrated and mobile parts, which is where the fault cost was
 	// measured, keep it.
-	if (GSDeviceVK::GetInstance()->GetDeviceProperties().deviceType != VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
+	if (touch)
 	{
 		std::memset(ai.pMappedData, 0, ai.size);
-		if (m_non_coherent)
+		if (storage.non_coherent)
 		{
 			// Same cache clean CommitMemory would issue for this range, so the pre-touch doesn't
 			// leave dirty lines the GPU could read stale.
-			vmaFlushAllocation(GSDeviceVK::GetInstance()->GetAllocator(), new_allocation, 0, ai.size);
+			vmaFlushAllocation(allocator, new_allocation, 0, ai.size);
 		}
 	}
 
-	Registry().Add(this);
 	return true;
+}
+
+void VKStreamBuffer::Install(Storage& storage, VkBufferUsageFlags usage, const char* name, u32 max_size)
+{
+	// The old mapping must be flushed with its own allocator before changing handles.
+	if (IsValid())
+		Destroy(true);
+
+	m_usage = usage;
+	m_name = name;
+	m_size = storage.size;
+	m_max_size = std::max(storage.size, max_size);
+	m_current_space = m_size;
+	m_allocator = storage.allocator;
+	m_allocation = storage.allocation;
+	m_buffer = std::exchange(storage.buffer, VK_NULL_HANDLE);
+	m_host_pointer = storage.host_pointer;
+	m_non_coherent = storage.non_coherent;
+	Registry().Add(this);
 }
 
 void VKStreamBuffer::Destroy(bool defer)
 {
+	m_growth.Finish();
 	// A deferred destruction hands the buffer to the GPU's retirement queue, so anything committed
 	// and not yet submitted still has to be cleaned. Empty on every ordinary shutdown -- the
 	// device drains its command buffers first -- and the buffer is still alive here either way.
@@ -147,9 +181,9 @@ void VKStreamBuffer::Destroy(bool defer)
 	if (m_buffer != VK_NULL_HANDLE)
 	{
 		if (defer)
-			GSDeviceVK::GetInstance()->DeferBufferDestruction(m_buffer, m_allocation);
+			GSDeviceVK::GetInstance()->DeferBufferDestruction(m_buffer, m_allocation, m_allocator);
 		else
-			vmaDestroyBuffer(GSDeviceVK::GetInstance()->GetAllocator(), m_buffer, m_allocation);
+			vmaDestroyBuffer(m_allocator, m_buffer, m_allocation);
 	}
 
 	m_size = 0;
@@ -158,6 +192,7 @@ void VKStreamBuffer::Destroy(bool defer)
 	m_current_gpu_position = 0;
 	m_tracked_fences.clear();
 	m_buffer = VK_NULL_HANDLE;
+	m_allocator = VK_NULL_HANDLE;
 	m_allocation = VK_NULL_HANDLE;
 	m_host_pointer = nullptr;
 	m_non_coherent = false;
@@ -168,6 +203,8 @@ void VKStreamBuffer::Destroy(bool defer)
 bool VKStreamBuffer::ReserveMemory(u32 num_bytes, u32 alignment)
 {
 	const u32 required_bytes = num_bytes + alignment;
+	if (m_growth.Busy())
+		PollGrowth(required_bytes > m_size);
 
 	// Check for sane allocations. A ring with headroom grows to hold a request larger than itself.
 	if (required_bytes > m_size)
@@ -235,8 +272,13 @@ bool VKStreamBuffer::ReserveMemory(u32 num_bytes, u32 alignment)
 	}
 
 	const u32 grown_size = GSStreamRingGrowth::SizeInsteadOfWait(m_size, m_max_size, required_bytes);
-	if (grown_size != 0 && Grow(grown_size))
-		return true;
+	if (grown_size != 0 && !m_growth.Busy())
+	{
+		// Keep using submitted space in this ring until the new mapping is ready. If
+		// the current command buffer owns the space, the caller submits and retries.
+		if (!BeginGrowth(grown_size) && Grow(grown_size))
+			return true;
+	}
 
 	// Can we find a submitted fence to wait on that will give us enough memory?
 	ClearSpace space;
@@ -288,13 +330,12 @@ void VKStreamBuffer::FlushPendingWrites()
 	if (m_pending_flush.IsEmpty())
 		return;
 
-	const VmaAllocator allocator = GSDeviceVK::GetInstance()->GetAllocator();
 	for (u32 i = 0; i < m_pending_flush.count; i++)
 	{
 		const GSStreamRingFlushRanges::Range& range = m_pending_flush.ranges[i];
 		// VMA rounds the range out to nonCoherentAtomSize before issuing the clean. Safe here: a
 		// clean writes back and never invalidates, and nothing but the CPU ever writes a ring.
-		vmaFlushAllocation(allocator, m_allocation, range.begin, range.size());
+		vmaFlushAllocation(m_allocator, m_allocation, range.begin, range.size());
 	}
 
 	m_pending_flush.Reset();
@@ -427,6 +468,47 @@ void VKStreamBuffer::WaitForClearSpace(const ClearSpace& space)
 	m_current_gpu_position = space.gpu_position;
 }
 
+bool VKStreamBuffer::BeginGrowth(u32 size)
+{
+	GSDeviceVK* const dev = GSDeviceVK::GetInstance();
+	if (this != &dev->GetTextureUploadBuffer())
+		return false;
+
+	const VmaAllocator allocator = dev->GetUploadGrowthAllocator();
+	if (!allocator)
+		return false;
+
+	const VkMemoryPropertyFlags required = dev->GetStreamRingMemory().extra_required_flags;
+	const bool touch = dev->GetDeviceProperties().deviceType != VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+	return m_growth.Start([allocator, usage = m_usage, size, name = m_name, required, touch](Storage& storage) {
+		Threading::SetNameOfCurrentThread("GS upload");
+		Allocate(storage, allocator, usage, size, name, true, required, touch);
+	});
+}
+
+void VKStreamBuffer::PollGrowth(bool must_finish)
+{
+	auto storage = must_finish ? m_growth.Finish() : m_growth.TakeReady();
+	if (!storage)
+		return;
+	if (!storage->buffer)
+	{
+		GrowthFailed(storage->size);
+		return;
+	}
+
+	const u32 old_size = m_size;
+	Install(*storage, m_usage, m_name, m_max_size);
+	GrowthComplete(old_size);
+}
+
+void VKStreamBuffer::GrowthFailed(u32 size)
+{
+	Console.Error("GS/Vulkan: stream ring %s could not grow from %u to %u bytes; waiting on the GPU instead.",
+		m_name, m_size, size);
+	m_max_size = m_size;
+}
+
 bool VKStreamBuffer::Grow(u32 new_size)
 {
 	const u32 old_size = m_size;
@@ -435,17 +517,17 @@ bool VKStreamBuffer::Grow(u32 new_size)
 	// again: from then on it waits, as it would have without growth.
 	if (!Create(m_usage, new_size, m_name, m_max_size))
 	{
-		Console.Error("GS/Vulkan: stream ring %s could not grow from %u to %u bytes; waiting on the GPU instead.",
-			m_name, old_size, new_size);
-		m_max_size = m_size;
+		GrowthFailed(new_size);
 		return false;
 	}
 
-	Console.WriteLn("GS/Vulkan: stream ring %s grew from %u to %u KiB instead of waiting on the GPU.", m_name,
-		old_size >> 10, new_size >> 10);
-
-	// A fresh buffer, empty, with offset 0 aligned for any stride.
-	m_current_space = m_size;
-	GSDeviceVK::GetInstance()->OnStreamRingReplaced(*this);
+	GrowthComplete(old_size);
 	return true;
+}
+
+void VKStreamBuffer::GrowthComplete(u32 old_size)
+{
+	Console.WriteLn("GS/Vulkan: stream ring %s grew from %u to %u KiB.", m_name, old_size >> 10, m_size >> 10);
+
+	GSDeviceVK::GetInstance()->OnStreamRingReplaced(*this);
 }
