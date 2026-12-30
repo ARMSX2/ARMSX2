@@ -73,6 +73,9 @@ public final class HostBridge {
 	public static native void commitBaseSettings();
 	public static native String[] getBaseSettings();
 	public static native String[] getInputOptions();
+	public static native String[] getMappingDevices();
+	public static native String[] getVibrationMotors();
+	public static native boolean mapController(int port, String device);
 	public static native String[] getInputProfiles();
 	public static native boolean saveInputProfile(String name, boolean overwrite);
 	public static native boolean loadInputProfile(String name);

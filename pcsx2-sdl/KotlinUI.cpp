@@ -768,6 +768,63 @@ JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_HostBridge_loadInputProfile(JNI
 	return true;
 }
 
+JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getMappingDevices(JNIEnv* env, jclass)
+{
+	std::vector<std::string> devices;
+	Host::RunOnCPUThread([&devices]() {
+		for (const auto& [id, label] : InputManager::EnumerateDevices())
+		{
+			if (id.starts_with("SDL-") && !InputManager::GetGenericBindingMapping(id).empty())
+				devices.insert(devices.end(), {id, label});
+		}
+	}, true);
+	return StringArray(env, devices);
+}
+
+JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getVibrationMotors(JNIEnv* env, jclass)
+{
+	std::vector<std::string> motors;
+	Host::RunOnCPUThread([&motors]() {
+		for (const auto key : InputManager::EnumerateMotors())
+		{
+			std::string name = InputManager::ConvertInputBindingKeyToString(InputBindingInfo::Type::Motor, key);
+			if (!name.empty())
+				motors.push_back(std::move(name));
+		}
+	}, true);
+	return StringArray(env, motors);
+}
+
+JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_HostBridge_mapController(JNIEnv* env, jclass, jint port, jstring j_device)
+{
+	const std::string device = FromJava(env, j_device);
+	if (static_cast<u32>(port) >= Pad::NUM_CONTROLLER_PORTS || !device.starts_with("SDL-"))
+		return false;
+
+	bool mapped = false;
+	Host::RunOnCPUThread([&]() {
+		// The controller may have disconnected while the picker was open.
+		auto mapping = InputManager::GetGenericBindingMapping(device);
+		if (mapping.empty())
+			return;
+		{
+			auto lock = Host::GetSettingsLock();
+			auto* base = Host::Internal::GetBaseSettingsLayer();
+			const std::string section = Pad::GetConfigSection(port);
+			const auto previous = base->GetKeyValueList(section.c_str());
+			if (!Pad::MapControllerWithPauseMenu(*base, port, std::move(mapping)))
+			{
+				base->SetKeyValueList(section.c_str(), previous);
+				return;
+			}
+		}
+		Host::CommitBaseSettingChanges();
+		VMManager::ApplySettings();
+		mapped = true;
+	}, true);
+	return mapped;
+}
+
 JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getInputOptions(JNIEnv* env, jclass)
 {
 	// Triples of group, settings key and label. Use the same binding names as the active core.
@@ -778,7 +835,11 @@ JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getInputOptions(
 		const Pad::ControllerInfo* info = Pad::GetControllerInfoByName(type);
 		for (const InputBindingInfo& binding : info->bindings)
 		{
-			if (binding.bind_type == InputBindingInfo::Type::Button || binding.bind_type == InputBindingInfo::Type::HalfAxis)
+			if (!binding.name || !binding.display_name)
+				continue;
+			if (binding.bind_type == InputBindingInfo::Type::Motor)
+				items.insert(items.end(), {std::string(type) + ".motors", binding.name, binding.display_name});
+			else if (binding.bind_type == InputBindingInfo::Type::Button || binding.bind_type == InputBindingInfo::Type::HalfAxis)
 				items.insert(items.end(), {type, binding.name, binding.display_name});
 		}
 	}

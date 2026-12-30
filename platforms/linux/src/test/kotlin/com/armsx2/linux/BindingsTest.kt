@@ -121,3 +121,65 @@ class InputProfilesTest {
         host.exit()
     }
 }
+
+class PortBindingsTest {
+    @Test fun mapMotorsAndMacros() {
+        val root = Files.createTempDirectory("armsx2-ports").toFile()
+        File(root, "bios/scph39001.bin").apply { parentFile.mkdirs(); writeBytes(ByteArray(4 * 1024 * 1024)) }
+        FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
+        FakeCore.base["GameList/Paths"] = listOf(File(root, "games").apply { mkdirs() }.path)
+        val host = FakeHost(root)
+        host.onUi { UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Controls)) }
+        host.settle()
+        fun choose(id: String) {
+            assertTrue(host.onUi { SettingsControllerNav.selectById(id) }, "missing $id")
+            host.settle()
+            host.press(host.confirm)
+        }
+        val before = FakeCore.base.toMap()
+        choose("input.map")
+        choose("input.device.0")
+        host.press(host.back)
+        assertEquals(before, FakeCore.base.toMap())
+        choose("input.map")
+        choose("input.device.0")
+        choose("input.apply")
+        assertEquals(1, FakeCore.calls.count { it == "mapController(0,SDL-1)" })
+        choose("Pad1/LargeMotor")
+        choose("input.motor.1")
+        assertEquals(listOf("SDL-1/SmallMotor"), FakeCore.base["Pad1/LargeMotor"])
+        choose("Pad1/LargeMotor")
+        choose("input.unbind")
+        assertTrue("Pad1/LargeMotor" !in FakeCore.base)
+        choose("section.Macros")
+        choose("segmented-grid:Macro number")
+        choose("Pad1/Macro2")
+        choose("binding.replace")
+        for (down in listOf(true, false)) {
+            HostBridge.onKey(101, InputDevice.SOURCE_GAMEPAD, KeyEvent.KEYCODE_BUTTON_Y, 3, down, 0)
+            host.settle()
+        }
+        choose("Pad1/Macro2Binds")
+        choose("macro.Cross")
+        choose("macro.LRight")
+        host.press(host.back)
+        choose("toggle:Press to toggle")
+        assertEquals(listOf("SDL-1/FaceNorth"), FakeCore.base["Pad1/Macro2"])
+        assertEquals(listOf("Cross & LRight"), FakeCore.base["Pad1/Macro2Binds"])
+        assertEquals(listOf("true"), FakeCore.base["Pad1/Macro2Toggle"])
+        fun adjust(label: String, key: Int) {
+            assertTrue(host.onUi { SettingsControllerNav.selectByLabel(label) })
+            host.settle()
+            host.press(key)
+        }
+        adjust("Repeat interval", KeyEvent.KEYCODE_DPAD_RIGHT)
+        adjust("Macro pressure", KeyEvent.KEYCODE_DPAD_LEFT)
+        adjust("Trigger dead zone", KeyEvent.KEYCODE_DPAD_RIGHT)
+        assertEquals(listOf("1"), FakeCore.base["Pad1/Macro2Frequency"])
+        assertEquals(listOf("0.99"), FakeCore.base["Pad1/Macro2Pressure"])
+        assertEquals(listOf("0.01"), FakeCore.base["Pad1/Macro2Deadzone"])
+        assertEquals(before["Hotkeys/OpenPauseMenu"], FakeCore.base["Hotkeys/OpenPauseMenu"])
+        host.picture("controls-macros")
+        host.exit()
+    }
+}

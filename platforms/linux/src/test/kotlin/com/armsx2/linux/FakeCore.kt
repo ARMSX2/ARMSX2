@@ -50,8 +50,11 @@ object FakeCore {
                 if (v == null) base.remove(key) else base[key] = if (a[2] == "list") v.split('\n') else listOf(v)
                 null
             }
+            "getMappingDevices" -> arrayOf("SDL-1", "Test gamepad")
+            "getVibrationMotors" -> arrayOf("SDL-1/LargeMotor", "SDL-1/SmallMotor")
+            "mapController" -> true
             "getInputOptions" -> arrayOf("Controller", "None", "Not connected", "Controller", "DualShock2", "DualShock 2",
-                "DualShock2", "Cross", "Cross", "DualShock2", "LRight", "Left stick right", "Hotkeys", "OpenPauseMenu", "Open pause menu")
+                "DualShock2.motors", "LargeMotor", "Large motor", "DualShock2", "Cross", "Cross", "DualShock2", "LRight", "Left stick right", "Hotkeys", "OpenPauseMenu", "Open pause menu")
             "getBaseSettings" -> synchronized(base) { base.flatMap { (k, vs) -> vs.flatMap { listOf(k.substringBeforeLast('/'), k.substringAfterLast('/'), it) } }.toTypedArray() }
             // The serial is the first word of the file's name, if it looks like one.
             "getGameSerialFromFd" -> Files.readSymbolicLink(File("/proc/self/fd/${a[0]}").toPath()).fileName.toString().substringBefore(' ').takeIf { it.matches(Regex("[A-Z]{4}-\\d{5}")) }

@@ -29,6 +29,8 @@ internal val inputSearchEntries by lazy {
         add(SettingsSearchEntry("Input profile", false, SettingsCategory.Controls, gameOnly = true, focusId = "profile.game"))
         add(SettingsSearchEntry("Save new input profile", false, SettingsCategory.Controls, focusId = "profile.new"))
         add(SettingsSearchEntry("Load input profile", false, SettingsCategory.Controls, focusId = "profile.load"))
+        add(SettingsSearchEntry("Automatic mapping", false, SettingsCategory.Controls, focusId = "input.map"))
+        add(SettingsSearchEntry("Macros", false, SettingsCategory.Controls, focusId = "section.Macros"))
         for (label in listOf("Controller port", "Controller type", "Stick dead zone", "Stick sensitivity", "Multitap"))
             add(SettingsSearchEntry(label, false, SettingsCategory.Controls))
         for ((id, label) in inputOptions["Hotkeys"].orEmpty())
@@ -84,6 +86,11 @@ internal fun LinuxInputTab(category: SettingsCategory) {
             SegmentedGridRow("Controller type", types.map { it.second }, types.indexOfFirst { it.first == type }) {
                 settings.set("$section/Type", "string", types[it].first)
             }
+            if (!inputOptions[type].isNullOrEmpty()) key(section, type) {
+                DeviceMapping(settings, slot, slots.first { it.first == slot }.second)
+                MotorBindings(settings, section, type)
+                Macros(settings, section, type) { editing = it to "Macro trigger" }
+            }
             if (type == "DualShock2") key(section) { Calibration(settings, section) }
         }
         for ((key, label) in inputOptions[if (hotkeys) section else type].orEmpty()) {
@@ -108,6 +115,113 @@ internal fun LinuxInputTab(category: SettingsCategory) {
         BindDialog(label, settings[id], { editing = null }) { bindings ->
             settings.set(id, "list", bindings.takeIf { it.isNotEmpty() }?.joinToString("\n"))
             editing = null
+        }
+    }
+}
+
+@Composable
+private fun InputPicker(title: String, initial: String, close: () -> Unit, content: @Composable () -> Unit) {
+    PadModal("input.picker", onDismiss = close, initialFocusId = initial) {
+        Surface(Modifier.padding(24.dp).widthIn(max = 480.dp), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge)
+                content()
+                PickerButton("Back", "input.back", close)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceMapping(settings: InputSettings, slot: Int, port: String) {
+    var devices by remember { mutableStateOf<List<List<String>>?>(null) }
+    var selected by remember { mutableStateOf<List<String>?>(null) }
+    fun close() { devices = null; selected = null }
+    DescribedActionRow("input.map", "Automatic mapping", "Set up port $port from a connected gamepad.") {
+        devices = HostBridge.getMappingDevices().asList().chunked(2)
+    }
+    val available = devices ?: return
+    val device = selected
+    key(device) {
+        val focus = if (device == null && available.isNotEmpty()) "input.device.0" else "input.back"
+        InputPicker("Automatic mapping", focus, ::close) {
+            if (device == null) {
+                if (available.isEmpty()) HelpText("No gamepads support automatic mapping. Connect a gamepad and try again.")
+                available.forEachIndexed { i, entry ->
+                    PickerButton("${entry[0]} · ${entry[1]}", "input.device.$i") { selected = entry }
+                }
+            } else {
+                HelpText("Replace bindings on port $port with defaults for ${device[1]}? This also adds available pause shortcuts.")
+                PickerButton("Map gamepad", "input.apply") {
+                    if (HostBridge.mapController(slot - 1, device[0])) {
+                        settings.reload()
+                        Toasts.show("Mapped ${device[0]} to port $port.", 3000)
+                    } else Toasts.show("Could not map ${device[0]}. Check the controller connection.", 4000)
+                    close()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MotorBindings(settings: InputSettings, section: String, type: String) {
+    for ((name, label) in inputOptions["$type.motors"].orEmpty()) key(name) {
+        val id = "$section/$name"
+        var motors by remember { mutableStateOf<Array<String>?>(null) }
+        DescribedActionRow(id, label, settings.read(id) ?: "Unbound") { motors = HostBridge.getVibrationMotors() }
+        motors?.let { available ->
+            fun set(value: String?) { settings.set(id, "string", value); motors = null }
+            InputPicker(label, if (available.isEmpty()) "input.back" else "input.motor.0", { motors = null }) {
+                if (available.isEmpty()) HelpText("No vibration motors detected.")
+                available.forEachIndexed { index, binding ->
+                    PickerButton(binding, "input.motor.$index") { set(binding) }
+                }
+                PickerButton("Unbind", "input.unbind") { set(null) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Macros(settings: InputSettings, section: String, type: String, bind: (String) -> Unit) {
+    CollapsibleSection("Macros") {
+        var index by remember { mutableIntStateOf(0) }
+        SegmentedGridRow("Macro number", (1..16).map { it.toString() }, index, columns = 4) { index = it }
+        val id = "$section/Macro${index + 1}"
+        key(id) {
+            DescribedActionRow(id, "Trigger", settings[id].joinToString(" / ").ifEmpty { "Unbound" }) { bind(id) }
+            val buttons = inputOptions[type].orEmpty()
+            val binds = id + "Binds"
+            val selected = settings.read(binds).orEmpty().split('&').map { it.trim() }.filter { it.isNotEmpty() }
+            var choosing by remember { mutableStateOf(false) }
+            val summary = selected.joinToString(" + ") { name -> buttons.firstOrNull { it.first == name }?.second ?: name }
+            DescribedActionRow(binds, "Buttons", summary.ifEmpty { "None" }) { choosing = true }
+            if (choosing) {
+                InputPicker("Macro ${index + 1} buttons", "macro.${buttons.first().first}", { choosing = false }) {
+                    for ((name, label) in buttons) {
+                        PickerButton(if (name in selected) "✓ $label" else label, "macro.$name") {
+                            val next = if (name in selected) selected - name else selected + name
+                            settings.set(binds, "string", next.takeIf { it.isNotEmpty() }?.joinToString(" & "))
+                        }
+                    }
+                }
+            }
+            ToggleRow("Press to toggle", settings.read(id + "Toggle").toBoolean()) {
+                settings.set(id + "Toggle", "bool", it.toString())
+            }
+            IntSliderRow("Repeat interval", settings.read(id + "Frequency")?.toIntOrNull()?.coerceIn(0, 60) ?: 0, 0, 60,
+                "Alternate between pressing and releasing the buttons every few frames.", { if (it == 0) "Off" else "$it frames" }) {
+                settings.set(id + "Frequency", "int", it.toString())
+            }
+            fun percent(key: String, fallback: Int) = settings.read(id + key)?.toFloatOrNull()?.takeIf { it.isFinite() }
+                ?.let { (it * 100).roundToInt() } ?: fallback
+            IntSliderRow("Macro pressure", percent("Pressure", 100).coerceIn(1, 100), 1, 100, valueFormatter = { "$it%" }) {
+                settings.set(id + "Pressure", "float", (it / 100f).toString())
+            }
+            IntSliderRow("Trigger dead zone", percent("Deadzone", 0).coerceIn(0, 100), 0, 100, valueFormatter = { "$it%" }) {
+                settings.set(id + "Deadzone", "float", (it / 100f).toString())
+            }
         }
     }
 }
