@@ -232,6 +232,12 @@ object LinuxUi {
 
     // ---- Requests from the host ----
 
+    fun resumeFailed() {
+        hideUntilGame = false
+        activity.resumeFailed.value = true
+        frame()
+    }
+
     fun openPauseMenu() {
         val running = MainActivityRuntime.eState.value
         if (running == EmuState.RUNNING || running == EmuState.PAUSED) com.armsx2.ui.InGameOverlay.toggle()

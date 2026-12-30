@@ -191,6 +191,7 @@ public final class HostBridge {
 		note("openPauseMenu");
 		setVisible(true, false);
 	}
+	static void resumeFailed() { note("resumeFailed"); }
 	static void adoptGame(String path, String serial, String title, boolean externalLauncher)
 	{
 		note("adoptGame '" + path + "' '" + serial + "' '" + title + "' externalLauncher=" + externalLauncher);

@@ -33,6 +33,7 @@ namespace KotlinUI
 
 	/// CPU thread. The command-line disc waits for a choice before booting.
 	std::optional<bool> TakeResumeAnswer();
+	void ResumeFailed();
 	void AdoptGame();
 
 	/// Start() was called, and the UI has not failed since.

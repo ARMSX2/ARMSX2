@@ -65,6 +65,7 @@ public final class HostBridge {
 		post(() -> LinuxInput.INSTANCE.device(deviceId, name, vendor, product, nintendo, connected));
 	}
 	public static void openPauseMenu() { post(LinuxUi.INSTANCE::openPauseMenu); }
+	public static void resumeFailed() { post(LinuxUi.INSTANCE::resumeFailed); }
 	public static void adoptGame(String path, String serial, String title, boolean externalLauncher) { post(() -> LinuxUi.INSTANCE.adoptGame(path, serial, title, externalLauncher)); }
 	public static void requestExit() { post(() -> android.os.Looper.myLooper().quit()); }
 

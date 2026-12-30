@@ -34,12 +34,12 @@ import kotlinx.coroutines.withContext
 
 /** Back cancels a library selection or returns to the external launcher. */
 @Composable
-internal fun ResumePrompt(file: File, libraryAnswer: ((Boolean?) -> Unit)? = null) {
+internal fun ResumePrompt(file: File, failed: Boolean = false, libraryAnswer: ((Boolean?) -> Unit)? = null) {
     val preview by produceState<android.graphics.Bitmap?>(null, file) {
         value = withContext(Dispatchers.IO) { readStateThumbnail(file) }
     }
     val stamp = remember(file) { formatSlotStamp(file.lastModified()) }
-    var answered by remember(file) { mutableStateOf(false) }
+    var answered by remember(file, failed) { mutableStateOf(false) }
     fun answer(action: String) {
         if (answered) return
         if (action == "delete" && !file.delete()) {
@@ -55,12 +55,13 @@ internal fun ResumePrompt(file: File, libraryAnswer: ((Boolean?) -> Unit)? = nul
         }
     }
     if (answered) return
-    PadModal("resume", onDismiss = { answer("cancel") }, initialFocusId = "resume.load") {
+    PadModal("resume", onDismiss = { answer("cancel") }, initialFocusId = if (failed) "resume.boot" else "resume.load") {
         Surface(Modifier.padding(20.dp).widthIn(max = 640.dp), shape = RoundedCornerShape(20.dp)) {
             Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(20.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Resume game?", style = MaterialTheme.typography.headlineSmall)
+                    Text(if (failed) "Could not resume" else "Resume game?", style = MaterialTheme.typography.headlineSmall)
+                    if (failed) Text("The game could not start from this save. The file is unchanged.")
                     Text(file.name.removeSuffix(".resume.p2s"), style = MaterialTheme.typography.labelLarge)
                     stamp?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     preview?.let { Image(it.asImageBitmap(), "Resume state", Modifier.fillMaxWidth()) }
@@ -68,6 +69,7 @@ internal fun ResumePrompt(file: File, libraryAnswer: ((Boolean?) -> Unit)? = nul
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((id, label) in listOf("load" to "Load state", "boot" to "Start normally",
                             "delete" to "Delete state and start", "cancel" to "Cancel")) {
+                        if (failed && (id == "load" || id == "delete")) continue
                         val press = { answer(id) }
                         Surface(onClick = press, modifier = Modifier.fillMaxWidth().controllerFocusable("resume.$id", onConfirm = press),
                             shape = RoundedCornerShape(14.dp), color = when (id) {

@@ -61,6 +61,7 @@ namespace
 		ON_TEXT,
 		ON_DEVICE,
 		OPEN_PAUSE_MENU,
+		RESUME_FAILED,
 		ADOPT_GAME,
 		REQUEST_EXIT,
 		PANEL,
@@ -87,6 +88,7 @@ namespace
 		{"onText", "(Ljava/lang/String;)V"},
 		{"onDevice", "(ILjava/lang/String;IIZZ)V"},
 		{"openPauseMenu", "()V"},
+		{"resumeFailed", "()V"},
 		{"adoptGame", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V"},
 		{"requestExit", "()V"},
 		{"panel", "(ZFFZ)[I"},
@@ -549,6 +551,11 @@ void KotlinUI::StartForPanel()
 std::optional<bool> KotlinUI::TakeResumeAnswer()
 {
 	return std::exchange(s_resume_answer, std::nullopt);
+}
+
+void KotlinUI::ResumeFailed()
+{
+	UpcallVoid(RESUME_FAILED);
 }
 
 void KotlinUI::AdoptGame()

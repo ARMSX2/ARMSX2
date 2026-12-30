@@ -32,6 +32,25 @@ class ResumeLoadTest {
     @Test fun load() = prompt(0, "answerResume(true)")
 }
 
+class ResumeFailureTest {
+    @Test fun startNormallyAfterFailedLoad() {
+        val root = Files.createTempDirectory("armsx2-failed-resume").toFile()
+        val state = File(root, "game.resume.p2s").apply { writeText("truncated") }
+        FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
+        val host = FakeHost(root, resumeState = state.path)
+        host.settle()
+        host.press(host.confirm)
+        host.waitFor("the load request") { "answerResume(true)" in FakeCore.calls }
+        HostBridge.resumeFailed()
+        host.settle()
+        host.picture("resume-failed")
+        host.press(host.confirm)
+        host.waitFor("normal startup") { "answerResume(false)" in FakeCore.calls }
+        assertEquals("truncated", state.readText())
+        host.exit()
+    }
+}
+
 class ResumeBootTest {
     @Test fun boot() = prompt(1, "answerResume(false)")
 }

@@ -1449,6 +1449,7 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 			case VMState::Shutdown:
 			{
 #ifdef ENABLE_KOTLIN_UI
+				bool loading_resume = false;
 				if (!resume_state.empty())
 				{
 					if (!KotlinUI::IsStarted())
@@ -1460,6 +1461,7 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 					}
 					else if (const auto load = KotlinUI::TakeResumeAnswer())
 					{
+						loading_resume = *load;
 						if (*load)
 							initial_params.save_state = resume_state;
 						resume_state.clear();
@@ -1472,9 +1474,23 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 				{
 					VMBootParameters bp = std::move(pending_boot.value());
 					pending_boot.reset();
-					const VMBootResult br = VMManager::Initialize(bp);
+					Error boot_error;
+					const VMBootResult br = VMManager::Initialize(bp, &boot_error);
 					if (br != VMBootResult::StartupSuccess)
 					{
+#ifdef ENABLE_KOTLIN_UI
+						// Only an interactive resume can return to the prompt. Explicit state files
+						// still report boot failure to their caller.
+						if (loading_resume && KotlinUI::IsStarted() && !s_shutdown_requested.load(std::memory_order_acquire) &&
+							VMManager::GetState() == VMState::Shutdown && (MTGS::IsOpen() || MTGS::WaitForOpen()))
+						{
+							Console.ErrorFmt("Could not resume: {}", boot_error.GetDescription());
+							initial_params = std::move(bp);
+							resume_state = std::exchange(initial_params.save_state, {});
+							KotlinUI::ResumeFailed();
+							continue;
+						}
+#endif
 						Console.ErrorFmt("VMManager::Initialize failed (result {}).",
 							static_cast<int>(br));
 						clean_shutdown = false;

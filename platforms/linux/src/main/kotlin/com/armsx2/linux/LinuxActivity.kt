@@ -41,6 +41,7 @@ import java.io.File
  */
 class LinuxActivity private constructor() : MainActivityRuntime() {
     internal val resumeFile = mutableStateOf<File?>(null)
+    internal val resumeFailed = mutableStateOf(false)
     private class LibraryResume(val file: File, val proceed: (Boolean?) -> Unit)
     private var libraryResume = mutableStateOf<LibraryResume?>(null)
 
@@ -158,7 +159,7 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
         com.armsx2.ui.theme.Armsx2Theme {
             com.armsx2.arcade.ArcadeNotice()
             val stateFile = resumeFile.value
-            if (stateFile != null) ResumePrompt(stateFile)
+            if (stateFile != null) ResumePrompt(stateFile, resumeFailed.value)
             else if (eState.value == EmuState.STOPPED && (!setupComplete.value || setupEditorVisible.value)) com.armsx2.ui.onboarding.OnboardingScreen()
             else {
                 MemoryCardQuestion()
