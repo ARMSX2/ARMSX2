@@ -1,0 +1,21 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// Fractions of the two bars, in thousandths.
+s32 health Health
+s32 stamina Stamina
+s32 pose Face
+bool triangle Shown:0
+s32 weapon Scene
+bool firearm Shown:1
+s32 loaded Clip
+s32 spare Reserve
+
+// Only mission objectives, in ten-thousandths of the radar radius.
+bool radar Shown:2
+s32 goals Nearby
+const GOALS 10
+s16 right[GOALS] Points+0:16 2
+s16 down[GOALS] Points+0:0 2
+u3 colour[GOALS] Points+1:0 2
+s8 floor[GOALS] Points+1:8 2
