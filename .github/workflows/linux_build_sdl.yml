@@ -80,10 +80,10 @@ jobs:
           sudo tools/retry.sh apt-add-repository -n 'deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-17 main'
           sudo tools/retry.sh apt-get update
           sudo tools/retry.sh apt-get -y install \
-            build-essential ccache clang-17 cmake curl git lld-17 llvm-17 ninja-build nasm patchelf pkg-config zstd zlib1g-dev \
+            build-essential bison ccache clang-17 cmake curl flex git lld-17 llvm-17 ninja-build nasm patchelf pkg-config zstd zlib1g-dev \
             libasound2-dev libaio-dev libcurl4-openssl-dev libdbus-1-dev libdrm-dev libegl-dev libevdev-dev libgbm-dev \
             libgudev-1.0-dev libinput-dev libopengl-dev libpcap-dev libpipewire-0.3-dev libpulse-dev libssl-dev libudev-dev \
-            libwayland-dev libx11-dev libgl1 libfontconfig1
+            libwayland-dev libx11-dev libgl1 libfontconfig-dev
 
       - name: Cache Dependencies
         id: cache-deps
