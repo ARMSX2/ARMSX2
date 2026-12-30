@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Xenosaga3, Xenosaga3Gauges())
+DISC(Xenosaga3, "SLUS-21389", 0x2088950A)

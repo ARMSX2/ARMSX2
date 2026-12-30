@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// The first three places are attackers. Leader is a zero-based position.
+s32 members Members
+s32 leader Selected
+const PARTY 10
+const ATTACKERS 3
+const LETTERS 8
+
+u16 health[PARTY] Points+0:0 5
+u16 maxHealth[PARTY] Points+0:16 5
+u16 ether[PARTY] Points+1:0 5
+u16 maxEther[PARTY] Points+1:16 5
+u8 level[PARTY] Points+2:0 5
+// Thousandths of the way to the next level.
+u10 progress[PARTY] Points+2:8 5
+// One-based slot in the game's portrait sheet, zero for no picture.
+u8 portrait[PARTY] Points+2:18 5
+u8 letter[PARTY][LETTERS] Points+3 5
