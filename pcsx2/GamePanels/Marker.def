@@ -1,0 +1,14 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// The shared radar record. The first word holds signed decimetres.
+// An icon and the size and shape of a plain mark occupy the same six bits.
+const COUNT 32
+s16 east[COUNT] Points+0:16 2
+s16 north[COUNT] Points+0:0 2
+u24 colour[COUNT] Points+1:8 2
+bool near[COUNT] Points+1:7 2
+bool plain[COUNT] Points+1:6 2
+u6 icon[COUNT] Points+1:0 2
+u4 size[COUNT] Points+1:2 2
+u2 form[COUNT] Points+1:0 2

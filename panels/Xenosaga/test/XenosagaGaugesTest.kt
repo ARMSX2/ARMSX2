@@ -62,6 +62,14 @@ class XenosagaGaugesTest {
     private fun drawn(v: GamePanelFrame): NotingPen = NotingPen(896f, pictures).also { it.page(gauges, v) }
     private fun texts(v: GamePanelFrame) = drawn(v).texts.map { it.text }
 
+    @Test fun lastTechSharesAWordWithTheFlags() {
+        val data = XenosagaFrame(frame().put(59, 0x1abc80ff))
+        assertTrue(data.usual(5))
+        assertEquals(0xabc, data.techKinds(5))
+        assertEquals(0xff, data.tech(5, 4))
+        assertEquals(0x80, data.tech(5, 5))
+    }
+
     @Test fun itNamesThePlaceAndHasTheMoney() {
         val now = texts(frame().member(0, 3))
         assertTrue("$now", listOf("Durandal", "Casino", "12345 G").all { it in now })
@@ -148,6 +156,18 @@ class XenosagaGaugesTest {
         assertEquals(1, texts(v).count { it == "12" })
         v.put(60, 0, 0, 0)
         assertFalse("F GSHOT" in texts(v))
+    }
+
+    @Test fun anEnemyTurnKeepsThePilotsNameAndWeaponsWhenTheFrameIsReused() {
+        val v = fight().put(60, WEAPONS + 17 or (13 shl 16), 0, WEAPONS + 17, -1)
+        gauges.sample(v, 0)
+        v.member(0, 5).put(48, 0, 0).put(60, 0, 0, 0, 0)
+        v.values[Field.Selected.ordinal] = -1
+        gauges.sample(v, 1)
+        val now = texts(v)
+        assertTrue("Shion" in now && "Ziggurat 8" in now)
+        assertEquals(2, now.count { it == "F GSHOT" })
+        assertEquals(1, now.count { it == "12" })
     }
 
     @Test fun healthIsRedBelowAFifth() {

@@ -5,6 +5,7 @@
 
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
+#include "GamePanels/XenosagaFrame.h"
 
 #include <array>
 #include <bit>
@@ -16,6 +17,10 @@ using namespace GamePanelTest;
 namespace
 {
 	constexpr Game GAME = Game::Xenosaga;
+	using Xeno = XenosagaFrame;
+	constexpr s32 FOES_AT = Xeno::PEOPLE_AT + Xeno::PEOPLE;
+	constexpr s32 STATES_AT = FOES_AT + Xeno::FOES;
+	constexpr s32 WEAPONS_AT = STATES_AT + Xeno::STATES;
 
 	// ---- The game ----
 
@@ -144,9 +149,24 @@ namespace
 		return mem;
 	}
 
-	s32 Member(const Frame& f, u32 i, u32 what) { return f[Points + i * XENO_MEMBER_SIZE + what]; }
+	// Check the packed words independently of the generated view.
+	s32 MemberWord(const Frame& f, u32 i, u32 word) { return f[Points + i * 8 + word]; }
 	u32 ByteAt(const Frame& f, u32 at, u32 i) { return u32(f[Points + at + i / 4]) >> i % 4 * 8 & 0xff; }
 } // namespace
+
+TEST(Xenosaga, LastTechSharesAWordWithTheFlags)
+{
+	Frame frame{};
+	Xeno data{frame};
+	data.setUsual(5, true);
+	data.setTechKinds(5, 0xabc);
+	data.setTech(5, 4, 0xff);
+	data.setTech(5, 5, 0x80);
+	EXPECT_EQ(frame[Points + 59], 0x1abc80ff);
+	data.setUsual(5, false);
+	data.setTech(5, 4, 0);
+	EXPECT_EQ(frame[Points + 59], 0x0abc8000);
+}
 
 TEST(Xenosaga, ReadsTheParty)
 {
@@ -162,37 +182,37 @@ TEST(Xenosaga, ReadsTheParty)
 	for (u32 i = 0; i < 5; i++)
 	{
 		const u32 who = std::array{3, 2, 7, 5, 6}[i];
-		EXPECT_EQ(u32(Member(f, i, XENO_WHO)), who | (20 + who) << 8 | who << XENO_NAME | (i < 3 ? XENO_FRONT : 0)) << i;
-		EXPECT_EQ(Member(f, i, XENO_HEALTH), s32((500 + who) | (1000 + who) << 16));
-		EXPECT_EQ(Member(f, i, XENO_ETHER), s32((40 + who) | (90 + who) << 16));
-		EXPECT_EQ(Member(f, i, XENO_NEXT), s32(700 + who));
-		EXPECT_EQ(Member(f, i, XENO_EXPERIENCE), s32(100000 + who));
-		EXPECT_EQ(Member(f, i, XENO_POINTS), s32((100 + who) | (200 + who) << 16));
-		EXPECT_EQ(Member(f, i, XENO_SKILLS), s32(300 + who));
-		EXPECT_EQ(Member(f, i, XENO_STATE), 0);
+		EXPECT_EQ(u32(MemberWord(f, i, 0)), who | (20 + who) << 8 | who << 24 | (i < 3 ? 0x80000000u : 0)) << i;
+		EXPECT_EQ(MemberWord(f, i, 1), s32((500 + who) | (1000 + who) << 16));
+		EXPECT_EQ(MemberWord(f, i, 2), s32((40 + who) | (90 + who) << 16));
+		EXPECT_EQ(MemberWord(f, i, 3), s32(700 + who));
+		EXPECT_EQ(MemberWord(f, i, 4), s32(100000 + who));
+		EXPECT_EQ(MemberWord(f, i, 5), s32((100 + who) | (200 + who) << 16));
+		EXPECT_EQ(MemberWord(f, i, 6), s32(300 + who));
+		EXPECT_EQ(MemberWord(f, i, 7), 0);
 		u32 kinds = 0;
 		for (u32 k = 0; k < 12; k++)
 		{
 			const u32 attack = k < 6 ? (who - 1) * 6 + 1 + k : k < 8 ? 0 : 45 + who + k - 6;
-			kinds |= u32(attack != 0 && attack % 3 == 0) << (XENO_KINDS + k);
+			kinds |= u32(attack != 0 && attack % 3 == 0) << (16 + k);
 			if (k >= 6)
-				EXPECT_EQ(ByteAt(f, XENO_TECHS + i * XENO_TECHS_SIZE, k - 6), attack) << who << " " << k;
+				EXPECT_EQ(ByteAt(f, 48 + i * 2, k - 6), attack) << who << " " << k;
 		}
-		EXPECT_EQ(u32(f[Points + XENO_TECHS + i * XENO_TECHS_SIZE + 1]) & 0xffff0000, kinds | XENO_USUAL) << who;
+		EXPECT_EQ(u32(f[Points + 48 + i * 2 + 1]) & 0xffff0000, kinds | 0x10000000u) << who;
 	}
 
 	mem.Put<s16>(PersonAt(2) + 0x78, 44);
-	EXPECT_EQ(mem.Read(GAME)[Points + XENO_TECHS + XENO_TECHS_SIZE + 1] & XENO_USUAL, 0u) << "another attack than usual";
+	EXPECT_EQ(XenosagaView{mem.Read(GAME)}.usual(1), false) << "another attack than usual";
 	mem.Put<s16>(PersonAt(2) + 0x88, 98);
-	EXPECT_EQ(ByteAt(mem.Read(GAME), XENO_TECHS + XENO_TECHS_SIZE, 3), 0u) << "there is no such attack";
+	EXPECT_EQ(XenosagaView{mem.Read(GAME)}.tech(1, 3), 0) << "there is no such attack";
 	mem.Put<s16>(PersonAt(2) + 0x88, -1);
-	EXPECT_EQ(ByteAt(mem.Read(GAME), XENO_TECHS + XENO_TECHS_SIZE, 3), 0u);
+	EXPECT_EQ(XenosagaView{mem.Read(GAME)}.tech(1, 3), 0);
 
 	mem.Put<s32>(GrowthAt(3) + 0xc, 123456);
 	mem.Put<s32>(GrowthAt(3) + 0x10, -1);
 	mem.Put<s32>(GrowthAt(3) + 0x14, 10000);
-	EXPECT_EQ(Member(mem.Read(GAME), 0, XENO_POINTS), 9999);
-	EXPECT_EQ(Member(mem.Read(GAME), 0, XENO_SKILLS), 9999);
+	EXPECT_EQ(MemberWord(mem.Read(GAME), 0, 5), 9999);
+	EXPECT_EQ(MemberWord(mem.Read(GAME), 0, 6), 9999);
 }
 
 TEST(Xenosaga, SkillsAndAccessoriesAddToTheMostHealth)
@@ -203,8 +223,8 @@ TEST(Xenosaga, SkillsAndAccessoriesAddToTheMostHealth)
 		mem.Put(SKILLS + (number - 1) * 8, kind);
 		mem.Put(SKILLS + (number - 1) * 8 + 2, what);
 	};
-	const auto health = [](const GuestMemory& mem) { return Member(mem.Read(GAME), 0, XENO_HEALTH) >> 16; };
-	const auto ether = [](const GuestMemory& mem) { return Member(mem.Read(GAME), 0, XENO_ETHER) >> 16; };
+	const auto health = [](const GuestMemory& mem) { return XenosagaView{mem.Read(GAME)}.healthMost(0); };
+	const auto ether = [](const GuestMemory& mem) { return XenosagaView{mem.Read(GAME)}.etherMost(0); };
 	GuestMemory mem = Walking();
 	skill(mem, 36, 0x8000, 0x10f);
 	skill(mem, 37, 0x8000, 0x8f);
@@ -220,7 +240,7 @@ TEST(Xenosaga, SkillsAndAccessoriesAddToTheMostHealth)
 	EXPECT_EQ(ether(mem), 99) << "it never gets more";
 	mem.Put<s16>(PersonAt(3) + 0x34, 1153);
 	ASSERT_EQ(mem.Read(GAME)[Valid], 1);
-	EXPECT_EQ(Member(mem.Read(GAME), 0, XENO_HEALTH) & 0xffff, 1153) << "with all of it he has more than without the skill";
+	EXPECT_EQ(XenosagaView{mem.Read(GAME)}.health(0), 1153) << "with all of it he has more than without the skill";
 	mem.Put<s16>(PersonAt(3), 9000);
 	EXPECT_EQ(health(mem), 9999);
 	mem.Put<s16>(PersonAt(3) + 0xa8, 38);
@@ -242,7 +262,7 @@ TEST(Xenosaga, HasThoseWhoAreThere)
 	mem.Put<u16>(FRONT + 4, 0);
 	const Frame two = mem.Read(GAME);
 	EXPECT_EQ(two[Members], 2);
-	EXPECT_EQ(Member(two, 1, XENO_WHO) & 0xff, 7) << "the second place is empty";
+	EXPECT_EQ(XenosagaView{two}.face(1), 7) << "the second place is empty";
 	mem.Put<u16>(AWAY, 0);
 	mem.Put<u16>(FRIENDS, 0xffff);
 	EXPECT_EQ(mem.Read(GAME)[Members], 6) << "there is no room for more";
@@ -250,16 +270,16 @@ TEST(Xenosaga, HasThoseWhoAreThere)
 	const Frame other = mem.Read(GAME);
 	EXPECT_EQ(other[Members], 6);
 	for (u32 i = 0; i < 6; i++)
-		EXPECT_NE(Member(other, i, XENO_WHO) & 0xff, 5) << "these are the values of somebody else";
+		EXPECT_NE(XenosagaView{other}.face(i), 5) << "these are the values of somebody else";
 }
 
 TEST(Xenosaga, ZiggyGetsHisNameLater)
 {
 	GuestMemory mem = Walking();
-	const auto name = [&] { return Member(mem.Read(GAME), 3, XENO_WHO) >> XENO_NAME & 0x3f; };
+	const auto name = [&] { return XenosagaView{mem.Read(GAME)}.name(3); };
 	EXPECT_EQ(name(), 5);
 	mem.Put<u8>(FLAGS + 500 / 8, 1 << 500 % 8);
-	EXPECT_EQ(Member(mem.Read(GAME), 0, XENO_WHO) >> XENO_NAME & 0x3f, 3) << "only he";
+	EXPECT_EQ(XenosagaView{mem.Read(GAME)}.name(0), 3) << "only he";
 	mem.Put<u8>(FLAGS + 500 / 8, 0);
 	for (const auto& [flag, known] : {std::pair(107u, false), {108u, true}, {197u, true}, {198u, false}, {299u, false}, {300u, true}, {400u, true}, {401u, false}, {499u, false}, {500u, true}, {501u, false}})
 	{
@@ -280,41 +300,41 @@ TEST(Xenosaga, ReadsAFight)
 	for (u32 i = 0; i < 3; i++)
 	{
 		const u32 who = std::array{3, 2, 7}[i];
-		EXPECT_EQ(u32(Member(f, i, XENO_WHO)), who | (20 + who) << 8 | (4 - i) << 16 | i << 20 | who << XENO_NAME | XENO_FRONT);
-		EXPECT_EQ(Member(f, i, XENO_HEALTH), s32((500 + who) | (1000 + who) << 16));
-		EXPECT_EQ(Member(f, i, XENO_SKILLS), s32((300 + who) | i * 40 << 16));
-		EXPECT_EQ(Member(f, i, XENO_STATE), 0);
+		EXPECT_EQ(u32(MemberWord(f, i, 0)), who | (20 + who) << 8 | (4 - i) << 16 | i << 20 | who << 24 | 0x80000000u);
+		EXPECT_EQ(MemberWord(f, i, 1), s32((500 + who) | (1000 + who) << 16));
+		EXPECT_EQ(MemberWord(f, i, 6), s32((300 + who) | i * 40 << 16));
+		EXPECT_EQ(MemberWord(f, i, 7), 0);
 	}
-	const std::array<u32, 8> turns = {3, XENO_FACES + 1, 7, 2, 0, 3, u32(f[Points + XENO_TURNS + 1]) >> 16 & 0xff, u32(f[Points + XENO_TURNS + 1]) >> 24};
+	const std::array<u32, 6> turns = {3, Xeno::FACES + 1, 7, 2, 0, 3};
 	for (u32 i = 0; i < 6; i++)
-		EXPECT_EQ(ByteAt(f, XENO_TURNS, i), turns[i]) << i;
+		EXPECT_EQ(ByteAt(f, 48, i), turns[i]) << i;
 	for (u32 i = 0; i < 12; i++)
 	{
 		const u32 attack = i < 6 ? 13 + i : i < 8 ? 0 : 48 + i - 6;
-		EXPECT_EQ(ByteAt(f, XENO_ATTACKS, i), attack) << i;
-		EXPECT_EQ(u32(f[Points + XENO_TURNS + 1]) >> (XENO_KINDS + i) & 1, u32(attack != 0 && attack % 3 == 0)) << i;
+		EXPECT_EQ(ByteAt(f, 60, i), attack) << i;
+		EXPECT_EQ(u32(f[Points + 49]) >> (16 + i) & 1, u32(attack != 0 && attack % 3 == 0)) << i;
 	}
-	EXPECT_EQ(f[Points + XENO_WEAPON], 0);
+	EXPECT_EQ(f[Points + 63], 0);
 
 	mem.Put(ACTING, UnitOf(3));
 	const Frame enemy = mem.Read(GAME);
 	EXPECT_EQ(enemy[Selected], -1);
-	EXPECT_EQ(enemy[Points + XENO_ATTACKS], 0);
+	EXPECT_EQ(enemy[Points + 60], 0);
 	mem.Put<u32>(UNITS + 4, 0);
 	mem.Put(ACTING, UnitOf(2));
 	const Frame two = mem.Read(GAME);
 	EXPECT_EQ(two[Members], 2);
 	EXPECT_EQ(two[Selected], 1);
-	EXPECT_EQ(Member(two, 1, XENO_WHO) & 0xff, 7);
+	EXPECT_EQ(XenosagaView{two}.face(1), 7);
 	mem.Put<u32>(SLOT, 77);
-	EXPECT_EQ(ByteAt(mem.Read(GAME), XENO_TURNS, 5), 4u);
+	EXPECT_EQ(XenosagaView{mem.Read(GAME)}.eventSlot(), 4);
 }
 
 TEST(Xenosaga, KnowsTheTargetAsFarAsTheGameTells)
 {
 	GuestMemory mem = Fighting();
-	const auto target = [&] { const Frame f = mem.Read(GAME); return std::pair(f[Points + XENO_TARGET], f[Points + XENO_TARGET + 1]); };
-	const s32 row = XENO_FOES_AT + 103 - XENO_FIRST_FOE;
+	const auto target = [&] { const Frame f = mem.Read(GAME); return std::pair(f[Points + 50], f[Points + 51]); };
+	const s32 row = FOES_AT + 103 - Xeno::FIRST_FOE;
 	EXPECT_EQ(target(), std::pair(row | 1 << 16, -1)) << "nobody can see its health";
 	mem.Put<s16>(ValuesOf(1) + 0xaa, 0x41);
 	EXPECT_EQ(target(), std::pair(row | 1 << 16, 603));
@@ -332,13 +352,13 @@ TEST(Xenosaga, KnowsTheTargetAsFarAsTheGameTells)
 	EXPECT_EQ(target(), std::pair(row + 1 | 2 << 16, 604));
 	mem.Put<u16>(ValuesOf(4) + 0x1c, 0);
 	EXPECT_EQ(target().first >> 16, 3);
-	for (const auto& [number, name] : {std::pair(33, s32(XENO_FOES_AT)), {32, 0}, {166, s32(XENO_FOES_AT + 133)}, {167, 0}})
+	for (const auto& [number, name] : {std::pair(33, s32(FOES_AT)), {32, 0}, {166, s32(FOES_AT + 133)}, {167, 0}})
 	{
 		mem.Put<s16>(ValuesOf(4) + 0x38, number);
 		EXPECT_EQ(target().first & 0xffff, name) << number;
 	}
 	mem.Put(TARGET, UnitOf(1));
-	EXPECT_EQ(target(), std::pair(s32(XENO_PEOPLE_AT + 2), 502));
+	EXPECT_EQ(target(), std::pair(s32(Xeno::PEOPLE_AT + 2), 502));
 	mem.Put<u32>(BodyOf(1), 0x91);
 	EXPECT_EQ(target(), std::pair(0, 0)) << "gone";
 	mem.Put<u32>(BodyOf(1), 0x11);
@@ -349,7 +369,7 @@ TEST(Xenosaga, KnowsTheTargetAsFarAsTheGameTells)
 TEST(Xenosaga, PutsEveryoneOnTheSmallMap)
 {
 	GuestMemory mem = Fighting();
-	const auto mark = [&](u32 i) { return u32(mem.Read(GAME)[Points + XENO_MARKS + i]); };
+	const auto mark = [&](u32 i) { return u32(mem.Read(GAME)[Points + 52 + i]); };
 	const auto place = [&](u32 i) { return std::pair(mark(i) & 0xff, mark(i) >> 8 & 0xff); };
 	using Pair = std::pair<u32, u32>;
 	EXPECT_EQ(place(0), Pair(66, 76)); // the first spot is one to the left and one before
@@ -409,11 +429,11 @@ TEST(Xenosaga, HasTheOrderOfTheTurns)
 		const Frame f = mem.Read(GAME);
 		std::array<u32, 5> all{};
 		for (u32 i = 0; i < 5; i++)
-			all[i] = ByteAt(f, XENO_TURNS, i);
+			all[i] = XenosagaView{f}.turn(i);
 		return all;
 	};
 	using Places = std::array<u32, 5>;
-	constexpr u32 BIOLOGICAL = XENO_FACES + 1, GNOSIS = XENO_FACES + 2, MACHINE = XENO_FACES + 3;
+	constexpr u32 BIOLOGICAL = Xeno::FACES + 1, GNOSIS = Xeno::FACES + 2, MACHINE = Xeno::FACES + 3;
 	EXPECT_EQ(places(), (Places{3, BIOLOGICAL, 7, 2, 0}));
 	mem.Put<u16>(ValuesOf(3) + 0x1c, 0x2000);
 	EXPECT_EQ(places()[1], GNOSIS);
@@ -466,10 +486,10 @@ TEST(Xenosaga, ShowsWhatIsTheMatterWithThem)
 	const auto state = [&](u32 list, u32 bits) {
 		mem.Put(DrawnBodyOf(2) + 0x78, list);
 		mem.Put(DrawnBodyOf(2) + 0x7c, bits);
-		return Member(mem.Read(GAME), 1, XENO_STATE);
+		return MemberWord(mem.Read(GAME), 1, 7);
 	};
 	constexpr u32 sizes[] = {14, 11, 12, 8, 13, 3, 4};
-	u32 row = XENO_STATES_AT;
+	u32 row = STATES_AT;
 	for (u32 list = 0; list < 7; row += sizes[list++])
 	{
 		for (u32 i = 0; i < sizes[list]; i++)
@@ -489,16 +509,16 @@ TEST(Xenosaga, ShowsWhatIsTheMatterWithThem)
 TEST(Xenosaga, HasTheWeaponWithAButton)
 {
 	GuestMemory mem = Fighting();
-	const auto weapon = [&] { return mem.Read(GAME)[Points + XENO_WEAPON]; };
+	const auto weapon = [&] { return XenosagaView{mem.Read(GAME)}.weapon(); };
 	mem.Put<s16>(ValuesOf(0) + 0x60, 18);
 	mem.Put<s16>(ValuesOf(0) + 0x72, 12);
 	EXPECT_EQ(weapon(), 0) << "not one who can";
 	mem.Put<u16>(ValuesOf(0) + 0x1c, 0xffaf);
 	EXPECT_EQ(weapon(), 0);
 	mem.Put<u16>(ValuesOf(0) + 0x1c, 0x810);
-	EXPECT_EQ(weapon(), s32(XENO_WEAPONS_AT + 17)) << "one that needs no rounds";
+	EXPECT_EQ(weapon(), s32(WEAPONS_AT + 17)) << "one that needs no rounds";
 	mem.Put<u8>(TABLES + 0x92a8 + 17 * 32 + 0x10, 20);
-	EXPECT_EQ(weapon(), s32((XENO_WEAPONS_AT + 17) | 13 << 16));
+	EXPECT_EQ(weapon(), s32((WEAPONS_AT + 17) | 13 << 16));
 	mem.Put<s16>(ValuesOf(0) + 0x72, 0);
 	EXPECT_EQ(weapon() >> 16, 1);
 	mem.Put<s16>(ValuesOf(0) + 0x72, 1000);
@@ -511,7 +531,7 @@ TEST(Xenosaga, HasTheWeaponWithAButton)
 		EXPECT_EQ(weapon(), 0) << none;
 	}
 	mem.Put<s16>(ValuesOf(0) + 0x60, 292);
-	EXPECT_EQ(weapon() & 0xffff, s32(XENO_WEAPONS_AT + 291));
+	EXPECT_EQ(weapon() & 0xffff, s32(WEAPONS_AT + 291));
 }
 
 TEST(Xenosaga, HasTheFaceOfTheOneInTheMachine)
@@ -524,11 +544,11 @@ TEST(Xenosaga, HasTheFaceOfTheOneInTheMachine)
 	mem.Put<u16>(pilot + 0x38, 6);
 	const Frame f = mem.Read(GAME);
 	ASSERT_EQ(f[Valid], 1);
-	EXPECT_EQ(Member(f, 0, XENO_WHO) & 0xff, 6);
-	EXPECT_EQ(Member(f, 0, XENO_WHO) >> XENO_NAME & 0x3f, 23);
-	EXPECT_EQ(ByteAt(f, XENO_TURNS, 0), 6u);
-	EXPECT_EQ(f[Points + XENO_WEAPON], XENO_MACHINE);
-	EXPECT_EQ(f[Points + XENO_ATTACKS], 0) << "it has no weapon";
+	EXPECT_EQ(XenosagaView{f}.face(0), 6);
+	EXPECT_EQ(XenosagaView{f}.name(0), 23);
+	EXPECT_EQ(XenosagaView{f}.turn(0), 6);
+	EXPECT_EQ(f[Points + 63], Xeno::MACHINE);
+	EXPECT_EQ(f[Points + 60], 0) << "it has no weapon";
 	mem.Put<u8>(TABLES + 0x92a8 + 79 * 32 + 0x10, 20);
 	for (u32 i = 0; i < 3; i++)
 	{
@@ -536,12 +556,12 @@ TEST(Xenosaga, HasTheFaceOfTheOneInTheMachine)
 		mem.Put<s16>(ValuesOf(0) + 0x70 + i * 2, 12 + i);
 	}
 	const Frame armed = mem.Read(GAME);
-	EXPECT_EQ(armed[Points + XENO_ATTACKS], s32((XENO_WEAPONS_AT + 79) | 13 << 16));
-	EXPECT_EQ(armed[Points + XENO_ATTACKS + 1], 0);
-	EXPECT_EQ(armed[Points + XENO_ATTACKS + 2], s32(XENO_WEAPONS_AT + 291)) << "one that needs no rounds";
-	EXPECT_EQ(f[Points + XENO_TARGET + 1], -1);
+	EXPECT_EQ(armed[Points + 60], s32((WEAPONS_AT + 79) | 13 << 16));
+	EXPECT_EQ(armed[Points + 61], 0);
+	EXPECT_EQ(armed[Points + 62], s32(WEAPONS_AT + 291)) << "one that needs no rounds";
+	EXPECT_EQ(XenosagaView{f}.targetHealth(), -1);
 	mem.Put<s16>(pilot + 0xa6, 0x41);
-	EXPECT_EQ(mem.Read(GAME)[Points + XENO_TARGET + 1], 603);
+	EXPECT_EQ(XenosagaView{mem.Read(GAME)}.targetHealth(), 603);
 }
 
 TEST(Xenosaga, HasNoGaugesOutsideOfPlay)
@@ -730,7 +750,7 @@ namespace
 		static std::vector<std::string> names;
 		if (names.empty())
 		{
-			for (u32 i = 0; i < XENO_WEAPONS_AT + XENO_WEAPONS; i++)
+			for (u32 i = 0; i < WEAPONS_AT + Xeno::WEAPONS; i++)
 				names.push_back(i == 0 ? "" : i == 1 ? "R\xa1\xa6""BLADE" : i == 2 ? "MOMO's No.1/2-#" : i == 3 ? "\xa6\xc2 one" : i == 4 ? "A name that is much too long for it" : "Name " + std::to_string(i));
 		}
 		return names[row];
@@ -762,7 +782,7 @@ namespace
 		}
 		for (u32 i = 1; i <= 292; i++)
 			put(0xa40a8c + i * 12, row++);
-		EXPECT_EQ(row, XENO_WEAPONS_AT + XENO_WEAPONS);
+		EXPECT_EQ(row, WEAPONS_AT + Xeno::WEAPONS);
 		return file;
 	}
 
@@ -905,18 +925,18 @@ TEST(Xenosaga, HasTheNames)
 	Collector out;
 	ASSERT_TRUE(PublishAll(GameFiles(), out));
 	const std::vector<float> names = NumbersOf(out, "names");
-	ASSERT_EQ(names.size(), (XENO_WEAPONS_AT + XENO_WEAPONS) * XENO_NAME_PARTS);
-	for (u32 i = 0; i < XENO_WEAPONS_AT + XENO_WEAPONS; i++)
-		EXPECT_EQ(TextOf(names, i * XENO_NAME_PARTS, XENO_NAME_PARTS), i == 1 ? "R*BLADE" : i == 3 ? " one" : i == 4 ? "A name that is muc" : NameOf(i)) << i;
+	ASSERT_EQ(names.size(), (WEAPONS_AT + Xeno::WEAPONS) * Xeno::NAME_PARTS);
+	for (u32 i = 0; i < WEAPONS_AT + Xeno::WEAPONS; i++)
+		EXPECT_EQ(TextOf(names, i * Xeno::NAME_PARTS, Xeno::NAME_PARTS), i == 1 ? "R*BLADE" : i == 3 ? " one" : i == 4 ? "A name that is muc" : NameOf(i)) << i;
 	const std::vector<float> places = NumbersOf(out, "places");
-	constexpr size_t ROW = 1 + 2 * XENO_PLACE_PARTS;
+	constexpr size_t ROW = 1 + 2 * Xeno::PLACE_PARTS;
 	ASSERT_EQ(places.size(), 38 * ROW);
 	for (u32 i = 0; i < 38; i++)
 	{
 		if (i < 37) // after the last name is what makes the checksum right
 			EXPECT_EQ(places[i * ROW], i * 40.f);
-		EXPECT_EQ(TextOf(places, i * ROW + 1, XENO_PLACE_PARTS), i == 5 ? "Region with-" : "Region " + std::to_string(i));
-		EXPECT_EQ(TextOf(places, i * ROW + 1 + XENO_PLACE_PARTS, XENO_PLACE_PARTS), "Lab ##" + std::to_string(i));
+		EXPECT_EQ(TextOf(places, i * ROW + 1, Xeno::PLACE_PARTS), i == 5 ? "Region with-" : "Region " + std::to_string(i));
+		EXPECT_EQ(TextOf(places, i * ROW + 1 + Xeno::PLACE_PARTS, Xeno::PLACE_PARTS), "Lab ##" + std::to_string(i));
 	}
 }
 

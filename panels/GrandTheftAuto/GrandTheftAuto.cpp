@@ -4,6 +4,8 @@
 // Grand Theft Auto III, Vice City and San Andreas, both in two revisions, and Liberty City Stories, the US discs, and for Europe
 // Vice City and San Andreas, the latter in two revisions too.
 
+#include "GamePanels/GrandTheftAutoFrame.h"
+#include "GamePanels/MarkerFrame.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
@@ -391,6 +393,8 @@ namespace GamePanels
 			const bool on_mission = flag && flag < 0x100000 && m.Read(script + flag) == 1;
 			const bool indoors = c.san_andreas && (m.Read(r.area) || m.Read<u8>(player + 0x2f));
 
+			static_assert(MarkerFrame::COUNT == MARKER_COUNT);
+			MarkerFrame markers{f};
 			std::array<float, MARKER_COUNT> ranks;
 			u32 used = 0;
 			for (u32 i = 0; i < r.count; i++)
@@ -420,21 +424,26 @@ namespace GamePanels
 				u32 colour = e.colour < std::size(r.colours) ? r.colours[e.colour][e.bright ? 0 : 1] : e.colour >> 8;
 				if (r.half)
 					colour = colour >> 1 & 0x7f7f7f;
-				u32 look = e.icon;
-				if (!look)
+				markers.setPlain(at, e.icon == 0);
+				if (e.icon)
+					markers.setIcon(at, e.icon);
+				else
 				{
 					const MarkerForm form = r.heights && from.z < p.z - 2 ? MarkerForm::Above :
 					                        r.heights && from.z > p.z + 4 ? MarkerForm::Below :
 					                                                        MarkerForm::Square;
-					look = MARKER_PLAIN | std::clamp(e.size, 0, 15) << 2 | static_cast<u32>(form);
+					markers.setSize(at, std::clamp(e.size, 0, 15));
+					markers.setForm(at, static_cast<s32>(form));
 				}
 				// Nothing on the maps is farther out than this, but a vehicle can leave them.
 				const auto decimetres = [](float v) { return std::clamp(v * 10, -32768.0f, 32767.0f); };
 				ranks[at] = rank;
-				values[at * MARKER_SIZE] = Point(decimetres(p.x), decimetres(p.y));
-				values[at * MARKER_SIZE + 1] = static_cast<s32>(colour << 8 | (e.near ? MARKER_NEAR : 0) | look);
+				markers.setEast(at, std::lround(decimetres(p.x)));
+				markers.setNorth(at, std::lround(decimetres(p.y)));
+				markers.setColour(at, colour);
+				markers.setNear(at, e.near);
 			}
-			f[Nearby] = used;
+			GrandTheftAutoFrame{f}.setNearby(used);
 		}
 
 		bool ReadCity(const City& c, const Radar& r, const Memory& m, Frame& f)
@@ -443,15 +452,16 @@ namespace GamePanels
 			if (!p || m.Read(p + c.table_offset) != c.table)
 				return false;
 
-			f[Hour] = m.Read<u8>(c.clock);
-			f[Minute] = m.Read<u8>(c.minute);
+			GrandTheftAutoFrame data{f};
+			data.setHour(m.Read<u8>(c.clock));
+			data.setMinute(m.Read<u8>(c.minute));
 			const float health = m.Read<float>(p + c.health);
 			const float armour = m.Read<float>(p + c.armour);
-			if (f[Hour] > 23 || f[Minute] > 59 || !(health >= 0 && health < 10000 && armour >= 0 && armour < 10000))
+			if (data.hour() > 23 || data.minute() > 59 || !(health >= 0 && health < 10000 && armour >= 0 && armour < 10000))
 				return false;
-			f[Health] = c.numbers ? static_cast<s32>(health) : std::lround(health);
-			f[Armour] = c.numbers ? static_cast<s32>(armour) : std::lround(armour);
-			f[Money] = m.Read<s32>(c.money);
+			data.setHealth(c.numbers ? static_cast<s32>(health) : std::lround(health));
+			data.setArmour(c.numbers ? static_cast<s32>(armour) : std::lround(armour));
+			data.setMoney(m.Read<s32>(c.money));
 
 			u32 holder = p;
 			if (c.san_andreas)
@@ -465,11 +475,11 @@ namespace GamePanels
 				holder = m.Object(p + c.wanted_holder);
 			if (!holder)
 				return false;
-			f[Wanted] = m.Read<s32>(holder + c.wanted);
-			if (f[Wanted] < 0 || f[Wanted] > 6)
+			data.setWanted(m.Read<s32>(holder + c.wanted));
+			if (data.wanted() < 0 || data.wanted() > 6)
 				return false;
 
-			f[Clip] = -1;
+			data.setClip(-1);
 			if (c.san_andreas)
 			{
 				// Slots 2 to 9 hold everything the game counts rounds for. Reserve is -1 for a weapon with one number.
@@ -484,8 +494,8 @@ namespace GamePanels
 					const bool single = LoadsOneRound(type);
 					if (clip <= total && total < 100000)
 					{
-						f[Clip] = single ? total : clip / unit;
-						f[Reserve] = single ? -1 : (total - clip) / unit;
+						data.setClip(single ? total : clip / unit);
+						data.setReserve(single ? -1 : (total - clip) / unit);
 					}
 				}
 			}
@@ -500,13 +510,13 @@ namespace GamePanels
 			const Position at = ReadPosition(m, transform + 0x30);
 			if (!(std::abs(at.x) < 50000 && std::abs(at.y) < 50000))
 				return false;
-			f[East] = std::lround(at.x * 10);
-			f[North] = std::lround(at.y * 10);
+			data.setEast(std::lround(at.x * 10));
+			data.setNorth(std::lround(at.y * 10));
 			// The second row of the matrix points forwards.
 			const float ahead_x = m.Read<float>(transform + 0x10), ahead_y = m.Read<float>(transform + 0x14);
 			if (std::abs(ahead_x) < 2 && std::abs(ahead_y) < 2)
-				f[Facing] = std::lround(std::atan2(ahead_x, ahead_y) * 57.29578f);
-			f[Turned] = ReadTurn(c, m);
+				data.setFacing(std::lround(std::atan2(ahead_x, ahead_y) * 57.29578f));
+			data.setTurned(ReadTurn(c, m));
 			ReadMarkers(c, r, m, p, at, f);
 
 			if (driving)
@@ -515,10 +525,10 @@ namespace GamePanels
 				const float body = m.Read<float>(car + c.body);
 				if (std::abs(vx) < 10 && std::abs(vy) < 10 && body >= -10000 && body <= 100000)
 				{
-					f[Vehicle] = 1;
+					data.setVehicle(1);
 					// Metres per 20 ms physics step, to km/h.
-					f[Speed] = std::lround(std::sqrt(vx * vx + vy * vy) * 180);
-					f[Condition] = std::lround(body);
+					data.setSpeedKmh(std::lround(std::sqrt(vx * vx + vy * vy) * 180));
+					data.setCondition(std::lround(body));
 				}
 			}
 			return true;

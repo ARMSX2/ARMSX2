@@ -173,7 +173,9 @@ internal class CityGauges(private val game: PanelGame) : GameGauges() {
 
     override fun Pen.ground() = canvas.drawPaint(dusk)
 
-    override fun Pen.draw(v: GamePanelFrame) {
+    override fun Pen.draw(v: GamePanelFrame) = drawPanel(GrandTheftAutoFrame(v))
+
+    private fun Pen.drawPanel(v: GrandTheftAutoFrame) {
         // The map is as large as there is height for it, and leaves the rest of the width to the column beside it.
         val radius = grow(310f, 372f)
         val cx = 30 + radius
@@ -181,15 +183,15 @@ internal class CityGauges(private val game: PanelGame) : GameGauges() {
         val edge = cx + radius
         enlarged(radius / RADAR, RADAR_X, RADAR_Y, cx, cy) { radar(v) }
         val vitals = grow(647f, 674f)
-        vital("heart", v[Field.Health], cx - 14, vitals, look.health)
-        vital("shield", v[Field.Armour], edge - 4, vitals, look.armour)
+        vital("heart", v.health, cx - 14, vitals, look.health)
+        vital("shield", v.armour, edge - 4, vitals, look.armour)
         legend(v, edge - 4, 70 * radius / RADAR)
         val column = edge + 38
         onTap(left, top, column - 18 - left, bottom - top) { held ->
             if (held) {
                 marked = !marked
-                markEast = v[Field.East]
-                markNorth = v[Field.North]
+                markEast = v.east
+                markNorth = v.north
             } else {
                 zoom = (zoom + 1) % 3
             }
@@ -202,29 +204,29 @@ internal class CityGauges(private val game: PanelGame) : GameGauges() {
         if (picture("title", RIGHT - wide + 5, at(37f) + 6, wide, high, Pen.BLACK)) picture("title", RIGHT - wide, at(37f), wide, high, look.title)
         else label(look.name, RIGHT, at(100f), 56f, look.title, Pen.RIGHT, bold = true, width = width)
 
-        val clock = v[Field.Hour].toString().padStart(2, '0') + ":" + v[Field.Minute].toString().padStart(2, '0')
+        val clock = v.hour.toString().padStart(2, '0') + ":" + v.minute.toString().padStart(2, '0')
         digits(clock, RIGHT, at(150f), 92f * tall, look.clock, width)
-        val money = v[Field.Money]
+        val money = v.money
         digits(if (money < 0) "-$" + -money.toLong() else "$" + money.toString().padStart(8, '0'),
             RIGHT, at(262f), grow(92f, 102f), if (money < 0) Pen.ORANGE else look.cash, width)
         for (i in 0..5) {
             val x = column + 2 + i * (width - 72) / 5
             val y = at(380f)
-            val color = if (i >= 6 - v[Field.Wanted]) 0xffffcb54.toInt() else 0xff57545a.toInt()
+            val color = if (i >= 6 - v.wanted) 0xffffcb54.toInt() else 0xff57545a.toInt()
             if (picture("star", x + 4, y + 5, 68f, 67f, Pen.BLACK)) picture("star", x, y, 68f, 67f, color)
             else label("★", x, y + 58, 70f, color, bold = true)
         }
         line(column, at(478f), RIGHT, at(478f), look.accent, 4f)
-        if (v[Field.Vehicle] != 0) vehicle(v, column) else onFoot(v, column)
+        if (v.vehicle != 0) vehicle(v, column) else onFoot(v, column)
     }
 
-    private fun Pen.vehicle(v: GamePanelFrame, column: Float) {
-        val speed = if (GamePanel.miles) (v[Field.Speed] * 0.621371).roundToInt() else v[Field.Speed]
+    private fun Pen.vehicle(v: GrandTheftAutoFrame, column: Float) {
+        val speed = if (GamePanel.miles) (v.speedKmh * 0.621371).roundToInt() else v.speedKmh
         digits(speed.toString(), RIGHT - 160, at(510f), 132f * tall, Pen.INK, RIGHT - 160 - column)
         label(if (GamePanel.miles) "MPH" else "KM/H", RIGHT, at(610f), 54f, look.accent, Pen.RIGHT, bold = true)
         onTap(column - 18, top, right - column + 18, bottom - top) { GamePanel.toggleMiles() }
         // A vehicle starts with a condition of 1000.
-        val condition = (v[Field.Condition] / 10f).roundToInt().coerceIn(0, 100)
+        val condition = (v.condition / 10f).roundToInt().coerceIn(0, 100)
         val color = if (condition < 26) Pen.ORANGE else look.accent
         label("VEHICLE", column, at(715f), 30f * tall, Pen.DIM, bold = true)
         label("$condition%", RIGHT, at(715f), 38f * tall, align = Pen.RIGHT, bold = true)
@@ -232,13 +234,13 @@ internal class CityGauges(private val game: PanelGame) : GameGauges() {
         box(column, at(736f), (RIGHT - column) * condition / 100, 24f * tall, color, 0f)
     }
 
-    private fun Pen.onFoot(v: GamePanelFrame, column: Float) {
-        val armed = v[Field.Clip] >= 0
+    private fun Pen.onFoot(v: GrandTheftAutoFrame, column: Float) {
+        val armed = v.clip >= 0
         label("ON FOOT", RIGHT, at(if (armed) 578f else 655f), 72f * tall, align = Pen.RIGHT, bold = true)
         if (!armed) return
-        val single = v[Field.Reserve] < 0
+        val single = v.reserve < 0
         label(if (single) "ROUNDS" else "CLIP   /   SPARE", RIGHT, at(660f), 28f * tall, Pen.DIM, Pen.RIGHT, bold = true)
-        label(if (single) "${v[Field.Clip]}" else "${v[Field.Clip]} / ${v[Field.Reserve]}", RIGHT, at(745f), 80f * tall, look.accent,
+        label(if (single) "${v.clip}" else "${v.clip} / ${v.reserve}", RIGHT, at(745f), 80f * tall, look.accent,
             Pen.RIGHT, bold = true, width = RIGHT - column)
     }
 
@@ -285,7 +287,7 @@ internal class CityGauges(private val game: PanelGame) : GameGauges() {
     }
 
     /** What a tap and a hold on the map do, how long a way is on it, and how far it is to the pin. */
-    private fun Pen.legend(v: GamePanelFrame, right: Float, way: Float) {
+    private fun Pen.legend(v: GrandTheftAutoFrame, right: Float, way: Float) {
         val first = grow(750f, 852f)
         val second = grow(786f, 896f)
         val until = right - 108 * tall
@@ -297,7 +299,7 @@ internal class CityGauges(private val game: PanelGame) : GameGauges() {
         val hold = I18n.get(if (marked) "secondScreen.gauges.holdClear" else "secondScreen.gauges.holdPin")
         label(hold, 40f, second, 28f * tall, bold = true, width = right - 160 * tall - 60)
         if (!marked) return
-        val away = "${(hypot((markEast - v[Field.East]).toFloat(), (markNorth - v[Field.North]).toFloat()) / 10).roundToInt()} m"
+        val away = "${(hypot((markEast - v.east).toFloat(), (markNorth - v.north).toFloat()) / 10).roundToInt()} m"
         label(away, right, second, 34f * tall, align = Pen.RIGHT, bold = true)
         enlarged(.7f * tall, 0f, 0f, right - 142 * tall, second - 12 * tall) { pin(0f, 0f) }
     }
@@ -311,13 +313,13 @@ internal class CityGauges(private val game: PanelGame) : GameGauges() {
     /** Metres from the middle of the map to its rim. */
     private fun metres(zoom: Int) = 160 shl zoom
 
-    private fun Pen.radar(v: GamePanelFrame) {
+    private fun Pen.radar(v: GrandTheftAutoFrame) {
         // Units of the drawing to a decimetre.
         val k = 28f / metres(zoom)
         val cx = RADAR_X
         val cy = RADAR_Y
-        val east = v[Field.East]
-        val north = v[Field.North]
+        val east = v.east
+        val north = v.north
         disc(cx, cy + 5, RADAR, Pen.BLACK)
         disc(cx, cy, 317f, look.rim)
         disc(cx, cy, 308f, Pen.BLACK)
@@ -346,12 +348,12 @@ internal class CityGauges(private val game: PanelGame) : GameGauges() {
 
         for (layer in layers) {
             if (layer == Layer.Player) {
-                player(cx, cy, v[Field.Facing] + view.turn)
+                player(cx, cy, v.facing + view.turn)
                 continue
             }
             // The first markers go on top.
-            for (i in v[Field.Nearby] - 1 downTo 0) {
-                val marker = Marker(v, i)
+            for (i in v.nearby - 1 downTo 0) {
+                val marker = Marker(v.frame, i)
                 if (marker.hasIcon != (layer == Layer.Icons)) continue
                 val dx = view.right(marker.east, marker.north)
                 val dy = view.below(marker.east, marker.north)

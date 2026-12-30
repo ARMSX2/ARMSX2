@@ -16,6 +16,7 @@ class GamePanelFrameTest {
         assertNotNull("$HEADER not found above ${File("").absolutePath}", dir)
         listOf(
             HEADER,
+            "pcsx2/GamePanels/Fields.inc",
             "panels/ArmoredCore3/Layout.h",
             "pcsx2/GamePanels/RatchetLayout.h",
             "panels/DragonQuest8/Layout.h",
@@ -31,7 +32,8 @@ class GamePanelFrameTest {
 
     // A frame crosses from C++ as bare numbers, so both sides have to agree on their order.
     @Test fun fieldsAreInTheEmulatorsOrder() {
-        assertEquals(namesOf("enum Field"), Field.entries.map { it.name })
+        val fields = header.lineSequence().filter { it.startsWith("FIELD(") }.map { it.substringAfter('(').substringBefore(')') }
+        assertEquals(fields.toList(), Field.entries.map { it.name })
         assertEquals("${GamePanelFrame.POINT_COUNT}", header.substringAfter("POINT_COUNT = ").substringBefore(';'))
         assertEquals("${GamePanelFrame.CROWD_COUNT}", header.substringAfter("CROWD_COUNT = ").substringBefore(';'))
         assertEquals(namesOf("enum class Item"), Item.entries.map { it.name })

@@ -26,16 +26,18 @@ internal class KatamariGauges : GameGauges() {
         }
     }
 
-    override fun Pen.draw(v: GamePanelFrame) {
+    override fun Pen.draw(v: GamePanelFrame) = drawPanel(KatamariFrame(v))
+
+    private fun Pen.drawPanel(v: KatamariFrame) {
         enlarged(pick(1f, 1.24f), 337f, 392f, pick(337f, 404f), pick(392f, 385f)) { nearby(v) }
         onTap(left, top, pick(660f, 796f) - left, bottom - top) { range = (range + 1) % 3 }
-        val mm = v[Field.Diameter] / 100 // from hundredths of a millimetre
+        val mm = v.diameter / 100 // from hundredths of a millimetre
         // In whole millimetres, as the game gives the size.
-        val grown = mm - v[Field.StartDiameter] / 100
+        val grown = mm - v.startDiameter / 100
         if (high) highCard(v, mm, grown) else card(v, mm, grown)
     }
 
-    private fun Pen.nearby(v: GamePanelFrame) {
+    private fun Pen.nearby(v: KatamariFrame) {
         val radius = 5 shl range // in diameters of the ball
         title("NEARBY", 224f, 25f, 37f, LEAF)
         disc(337f, 392f, 306f, LEAF)
@@ -44,9 +46,9 @@ internal class KatamariGauges : GameGauges() {
         disc(337f, 392f, 200f, PAPER)
         disc(337f, 392f, 130f, 0xfffbe590.toInt())
         val scale = 273f / (radius * 100)
-        for (i in v[Field.Nearby] - 1 downTo 0) {
-            val x = v.pointX(i) * scale
-            val y = v.pointY(i) * scale
+        for (i in v.nearby - 1 downTo 0) {
+            val x = v.right(i) * scale
+            val y = v.down(i) * scale
             if (x * x + y * y > 273f * 273f) continue
             disc(337 + x, 392 + y, 13f, PAPER)
             disc(337 + x, 392 + y, 10f, GRAPE)
@@ -56,7 +58,7 @@ internal class KatamariGauges : GameGauges() {
             bold = true, width = 600f)
     }
 
-    private fun Pen.card(v: GamePanelFrame, mm: Int, grown: Int) {
+    private fun Pen.card(v: KatamariFrame, mm: Int, grown: Int) {
         box(667f, 65f, 568f, 658f, 0xff60b899.toInt(), 65f)
         box(667f, 52f, 568f, 658f, PAPER, 65f)
         title("KATAMARI", 736f, 113f, 35f, GRAPE)
@@ -72,7 +74,7 @@ internal class KatamariGauges : GameGauges() {
     }
 
     /** The card of a high page is narrower, because the map is larger, and has the sizes in two rows each. */
-    private fun Pen.highCard(v: GamePanelFrame, mm: Int, grown: Int) {
+    private fun Pen.highCard(v: KatamariFrame, mm: Int, grown: Int) {
         box(808f, -85f, 448f, 986f, 0xff60b899.toInt(), 65f)
         box(808f, -98f, 448f, 986f, PAPER, 65f)
         title("KATAMARI", 846f, -52f, 37f, GRAPE)
@@ -100,8 +102,8 @@ internal class KatamariGauges : GameGauges() {
     private fun growth(mm: Int) = (if (mm < 0) "−" else "+") + length(abs(mm))
 
     /** The size that the level asks for, in whole centimetres, or null without one. */
-    private fun goal(v: GamePanelFrame): String? {
-        val cm = v[Field.GoalDiameter] / 1000
+    private fun goal(v: KatamariFrame): String? {
+        val cm = v.goalDiameter / 1000
         return if (cm <= 0) null else if (cm < 100) "$cm cm" else length(cm * 10)
     }
 

@@ -3,6 +3,7 @@
 
 // Katamari Damacy, the US disc.
 
+#include "GamePanels/KatamariFrame.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
@@ -41,9 +42,10 @@ namespace GamePanels
 				!(start > 0 && start < 1000000) ||
 				!(std::abs(x) < 1e8f && std::abs(y) < 1e8f && std::abs(z) < 1e8f))
 				return false;
-			f[Diameter] = std::lround(mm * 100);
-			f[StartDiameter] = std::lround(start * 1000);
-			f[GoalDiameter] = GoalOf(m);
+			KatamariFrame data{f};
+			data.setDiameter(std::lround(mm * 100));
+			data.setStartDiameter(std::lround(start * 1000));
+			data.setGoalDiameter(GoalOf(m));
 			const u32 objects = m.Read<u16>(0x4c2ee6);
 			// The camera's direction to the right, along the ground.
 			const float right_x = m.Read<float>(0x54eac0), right_z = m.Read<float>(0x54eae0);
@@ -52,7 +54,7 @@ namespace GamePanels
 
 			// The nearest loose objects at about the ball's height, nearest first, in hundredths of its diameter. They are
 			// turned so that what the camera looks at is up.
-			constexpr u32 most = 32;
+			constexpr u32 most = KatamariFrame::OBJECTS;
 			std::array<float, most> distances;
 			float farthest = 400 * size * size;
 			u32 used = 0;
@@ -70,15 +72,17 @@ namespace GamePanels
 				for (; at && distances[at - 1] > d; at--)
 				{
 					distances[at] = distances[at - 1];
-					f[Points + at] = f[Points + at - 1];
+					data.setRight(at, data.right(at - 1));
+					data.setDown(at, data.down(at - 1));
 				}
 				distances[at] = d;
-				f[Points + at] = Point((dx * right_x + dz * right_z) * 100 / size, (dx * right_z - dz * right_x) * 100 / size);
+				data.setRight(at, std::lround((dx * right_x + dz * right_z) * 100 / size));
+				data.setDown(at, std::lround((dx * right_z - dz * right_x) * 100 / size));
 				used = std::min(most, used + 1);
 				if (used == most)
 					farthest = distances.back();
 			}
-			f[Nearby] = used;
+			data.setNearby(used);
 			return true;
 		}
 

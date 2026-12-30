@@ -7,6 +7,11 @@
 
 set(panels_dir "${ARMSX2_REPO_ROOT}/panels")
 
+file(GLOB frame_defs CONFIGURE_DEPENDS "${panels_dir}/*/Frame.def" "${CMAKE_CURRENT_SOURCE_DIR}/*.def")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${frame_defs} "${CMAKE_CURRENT_SOURCE_DIR}/Fields.inc")
+set(OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/include")
+include(GenerateFrames.cmake)
+
 file(GLOB panel_defs CONFIGURE_DEPENDS "${panels_dir}/*/Panel.def")
 list(SORT panel_defs)
 set(panel_list "// Made from panels/*/Panel.def.\n")

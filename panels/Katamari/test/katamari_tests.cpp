@@ -4,6 +4,7 @@
 // Katamari Damacy's panel.
 
 #include "GamePanels/GamePanels.h"
+#include "GamePanels/KatamariFrame.h"
 #include "GamePanelTestSupport.h"
 
 #include <cmath>
@@ -47,6 +48,19 @@ namespace
 		return mem;
 	}
 } // namespace
+
+TEST(GamePanels, KatamariCoordinatesKeepBothSigns)
+{
+	Frame frame{};
+	KatamariFrame data{frame};
+	constexpr u32 last = KatamariFrame::OBJECTS - 1;
+	data.setRight(last, -32768);
+	data.setDown(last, -1);
+	data.setDown(last, 32767);
+	EXPECT_EQ(u32(frame[Points + last]), 0x80007fffu);
+	EXPECT_EQ(data.right(last), -32768);
+	EXPECT_EQ(data.down(last), 32767);
+}
 
 TEST(GamePanels, KatamariKeepsNearbyLooseObjects)
 {

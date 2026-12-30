@@ -1,5 +1,7 @@
 @file:Suppress("UnstableApiUsage", "DEPRECATION")
 import org.gradle.api.GradleException
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
 import java.util.Properties
 
 plugins {
@@ -136,16 +138,30 @@ tasks.matching { t ->
 val armsx2PanelFolders: List<File> = rootProject.layout.projectDirectory.dir("../../panels").asFile
     .listFiles { folder -> folder.resolve("Panel.def").isFile }.orEmpty().sortedBy { it.name }
 
-abstract class GeneratePanelGames : DefaultTask() {
+abstract class GeneratePanelGames @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val definitions: ConfigurableFileCollection
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val frames: ConfigurableFileCollection
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val generator: RegularFileProperty
+
+    @get:Input
+    abstract val cmake: Property<String>
 
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
 
     @TaskAction
     fun generate() {
+        exec.exec {
+            commandLine(cmake.get(), "-DOUTPUT_DIR=${outputDirectory.get().asFile.absolutePath}", "-P", generator.get().asFile)
+        }
         val panel = Regex("""PANEL\(\s*(\w+)\s*,\s*(.+)\)""")
         val disc = Regex("""DISC\(\s*(\w+)\s*,\s*"[^"]*"\s*,\s*0x[0-9A-Fa-f]+\s*\)""")
         val games = StringBuilder()
@@ -176,16 +192,6 @@ abstract class GeneratePanelGames : DefaultTask() {
                 "/** The games that have a panel, and what draws it: GamePanels::Game. */\n" +
                 "@androidx.annotation.Keep\ninternal enum class PanelGame(val gauges: (() -> GameGauges)?) {\n    None(null),\n$games}\n",
         )
-    }
-}
-
-val generatePanelGames by tasks.registering(GeneratePanelGames::class) {
-    definitions.from(armsx2PanelFolders.map { it.resolve("Panel.def") })
-}
-
-androidComponents {
-    onVariants { variant ->
-        variant.sources.kotlin!!.addGeneratedSourceDirectory(generatePanelGames, GeneratePanelGames::outputDirectory)
     }
 }
 
@@ -421,6 +427,25 @@ android {
             // the system loader.
             useLegacyPackaging = true
         }
+    }
+}
+
+val armsx2CmakeVersion = android.externalNativeBuild.cmake.version
+val panelSdk = androidComponents.sdkComponents.sdkDirectory
+val generatePanelGames by tasks.registering(GeneratePanelGames::class) {
+    definitions.from(rootProject.fileTree("../../panels") { include("*/Panel.def") })
+    frames.from(rootProject.fileTree("../../panels") { include("*/Frame.def") })
+    frames.from(rootProject.fileTree("../../pcsx2/GamePanels") { include("*.def", "Fields.inc") })
+    generator.set(rootProject.layout.projectDirectory.file("../../pcsx2/GamePanels/GenerateFrames.cmake"))
+    cmake.set(panelSdk.map { sdk ->
+        val bin = sdk.dir("cmake/$armsx2CmakeVersion/bin").asFile
+        listOf("cmake", "cmake.exe").map { bin.resolve(it) }.firstOrNull { it.isFile }?.absolutePath ?: "cmake"
+    })
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.kotlin!!.addGeneratedSourceDirectory(generatePanelGames, GeneratePanelGames::outputDirectory)
     }
 }
 

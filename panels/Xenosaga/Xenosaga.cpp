@@ -5,6 +5,7 @@
 
 #include "GamePanels/Enlarge.h"
 #include "GamePanels/Panel.h"
+#include "GamePanels/XenosagaFrame.h"
 
 #include <algorithm>
 #include <array>
@@ -16,7 +17,13 @@ namespace GamePanels
 {
 	namespace
 	{
+		using Xeno = XenosagaFrame;
+
 		// ---- The disc ----
+
+		constexpr s32 FOES_AT = Xeno::PEOPLE_AT + Xeno::PEOPLE;
+		constexpr s32 STATES_AT = FOES_AT + Xeno::FOES;
+		constexpr s32 WEAPONS_AT = STATES_AT + Xeno::STATES;
 
 		constexpr Extent FIGHT_PICTURES = {577769, 237696, 0xb4eaadaf}; // of the game's own display in a fight
 		constexpr Extent MENU_PICTURES = {6728, 262224, 0x665925ad};
@@ -69,7 +76,7 @@ namespace GamePanels
 				Plain = 0,
 			};
 
-			/// A part of the pictures with one of the palettes, as 0xAARRGGBB, and XENO_LARGER times as large with smooth curves. What lies in one cell takes
+			/// A part of the pictures with one of the palettes, as 0xAARRGGBB, and Xeno::LARGER times as large with smooth curves. What lies in one cell takes
 			/// nothing from the next one.
 			std::vector<u32> Part(s32 left, s32 top, s32 width, s32 high, u32 palette, s32 cell_width, s32 cell_high, s32 way) const
 			{
@@ -93,16 +100,16 @@ namespace GamePanels
 				}
 				const Enlarge::Image image(width, high, small);
 				std::vector<u32> large;
-				large.reserve(small.size() * XENO_LARGER * XENO_LARGER);
-				for (s32 y = 0; y < high * XENO_LARGER; y++)
+				large.reserve(small.size() * Xeno::LARGER * Xeno::LARGER);
+				for (s32 y = 0; y < high * Xeno::LARGER; y++)
 				{
-					for (s32 x = 0; x < width * XENO_LARGER; x++)
+					for (s32 x = 0; x < width * Xeno::LARGER; x++)
 					{
-						const s32 cell_left = x / XENO_LARGER / cell_width * cell_width, cell_top = y / XENO_LARGER / cell_high * cell_high;
-						const auto at = image.At((x + .5f) / XENO_LARGER - .5f, (y + .5f) / XENO_LARGER - .5f, cell_left, cell_top,
+						const s32 cell_left = x / Xeno::LARGER / cell_width * cell_width, cell_top = y / Xeno::LARGER / cell_high * cell_high;
+						const auto at = image.At((x + .5f) / Xeno::LARGER - .5f, (y + .5f) / Xeno::LARGER - .5f, cell_left, cell_top,
 							std::min(cell_left + cell_width, width), std::min(cell_top + cell_high, high));
 						const float covers = std::max(at[3], 1e-6f);
-						large.push_back(Enlarge::Pixel(at[0] / covers, at[1] / covers, at[2] / covers, Enlarge::Edge(at[3], XENO_LARGER)));
+						large.push_back(Enlarge::Pixel(at[0] / covers, at[1] / covers, at[2] / covers, Enlarge::Edge(at[3], Xeno::LARGER)));
 					}
 				}
 				return large;
@@ -170,7 +177,7 @@ namespace GamePanels
 
 		/// How many states each of the game's seven lists has.
 		constexpr u32 STATE_LISTS[] = {14, 11, 12, 8, 13, 3, 4};
-		static_assert(std::accumulate(std::begin(STATE_LISTS), std::end(STATE_LISTS), 0u) == XENO_STATES);
+		static_assert(std::accumulate(std::begin(STATE_LISTS), std::end(STATE_LISTS), 0u) == Xeno::STATES);
 
 		bool PublishNames(const SectorReader& read, const Publish& publish)
 		{
@@ -179,39 +186,39 @@ namespace GamePanels
 				return false;
 			// Pointers to the names: of an attack or a weapon every third one, and none for the number 0 or for the first enemies.
 			constexpr u32 ATTACKS = 0xa4183c, WEAPONS = 0xa40a8c, PEOPLE = 0xa4206c, FOES = 0xa41c54, STATES = 0xa42050, ZIGGY = 0xa420f0;
-			using Name = std::array<float, XENO_NAME_PARTS>;
+			using Name = std::array<float, Xeno::NAME_PARTS>;
 			std::vector<Name> names;
 			const auto add = [&](u32 pointer) {
 				names.emplace_back();
-				PutName(names.back(), 0, XENO_NAME_PARTS, TextAt(program, size_t(At<u32>(program, pointer - FIGHT_NAMES_AT)) - FIGHT_NAMES_AT, 40));
+				PutName(names.back(), 0, Xeno::NAME_PARTS, TextAt(program, size_t(At<u32>(program, pointer - FIGHT_NAMES_AT)) - FIGHT_NAMES_AT, 40));
 			};
 			names.emplace_back();
-			for (u32 i = 1; i < XENO_ATTACK_NAMES; i++)
+			for (u32 i = 1; i < Xeno::PEOPLE_AT; i++)
 				add(ATTACKS + i * 12);
 			// The name that one of them gets later takes the place of the first, who is nobody.
 			add(ZIGGY);
-			for (u32 i = 1; i < XENO_PEOPLE; i++)
+			for (u32 i = 1; i < Xeno::PEOPLE; i++)
 				add(PEOPLE + i * 4);
-			for (u32 i = 0; i < XENO_FOES; i++)
-				add(FOES + (XENO_FIRST_FOE + i) * 4);
+			for (u32 i = 0; i < Xeno::FOES; i++)
+				add(FOES + (Xeno::FIRST_FOE + i) * 4);
 			for (size_t list = 0; list < std::size(STATE_LISTS); list++)
 			{
 				const u32 pointers = At<u32>(program, STATES + list * 4 - FIGHT_NAMES_AT);
 				for (u32 i = 0; i < STATE_LISTS[list]; i++)
 					add(pointers + i * 4);
 			}
-			for (u32 i = 1; i <= XENO_WEAPONS; i++)
+			for (u32 i = 1; i <= Xeno::WEAPONS; i++)
 				add(WEAPONS + i * 12);
 
 			constexpr size_t PLACE_SIZE = 0x46;
-			using Place = std::array<float, 1 + 2 * XENO_PLACE_PARTS>;
+			using Place = std::array<float, 1 + 2 * Xeno::PLACE_PARTS>;
 			std::vector<Place> rows;
 			for (size_t at = 0; at + PLACE_SIZE <= places.size(); at += PLACE_SIZE)
 			{
 				Place& row = rows.emplace_back();
 				row[0] = At<s16>(places, at + 0x42);
-				PutName(row, 1, XENO_PLACE_PARTS, TextAt(places, at, 0x21));
-				PutName(row, 1 + XENO_PLACE_PARTS, XENO_PLACE_PARTS, TextAt(places, at + 0x21, 0x21));
+				PutName(row, 1, Xeno::PLACE_PARTS, TextAt(places, at, 0x21));
+				PutName(row, 1 + Xeno::PLACE_PARTS, Xeno::PLACE_PARTS, TextAt(places, at + 0x21, 0x21));
 			}
 			return PublishNumbers(publish, "names", names) && PublishNumbers(publish, "places", rows);
 		}
@@ -240,7 +247,7 @@ namespace GamePanels
 			const Drawn drawn(file);
 			for (const Sheet& sheet : fight)
 			{
-				if (!publish(sheet.name, sheet.width * XENO_LARGER, sheet.high * XENO_LARGER, -1,
+				if (!publish(sheet.name, sheet.width * Xeno::LARGER, sheet.high * Xeno::LARGER, -1,
 						drawn.Part(sheet.left, sheet.top, sheet.width, sheet.high, sheet.palette, sheet.cell_width, sheet.cell_high, sheet.way)))
 					return false;
 			}
@@ -252,15 +259,15 @@ namespace GamePanels
 				u32 palette;
 			};
 			constexpr s32 FACE_WIDTH = 64, FACE_HEIGHT = 93;
-			constexpr Portrait portraits[XENO_FACES] = {{2, 0, 0x398}, {1, 0, 0x38c}, {0, 0, 0x38c}, {-1, 0, 0}, {1, 1, 0x39c}, {3, 0, 0x398},
+			constexpr Portrait portraits[Xeno::FACES] = {{2, 0, 0x398}, {1, 0, 0x38c}, {0, 0, 0x38c}, {-1, 0, 0}, {1, 1, 0x39c}, {3, 0, 0x398},
 				{0, 1, 0x39c}, {-1, 0, 0}, {-1, 0, 0}, {3, 1, 0x3a8}, {4, 0, 0x3ac}, {2, 1, 0x3a8}};
 			const Buffer menu = Read(read, MENU_PICTURES);
 			if (menu.empty())
 				return false;
 			const Drawn faces(menu);
-			constexpr s32 WIDTH = FACE_WIDTH * XENO_LARGER, HEIGHT = FACE_HEIGHT * XENO_LARGER, COLUMNS = XENO_FACES / 2;
+			constexpr s32 WIDTH = FACE_WIDTH * Xeno::LARGER, HEIGHT = FACE_HEIGHT * Xeno::LARGER, COLUMNS = Xeno::FACES / 2;
 			std::vector<u32> pixels(size_t(WIDTH * COLUMNS) * HEIGHT * 2);
-			for (s32 i = 0; i < s32(XENO_FACES); i++)
+			for (s32 i = 0; i < Xeno::FACES; i++)
 			{
 				const Portrait& from = portraits[i];
 				if (from.column < 0)
@@ -329,7 +336,7 @@ namespace GamePanels
 		{
 			const u32 pilot = m.Read<u16>(values + 0x1c) & 0x40 ? m.Object(values + 0x50) : 0;
 			const s32 who = m.Read<s16>((pilot ? pilot : values) + 0x38);
-			return who > 0 && who <= s32(XENO_FACES) ? who : 0;
+			return who > 0 && who <= Xeno::FACES ? who : 0;
 		}
 
 		/// The skills that somebody has now, from his three accessories and his own three, or 0.
@@ -383,7 +390,7 @@ namespace GamePanels
 		}
 
 		/// Fills in what one of the party has. False when these are not his values.
-		bool ReadMember(const Memory& m, u32 values, u32 who, u32 name, bool fights, s32* member)
+		bool ReadMember(const Memory& m, u32 values, u32 who, u32 name, bool fights, Xeno data, s32 index)
 		{
 			constexpr s32 ZIGGURAT = 5;
 			const s32 left = m.Read<s16>(values + 0x34), ether = m.Read<s16>(values + 0x36);
@@ -395,38 +402,50 @@ namespace GamePanels
 				return false;
 			const auto points = [&](u32 at) { return std::clamp(m.Read<s32>(growth + at), 0, 99999); };
 			const auto small = [&](u32 at) { return u32(std::clamp<s32>(m.Read<s8>(values + at), 0, 15)); };
-			member[XENO_WHO] = who | u32(m.Read<u8>(PEOPLE + who * PERSON_SIZE + 0x14)) << 8 | small(0x3a) << 16 | small(0x3c) << 20 |
-							   (name == ZIGGURAT && IsZiggy(m) ? 0 : name) << XENO_NAME;
-			member[XENO_HEALTH] = left | most << 16;
-			member[XENO_ETHER] = ether | most_ether << 16;
-			member[XENO_NEXT] = std::clamp(m.Read<s32>(growth + 4), 0, 9999999);
-			member[XENO_EXPERIENCE] = std::clamp(m.Read<s32>(growth), 0, 99999999);
-			member[XENO_POINTS] = std::min(points(0xc), 9999) | std::min(points(0x10), 9999) << 16;
-			member[XENO_SKILLS] = std::min(points(0x14), 9999) | std::clamp<s32>(m.Read<s8>(values + 0x3d) * 2, 0, 100) << 16;
+			data.setFace(index, who);
+			data.setLevel(index, m.Read<u8>(PEOPLE + who * PERSON_SIZE + 0x14));
+			data.setAction(index, small(0x3a));
+			data.setBoosts(index, small(0x3c));
+			data.setName(index, name == ZIGGURAT && IsZiggy(m) ? 0 : name);
+			data.setHealth(index, left);
+			data.setHealthMost(index, most);
+			data.setEther(index, ether);
+			data.setEtherMost(index, most_ether);
+			data.setNext(index, std::clamp(m.Read<s32>(growth + 4), 0, 9999999));
+			data.setExperience(index, std::clamp(m.Read<s32>(growth), 0, 99999999));
+			data.setTechPoints(index, std::min(points(0xc), 9999));
+			data.setEtherPoints(index, std::min(points(0x10), 9999));
+			data.setSkillPoints(index, std::min(points(0x14), 9999));
+			data.setGauge(index, std::clamp<s32>(m.Read<s8>(values + 0x3d) * 2, 0, 100));
 			return true;
 		}
 
 		/// The state that the game shows on somebody's face now. It shows one after the other.
-		s32 StateOf(const Memory& m, u32 object)
+		void ReadState(const Memory& m, u32 object, Xeno data, s32 index)
 		{
 			const u32 body = object ? m.Object(object + 0x10) : 0;
 			const u32 list = body ? m.Read(body + 0x78) : ~0u, bits = m.Read(body + 0x7c);
-			u32 row = XENO_STATES_AT;
+			u32 row = STATES_AT;
 			for (u32 i = 0; i < std::size(STATE_LISTS); row += STATE_LISTS[i++])
 			{
 				const u32 icons = i == list ? m.Object(STATE_ICONS + list * 4) : 0;
 				for (u32 k = 0; icons && k < STATE_LISTS[i]; k++)
 				{
 					const u32 icon = icons + k * 12, x = m.Read(icon + 4) / 22, y = m.Read(icon + 8) / 24;
-					if (m.Read(icon) & bits)
-						return x < 6 && y < 4 ? (row + k) | (y * 6 + x + 1) << 16 : 0;
+					if (!(m.Read(icon) & bits))
+						continue;
+					if (x < 6 && y < 4)
+					{
+						data.setState(index, row + k);
+						data.setIcon(index, y * 6 + x + 1);
+					}
+					return;
 				}
 			}
-			return 0;
 		}
 
 		/// The mark of somebody on the game's small map, which is 128 dots wide and has the enemies in its upper half.
-		s32 MarkOf(const Memory& m, const Unit& unit, u32 target)
+		bool ReadMark(const Memory& m, const Unit& unit, u32 target, Xeno data, u32 index)
 		{
 			const bool foe = unit.IsFoe(m);
 			s32 spot = std::abs(m.Read<s16>(unit.values + 0x44));
@@ -437,98 +456,130 @@ namespace GamePanels
 				spot = spot == 32 || spot == 34 ? 30 : spot == 31 || spot == 33 ? 29 : spot;
 			}
 			if (spot > 35)
-				return 0;
+				return false;
 			const float x = m.Read<float>(SPOTS + spot * 32), z = m.Read<float>(SPOTS + spot * 32 + 8);
 			if (!(std::abs(x) < 1000 && std::abs(z) < 1000))
-				return 0;
+				return false;
 			const s32 right = static_cast<s32>(56 - z * 128 / (foe ? 14 : 12)), down = foe ? static_cast<s32>(56 - x * 4) : 76 + static_cast<s32>(x * 8 - 8);
 			const auto state = [&](u32 list, u32 bits) { return (m.Read<u16>(unit.values + 0xac + list * 2) & bits) != 0; };
 			const u32 colour = state(2, 0x180) || state(6, 0x6000) ? 1 : state(0, 0x1000) || state(4, 0x800) ? 2 : 0; // faster, or slower
 			if (right < 0 || right > 0xff || down < 0 || down > 0xff)
-				return 0;
-			return right | down << 8 | u32(foe) << 16 | colour << 17 | u32(unit.pointer == target) << 19 | 1 << 20;
+				return false;
+			data.setMarkX(index, right);
+			data.setMarkY(index, down);
+			data.setMarkFoe(index, foe);
+			data.setMarkColour(index, colour);
+			data.setMarkTarget(index, unit.pointer == target);
+			data.setMarkVisible(index, true);
+			return true;
 		}
 
 		/// The attacks with their buttons as the game has them for one of the party: with one and with two buttons, and the techs that can follow each.
-		/// Returns the XENO_KINDS.
-		u32 ReadAttacks(const Memory& m, u32 values, s32* attacks)
+		void ReadAttacks(const Memory& m, u32 values, Xeno data, s32 index, u32 who)
 		{
+			constexpr u32 combos = Xeno::ATTACK_COUNT - Xeno::TECHS;
+			const bool fights = data.inFight() == 1;
+			bool usual = true;
 			const u32 table = TABLES + m.Read(ATTACKS);
 			u32 kinds = 0;
-			for (u32 i = 0; i < XENO_ATTACK_COUNT; i++)
+			for (u32 i = 0; i < Xeno::ATTACK_COUNT; i++)
 			{
-				const s32 number = m.Read<s16>(values + (i < 6 ? 0x76 : 0x82 - 12) + i * 2);
-				if (number <= 0 || number >= s32(XENO_ATTACK_NAMES))
+				const s32 number = m.Read<s16>(values + 0x76 + i * 2);
+				const bool valid = number > 0 && number < Xeno::PEOPLE_AT;
+				if (!fights && i < combos)
+					usual &= valid && u32(number) == (who - 1) * combos + 1 + i;
+				if (!valid)
 					continue;
-				attacks[i / 4] |= number << i % 4 * 8;
-				kinds |= u32(m.Read<u8>(table + (number - 1) * 24 + 5) != 0) << (XENO_KINDS + i);
+				if (fights)
+					data.setAttack(i, data.attack(i) | number);
+				else if (i >= combos)
+					data.setTech(index, i - combos, number);
+				kinds |= u32(m.Read<u8>(table + (number - 1) * 24 + 5) != 0) << i;
 			}
-			return kinds;
+			if (fights)
+				data.setAttackKinds(data.attackKinds() | kinds);
+			else
+			{
+				data.setTechKinds(index, kinds);
+				data.setUsual(index, usual);
+			}
 		}
 
-		/// One of three weapons with its rounds, or 0.
-		u32 WeaponOf(const Memory& m, u32 values, u32 which)
+		/// One of three weapons with its rounds.
+		void ReadWeapon(const Memory& m, u32 values, u32 which, Xeno data, bool machine)
 		{
 			const s32 number = m.Read<s16>(values + 0x5e + which * 2);
-			if (number <= 0 || number > s32(XENO_WEAPONS))
-				return 0;
-			const bool loaded = m.Read<u8>(TABLES + m.Read(WEAPONS) + (number - 1) * 32 + 0x10) != 0;
-			return (XENO_WEAPONS_AT + number - 1) | (loaded ? std::clamp<s32>(m.Read<s16>(values + 0x70 + which * 2), 0, 99) + 1 : 0) << 16;
+			const bool valid = number > 0 && number <= Xeno::WEAPONS;
+			const bool loaded = valid && m.Read<u8>(TABLES + m.Read(WEAPONS) + (number - 1) * 32 + 0x10) != 0;
+			const s32 name = valid ? WEAPONS_AT + number - 1 : 0;
+			const s32 rounds = loaded ? std::clamp<s32>(m.Read<s16>(values + 0x70 + which * 2), 0, 99) + 1 : 0;
+			if (machine)
+			{
+				data.setMachineName(which, name);
+				data.setMachineRounds(which, rounds);
+			}
+			else
+			{
+				data.setWeaponName(name);
+				data.setWeaponRounds(rounds);
+			}
 		}
 
-		bool ReadFight(const Memory& m, Frame& f)
+		bool ReadFight(const Memory& m, Xeno data)
 		{
-			s32* const points = &f[Points];
 			const u32 acting = m.Read(ACTING), target = m.Read(TARGET);
 			constexpr s16 SEES_HEALTH = 0x41;
 			bool sees = false;
-			f[InFight] = 1;
-			f[Selected] = -1;
+			data.setInFight(1);
+			data.setSelected(-1);
 			for (u32 i = 0; i < HEROES; i++)
 			{
 				if (!m.Read(UNITS + i * 4))
 					continue;
 				const Unit unit = UnitAt(m, UNITS + i * 4);
 				const u32 who = unit.values ? FaceOf(m, unit.values) : 0;
-				s32* const member = points + f[Members] * XENO_MEMBER_SIZE;
-				if (!who || !ReadMember(m, unit.values, who, std::clamp<s32>(m.Read<s16>(unit.values + 0x38), 1, XENO_PEOPLE - 1), true, member))
+				const s32 index = data.members();
+				if (!who || !ReadMember(m, unit.values, who, std::clamp<s32>(m.Read<s16>(unit.values + 0x38), 1, Xeno::PEOPLE - 1), true, data, index))
 					return false;
-				member[XENO_WHO] |= XENO_FRONT;
+				data.setFront(index, true);
 				const bool machine = m.Read<u16>(unit.values + 0x1c) & 0x40;
 				sees |= HasSkill(m, unit.values, SEES_HEALTH) || (machine && HasSkill(m, m.Read(unit.values + 0x50), SEES_HEALTH));
-				member[XENO_STATE] = StateOf(m, Drawer(m, HERO_OBJECTS + i * 4, DRAWS_HERO));
+				ReadState(m, Drawer(m, HERO_OBJECTS + i * 4, DRAWS_HERO), data, index);
 				if (unit.pointer == acting)
 				{
-					f[Selected] = f[Members];
+					data.setSelected(index);
 					if (machine)
 					{
-						for (u32 k = 0; k < 3; k++)
-							points[XENO_ATTACKS + k] = WeaponOf(m, unit.values, k);
-						points[XENO_WEAPON] = XENO_MACHINE;
+						for (u32 k = 0; k < Xeno::MACHINE_WEAPONS; k++)
+							ReadWeapon(m, unit.values, k, data, true);
+						data.setWeapon(Xeno::MACHINE);
 					}
 					else
 					{
 						constexpr u16 SHOOTS = 0x10; // he can use his second weapon with one button
-						points[XENO_TURNS + 1] |= ReadAttacks(m, unit.values, points + XENO_ATTACKS);
-						points[XENO_WEAPON] = m.Read<u16>(unit.values + 0x1c) & SHOOTS ? WeaponOf(m, unit.values, 1) : 0;
+						ReadAttacks(m, unit.values, data, index, who);
+						if (m.Read<u16>(unit.values + 0x1c) & SHOOTS)
+							ReadWeapon(m, unit.values, 1, data, false);
+						else
+							data.setWeapon(0);
 					}
 				}
-				f[Members]++;
+				data.setMembers(index + 1);
 			}
-			if (f[Members] == 0)
+			if (data.members() == 0)
 				return false;
 
 			// The faces for the next turns move from place to place. Each has the number of its turn and its place.
 			const u32 turns = m.Read(TURNS + 0x18), next = m.Read(TURNS + 0x1c), boost = m.Read(TURNS + 0x24);
-			constexpr u32 MOST_TURNS = 6, LAST = XENO_TURN_PLACES - 1, BOOSTING = 2;
+			constexpr u32 MOST_TURNS = 6, LAST = Xeno::TURN_PLACES - 1, BOOSTING = 2;
 			const auto put = [&](u32 place, const Unit& unit) {
 				if (!unit.Stands(m))
 					return;
 				const u16 kind = m.Read<u16>(unit.values + 0x1c);
 				const u32 face = FaceOf(m, unit.values);
-				points[XENO_TURNS + place / 4] |= (face ? face : XENO_FACES + (kind & 0x4000 ? 1 : kind & 0x2000 ? 2 : 3)) << place % 4 * 8;
+				data.setTurn(place, data.turn(place) | (face ? face : Xeno::FACES + (kind & 0x4000 ? 1 : kind & 0x2000 ? 2 : 3)));
 			};
-			for (u32 i = 0; i < XENO_TURN_PLACES; i++)
+			for (u32 i = 0; i < Xeno::TURN_PLACES; i++)
 			{
 				const u32 object = Drawer(m, TURN_OBJECTS + i * 4, DRAWS_TURN), body = object ? m.Object(object + 0x10) : 0;
 				if (!body || (m.Read(body) & 4))
@@ -543,56 +594,54 @@ namespace GamePanels
 			// Before that the one who has asked for a boost stands in a ring. An enemy comes before one of the party.
 			if (boost != BOOSTING)
 				put(LAST, UnitAt(m, m.Read(TURNS + 0x10) ? TURNS + 0x10 : TURNS + 0x14));
-			points[XENO_TURNS + XENO_TURN_PLACES / 4] |= (std::min(m.Read(SLOT), 3u) + 1) << XENO_TURN_PLACES % 4 * 8;
+			data.setEventSlot(std::min(m.Read(SLOT), 3u) + 1);
 
 			// While the map opens or closes there is nobody on it.
 			if (m.Read(MAP_OPEN) != ALL_OPEN)
 				return true;
-			for (u32 i = 0; i < XENO_MARK_COUNT; i++)
+			for (u32 i = 0; i < Xeno::MARK_COUNT; i++)
 			{
 				const Unit unit = UnitAt(m, UNITS + i * 4);
 				if (!unit.Stands(m))
 					continue;
-				points[XENO_MARKS + i] = MarkOf(m, unit, target);
-				if (unit.pointer != target || !points[XENO_MARKS + i])
+				if (!ReadMark(m, unit, target, data, i) || unit.pointer != target)
 					continue;
 				const s32 health = m.Read<s16>(unit.values + 0x34), number = m.Read<s16>(unit.values + 0x38);
 				const u16 kind = m.Read<u16>(unit.values + 0x1c);
 				if (unit.IsFoe(m))
-					points[XENO_TARGET] = (number >= s32(XENO_FIRST_FOE) && number < s32(XENO_FIRST_FOE + XENO_FOES) ? XENO_FOES_AT + number - XENO_FIRST_FOE : 0) |
-										  (kind & 0x4000 ? 1 : kind & 0x2000 ? 2 : 3) << 16;
+				{
+					data.setTargetName(number >= Xeno::FIRST_FOE && number < Xeno::FIRST_FOE + Xeno::FOES ? FOES_AT + number - Xeno::FIRST_FOE : 0);
+					data.setTargetKind(kind & 0x4000 ? 1 : kind & 0x2000 ? 2 : 3);
+				}
 				else
-					points[XENO_TARGET] = XENO_PEOPLE_AT + std::clamp<s32>(number, 0, XENO_PEOPLE - 1);
-				points[XENO_TARGET + 1] = sees && health < 10000 ? std::max(health, 0) : -1;
+				{
+					data.setTargetName(Xeno::PEOPLE_AT + std::clamp<s32>(number, 0, Xeno::PEOPLE - 1));
+					data.setTargetKind(0);
+				}
+				data.setTargetHealth(sees && health < 10000 ? std::max(health, 0) : -1);
 			}
 			return true;
 		}
 
 		bool ReadXenosaga(const Memory& m, Frame& f)
 		{
-			f[Money] = std::clamp(m.Read<s32>(MONEY), 0, 999999999);
-			f[Area] = m.Read<s16>(PLACE);
+			Xeno data{f};
+			data.setMoney(std::clamp(m.Read<s32>(MONEY), 0, 999999999));
+			data.setArea(m.Read<s16>(PLACE));
 			if (InFightNow(m))
-				return ReadFight(m, f);
+				return ReadFight(m, data);
 			if (m.Read<u16>(MODE) != FIELD)
 				return false;
 
-			s32* const points = &f[Points];
-			f[Selected] = -1;
-			const auto add = [&](u32 who, u32 front) {
+			data.setSelected(-1);
+			const auto add = [&](u32 who, bool front) {
 				const u32 values = PEOPLE + who * PERSON_SIZE;
-				s32* const member = points + f[Members] * XENO_MEMBER_SIZE;
-				if (who > XENO_FACES || m.Read<u8>(values + 0x38) != who || !ReadMember(m, values, who, who, false, member))
+				const s32 index = data.members();
+				if (who > Xeno::FACES || m.Read<u8>(values + 0x38) != who || !ReadMember(m, values, who, who, false, data, index))
 					return false;
-				member[XENO_WHO] |= front;
-				std::array<s32, XENO_ATTACK_COUNT / 4> attacks{};
-				const u32 kinds = ReadAttacks(m, values, attacks.data());
-				bool usual = true;
-				for (u32 i = 0; i < 6; i++)
-					usual &= (u32(attacks[i / 4]) >> i % 4 * 8 & 0xff) == (who - 1) * 6 + 1 + i;
-				points[XENO_TECHS + f[Members] * XENO_TECHS_SIZE] = u32(attacks[1]) >> 16 | u32(attacks[2]) << 16;
-				points[XENO_TECHS + f[Members] * XENO_TECHS_SIZE + 1] = u32(attacks[2]) >> 16 | kinds | (usual ? XENO_USUAL : 0);
-				f[Members]++;
+				data.setFront(index, front);
+				ReadAttacks(m, values, data, index, who);
+				data.setMembers(index + 1);
 				return true;
 			};
 			u32 fight = 0;
@@ -601,17 +650,17 @@ namespace GamePanels
 				const u32 who = m.Read<u16>(FRONT + i * 4);
 				if (who == 0)
 					continue;
-				if (!add(who, XENO_FRONT))
+				if (!add(who, true))
 					return false;
 				fight |= 1 << (who - 1);
 			}
 			const u32 others = m.Read<u16>(FRIENDS) & ~m.Read<u16>(AWAY) & ~fight;
-			for (u32 who = 1; who <= XENO_FACES && f[Members] < s32(XENO_PARTY); who++)
+			for (u32 who = 1; who <= Xeno::FACES && data.members() < Xeno::PARTY; who++)
 			{
 				if ((others >> (who - 1) & 1) && who != 4)
-					add(who, 0);
+					add(who, false);
 			}
-			return f[Members] > 0;
+			return data.members() > 0;
 		}
 
 		/// Everything of the display is an object that calls a function to draw itself. Here it calls one that does nothing.
@@ -627,7 +676,7 @@ namespace GamePanels
 			for (u32 i = 0; i < HEROES; i++)
 				add(Item::Party, HERO_OBJECTS + i * 4, DRAWS_HERO);
 			add(Item::Turns, MAP_OBJECT, DRAWS_MAP);
-			for (u32 i = 0; i < XENO_TURN_PLACES; i++)
+			for (u32 i = 0; i < Xeno::TURN_PLACES; i++)
 				add(Item::Turns, TURN_OBJECTS + i * 4, DRAWS_TURN);
 			return switches;
 		}

@@ -19,27 +19,25 @@ internal class XenosagaGauges : GameGauges() {
     /** A part of one of the game's pictures, in the game's dots. */
     private class Cut(val from: String, val x: Int, val y: Int, val w: Int, val h: Int)
 
-    /** One of the party. The emulator's side says what the numbers are. */
-    private class Member(v: IntArray, at: Int) {
-        private val who = v[at]
-        val face = who and 0xff
-        val level = who ushr 8 and 0xff
-        val action = who ushr 16 and 0xf
-        val boosts = who ushr 20 and 0xf
-        val name = who ushr 24 and 0x3f
-        val front = who < 0
-        val health = v[at + 1] and 0xffff
-        val healthMost = v[at + 1] ushr 16
-        val ether = v[at + 2] and 0xffff
-        val etherMost = v[at + 2] ushr 16
-        val next = v[at + 3]
-        val experience = v[at + 4]
-        val techPoints = v[at + 5] and 0xffff
-        val etherPoints = v[at + 5] ushr 16
-        val skillPoints = v[at + 6] and 0xffff
-        val gauge = v[at + 6] ushr 16
-        val state = v[at + 7] and 0xffff
-        val icon = v[at + 7] ushr 16
+    private class Member(v: XenosagaFrame, index: Int) {
+        val face = v.face(index)
+        val level = v.level(index)
+        val action = v.action(index)
+        val boosts = v.boosts(index)
+        val name = v.name(index)
+        val front = v.front(index)
+        val health = v.health(index)
+        val healthMost = v.healthMost(index)
+        val ether = v.ether(index)
+        val etherMost = v.etherMost(index)
+        val next = v.next(index)
+        val experience = v.experience(index)
+        val techPoints = v.techPoints(index)
+        val etherPoints = v.etherPoints(index)
+        val skillPoints = v.skillPoints(index)
+        val gauge = v.gauge(index)
+        val state = v.state(index)
+        val icon = v.icon(index)
     }
 
     override val ofScene: Int get() = GamePanelNative.DISC_PART
@@ -52,25 +50,32 @@ internal class XenosagaGauges : GameGauges() {
     /** In a fight, the last of the party who had a turn, with what he could do. It stays, darker, while an enemy acts. */
     private var last: Turn? = null
 
-    private class Turn(v: GamePanelFrame) {
-        private val at = Field.Points.ordinal
-        val who = Member(v.values, at + v[Field.Selected] * MEMBER)
-        val ids = IntArray(ATTACKS) { v.values[at + FIGHT_ATTACKS + it / 4] ushr it % 4 * 8 and 0xff }
-        val kinds = v.values[at + TURNS + 1] ushr KINDS
-        val weapon = v.values[at + WEAPON]
+    private class Weapon(val name: Int, val rounds: Int) {
+        val present get() = name != 0 || rounds >= 0
+    }
 
-        /** Somebody in a machine has three weapons in place of the attacks. */
-        val weapons = if (weapon == MACHINE) v.values.copyOfRange(at + FIGHT_ATTACKS, at + WEAPON) else null
-        val none get() = weapons?.all { it == 0 } ?: ids.all { it == 0 }
+    // The next sample can overwrite the frame while the page still shows these values.
+    private class Turn(v: XenosagaFrame) {
+        val name = v.name(v.selected)
+        val kinds = v.attackKinds
+        private val machine = v.weapon == XenosagaFrame.MACHINE
+        val ids = if (machine) null else IntArray(XenosagaFrame.ATTACK_COUNT) { v.attack(it) }
+        val weapons = if (machine) {
+            Array(XenosagaFrame.MACHINE_WEAPONS) { Weapon(v.machineName(it), v.machineRounds(it) - 1) }
+        } else {
+            arrayOf(Weapon(v.weaponName, v.weaponRounds - 1))
+        }
+        val none get() = ids?.all { it == 0 } ?: weapons.none { it.present }
     }
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
-        val fights = v[Field.InFight] == 1
-        if (v[Field.Members] != members || fights) {
-            members = v[Field.Members]
+        val data = XenosagaFrame(v)
+        val fights = data.inFight == 1
+        if (data.members != members || fights) {
+            members = data.members
             chosen = -1
         }
-        if (!fights) last = null else if (v[Field.Selected] in 0 until members) last = Turn(v)
+        if (!fights) last = null else if (data.selected in 0 until members) last = Turn(data)
         return false
     }
 
@@ -91,14 +96,16 @@ internal class XenosagaGauges : GameGauges() {
         val n = pictures.numbers("names")
         if (n !== namesFrom) {
             namesFrom = n
-            names = List((n?.size ?: 0) / NAME) { text(n!!, it * NAME, NAME) }
+            val parts = XenosagaFrame.NAME_PARTS
+            names = List((n?.size ?: 0) / parts) { text(n!!, it * parts, parts) }
         }
         val p = pictures.numbers("places")
         if (p !== regionsFrom) {
             regionsFrom = p
+            val parts = XenosagaFrame.PLACE_PARTS
             regions = (0 until (p?.size ?: 0) / PLACE).associate {
                 val at = it * PLACE
-                p!![at].toInt() to (text(p, at + 1, PLACE_NAME) to text(p, at + 1 + PLACE_NAME, PLACE_NAME).replace("##", "#"))
+                p!![at].toInt() to (text(p, at + 1, parts) to text(p, at + 1 + parts, parts).replace("##", "#"))
             }
         }
     }
@@ -108,12 +115,14 @@ internal class XenosagaGauges : GameGauges() {
         for (i in at until at + parts) for (bit in intArrayOf(0, 8, 16)) append(LETTERS.getOrElse(from[i].toInt() ushr bit and 0xff) { ' ' })
     }.trim()
 
-    private fun nameOf(it: Member) = names.getOrNull(PEOPLE_AT + it.name).orEmpty()
+    private fun nameOf(id: Int) = names.getOrNull(XenosagaFrame.PEOPLE_AT + id).orEmpty()
 
     // ---- Small helpers ----
 
-    private fun Pen.cut(c: Cut, x: Float, y: Float, w: Float, h: Float, color: Int = 0) =
-        pictures.part(canvas, c.from, c.x * LARGER, c.y * LARGER, (c.x + c.w) * LARGER, (c.y + c.h) * LARGER, x, y, w, h, color)
+    private fun Pen.cut(c: Cut, x: Float, y: Float, w: Float, h: Float, color: Int = 0): Boolean {
+        val k = XenosagaFrame.LARGER
+        return pictures.part(canvas, c.from, c.x * k, c.y * k, (c.x + c.w) * k, (c.y + c.h) * k, x, y, w, h, color)
+    }
 
     /** Words in the game's letters, [size] high from their upper edge [y], and narrower where they would be wider than [most]. Returns how wide they are. */
     private fun Pen.say(s: String, x: Float, y: Float, size: Float, color: Int = PALE, align: android.graphics.Paint.Align = LEFT, most: Float = 2000f): Float {
@@ -194,17 +203,18 @@ internal class XenosagaGauges : GameGauges() {
 
     override fun Pen.draw(v: GamePanelFrame) {
         read(pictures)
-        val party = List(v[Field.Members].coerceIn(0, PARTY)) { Member(v.values, Field.Points.ordinal + it * MEMBER) }
-        if (v[Field.InFight] == 1) fight(v, party) else rest(v, party)
+        val data = XenosagaFrame(v)
+        val party = List(data.members.coerceIn(0, XenosagaFrame.PARTY)) { Member(data, it) }
+        if (data.inFight == 1) fight(data, party) else rest(data, party)
     }
 
     // ---- Outside a fight ----
 
-    private fun Pen.rest(v: GamePanelFrame, party: List<Member>) {
+    private fun Pen.rest(v: XenosagaFrame, party: List<Member>) {
         val upper = top + 12f
         val lower = bottom - 12f
-        val money = say("${v[Field.Money]} G", RIGHT_EDGE, upper, 50f, PALE, RIGHT)
-        val (region, place) = regions[v[Field.Area]] ?: Pair("", "")
+        val money = say("${v.money} G", RIGHT_EDGE, upper, 50f, PALE, RIGHT)
+        val (region, place) = regions[v.area] ?: Pair("", "")
         val used = say(region, LEFT_EDGE, upper, 50f, PALE, most = 560f)
         say(place, LEFT_EDGE + used + 26f, upper, 50f, SKY, most = RIGHT_EDGE - LEFT_EDGE - used - money - 60f)
 
@@ -217,9 +227,11 @@ internal class XenosagaGauges : GameGauges() {
             val it = party[shown]
             card(it, LEFT_EDGE, from, COLUMN, high)
             val x = LEFT_EDGE + COLUMN + 14f
-            val more = v.values[Field.Points.ordinal + TECHS + shown * TECHS_SIZE + 1]
-            val first = if (more and USUAL != 0) (it.face - 1) * 6 + 1 else 0
-            attacks(IntArray(ATTACKS) { i -> if (i >= 6) byte(v, TECHS + shown * TECHS_SIZE, i - 6) else if (first > 0) first + i else 0 }, more ushr KINDS, x, from, RIGHT_EDGE - x, high)
+            val first = if (v.usual(shown)) (it.face - 1) * COMBOS.size + 1 else 0
+            val ids = IntArray(XenosagaFrame.ATTACK_COUNT) { i ->
+                if (i >= COMBOS.size) v.tech(shown, i - COMBOS.size) else if (first > 0) first + i else 0
+            }
+            attacks(ids, v.techKinds(shown), x, from, RIGHT_EDGE - x, high)
             if (party.size > 1) onTap(LEFT_EDGE, from, RIGHT_EDGE - LEFT_EDGE, high, holds = false) { _ -> chosen = -1 }
         } else {
             val front = party.take(3)
@@ -236,8 +248,6 @@ internal class XenosagaGauges : GameGauges() {
         }
     }
 
-    private fun byte(v: GamePanelFrame, at: Int, i: Int) = v.values[Field.Points.ordinal + at + i / 4] ushr i % 4 * 8 and 0xff
-
     private fun Pen.card(it: Member, x: Float, y: Float, w: Float, h: Float) {
         plate(x, y, w, h)
         val lines = 330f
@@ -245,14 +255,14 @@ internal class XenosagaGauges : GameGauges() {
             // With so much height the name goes above the face.
             val tall = min(h - lines - 72f, (w - 40f) / FACE_SHAPE)
             face(it, x + (w - tall * FACE_SHAPE) / 2, y + 72f, tall * FACE_SHAPE, tall)
-            say(nameOf(it), x + 16f, y + 14f, 50f, PALE, most = w - 170f)
+            say(nameOf(it.name), x + 16f, y + 14f, 50f, PALE, most = w - 170f)
             say("Lv", number("${it.level}", x + w - 12f, y + 14f, 48f, align = RIGHT) - 8f, y + 18f, 42f, TEAL, RIGHT)
         } else {
             val tall = min(h - lines, w * .62f / FACE_SHAPE)
             val wide = tall * FACE_SHAPE
             face(it, x + 4f, y + 8f, wide, tall)
             val beside = x + wide + 14f
-            say(nameOf(it), beside, y + 18f, 46f, PALE, most = x + w - beside - 10f)
+            say(nameOf(it.name), beside, y + 18f, 46f, PALE, most = x + w - beside - 10f)
             say("Lv", beside, y + 78f, 40f, TEAL)
             number("${it.level}", beside + 52f, y + 72f, 50f)
         }
@@ -278,7 +288,7 @@ internal class XenosagaGauges : GameGauges() {
         face(it, x + 4f, y + 8f, wide, h - 12f)
         val beside = x + wide + 14f
         val room = x + w - beside - 12f
-        val used = say(nameOf(it), beside, y + 14f, 40f, PALE, most = room - 90f)
+        val used = say(nameOf(it.name), beside, y + 14f, 40f, PALE, most = room - 90f)
         say("Lv ${it.level}", max(beside + used + 12f, x + w - 12f), y + 14f, 41f, TEAL, RIGHT)
         amount(0, it.health, it.healthMost, beside, y + 62f, room, 42f, TEAL, full = false)
         amount(1, it.ether, it.etherMost, beside, y + 128f, room, 42f, BLUE, full = false)
@@ -302,9 +312,10 @@ internal class XenosagaGauges : GameGauges() {
             for ((k, key) in keys.withIndex()) button(key, x + 4f + k * (button + 2f), middle, button)
             val from = x + 4f + 2 * (button + 2f) + 8f
             say(names.getOrNull(ids[i]).orEmpty(), from, line, size, PALE, most = x + left - 16f - from)
-            val tech = names.getOrNull(ids[i + 6]).orEmpty()
-            if (ids[i + 6] == 0) continue
-            box(x + left, at, w - left, high, if (kinds ushr i + 6 and 1 == 0) INDIGO else MAGENTA, 6f)
+            val slot = i + COMBOS.size
+            if (ids[slot] == 0) continue
+            val tech = names.getOrNull(ids[slot]).orEmpty()
+            box(x + left, at, w - left, high, if (kinds ushr slot and 1 == 0) INDIGO else MAGENTA, 6f)
             button(CIRCLE, x + left + 4f, middle, button)
             say(tech, x + left + button + 14f, line, size, PALE, most = w - left - button - 24f)
         }
@@ -316,39 +327,40 @@ internal class XenosagaGauges : GameGauges() {
 
     // ---- In a fight ----
 
-    private fun Pen.fight(v: GamePanelFrame, party: List<Member>) {
+    private fun Pen.fight(v: XenosagaFrame, party: List<Member>) {
         val upper = top + 10f
         val lower = bottom - 10f
         val step = (RIGHT_EDGE - LEFT_EDGE + 10f) / 3
         val high = pick(306f, 360f)
-        for ((i, it) in party.withIndex()) fighter(it, LEFT_EDGE + i * step, upper, step - 10f, high, i == v[Field.Selected])
+        for ((i, it) in party.withIndex()) fighter(it, LEFT_EDGE + i * step, upper, step - 10f, high, i == v.selected)
         val k = MAP_LARGER
         val y = lower - MAP_HEIGHT * k
         map(v, RIGHT_EDGE - MAP_WIDTH * k * WIDER, y, k)
         target(v, RIGHT_EDGE - (MAP_WIDTH + SLOT_WIDTH) * k * WIDER, upper + high + 12f, y)
 
-        val acts = v[Field.Selected] in party.indices
+        val acts = v.selected in party.indices
         val turn = (if (acts) Turn(v) else last) ?: return
         if (turn.none) return
         val from = upper + high + 14f
         val w = RIGHT_EDGE - (MAP_WIDTH + SLOT_WIDTH) * k * WIDER - 16f - LEFT_EDGE
-        say(nameOf(turn.who), LEFT_EDGE + 4f, from, 46f, PALE)
-        if (turn.weapons != null) {
-            for ((i, it) in turn.weapons.withIndex()) if (it != 0) weapon(it, intArrayOf(SQUARE, UP, CIRCLE)[i], LEFT_EDGE, from + 58f + i * 92f, w, 82f)
+        say(nameOf(turn.name), LEFT_EDGE + 4f, from, 46f, PALE)
+        if (turn.ids == null) {
+            for ((i, it) in turn.weapons.withIndex()) if (it.present) weapon(it, intArrayOf(SQUARE, UP, CIRCLE)[i], LEFT_EDGE, from + 58f + i * 92f, w, 82f)
         } else {
             attacks(turn.ids, turn.kinds, LEFT_EDGE, from + 58f, w, lower - from - 58f + 10f)
-            if (turn.weapon != 0) weapon(turn.weapon, CIRCLE, LEFT_EDGE + w * .48f, from - 4f, w * .52f, 54f)
+            val gun = turn.weapons.single()
+            if (gun.present) weapon(gun, CIRCLE, LEFT_EDGE + w * .48f, from - 4f, w * .52f, 54f)
         }
         if (!acts) box(LEFT_EDGE, from - 4f, w, lower - from + 4f, VEIL, 0f)
     }
 
     /** A weapon that has a button of its own, with its rounds. */
-    private fun Pen.weapon(it: Int, key: Int, x: Float, y: Float, w: Float, h: Float) {
+    private fun Pen.weapon(it: Weapon, key: Int, x: Float, y: Float, w: Float, h: Float) {
         box(x, y, w, h, INDIGO, 6f)
         button(key, x + 4f, y + 2f, h)
-        val rounds = (it ushr 16) - 1
+        val rounds = it.rounds
         if (rounds >= 0) number("$rounds", x + w - 8f, y + (h - 38f) / 2, 38f, align = RIGHT)
-        say(names.getOrNull(it and 0xffff).orEmpty(), x + h + 12f, y + (h - 44f) / 2, 44f, PALE, most = w - h - 24f - if (rounds >= 0) 80f else 0f)
+        say(names.getOrNull(it.name).orEmpty(), x + h + 12f, y + (h - 44f) / 2, 44f, PALE, most = w - h - 24f - if (rounds >= 0) 80f else 0f)
     }
 
     /** The game's own gauges of somebody, larger: health, EP, the arrows for the AP, and the boost gauge with how often he can boost. */
@@ -358,7 +370,7 @@ internal class XenosagaGauges : GameGauges() {
         val wide = tall * FACE_SHAPE
         face(it, x + 6f, y + 8f, wide, tall)
         val beside = x + wide + 18f
-        say(nameOf(it), beside, y + 12f, 44f, PALE, most = x + w - beside - 10f)
+        say(nameOf(it.name), beside, y + 12f, 44f, PALE, most = x + w - beside - 10f)
         if (it.icon > 0) {
             cut(Cut("states", (it.icon - 1) % 6 * 22, (it.icon - 1) / 6 * 24, 22, 24), beside, y + 58f, 44f * 22 / 24 * WIDER, 44f)
             say(names.getOrNull(it.state).orEmpty(), beside + 54f, y + 60f, 40f, PALE, most = x + w - beside - 64f)
@@ -383,24 +395,22 @@ internal class XenosagaGauges : GameGauges() {
     }
 
     /** The target's name, its health as far as the game tells it, and what kind of enemy it is. */
-    private fun Pen.target(v: GamePanelFrame, x: Float, y: Float, low: Float) {
-        val it = v.values[Field.Points.ordinal + TARGET]
-        val name = names.getOrNull(it and 0xffff).orEmpty()
-        if (it == 0) return
+    private fun Pen.target(v: XenosagaFrame, x: Float, y: Float, low: Float) {
+        val kind = v.targetKind
+        if (v.targetName == 0 && kind == 0) return
+        val name = names.getOrNull(v.targetName).orEmpty()
         val h = 56f
-        val kind = it ushr 16
         val w = RIGHT_EDGE - x
         box(x, y, w, h, GREEN, 6f)
         say(name, x + w / 2, y + 6f, 44f, PALE, CENTER, most = w - 16f)
-        val health = v.values[Field.Points.ordinal + TARGET + 1]
+        val health = v.targetHealth
         val at = low - 72f
         val end = if (kind > 0 && cut(KIND_MARKS[(kind - 1) % 3], RIGHT_EDGE - 56f, at, 56f, 56f)) RIGHT_EDGE - 60f else RIGHT_EDGE
         number(if (health < 0) "????" else "$health", end, at + 2f, 50f, small = health < 0, align = RIGHT)
     }
 
     /** The game's small map: who stands where, the target, the order of the turns, and the event slot beside it. [k] is the height of one of its dots. */
-    private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, k: Float) {
-        val at = Field.Points.ordinal
+    private fun Pen.map(v: XenosagaFrame, x: Float, y: Float, k: Float) {
         val kx = k * WIDER
         fun put(c: Cut, px: Float, py: Float, color: Int = 0) = cut(c, x + px * kx, y + py * k, c.w * kx, c.h * k, color)
         for (i in 0..3) {
@@ -414,29 +424,28 @@ internal class XenosagaGauges : GameGauges() {
             }
         }
         put(SLOT_FRAME, -24f, 56f)
-        val slot = byte(v, TURNS, TURN_PLACES) - 1
+        val slot = v.eventSlot - 1
         if (slot in SLOTS.indices && !put(SLOTS[slot], -20.5f, 80f)) say(SLOT_LETTERS[slot], x - 12 * kx, y + 94 * k, 44f, SKY, CENTER)
 
-        for (i in 0 until MARKS) {
-            val mark = v.values[at + MARKS_AT + i]
-            if (mark ushr 20 and 1 == 0) continue
-            val px = (mark and 0xff).toFloat()
-            val py = (mark ushr 8 and 0xff).toFloat()
-            if (mark ushr 19 and 1 != 0) {
+        for (i in 0 until XenosagaFrame.MARK_COUNT) {
+            if (!v.markVisible(i)) continue
+            val px = v.markX(i).toFloat()
+            val py = v.markY(i).toFloat()
+            if (v.markTarget(i)) {
                 line(x + (px + 8) * kx, y + (py + 8) * k, x + 70 * kx, y - 4 * k, LIME, 4f)
                 line(x + 70 * kx, y - 4 * k, x + MAP_WIDTH * kx, y - 4 * k, LIME, 4f)
             }
             canvas.save()
-            if (mark ushr 16 and 1 != 0) canvas.scale(1f, -1f, x + (px + 8) * kx, y + (py + 8) * k)
-            put(TRIANGLE, px, py, COLOURS[(mark ushr 17 and 3) % 3])
+            if (v.markFoe(i)) canvas.scale(1f, -1f, x + (px + 8) * kx, y + (py + 8) * k)
+            put(TRIANGLE, px, py, COLOURS[v.markColour(i) % 3])
             canvas.restore()
         }
-        for (i in TURN_PLACES - 1 downTo 0) {
-            val face = byte(v, TURNS, i)
+        for (i in XenosagaFrame.TURN_PLACES - 1 downTo 0) {
+            val face = v.turn(i)
             if (face == 0) continue
             val (px, py) = SPOTS[i]
-            put(if (face <= FACES) Cut("marks", (face - 1) % 3 * 21, (face - 1) / 3 * 25, 20, 24) else Cut("marks", 128 + (face - FACES - 1) % 3 * 21, 0, 20, 24), px, py)
-            if (i == 0 || i == TURN_PLACES - 1) put(FIRST_FRAME, px - 4, py - 4) else put(FRAME, px - 2, py - 2)
+            put(if (face <= XenosagaFrame.FACES) Cut("marks", (face - 1) % 3 * 21, (face - 1) / 3 * 25, 20, 24) else Cut("marks", 128 + (face - XenosagaFrame.FACES - 1) % 3 * 21, 0, 20, 24), px, py)
+            if (i == 0 || i == XenosagaFrame.TURN_PLACES - 1) put(FIRST_FRAME, px - 4, py - 4) else put(FRAME, px - 2, py - 2)
         }
     }
 
@@ -445,33 +454,11 @@ internal class XenosagaGauges : GameGauges() {
         private val RIGHT = android.graphics.Paint.Align.RIGHT
         private val CENTER = android.graphics.Paint.Align.CENTER
 
-        // The numbers of GamePanels.h for this game.
-        private const val PARTY = 6
-        private const val MEMBER = 8
-        private const val TURNS = 48
-        private const val TURN_PLACES = 5
-        private const val FACES = 12
-        private const val TARGET = 50
-        private const val MARKS_AT = 52
-        private const val MARKS = 8
-        private const val FIGHT_ATTACKS = 60
-        private const val ATTACKS = 12
-        private const val TECHS = 48
-        private const val TECHS_SIZE = 2
-        private const val MACHINE = -1
-        private const val WEAPON = 63
-        private const val PEOPLE_AT = 98
-        private const val NAME = 6
-        private const val PLACE_NAME = 4
-        private const val PLACE = 1 + 2 * PLACE_NAME
-        private const val LARGER = 3
+        private const val PLACE = 1 + 2 * XenosagaFrame.PLACE_PARTS
 
         /** The game's picture is 512 dots wide, and each dot is wider than high. */
         private const val WIDER = 7f / 6
         private const val AP = 6
-
-        private const val KINDS = 16
-        private const val USUAL = 1 shl 28
 
         /** The order of the letters in their picture, 25 to a row. Those that no name has are left out here. */
         private val LETTERS = buildString {
@@ -481,7 +468,7 @@ internal class XenosagaGauges : GameGauges() {
         }
         private val SHEET = Sheet("letters", LETTERS, 25, 30, 54, shaped = true, gap = 2, space = 18)
 
-        private const val FACE_COLUMNS = 6
+        private const val FACE_COLUMNS = XenosagaFrame.FACES / 2
         private const val FACE_WIDTH = 64
         private const val FACE_HEIGHT = 93
         private const val FACE_SHAPE = FACE_WIDTH * WIDER / FACE_HEIGHT
