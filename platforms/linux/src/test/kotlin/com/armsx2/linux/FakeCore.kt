@@ -14,6 +14,7 @@ object FakeCore {
     private val profiles = mutableSetOf<String>()
     var resumePath = ""
     val played = linkedMapOf<String, Pair<Long, Long>>()
+    val checksums = mutableMapOf<String, String>()
     var canReset = true
     var desktop = false
     var circleConfirm = false
@@ -44,6 +45,11 @@ object FakeCore {
         calls += name + a.joinToString(",", "(", ")")
         val answer: Any? = when (name) {
             "getInputProfiles" -> profiles.toTypedArray()
+            "getGameTitle" -> {
+                val serial = File(a[0] as String).name.substringBefore(' ')
+                val crc = checksums[serial] ?: return null
+                "title|$serial|$serial ($crc)"
+            }
             "saveInputProfile" -> profiles.add(a[0] as String) || a[1] == true
             "loadInputProfile" -> a[0] in profiles
             "resumePath" -> resumePath

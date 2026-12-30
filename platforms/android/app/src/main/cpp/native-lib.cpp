@@ -777,7 +777,14 @@ Java_kr_co_iefriends_pcsx2_NativeApp_getGameTitle(JNIEnv *env, jclass clazz,
     // CRC was blank). Fall back to an on-demand populate (reads the disc to
     // compute serial + CRC). Callers invoke getGameTitle off the UI thread.
     GameList::Entry temp_entry;
-    const GameList::Entry *entry = GameList::GetEntryForPath(_szPath.c_str());
+    // A Qt library refresh can replace the entries. Release the list lock before opening a disc.
+    std::optional<GameList::Entry> cached;
+    {
+        auto lock = GameList::GetLock();
+        if (const auto* found = GameList::GetEntryForPath(_szPath.c_str()))
+            cached = *found;
+    }
+    const GameList::Entry *entry = cached ? &*cached : nullptr;
     if ((!entry || entry->crc == 0) && GameList::IdentifyPath(_szPath, &temp_entry))
         entry = &temp_entry;
     if (!entry)

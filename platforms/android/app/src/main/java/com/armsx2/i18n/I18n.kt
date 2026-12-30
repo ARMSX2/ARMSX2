@@ -3105,6 +3105,13 @@ private val PAUSE_EN = mapOf(
     "library.importDestinations" to "Games whose saved settings will be replaced:",
     "library.importNextBoot" to "Imported settings take effect at the next launch. The current game is not reconfigured during import.",
     "library.sortCompatibility" to "Compatibility",
+    "library.sortType" to "Sort by type",
+    "library.sortSerial" to "Sort by serial",
+    "library.sortFileTitle" to "Sort by file title",
+    "library.sortCRC" to "Sort by CRC",
+    "library.sortTime" to "Sort by time played",
+    "library.sortSize" to "Sort by size",
+    "library.sortReverse" to "Reverse order",
 )
 
 val EN: Map<String, String> = BASE_EN + LSFG_EN + PAUSE_EN

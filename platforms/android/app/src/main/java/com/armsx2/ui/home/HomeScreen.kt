@@ -235,6 +235,11 @@ fun HomeScreen(
         }
     }
     LaunchedEffect(directories, nativeReady) { viewModel.load(directories, nativeReady) }
+    if (com.armsx2.BuildConfig.LINUX && nativeReady) {
+        val history = if (state.sort == HomeSort.TimePlayed || state.sort == HomeSort.RecentlyPlayed)
+            com.armsx2.PlayTime.revision.value else 0
+        LaunchedEffect(state.allGames, state.scanning, state.sort, history) { viewModel.updateSortKeys() }
+    }
     // Another screen changed what is in the game folders (an arcade game imported): scan again.
     val refreshRequest = com.armsx2.data.library.LibraryRefresh.requests.intValue
     LaunchedEffect(refreshRequest, nativeReady, directories) {
@@ -576,6 +581,8 @@ fun HomeScreen(
                             LibraryOverflowMenu(
                                 expanded = overflowMenu,
                                 selectedSort = state.sort,
+                                reverse = state.reverse,
+                                onReverse = viewModel::reverseOrder,
                                 use3dCovers = CoverArtStyle.use3d.value,
                                 layout = state.layout,
                                 customNames = com.armsx2.CustomNames.enabled.value,
@@ -1676,6 +1683,8 @@ private fun GameMenuAction(
 private fun LibraryOverflowMenu(
     expanded: Boolean,
     selectedSort: HomeSort,
+    reverse: Boolean,
+    onReverse: () -> Unit,
     use3dCovers: Boolean,
     layout: LibraryLayout,
     customNames: Boolean,
@@ -1726,26 +1735,15 @@ private fun LibraryOverflowMenu(
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold,
         )
-        LibraryOverflowItem(
-            glyph = "A–Z",
-            label = str("games.overflow.sortTitle"),
-            selected = selectedSort == HomeSort.Title,
-        ) {
-            closeThen { onSort(HomeSort.Title) }
+        for (sort in HomeSort.choices) {
+            LibraryOverflowItem(sort.glyph, str(sort.label), selected = selectedSort == sort) {
+                closeThen { onSort(sort) }
+            }
         }
-        LibraryOverflowItem(
-            glyph = "⇅",
-            label = str("games.overflow.sortRecent"),
-            selected = selectedSort == HomeSort.RecentlyPlayed,
-        ) {
-            closeThen { onSort(HomeSort.RecentlyPlayed) }
-        }
-        LibraryOverflowItem(
-            glyph = "★",
-            label = str("library.sortCompatibility"),
-            selected = selectedSort == HomeSort.Compatibility,
-        ) {
-            closeThen { onSort(HomeSort.Compatibility) }
+        if (com.armsx2.BuildConfig.LINUX) {
+            LibraryOverflowItem("⇅", str("library.sortReverse"), selected = reverse) {
+                closeThen(onReverse)
+            }
         }
         OverflowSeparator()
         Text(
@@ -2600,7 +2598,7 @@ object HomeInputController {
     /** Cycle the library sort order (bound to L1). */
     fun cycleSort(): Boolean {
         val viewModel = owner ?: return false
-        val entries = HomeSort.entries
+        val entries = HomeSort.choices
         val next = entries[(viewModel.state.value.sort.ordinal + 1) % entries.size]
         viewModel.setSort(next)
         return true

@@ -8,6 +8,7 @@ import android.net.Uri
 import com.armsx2.config.ConfigStore
 import com.armsx2.config.Settings
 import com.armsx2.runtime.MainActivityRuntime
+import com.armsx2.ui.home.HomeSort
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -25,6 +26,10 @@ import java.io.File
 object SettingsSync : SharedPreferences.OnSharedPreferenceChangeListener, Settings.Companion.GameFiles {
     private const val GLOBAL = "config.global"
     private const val GAME = "config.game."
+    private const val SORT = "library.sort.mode"
+    private const val REVERSE = "library.sort.reverse"
+    private val orders = listOf(HomeSort.Type, HomeSort.Serial, HomeSort.Title, HomeSort.FileTitle,
+        HomeSort.CRC, HomeSort.TimePlayed, HomeSort.RecentlyPlayed, HomeSort.Size)
     private lateinit var root: File
     private lateinit var folders: Map<String, String>
     /** What the stored global settings write: "section/key" to type and value. */
@@ -69,6 +74,10 @@ object SettingsSync : SharedPreferences.OnSharedPreferenceChangeListener, Settin
         val biosFile = ini["Filenames/BIOS"]?.takeIf { it.isNotBlank() }?.let { File(bios, it) }?.takeIf { it.isFile } ?: firstBios(bios)
         MainActivityRuntime.folderOnLinux = { folder(FOLDER_KEYS[it] ?: it, it) }
         val edit = prefs.edit()
+        val order = ini["UI/FullscreenUIGameSort"]?.toIntOrNull()?.let(orders::getOrNull)
+        if (order != null || prefs.getString(SORT, null) != HomeSort.Compatibility.name)
+            edit.putString(SORT, (order ?: HomeSort.Type).name)
+        edit.putBoolean(REVERSE, ini["UI/FullscreenUIGameSortReverse"]?.lowercase() in listOf("1", "true", "yes", "on"))
         for (k in DONE_MIGRATIONS) edit.putBoolean("config.migrated.$k", true)
         edit.putString(GLOBAL, global.toGlobalJson().toString())
             .putString("romsDirs", JSONArray((recursive + flatDirs).distinct()).toString())
@@ -114,6 +123,15 @@ object SettingsSync : SharedPreferences.OnSharedPreferenceChangeListener, Settin
             when {
                 importing -> return
                 key == GLOBAL -> globalChanged()
+                key == SORT -> {
+                    val index = orders.indexOfFirst { it.name == prefs.getString(SORT, null) }
+                    write("UI/FullscreenUIGameSort", "int", index.takeIf { it >= 0 }?.toString())
+                    HostBridge.commitBaseSettings()
+                }
+                key == REVERSE -> {
+                    write("UI/FullscreenUIGameSortReverse", "bool", prefs.getBoolean(REVERSE, false).toString())
+                    HostBridge.commitBaseSettings()
+                }
                 key == "romsDirs" || key == "romsDirsWithoutSubfolders" -> gameFoldersChanged()
                 key == "bios" -> biosChanged(prefs.getString("bios", null))
                 key.startsWith(GAME) -> gameChanged(key.removePrefix(GAME))

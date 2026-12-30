@@ -10,6 +10,8 @@ import com.armsx2.ui.common.GlobalConfirm
 import com.armsx2.i18n.I18n
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.WindowImpl
+import com.armsx2.ui.home.HomeSort
+import com.armsx2.ui.home.HomeViewModel
 import com.armsx2.ui.settings.SettingsControllerNav
 import java.io.File
 import java.nio.file.Files
@@ -173,6 +175,98 @@ class PlayTimeTest {
         assertEquals(0L, PlayTime.lastPlayedMillis(serial))
         assertEquals(45L, PlayTime.playedSeconds("SCUS-97113"))
         assertEquals(1, PlayTime.allPlayed().size)
+        host.exit()
+    }
+}
+
+private fun sortingLibrary(): File {
+    FakeCore.checksums.putAll(mapOf("SLUS-20312" to "FF000001", "SCUS-97113" to "10000000", "SCES-53326" to "00000009"))
+    FakeCore.played["SCUS-97113"] = 4500L to 1650000000L
+    FakeCore.played["SLUS-20312"] = 600L to 1700000000L
+    return library()
+}
+
+class SortFieldsTest {
+    @Test fun bothDirections() {
+        val root = sortingLibrary()
+        FakeCore.base["UI/FullscreenUIGameSort"] = listOf("2")
+        val host = FakeHost(root)
+        host.waitFor("the library") { host.onUi { "SLUS-20312" in MainActivityRuntime.prefs.getString("gamesCache", "").orEmpty() } }
+        host.settle()
+        val model = host.onUi {
+            val files = File(root, "games").listFiles()!!.sortedBy { it.name }
+            val games = org.json.JSONArray()
+            for ((i, file) in files.withIndex()) {
+                file.writeBytes(ByteArray(listOf(9000, 5000, 7000)[i]))
+                games.put(org.json.JSONObject().apply {
+                    put("uri", android.net.Uri.fromFile(file).toString())
+                    put("serial", listOf("SLUS-20312", "SCES-53326", "SCUS-97113")[i])
+                    put("title", listOf("Cobra", "Delta", "Alpha")[i])
+                    put("ext", if (i == 0) "ELF" else "ISO")
+                    put("platform", if (i == 2) "ps1" else "ps2")
+                    put("compat", listOf(3, 1, 2)[i])
+                })
+            }
+            MainActivityRuntime.prefs.edit().putString("gamesCache", games.toString()).apply()
+            HomeViewModel(android.app.Activity.application).apply { load(emptyList(), false) }
+        }
+        val expected = listOf(HomeSort.Type to "DAC", HomeSort.Serial to "DAC", HomeSort.Title to "ACD",
+            HomeSort.FileTitle to "CDA", HomeSort.CRC to "CDA", HomeSort.TimePlayed to "DCA",
+            HomeSort.RecentlyPlayed to "CAD", HomeSort.Size to "DAC", HomeSort.Compatibility to "CAD")
+        for ((index, pair) in expected.withIndex()) {
+            val (mode, order) = pair
+            host.onUi { model.setSort(mode) }
+            kotlinx.coroutines.runBlocking { model.updateSortKeys() }
+            fun titles() = model.state.value.visibleGames.joinToString("") { it.title.take(1) }
+            assertEquals(order, titles(), mode.name)
+            val saved = FakeCore.base["UI/FullscreenUIGameSort"]?.single()
+            assertEquals(if (mode == HomeSort.Compatibility) null else index.toString(), saved)
+            host.onUi { model.reverseOrder() }
+            assertEquals(order.reversed(), titles(), mode.name)
+            host.onUi { model.reverseOrder() }
+        }
+        host.exit()
+    }
+}
+
+class LibrarySortTest {
+    @Test fun importedOrderAndController() {
+        val root = sortingLibrary()
+        FakeCore.base["UI/FullscreenUIGameSort"] = listOf("5")
+        FakeCore.base["UI/FullscreenUIGameSortReverse"] = listOf("true")
+        val before = LinkedHashMap(FakeCore.base)
+        val host = FakeHost(root)
+        host.waitFor("the library") { host.onUi { "SLUS-20312" in MainActivityRuntime.prefs.getString("gamesCache", "").orEmpty() } }
+        host.settle()
+        val prefs = MainActivityRuntime.prefs
+        assertEquals("TimePlayed", prefs.getString("library.sort.mode", ""))
+        assertTrue(prefs.getBoolean("library.sort.reverse", false))
+        assertEquals<Map<String, List<String>>>(before, FakeCore.base)
+        assertFalse(FakeCore.calls.any { it.startsWith("getGameTitle(") })
+        host.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        host.press(KeyEvent.KEYCODE_DPAD_UP)
+        repeat(4) { host.press(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        fun choose(label: String) {
+            host.press(host.confirm)
+            repeat(12) {
+                if (host.onUi { SettingsControllerNav.currentSelectedId() } == "library-overflow:$label") {
+                    host.press(host.confirm)
+                    return
+                }
+                host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+            }
+            error("Did not reach $label at " + host.onUi { SettingsControllerNav.currentSelectedId() })
+        }
+        choose("Reverse order")
+        assertEquals(listOf("false"), FakeCore.base["UI/FullscreenUIGameSortReverse"])
+        choose("Sort by CRC")
+        host.waitFor("the three disc CRCs") { FakeCore.calls.count { it.startsWith("getGameTitle(") } >= 3 }
+        assertEquals(listOf("4"), FakeCore.base["UI/FullscreenUIGameSort"])
+        host.settle()
+        host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        host.press(host.confirm)
+        host.waitFor("the lowest unsigned CRC") { FakeCore.calls.any { it.startsWith("runVMThread(") && "Shadow of the Colossus" in it } }
+        FakeCore.endFromHost()
         host.exit()
     }
 }
