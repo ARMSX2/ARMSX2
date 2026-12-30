@@ -377,6 +377,12 @@ fun AppTab() {
                 onChange = { com.armsx2.SecondScreen.setTopBar(it) },
             )
 
+            ToggleRow(
+                label = str("secondScreen.swap"),
+                value = com.armsx2.SecondScreen.swap.value,
+                onChange = { com.armsx2.SecondScreen.setSwap(appContext, it) },
+            )
+
             val panelBgPicker = rememberLauncherForActivityResult(
                 ActivityResultContracts.OpenDocument()
             ) { picked -> picked?.let { com.armsx2.SecondScreen.setBackgroundImage(appContext, it) } }

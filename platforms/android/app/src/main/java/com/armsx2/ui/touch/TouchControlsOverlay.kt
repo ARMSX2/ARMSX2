@@ -280,7 +280,8 @@ fun TouchControlsOverlay() {
             }
         }
 
-        val showPad = edit || TouchControls.padShown()
+        // Swapped screens: the panel is here, and its buttons and gauges take the touches.
+        val showPad = edit || (TouchControls.padShown() && com.armsx2.SecondScreen.mainScreenPanel.value == null)
         if (!showPad) return@BoxWithConstraints
 
         if (edit) {

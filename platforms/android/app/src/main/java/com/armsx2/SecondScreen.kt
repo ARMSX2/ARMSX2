@@ -25,7 +25,9 @@ import com.armsx2.gamepanel.GamePanelSwitch
 import com.armsx2.gamepanel.GamePanelView
 import com.armsx2.gamepanel.PanelBar
 import com.armsx2.i18n.I18n
+import com.armsx2.runtime.EmulationSurface
 import com.armsx2.runtime.MainActivityRuntime
+import com.armsx2.runtime.TvMode
 import com.armsx2.ui.achievements.baseSet
 import kr.co.iefriends.pcsx2.NativeApp
 
@@ -184,6 +186,7 @@ object SecondScreen {
 
     private const val PREF_KEY = "secondScreen.enabled"
     private const val PREF_OSD_KEY = "secondScreen.moveOsd"
+    private const val PREF_SWAP = "secondScreen.swap"
     private const val TICK_MS = 500L
     /** As often as the emulator takes a sample of a game's gauges. */
     private const val GAUGES_TICK_MS = 50L
@@ -200,7 +203,7 @@ object SecondScreen {
     }
 
     /** Suppress the on-game OSD while the panel is up; restore the user's own flags when it isn't. */
-    private fun applyOsdRouting() = gameOsd.route(toPanel = moveOsd.value && presentation?.isShowing == true)
+    private fun applyOsdRouting() = gameOsd.route(toPanel = moveOsd.value && isUp)
 
     private val gameOsd = GameOsd(
         hide = {
@@ -227,6 +230,29 @@ object SecondScreen {
             MainActivityRuntime.prefs.run { if (contains(PREF_KEY)) getBoolean(PREF_KEY, false) else null }
         }.getOrNull()
 
+    /** Swap screens: while a game is up it is drawn on the second display, and the panel on the main screen. */
+    val swap = mutableStateOf(false)
+
+    fun setSwap(context: Context, value: Boolean) {
+        swap.value = value
+        runCatching { MainActivityRuntime.prefs.edit().putBoolean(PREF_SWAP, value).apply() }
+        detach()
+        attach(context)
+    }
+
+    /** The panel's views while the screens are swapped, for the activity to show under its menus. */
+    val mainScreenPanel = mutableStateOf<View?>(null)
+    private var gameScreen: TvMode.Screen? = null
+    private var inGame = false
+
+    fun setInGame(context: Context, value: Boolean) {
+        if (inGame == value) return
+        inGame = value
+        if (swap.value) refresh(context)
+    }
+
+    private val isUp get() = gameScreen != null || presentation?.isShowing == true
+
     private var presentation: Panel? = null
     private var listener: DisplayManager.DisplayListener? = null
     private val handler = Handler(Looper.getMainLooper())
@@ -235,6 +261,7 @@ object SecondScreen {
         enabled.value = choice ?: false
         runCatching {
             moveOsd.value = MainActivityRuntime.prefs.getBoolean(PREF_OSD_KEY, true)
+            swap.value = MainActivityRuntime.prefs.getBoolean(PREF_SWAP, false)
         }
         runCatching { GamePanel.loadPreferences() }
         loadBackground()
@@ -300,15 +327,25 @@ object SecondScreen {
      *  built once in onCreate — cheaper than making every tile individually reconfigurable, and
      *  the only thing that triggers it is a human editing the grid. */
     fun rebuild() {
-        if (presentation?.isShowing != true) return
+        if (!isUp) return
         val ctx = MainActivityRuntime.instance?.applicationContext ?: return
         detach()
         attach(ctx)
     }
 
     fun detach() {
+        presentation?.stopTicking()
         runCatching { presentation?.dismiss() }
         presentation = null
+        mainScreenPanel.value = null
+        gameScreen?.let { screen ->
+            // As TvMode.stop: the emulator gets the main screen's surface before this one goes away.
+            gameScreen = null
+            EmulationSurface.owner = null
+            EmulationSurface.handheld?.redeliverSurface()
+            screen.surface.setGameActive(false)
+            handler.post { runCatching { screen.dismiss() } }
+        }
         // Hand the OSD back to the game screen the moment the panel is gone.
         applyOsdRouting()
         // The game's gauges and pictures outlive a panel that is only built again, or down while the
@@ -441,14 +478,18 @@ object SecondScreen {
         }
         if (!enabled.value || !foreground) { detach(); return }
         val target = freeDisplay(context)
-        if (target == null) { detach(); return }
+        if (target == null || (swap.value && !inGame)) { detach(); return }
         // Already showing on this display? Leave it alone.
-        presentation?.let { if (it.display?.displayId == target.displayId && it.isShowing) return }
+        (gameScreen ?: presentation)?.let { if (it.display?.displayId == target.displayId && it.isShowing) return }
         detach()
         runCatching {
-            val p = Panel(context, target)
-            p.show()
-            presentation = p
+            if (swap.value) {
+                showSwapped(target)
+            } else {
+                val p = Panel(context, target)
+                p.show()
+                presentation = p
+            }
             applyOsdRouting()
         }.onFailure { e ->
             // Cold start: the host window isn't visible yet, so the system rejects the panel. Retry.
@@ -460,6 +501,22 @@ object SecondScreen {
                 handler.postDelayed(retryRefresh, RETRY_MS[retries++])
             }
         }.onSuccess { retries = 0 }
+    }
+
+    private fun showSwapped(target: Display) {
+        val activity = checkNotNull(MainActivityRuntime.instance)
+        val screen = TvMode.Screen(activity, target)
+        // Android closes the window by itself when its display goes or changes.
+        screen.setOnDismissListener { if (gameScreen === screen) { detach(); refresh(activity) } }
+        val panel = Panel(activity, checkNotNull(activity.window.decorView.display))
+        val views = panel.viewsOnly()
+        screen.show()
+        gameScreen = screen
+        EmulationSurface.owner = screen.surface
+        screen.surface.setGameActive(true)
+        presentation = panel
+        panel.startTicking()
+        mainScreenPanel.value = views
     }
 
     private var retries = 0
@@ -1013,7 +1070,7 @@ object SecondScreen {
                         MainActivityRuntime.pause()
                     }
                 // The panel knows its own display; the settings screen does not.
-                SecondScreenTile.NOT_HERE -> ignoreDisplay(display?.name.orEmpty())
+                SecondScreenTile.NOT_HERE -> ignoreDisplay((gameScreen ?: this).display?.name.orEmpty())
                 SecondScreenTile.SCREENSHOT ->
                     MainActivityRuntime.instance?.applicationContext?.let { Screenshots.capture(it) }
                 SecondScreenTile.ASPECT -> {
@@ -1324,17 +1381,36 @@ object SecondScreen {
             }
         }
 
-        override fun onStart() {
-            super.onStart()
+        /** The panel's views without its window, for the main screen. They never take the controller's focus. */
+        fun viewsOnly(): View {
+            create()
+            val content = findViewById<ViewGroup>(android.R.id.content)
+            val views = content.getChildAt(0) as ViewGroup
+            content.removeView(views)
+            views.isFocusable = false
+            views.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            return views
+        }
+
+        fun startTicking() {
             ticking = true
             handler.post(tick)
             handler.post(gaugesTick)
         }
 
-        override fun onStop() {
+        fun stopTicking() {
             ticking = false
             handler.removeCallbacks(tick)
             handler.removeCallbacks(gaugesTick)
+        }
+
+        override fun onStart() {
+            super.onStart()
+            startTicking()
+        }
+
+        override fun onStop() {
+            stopTicking()
             super.onStop()
         }
     }

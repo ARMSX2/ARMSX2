@@ -1888,6 +1888,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "secondScreen.label" to "Second screen panel",
     "secondScreen.desc" to "On devices with a second display (Ayn Thor, Retroid dual-screen and similar), show a panel there with live FPS, the battery and clock, and buttons for save state, load state, fast-forward, pause and screenshot. Does nothing when no second display is attached.",
     "secondScreen.noGame" to "No game running. Start one to use save states, fast-forward and macros here.",
+    "secondScreen.swap" to "Swap screens",
     "secondScreen.moveOsd" to "Move the OSD to the second screen",
     "secondScreen.moveOsd.desc" to "While the second-screen panel is showing, hide the performance overlay on the game and show the stats down there instead. Your own OSD selection is left untouched and comes back when the panel does not.",
     "secondScreen.fastForward" to "Fast-forward",
