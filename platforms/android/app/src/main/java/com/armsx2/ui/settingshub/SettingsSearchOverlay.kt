@@ -248,8 +248,11 @@ private fun matchesQuery(query: String, words: List<String>): Boolean =
 internal fun SettingsSearchEntry.available(settings: com.armsx2.config.Settings, stopped: Boolean): Boolean {
     if (com.armsx2.BuildConfig.LINUX) when (text) {
         "secondScreen.label" -> return SettingsCategoryNav.hostSecondScreen != null
+        "backend.gpuDriver.label", "backend.glDriver.label", "renderer.orientation.label",
+        "renderer.portraitPosition.label", "audio.openSles.label", "audio.recordingCompatible.label",
         "secondScreen.swap", "tvmode.label", "app.blockHome", "app.bootLogo",
         "app.launcherRotation", "app.menuSfx", "perf.adpf.label", "perf.sustainedPerformance.label" -> return false
+        else -> if (category == SettingsCategory.Underclocking || text.startsWith("perf.lsfg.")) return false
     }
     val graphics = settings.graphics
     val vulkan = settings.output.renderer in listOf("auto", "vulkan")
