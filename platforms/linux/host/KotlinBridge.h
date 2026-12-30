@@ -39,6 +39,10 @@ namespace KotlinBridge
 	/// What getLastStateLoadError() returns.
 	void SetStateLoadError(std::string reason);
 
+	/// Implemented by the frontend. The player already confirmed in Compose.
+	/// Finish any memory card write before stopping the VM.
+	void RequestGameShutdown(bool save_state);
+
 	// In KotlinBridge.cpp.
 
 	/// CPU thread. A game started outside the UI now participates in its shutdown wait.

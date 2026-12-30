@@ -1064,6 +1064,11 @@ void Pcsx2SDL::StopGameListRefreshThread()
 }
 
 #ifdef ENABLE_KOTLIN_UI
+void KotlinBridge::RequestGameShutdown(bool save_state)
+{
+	Host::RequestVMShutdown(true, save_state, save_state);
+}
+
 void Host::RunOnGSThread(std::function<void()> function)
 {
 	RunOnCPUThread([fn = std::move(function)]() {

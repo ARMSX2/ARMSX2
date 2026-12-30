@@ -215,7 +215,7 @@ JNIEXPORT jboolean JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIE
 JNIEXPORT void JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_shutdownVM(JNIEnv*, jclass, jboolean allow_resume)
 {
 	Host::RunOnCPUThread([allow_resume]() {
-		Host::RequestVMShutdown(true, allow_resume == JNI_TRUE, EmuConfig.SaveStateOnShutdown);
+		KotlinBridge::RequestGameShutdown(allow_resume == JNI_TRUE && EmuConfig.SaveStateOnShutdown);
 	});
 
 	// The host waits for memory card writes and flushes the resume state before returning to the library.

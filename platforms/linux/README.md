@@ -1,13 +1,15 @@
 # The Android app's screens on Linux
 
 This compiles the Kotlin screens of `platforms/android` into a GraalVM Native Image shared library. Put the resulting
-`ui` directory beside `armsx2-sdl`. The program opens `ui/libui.so` through the JNI Invocation API. With the directory
-absent it uses Big Picture.
+`ui` directory beside `armsx2-sdl` or `armsx2-qt`. Both frontends use the same `ui/libui.so` through the JNI
+Invocation API. With the directory absent they use Big Picture. In Qt, open the fullscreen library with
+`armsx2-qt -bigpicture`. The regular Qt window does not start the image. Direct Qt command-line game launches
+still use the original menu.
 
 ## Build
 
 Use GraalVM Community JDK 25 on aarch64 Linux with Python 3, a C compiler and zlib development files.
-Build the SDL program with `ENABLE_KOTLIN_UI=ON` and `KOTLIN_UI_JDK` pointing at the JDK for its JNI headers.
+Build the selected Linux frontend with `ENABLE_KOTLIN_UI=ON` and `KOTLIN_UI_JDK` pointing at the JDK for its JNI headers.
 
     JAVA_HOME=/path/to/graalvm-jdk-25 platforms/linux/package.sh /path/to/armsx2/ui
 
@@ -45,7 +47,7 @@ with a smaller UI. Neither suite replaces launching the packaged library on a de
   `SettingsSync` writes only the keys that changed; what a launch pushes through `NativeApp.setSetting` goes nowhere.
   `native-app.txt` lists the native methods that are replaced for this. A game's own settings go to its file in
   `gamesettings`, and keys the app does not know stay there.
-- **Controllers.** The global Controls and Hotkeys tabs use the SDL host's controller and hotkey lists.
+- **Controllers.** The global Controls and Hotkeys tabs use the active host's controller and hotkey lists.
   Bindings are lists in the base settings. The input layer captures physical buttons before menu remapping,
   and waits for the entire combination to be released. A game can still select a separate input profile.
 - **Files.** Android's file picker is `FilePicker`, a list in a panel that a controller works.
