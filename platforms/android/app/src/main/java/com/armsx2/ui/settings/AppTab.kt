@@ -1561,7 +1561,7 @@ private fun BackupActionRow(
 
 /** Clears the caches and returns the line for the row and the toast. */
 private fun clearAppCaches(context: android.content.Context): String {
-    val cache = File(MainActivityRuntime.assetCopyRoot(context), "cache")
+    val cache = MainActivityRuntime.dataFolder(MainActivityRuntime.assetCopyRoot(context), "cache")
     val before = com.armsx2.AppCaches.bytesIn(cache)
     runCatching { kr.co.iefriends.pcsx2.NativeApp.clearShaderCache() }
     val shaders = before - com.armsx2.AppCaches.bytesIn(cache)

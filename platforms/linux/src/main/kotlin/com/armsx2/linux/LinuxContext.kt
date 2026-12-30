@@ -35,7 +35,9 @@ class LinuxContext(private val dataRoot: File, uiDir: File) : Context() {
     override fun getFilesDir() = dir(File(own, "files"))
     override fun getNoBackupFilesDir() = dir(File(own, "files"))
     override fun getDir(name: String, mode: Int) = dir(File(own, name))
-    override fun getCacheDir() = dir(File(dataRoot, "cache/ui"))
+    // Clear cached data recursively deletes this directory's contents. Fontconfig
+    // and the open image cache have separate lifetimes.
+    override fun getCacheDir() = dir(File(SettingsSync.uiCache, "tmp"))
     override fun getCodeCacheDir() = cacheDir
     override fun getExternalCacheDir() = cacheDir
     override fun getExternalFilesDir(type: String?) = if (type == null) dir(dataRoot) else dir(File(dataRoot, type))

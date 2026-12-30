@@ -322,7 +322,7 @@ open class MainActivityRuntime : ComponentActivity() {
          *  Two copies of that reasoning would be one copy too many. */
         fun inputProfilesDir(): File? {
             val root = dataRootOrNull() ?: return null
-            val dir = File(root, "inputprofiles")
+            val dir = dataFolder(root, "inputprofiles")
             if (!dir.exists()) runCatching { dir.mkdirs() }
             return if (dir.isDirectory) dir else null
         }

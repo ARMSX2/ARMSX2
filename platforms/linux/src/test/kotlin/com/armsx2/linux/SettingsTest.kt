@@ -262,3 +262,53 @@ class CardControlsTest {
         host.exit()
     }
 }
+
+class RelocatedFoldersTest {
+    @Test fun coverProfilesAndCache() {
+        val root = Files.createTempDirectory("armsx2-folders").toFile()
+        val covers = File(root, "external/box art")
+        val profiles = File(root, "library/controllers")
+        val cache = File(root, "external/cache")
+        fun marker(file: File) = file.apply { parentFile.mkdirs(); writeText("keep") }
+        val cover = marker(File(covers, "custom/Test.png"))
+        val compiled = marker(File(cache, "vu_jit/serial/block.bin"))
+        val retained = listOf(
+            marker(File(cache, "vu_jit/vuaot_tripped.txt")),
+            marker(File(cache, "placement/serial.ini")),
+            marker(File(cache, "ui/unrelated.txt")),
+            marker(File(root, "cache/vu_jit/previous/block.bin")),
+            marker(File(root, "cache/ui/unrelated.txt")),
+            marker(File(root, "covers/custom/Test.png")),
+            cover,
+        )
+        File(root, "bios").mkdirs()
+        File(root, "bios/scph39001.bin").writeBytes(ByteArray(4 * 1024 * 1024))
+        FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
+        FakeCore.base["GameList/Paths"] = listOf(File(root, "games").apply { mkdirs() }.path)
+        FakeCore.base["Folders/Covers"] = listOf(covers.path)
+        FakeCore.base["Folders/InputProfiles"] = listOf("library/controllers")
+        FakeCore.base["Folders/Cache"] = listOf(cache.path)
+        val before = FakeCore.base.toMap()
+        val host = FakeHost(root)
+        host.settle()
+        val app = android.app.Activity.application
+        assertEquals(cover, com.armsx2.CustomCovers.loadAll(app)["test"])
+        assertEquals(profiles, MainActivityRuntime.inputProfilesDir())
+        assertTrue(profiles.isDirectory)
+        assertTrue(app.cacheDir.toPath().startsWith(cache.toPath()))
+        val fonts = cache.walk().single { it.name == "fonts.conf" }
+        val temporary = marker(File(app.cacheDir, "temp"))
+        host.onUi { UiNavigator.navigate(AppRoute.Settings(com.armsx2.navigation.SettingsCategory.General)) }
+        host.settle()
+        for (id in listOf("section.Maintenance", "app.clearCache")) {
+            assertTrue(host.onUi { SettingsControllerNav.selectById(id) }, "missing $id")
+            host.settle()
+            host.press(host.confirm)
+        }
+        host.waitFor("cache cleanup") { !temporary.exists() && !compiled.exists() }
+        retained.forEach { assertEquals("keep", it.readText(), it.path) }
+        assertTrue(fonts.isFile)
+        assertEquals(before, FakeCore.base.toMap())
+        host.exit()
+    }
+}

@@ -378,7 +378,7 @@ object BugReport {
             )
             collector = ReportCollector(app, dir, origin, scrubber)
             if (session.keepDumpCopy) {
-                collector.keepDumpCopyIn = File(com.armsx2.runtime.MainActivityRuntime.assetCopyRoot(app), "snaps")
+                collector.keepDumpCopyIn = com.armsx2.runtime.MainActivityRuntime.dataFolder(com.armsx2.runtime.MainActivityRuntime.assetCopyRoot(app), "snaps")
             }
             collector.collectLight()
         } catch (t: Throwable) {

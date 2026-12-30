@@ -73,11 +73,11 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
     }
 
     companion object {
-        fun create(dataRoot: File, library: Boolean): LinuxActivity {
+        fun create(base: Map<String, List<String>>, library: Boolean): LinuxActivity {
             val app = android.app.Activity.application
             val store = app.getSharedPreferences("ARMSX2", 0)
             prefs = store
-            SettingsSync.load(dataRoot, store, HostBridge.getBaseSettings() ?: emptyArray())
+            SettingsSync.load(store, base)
             step("reports") { com.armsx2.bugreport.BugReport.init(app) }
             val activity = LinuxActivity()
 

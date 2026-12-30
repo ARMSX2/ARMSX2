@@ -39,16 +39,26 @@ object SettingsSync : SharedPreferences.OnSharedPreferenceChangeListener, Settin
 
     private val FOLDER_KEYS = mapOf(
         "bios" to "Bios", "snaps" to "Snapshots", "sstates" to "Savestates", "memcards" to "MemoryCards", "cheats" to "Cheats",
+        "covers" to "Covers", "inputprofiles" to "InputProfiles", "cache" to "Cache",
         "patches" to "Patches", "textures" to "Textures", "gamesettings" to "GameSettings",
     )
 
-    /** Builds the app's settings from the core's. Before any screen or store reads a preference. */
-    fun load(dataRoot: File, prefs: SharedPreferences, flat: Array<String>) {
+    /** Resolve folders before the font manager and cover loader open their caches. */
+    fun readBase(dataRoot: File): Map<String, List<String>> {
         root = dataRoot
+        val flat = HostBridge.getBaseSettings() ?: emptyArray()
         val lists = LinkedHashMap<String, ArrayList<String>>()
         for (i in 0 until flat.size / 3) lists.getOrPut(flat[i * 3] + "/" + flat[i * 3 + 1]) { ArrayList() } += flat[i * 3 + 2]
+        folders = lists.filterKeys { it.startsWith("Folders/") }
+            .mapKeys { it.key.removePrefix("Folders/") }.mapValues { it.value.last() }
+        return lists
+    }
+
+    val uiCache: File get() = File(folder("Cache", "cache"), "ui")
+
+    /** Builds the app's settings from the core's. Before any screen or store reads a preference. */
+    fun load(prefs: SharedPreferences, lists: Map<String, List<String>>) {
         val ini = lists.mapValues { it.value.last() }
-        folders = ini.filterKeys { it.startsWith("Folders/") }.mapKeys { it.key.removePrefix("Folders/") }
 
         // The app's one-time corrections of old Android settings have nothing to correct here, and would change the player's.
         val stored = prefs.getString(GLOBAL, null)?.let { runCatching { Settings.fromJson(JSONObject(it)) }.getOrNull() }

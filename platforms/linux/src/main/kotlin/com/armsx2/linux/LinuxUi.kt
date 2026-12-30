@@ -40,13 +40,14 @@ object LinuxUi {
     fun start(dataRoot: String, uiDir: String, w: Int, h: Int, refresh: Float, library: Boolean, resumeState: String) {
         val t0 = System.nanoTime()
         val ui = File(uiDir)
-        Fonts.use(File(ui, "fonts"), File(dataRoot, "cache/ui/fonts"))
+        val base = SettingsSync.readBase(File(dataRoot))
+        Fonts.use(File(ui, "fonts"), File(SettingsSync.uiCache, "fonts"))
         registerSkikoComposeImplementation()
         main = Handler(Looper.getMainLooper())
         context = LinuxContext(File(dataRoot), ui)
         android.app.Activity.application = linuxApplication(context)
-        Images.start(context)
-        activity = LinuxActivity.create(File(dataRoot), library)
+        Images.start()
+        activity = LinuxActivity.create(base, library)
         if (resumeState.isNotEmpty()) activity.resumeFile.value = File(resumeState)
         activity.window.keySink = android.view.Window.KeySink { LinuxInput.toPage(it) }
         android.widget.Toast.sink = android.widget.Toast.Sink { text, ms -> Toasts.show(text, ms) }

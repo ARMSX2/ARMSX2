@@ -29,8 +29,8 @@ object Images {
     lateinit var loader: ImageLoader
         private set
 
-    fun start(context: Context) {
-        val covers = File(context.cacheDir, "covers")
+    fun start() {
+        val covers = File(SettingsSync.uiCache, "covers")
         loader = ImageLoader.Builder(PlatformContext.INSTANCE)
             .components { add(NetworkFetcher.Factory(networkClient = { Http })) }
             .diskCache { DiskCache.Builder().directory(covers.toOkioPath()).maxSizeBytes(100L shl 20).build() }
