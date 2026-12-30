@@ -1,0 +1,19 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 members Members
+s32 credit Money
+s32 lineup Scene
+const PARTY 6
+const FRONT 3
+
+u16 health[PARTY] Points+0:0 10
+u16 healthMax[PARTY] Points+0:16 10
+u16 technique[PARTY] Points+1:0 10
+u16 techniqueMax[PARTY] Points+1:16 10
+text pilot[PARTY] Points+2 10 3
+text suit[PARTY] Points+5 10 5
+u8 level[PARTY] Points+60
+u8 energy[FRONT] Points+62
+// Portrait slots stay put when Switch changes formation order.
+u4 portrait[PARTY] Points+63
