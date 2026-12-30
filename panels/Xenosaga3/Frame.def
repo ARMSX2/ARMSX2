@@ -18,3 +18,27 @@ u10 progress[PARTY] Points+2:8 5
 // One-based slot in the game's portrait sheet, zero for no picture.
 u8 portrait[PARTY] Points+2:18 5
 u8 letter[PARTY][LETTERS] Points+3 5
+
+// The battle HUD replaces the reserves. Turns 1-3 refer to attackers, 4-6 to the B/M/G icons.
+s32 inFight InFight
+const TURNS 6
+u16 strain[ATTACKERS] Points+15:0 1
+u16 breaking[ATTACKERS] Points+15:16 1
+u8 turn[TURNS] Points+18
+u8 boostMax[2] Points+20:0 1
+u8 boost[2] Points+20:8 1
+u8 charge[2] Points+20:16 1
+u8 actor Points+22:0
+u8 targetTurn Points+22:8
+u8 targetIcon Points+22:16
+// The target display reveals two bars, without figures.
+u16 targetHealth Points+23:0
+u16 targetBreak Points+23:16
+text targetName Points+24 8
+
+// The field leader's or acting member's first healing spell and first special. Zero cost omits the action.
+text healing Points+50 5
+text special Points+55 5
+u8 etherCost Points+60:0
+u8 boostCost Points+60:8
+u8 element Points+60:16
