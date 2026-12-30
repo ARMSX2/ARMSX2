@@ -152,6 +152,8 @@ fun HomeScreen(
     val coverVersion = CustomCovers.version.value
     val customCoverMap = remember(coverVersion) { CustomCovers.loadAll(context) }
     var overflowMenu by remember { mutableStateOf(false) }
+    var downloadCovers by remember { mutableStateOf(false) }
+    val downloader = MainActivityRuntime.instance?.coverDownloader
     var showExitConfirm by remember { mutableStateOf(false) }
     var menuGame by remember { mutableStateOf<GameInfo?>(null) }
     // Separate from menuGame: the category sheet REPLACES the game menu rather than nesting
@@ -580,6 +582,7 @@ fun HomeScreen(
                             )
                             LibraryOverflowMenu(
                                 expanded = overflowMenu,
+                                onDownloadCovers = if (downloader != null) ({ downloadCovers = true }) else null,
                                 selectedSort = state.sort,
                                 reverse = state.reverse,
                                 onReverse = viewModel::reverseOrder,
@@ -1359,6 +1362,7 @@ fun HomeScreen(
         }
     }
 
+    if (downloadCovers && downloader != null) downloader(state.allGames) { downloadCovers = false }
     if (com.armsx2.CoverSource.editing.value) {
         CoverSourceSheet(onDismiss = { com.armsx2.CoverSource.editing.value = false })
     }
@@ -1694,6 +1698,7 @@ private fun GameMenuAction(
 @Composable
 private fun LibraryOverflowMenu(
     expanded: Boolean,
+    onDownloadCovers: (() -> Unit)?,
     selectedSort: HomeSort,
     reverse: Boolean,
     onReverse: () -> Unit,
@@ -1867,6 +1872,9 @@ private fun LibraryOverflowMenu(
                     if (next != 0) com.armsx2.CoverRegionIndex.ensureBuilt(regionCtx)
                 }
             }
+        }
+        if (onDownloadCovers != null) {
+            LibraryOverflowItem("↓", "Download Covers") { closeThen(onDownloadCovers) }
         }
         // Where covers come from (#1086): xlenore's, or another repository or address.
         run {

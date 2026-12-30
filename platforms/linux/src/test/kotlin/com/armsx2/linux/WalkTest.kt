@@ -133,6 +133,107 @@ class FullBootTest {
     @Test fun once() = checkBootMode(false)
 }
 
+class CoverDownloaderTest {
+    @Test fun missingCovers() {
+        val root = library()
+        val covers = File(root, "local artwork").apply { mkdirs() }
+        FakeCore.base["Folders/Covers"] = listOf(covers.path)
+        val old = File(covers, "SCUS-97113.jpg").apply { writeText("keep") }
+        val host = FakeHost(root)
+        host.waitFor("the library") { host.onUi { "SLUS-20312" in MainActivityRuntime.prefs.getString("gamesCache", "").orEmpty() } }
+        host.settle()
+        host.press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        host.press(KeyEvent.KEYCODE_DPAD_UP)
+        repeat(4) { host.press(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        host.press(host.confirm)
+        fun choose(id: String) {
+            assertTrue(host.onUi { SettingsControllerNav.selectById(id) }, "missing $id")
+            host.settle()
+            host.press(host.confirm)
+        }
+        for (i in 0..24) {
+            if (host.onUi { SettingsControllerNav.currentSelectedId() } == "library-overflow:Download Covers") break
+            host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        }
+        assertEquals("library-overflow:Download Covers", host.onUi { SettingsControllerNav.currentSelectedId() })
+        host.press(host.confirm)
+        fun add(url: String) {
+            choose("covers.add")
+            host.onUi {
+                val keyboard = com.armsx2.ui.home.LibraryKeyboard
+                assertTrue(keyboard.visible.value)
+                url.forEach { keyboard.pressKey(it.toString()) }
+                keyboard.submit()
+            }
+            host.settle()
+        }
+        val png = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val release = java.util.concurrent.CountDownLatch(1)
+        java.net.ServerSocket(0, 8, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+            val base = "http://127.0.0.1:${server.localPort}"
+            val worker = kotlin.concurrent.thread(isDaemon = true) {
+                while (!server.isClosed) {
+                    val client = try { server.accept() } catch (_: java.net.SocketException) { break }
+                    client.use {
+                        val reader = it.getInputStream().bufferedReader()
+                        val path = reader.readLine().split(' ')[1]
+                        requests += path
+                        if (path.startsWith("/slow/")) release.await(15, java.util.concurrent.TimeUnit.SECONDS)
+                        while (!reader.readLine().isNullOrEmpty()) Unit
+                        val body = if (path.startsWith("/first/")) "Not artwork".toByteArray() else png
+                        val output = it.getOutputStream()
+                        output.write("HTTP/1.1 200 OK\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                        output.write(body)
+                    }
+                }
+            }
+            add("$base/first/\${serial}")
+            add("$base/next/\${filetitle}/\${title}")
+            choose("covers.start")
+            host.waitFor("both missing covers") { covers.listFiles().orEmpty().count { it.extension == "png" } == 2 }
+            host.settle()
+            assertEquals(4, requests.size)
+            assertTrue(requests.chunked(2).all { it.first().startsWith("/first/") && it.last().startsWith("/next/") })
+            val app = android.app.Activity.application
+            val disc = com.armsx2.GameInfo(android.net.Uri.parse("file:///games/Disc%20A.v2.iso"), "A/B: 旅 & +", "AB-123")
+            val template = "$base/next/\${title}/\${filetitle}/\${serial}"
+            assertTrue(validTemplate(template))
+            assertFalse(validTemplate("file:///tmp/{serial}"))
+            assertFalse(validTemplate("$base/no-placeholder"))
+            assertFalse(validTemplate("https://{title}.example.org/cover.png"))
+            kotlinx.coroutines.runBlocking {
+                downloadCovers(app, listOf(disc), listOf(template), true) {}
+            }
+            assertEquals("/next/A%2FB%3A%20%E6%97%85%20%26%20%2B/Disc%20A.v2/AB-123", requests.last())
+            assertEquals(File(covers, "A_B: 旅 & +.png"), com.armsx2.CustomCovers.fileFor(app, disc))
+            assertTrue(old.renameTo(File(root, "kept.jpg")))
+            choose("covers.0")
+            host.onUi {
+                val keyboard = com.armsx2.ui.home.LibraryKeyboard
+                keyboard.text.value = "$base/slow/{serial}"
+                keyboard.submit()
+            }
+            host.settle()
+            choose("covers.start")
+            host.waitFor("the active request") { requests.last().startsWith("/slow/") }
+            choose("covers.stop")
+            release.countDown()
+            host.waitFor("the editor again") { host.onUi { SettingsControllerNav.selectById("covers.add") } }
+            assertFalse(File(covers, "SCUS-97113.png").exists())
+            server.close()
+            worker.join(2000)
+        }
+        assertEquals(6, requests.size)
+        assertTrue(requests.any { it.startsWith("/next/SLUS-20312%20Final%20Fantasy%20X/") && !it.endsWith('/') })
+        assertEquals("keep", File(root, "kept.jpg").readText())
+        assertTrue(File(covers, "SLUS-20312.png").readBytes().contentEquals(png))
+        assertTrue(File(covers, "SCES-53326.png").readBytes().contentEquals(png))
+        host.press(host.back)
+        host.exit()
+    }
+}
+
 class CopySettingsTest {
     @Test fun confirmedCopy() {
         val root = library()

@@ -61,6 +61,10 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
         historyLoaded = true
     }
 
+    override val coverDownloader: @Composable (List<GameInfo>, () -> Unit) -> Unit = { games, close ->
+        CoverDownloader(games, close)
+    }
+
     override val copyGameSettings: (String, String) -> Unit = { serial, crc ->
         lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) { SettingsSync.copyGameSettings(serial, crc) }

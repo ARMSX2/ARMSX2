@@ -594,6 +594,7 @@ object CustomCovers {
         filenameStem(game)?.let { add(it) }
         game.serial?.takeIf { it.isNotBlank() }?.let { add(it) }
         game.title.takeIf { it.isNotBlank() }?.let { add(it) }
+        if (BuildConfig.LINUX && game.titleEn.isNotBlank()) add(game.titleEn)
     }
 
     /** Load all custom covers as lowercased-stem -> File, in ONE directory
@@ -632,7 +633,16 @@ object CustomCovers {
      *  any of them, so one set for the game is never hidden by box art in the covers folder named
      *  another way (its _3d case, say). */
     internal fun matchKeys(map: Map<String, File>, keys: List<String>, use3d: Boolean): File? {
-        val names = keys.map { sanitize(it).lowercase() }
+        val names = buildList {
+            for (key in keys) {
+                val custom = sanitize(key).lowercase()
+                if (BuildConfig.LINUX) {
+                    val native = linuxCoverStem(key).lowercase()
+                    if (native != custom) add(native)
+                }
+                add(custom)
+            }
+        }
         for (customOnly in booleanArrayOf(true, false)) for (key in names) {
             if (use3d) map[key + "_3d"]?.takeIf { !customOnly || inCustomFolder(it) }?.let { return it }
             map[key]?.takeIf { !customOnly || inCustomFolder(it) }?.let { return it }
@@ -670,6 +680,9 @@ object CustomCovers {
         val f = fileFor(context, game) ?: return false
         return f.delete().also { if (it) version.value++ }
     }
+
+    /** Same substitutions as Path::SanitizeFileName on Linux. */
+    internal fun linuxCoverStem(key: String) = key.replace('/', '_').replace('*', '_')
 
     private fun sanitize(s: String): String =
         s.replace(Regex("""[/\\:*?"<>|\n\r\t]"""), "_").trim().ifEmpty { "cover" }

@@ -146,6 +146,7 @@ open class MainActivityRuntime : ComponentActivity() {
     open val returnToDesktop: (() -> Unit)? = null
     open val bootDisc: ((String, Boolean) -> Boolean)? = null
     open val copyGameSettings: ((String, String) -> Unit)? = null
+    open val coverDownloader: (@androidx.compose.runtime.Composable (List<GameInfo>, () -> Unit) -> Unit)? = null
     open val resetPlayTime: ((String) -> Unit)? = null
 
     /** A desktop host can defer an ordinary library boot to offer its resume slot. */
