@@ -292,6 +292,8 @@ bool GSDeviceVK::SelectInstanceExtensions(ExtensionList* extension_list, const W
 
 	if (wsi.type != WindowInfo::Type::Surfaceless)
 	{
+		// Exclusive fullscreen uses this extension, which requires VK_KHR_surface.
+		SupportsExtension(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME, false);
 		oe->vk_swapchain_maintenance1 = true;
 		// VK_EXT_swapchain_maintenance1 requires VK_EXT_surface_maintenance1.
 		// VK_KHR_swapchain_maintenance1 might require VK_KHR_surface_maintenance1 (It does on Nvidia).
@@ -301,9 +303,6 @@ bool GSDeviceVK::SelectInstanceExtensions(ExtensionList* extension_list, const W
 	}
 	else
 		oe->vk_swapchain_maintenance1 = false;
-
-	// Needed for exclusive fullscreen control.
-	SupportsExtension(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME, false);
 
 	return true;
 }

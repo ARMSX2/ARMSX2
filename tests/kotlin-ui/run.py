@@ -241,6 +241,10 @@ class Emulator:
             self.kill()
             raise Failure("the program did not end")
         check("exit status", status, 0)
+        # The loader can report invalid instance extensions before our debug messenger exists.
+        for line in self.log().splitlines():
+            if "Validation Error:" in line or "VUID-" in line:
+                raise Failure(line)
 
     def kill(self):
         if self.process.poll() is None:
