@@ -143,6 +143,9 @@ private const val NAV_REPEAT_INTERVAL_MS = 110L
 private const val COMBO_MIN_GAP_MS = 40L
 
 open class MainActivityRuntime : ComponentActivity() {
+    /** A desktop host can defer an ordinary library boot to offer its resume slot. */
+    protected open fun askToResume(path: String, proceed: (Boolean?) -> Unit): Boolean = false
+
     private var lastUiNavCode = 0
     private var lastUiNavAt = 0L
     private var lastUiNavWasAxis = false
@@ -1352,6 +1355,11 @@ open class MainActivityRuntime : ComponentActivity() {
             info: GameInfo? = null,
             extras: com.armsx2.LaunchExtras.Extras? = null,
             onStarted: (() -> Unit)? = null,
+        ): Boolean = launchGameImpl(uri, info, extras, onStarted, null, true)
+
+        private fun launchGameImpl(
+            uri: String, info: GameInfo?, extras: com.armsx2.LaunchExtras.Extras?,
+            onStarted: (() -> Unit)?, resume: Boolean?, checkResume: Boolean,
         ): Boolean {
             if (uri.isBlank()) {
                 println("@@ANDROID_LAUNCH_REJECT@@ reason=blank_uri title=${info?.title ?: ""}")
@@ -1386,6 +1394,11 @@ open class MainActivityRuntime : ComponentActivity() {
             // reached, say how to reach them, rather than boot the playlist itself.
             val (bootPath, game) = playlistLaunch(uri, info)
                 ?: return refuseLaunch(uri, "playlist_unreachable", "games.toast.playlistUnreachable")
+            if (checkResume && extras == null && pendingFileLoadOnBoot == null && pendingSlotLoadOnBoot == null &&
+                eState.value == EmuState.STOPPED && !vmStopInProgress && !vmRunLoopActive &&
+                instance?.askToResume(bootPath) { load ->
+                    launchGameImpl(uri, info, extras, onStarted, load, false)
+                } == true) return true
             // A question still up was asked before this launch. Its answer, such as closing the game with its state
             // not saved, must not reach the game that starts.
             com.armsx2.ui.common.GlobalConfirm.dismiss()
@@ -1399,7 +1412,8 @@ open class MainActivityRuntime : ComponentActivity() {
             // Arm a one-shot auto-load of the autosave state for this boot (fired by
             // onVmRunning once the game's CRC is set). Set here — not in start() — so
             // a manual Reset Game (which re-enters start() directly) doesn't re-load.
-            pendingAutoLoadOnBoot = if (game != null) AutoLoadOnBoot.appliesTo(game.settingsKey) else AutoLoadOnBoot.mayApply()
+            if (resume == true) pendingSlotLoadOnBoot = -1
+            pendingAutoLoadOnBoot = resume == null && (if (game != null) AutoLoadOnBoot.appliesTo(game.settingsKey) else AutoLoadOnBoot.mayApply())
             // The core opens paths and documents, not file:// links, which another app may send.
             m_szGamefile = com.armsx2.DiscIdentity.nativePath(bootPath.toUri())
             synchronized(vmLifecycleLock) {
@@ -6952,7 +6966,7 @@ open class MainActivityRuntime : ComponentActivity() {
         prepareSelection(raw, extras)
     }
 
-    private var selectionJob: Job? = null
+    protected var selectionJob: Job? = null
 
     /** A slow document provider must not replace a later selection or block controller input. */
     private fun prepareSelection(uri: Uri, extras: com.armsx2.LaunchExtras.Extras?) {

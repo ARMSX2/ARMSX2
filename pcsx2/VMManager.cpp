@@ -3821,10 +3821,9 @@ bool VMManager::LoadStateFromSlot(s32 slot, bool backup, Error* error)
 	if (!LoadState(filename.c_str(), error))
 		return false;
 
-#ifdef __ANDROID__
+	// A resume state has no slot number to show.
 	if (slot < 0)
 		return true;
-#endif
 
 	if (backup)
 	{

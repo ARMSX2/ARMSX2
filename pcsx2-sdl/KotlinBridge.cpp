@@ -155,6 +155,17 @@ extern "C" {
 // The program looks the callbacks up itself (KotlinBridge::Bind), and has set up the folders and the settings.
 JNIEXPORT void JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv*, jclass, jstring, jstring, jstring, jint) {}
 
+JNIEXPORT jstring JNICALL Java_com_armsx2_linux_HostBridge_resumePath(JNIEnv* env, jclass, jstring disc)
+{
+	const std::string path = GetJavaString(env, disc);
+	std::string state;
+	Host::RunOnCPUThread([&]() {
+		if (VMManager::GetState() == VMState::Shutdown && !path.empty())
+			state = VMManager::GetSaveStateFileName(path.c_str(), -1);
+	}, true);
+	return env->NewStringUTF(!state.empty() && FileSystem::FileExists(state.c_str()) ? state.c_str() : "");
+}
+
 JNIEXPORT void JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_setArcadeLaunchFiles(
 	JNIEnv* env, jclass, jstring elf, jstring media, jstring sram)
 {

@@ -32,9 +32,9 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The launcher supplied the disc. Only the host starts it, with its original boot parameters. */
+/** Back cancels a library selection or returns to the external launcher. */
 @Composable
-internal fun ResumePrompt(file: File) {
+internal fun ResumePrompt(file: File, libraryAnswer: ((Boolean?) -> Unit)? = null) {
     val preview by produceState<android.graphics.Bitmap?>(null, file) {
         value = withContext(Dispatchers.IO) { readStateThumbnail(file) }
     }
@@ -47,7 +47,8 @@ internal fun ResumePrompt(file: File) {
             return
         }
         answered = true
-        if (action == "cancel") HostBridge.exitApp()
+        if (libraryAnswer != null) libraryAnswer(if (action == "cancel") null else action == "load")
+        else if (action == "cancel") HostBridge.exitApp()
         else {
             LinuxUi.hideUntilGame = true
             HostBridge.answerResume(action == "load")

@@ -1092,11 +1092,16 @@ std::string GameList::Entry::GetSaveStateSerial() const
 
 bool GameList::GetSerialAndCRCForFilename(const char* filename, std::string* serial, u32* crc)
 {
-	if (const GameList::Entry* entry = GetEntryForPath(filename); entry)
 	{
-		*serial = entry->GetSaveStateSerial();
-		*crc = entry->crc;
-		return true;
+		// A background refresh can replace the entries during a library launch.
+		// Release the list lock before waiting for the disc lock below.
+		auto lock = GetLock();
+		if (const GameList::Entry* entry = GetEntryForPath(filename); entry)
+		{
+			*serial = entry->GetSaveStateSerial();
+			*crc = entry->crc;
+			return true;
+		}
 	}
 
 	// Just scan it.. hopefully it'll come back okay.

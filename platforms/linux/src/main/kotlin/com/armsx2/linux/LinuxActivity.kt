@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.armsx2.EmuState
 import com.armsx2.GameInfo
@@ -27,6 +28,7 @@ import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.WindowImpl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.co.iefriends.pcsx2.NativeApp
 import org.json.JSONArray
@@ -38,6 +40,17 @@ import java.io.File
  */
 class LinuxActivity private constructor() : MainActivityRuntime() {
     internal val resumeFile = mutableStateOf<File?>(null)
+    private class LibraryResume(val file: File, val proceed: (Boolean?) -> Unit)
+    private var libraryResume = mutableStateOf<LibraryResume?>(null)
+
+    override fun askToResume(path: String, proceed: (Boolean?) -> Unit): Boolean {
+        selectionJob = lifecycleScope.launch {
+            val state = withContext(Dispatchers.IO) { HostBridge.resumePath(com.armsx2.DiscIdentity.nativePath(Uri.parse(path))) }
+            selectionJob = null
+            if (state.isEmpty()) proceed(null) else libraryResume.value = LibraryResume(File(state), proceed)
+        }
+        return true
+    }
     private val config = mutableStateOf(Configuration(resources.configuration))
 
     fun configurationChanged() { config.value = Configuration(resources.configuration) }
@@ -133,6 +146,12 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
             else {
                 MemoryCardQuestion()
                 GameEffects()
+                libraryResume.value?.let { request ->
+                    ResumePrompt(request.file) { load ->
+                        libraryResume.value = null
+                        if (load != null) request.proceed(load)
+                    }
+                }
                 WindowImpl.Window {
                     if (eState.value == EmuState.STOPPED) Box(Modifier.fillMaxSize().background(com.armsx2.ui.Colors.surface.value)) { com.armsx2.navigation.AppNavigation() }
                 }

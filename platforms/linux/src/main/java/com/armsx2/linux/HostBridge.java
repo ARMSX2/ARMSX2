@@ -76,4 +76,5 @@ public final class HostBridge {
 	public static native void osdMessage(String text, float seconds);
 	public static native void exitApp();
 	public static native void answerResume(boolean load);
+	public static native String resumePath(String disc);
 }

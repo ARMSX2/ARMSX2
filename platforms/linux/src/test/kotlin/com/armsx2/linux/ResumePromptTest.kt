@@ -4,6 +4,9 @@
 package com.armsx2.linux
 
 import android.view.KeyEvent
+import android.net.Uri
+import com.armsx2.GameInfo
+import com.armsx2.runtime.MainActivityRuntime
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -43,4 +46,37 @@ class ResumeCancelTest {
 
 class ResumeBackTest {
     @Test fun back() = prompt(-1, "exitApp()")
+}
+
+class LibraryResumeTest {
+    @Test fun backThenLoad() {
+        val root = Files.createTempDirectory("armsx2-library-resume").toFile()
+        val games = File(root, "games").apply { mkdirs() }
+        val disc = File(games, "SLUS-20312 Final Fantasy X.iso").apply { writeBytes(ByteArray(4096)) }
+        File(root, "bios/scph39001.bin").apply { parentFile.mkdirs(); writeBytes(ByteArray(4 * 1024 * 1024)) }
+        val state = File(root, "SLUS-20312 (BB3D833A).resume.p2s").apply { writeText("resume") }
+        FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
+        FakeCore.base["GameList/RecursivePaths"] = listOf(games.path)
+        FakeCore.base["Filenames/BIOS"] = listOf("scph39001.bin")
+        FakeCore.resumePath = state.path
+        val host = FakeHost(root)
+        host.waitFor("the library") { host.onUi { MainActivityRuntime.prefs.getString("gamesCache", "")!!.contains("SLUS-20312") } }
+        host.settle()
+        fun open() {
+            val count = FakeCore.calls.size
+            host.onUi { MainActivityRuntime.launchGame(disc.path, GameInfo(Uri.fromFile(disc), "Final Fantasy X", "SLUS-20312")) }
+            host.waitFor("the resume lookup", 4) { FakeCore.calls.drop(count).any { it == "resumePath(${disc.path})" } }
+            host.settle()
+            assertEquals(0, FakeCore.calls.count { it.startsWith("runVMThread(") })
+        }
+        open()
+        host.press(host.back)
+        assertEquals(false, "exitApp()" in FakeCore.calls)
+        assertEquals("resume", state.readText())
+        open()
+        host.press(host.confirm)
+        host.waitFor("the resume slot", 6) { "loadStateFromSlot(-1)" in FakeCore.calls }
+        assertEquals(1, FakeCore.calls.count { it.startsWith("runVMThread(") })
+        host.exit()
+    }
 }
