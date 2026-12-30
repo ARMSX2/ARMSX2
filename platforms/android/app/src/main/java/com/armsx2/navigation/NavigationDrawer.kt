@@ -47,6 +47,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
@@ -64,6 +66,7 @@ import com.armsx2.i18n.str
 import com.armsx2.ui.common.ArmsLogo
 import com.armsx2.ui.common.PadInput
 import com.armsx2.ui.common.StatusChip
+import com.armsx2.ui.settings.LocalNavLayer
 import com.armsx2.ui.settings.SettingsControllerNav
 import com.armsx2.ui.settings.controllerFocusable
 
@@ -130,6 +133,8 @@ private data class DrawerItem(
     val tapSound: Boolean = false,
 )
 
+private const val DRAWER_LAYER = "navigation-drawer"
+
 @Composable
 fun NavigationDrawer(
     visible: Boolean,
@@ -138,6 +143,13 @@ fun NavigationDrawer(
     onNavigate: (AppRoute) -> Unit,
 ) {
     BackHandler(enabled = visible, onBack = onDismiss)
+    // Release the pad as soon as the drawer closes, even while its rows slide out.
+    if (visible) {
+        DisposableEffect(Unit) {
+            SettingsControllerNav.pushLayer(DRAWER_LAYER)
+            onDispose { SettingsControllerNav.popLayer(DRAWER_LAYER) }
+        }
+    }
     val scrimState = remember { MutableTransitionState(false) }
     val panelState = remember { MutableTransitionState(false) }
     LaunchedEffect(visible) {
@@ -173,7 +185,13 @@ fun NavigationDrawer(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
                 shadowElevation = 18.dp,
             ) {
-                DrawerContent(selected, onNavigate, onDismiss)
+                CompositionLocalProvider(LocalNavLayer provides DRAWER_LAYER) {
+                    DrawerContent(selected, onNavigate, onDismiss)
+                }
+                LaunchedEffect(visible) {
+                    if (visible && PadInput.active.value && SettingsControllerNav.activeLayer == DRAWER_LAYER)
+                        SettingsControllerNav.selectFirstInLayer()
+                }
             }
         }
     }
@@ -281,7 +299,7 @@ private fun DrawerContent(selected: AppRoute, onNavigate: (AppRoute) -> Unit, on
             StatusChip(if (MainActivityRuntime.nativeReady.value) str("backend.driver.active") else str("memcard.status.coreStarting"))
         }
         Spacer(Modifier.height(20.dp))
-        DrawerSection(str("games.section.library"), primary, selected, onNavigate, focusFirst = true)
+        DrawerSection(str("games.section.library"), primary, selected, onNavigate)
         Spacer(Modifier.height(14.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
         Spacer(Modifier.height(14.dp))
@@ -303,7 +321,6 @@ private fun DrawerSection(
     items: List<DrawerItem>,
     selected: AppRoute,
     onNavigate: (AppRoute) -> Unit,
-    focusFirst: Boolean = false,
 ) {
     Text(
         title.uppercase(),
@@ -312,14 +329,8 @@ private fun DrawerSection(
         letterSpacing = 1.2.sp,
         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
     )
-    items.filterNot { com.armsx2.BuildConfig.LINUX && it.titleKey in NOT_ON_LINUX }.forEachIndexed { index, item ->
+    items.filterNot { com.armsx2.BuildConfig.LINUX && it.titleKey in NOT_ON_LINUX }.forEach { item ->
         val controllerId = "drawer.${item.titleKey}"
-        if (focusFirst && index == 0) {
-            // Wait for the row to register. Opening by touch leaves the selection hidden.
-            LaunchedEffect(controllerId) {
-                if (PadInput.active.value) SettingsControllerNav.selectById(controllerId)
-            }
-        }
         DrawerRow(
             // Keyed by titleKey, NOT by the destination class: SettingsControllerNav keys both
             // register() and setPosition() by this id, so two rows sharing one id collapse into a

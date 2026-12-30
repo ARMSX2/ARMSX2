@@ -131,6 +131,17 @@ private fun checkDesktop(enabled: Boolean) {
     val host = FakeHost(root)
     host.waitFor("the library") { host.onUi { "Final Fantasy X" in MainActivityRuntime.prefs.getString("gamesCache", "").orEmpty() } }
     host.settle()
+    // A library control above the first drawer row must stay behind the scrim.
+    host.onUi {
+        SettingsControllerNav.register("behind-drawer", onConfirm = {})
+        SettingsControllerNav.setPosition("behind-drawer", 0f, 0f, 100f)
+    }
+    host.touch(66f, 58f)
+    assertTrue(host.onUi { com.armsx2.navigation.UiNavigator.drawerOpen.value })
+    host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+    assertEquals("drawer.games.section.library", host.onUi { SettingsControllerNav.currentSelectedId() })
+    host.press(host.back)
+    host.onUi { SettingsControllerNav.unregister("behind-drawer") }
     host.press(KeyEvent.KEYCODE_DPAD_RIGHT)
     host.press(host.back)
     assertEquals("drawer.games.section.library", host.onUi { SettingsControllerNav.currentSelectedId() })
