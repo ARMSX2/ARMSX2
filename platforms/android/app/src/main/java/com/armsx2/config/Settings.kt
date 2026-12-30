@@ -1256,28 +1256,10 @@ data class Settings(
             graphics.shadeBoostSaturation.coerceIn(1, 100),
             graphics.shadeBoostGamma.coerceIn(1, 100),
         )
-        NativeApp.osdShowFPS(osd.osdShowFps)
         NativeApp.osdSetScale(osd.osdScale.toFloat())
         NativeApp.osdSetColor(osd.osdColor)
-        NativeApp.osdShowVPS(osd.osdShowVps)
-        NativeApp.osdShowSpeed(osd.osdShowSpeed)
-        NativeApp.osdShowCPU(osd.osdShowCpu)
-        NativeApp.osdShowGPU(osd.osdShowGpu)
-        NativeApp.osdShowResolution(osd.osdShowResolution)
-        NativeApp.osdShowGSStats(osd.osdShowGsStats)
-        NativeApp.osdShowFrameTimes(osd.osdShowFrameTimes)
-        NativeApp.osdShowHardwareInfo(osd.osdShowHardwareInfo)
         NativeApp.osdShowMessages(osd.osdShowMessages)
-        NativeApp.osdShowGpuStats(osd.osdShowGpuStats)
-        NativeApp.osdShowVersion(osd.osdShowVersion)
-        NativeApp.osdShowSettings(osd.osdShowSettings)
-        NativeApp.osdShowInputs(osd.osdShowInputs)
-        // ★ The OSD MODE overrides every flag just written. Full / Minimal / Off are a separate
-        // choice from the per-stat selection above, and this function runs on every settings
-        // change — so without this line, changing any unrelated setting quietly swaps an active
-        // mode for the Custom flags, which reads to the user as "the OSD disappeared when I
-        // changed a setting". Custom is already correct and is left alone.
-        com.armsx2.ui.InGameOverlay.reassertOsdModeAfterSettingsApply()
+        com.armsx2.ui.InGameOverlay.gameOsd.apply(this)
         // USB keyboard (#254): live attach/detach on the running VM, of whatever the
         // [USB1] Type above now names. No-op before the VM exists: the persisted Type
         // handles the cold boot.

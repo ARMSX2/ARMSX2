@@ -144,7 +144,7 @@ object AutoTuneStore {
      * surface back to the saved setting (-1). Called on the core's CPU thread; the surface resizes on the UI thread.
      */
     fun onDisplayScale(value: Int) {
-        MainActivityRuntime.surface.value?.setAutoTuneScaler(value)
+        com.armsx2.runtime.EmulationSurface.setAutoTuneScaler(value)
     }
 
     /** The resolution a committed [section]/[key] sets, or null when it is another key or the text is not a number. */
@@ -403,7 +403,7 @@ object AutoTuneStore {
                 }
                 // The display resolution is the surface's own size: it follows the restored setting.
                 if (applied.restored.any { isDisplayScale(it.section, it.key) }) {
-                    MainActivityRuntime.surface.value?.applyOutputScale()
+                    com.armsx2.runtime.EmulationSurface.output?.applyOutputScale()
                 }
             }
         }

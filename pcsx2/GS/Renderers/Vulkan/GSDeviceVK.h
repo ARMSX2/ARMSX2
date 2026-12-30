@@ -155,6 +155,7 @@ public:
 	__fi VkDevice GetDevice() const { return m_device; }
 	__fi VkQueue GetGraphicsQueue() const { return m_graphics_queue; }
 	__fi VmaAllocator GetAllocator() const { return m_allocator; }
+	VmaAllocator GetUploadGrowthAllocator();
 	__fi u32 GetGraphicsQueueFamilyIndex() const { return m_graphics_queue_family_index; }
 	__fi u32 GetPresentQueueFamilyIndex() const { return m_present_queue_family_index; }
 	__fi const VkPhysicalDeviceProperties& GetDeviceProperties() const { return m_device_properties; }
@@ -320,7 +321,7 @@ public:
 
 	// Schedule a vulkan resource for destruction later on. This will occur when the command buffer
 	// is next re-used, and the GPU has finished working with the specified resource.
-	void DeferBufferDestruction(VkBuffer object, VmaAllocation allocation);
+	void DeferBufferDestruction(VkBuffer object, VmaAllocation allocation, VmaAllocator allocator = VK_NULL_HANDLE);
 	void DeferFramebufferDestruction(VkFramebuffer object);
 	void DeferImageDestruction(VkImage object, VmaAllocation allocation);
 	void DeferImageViewDestruction(VkImageView object);
@@ -466,7 +467,7 @@ private:
 	void ProcessDeviceExtensions();
 	void ResolveDeviceIdentity(u32 max_push_descriptors);
 
-	bool CreateAllocator();
+	bool CreateAllocator(VmaAllocator* allocator);
 	bool CreateCommandBuffers(bool expand = false);
 	u64 ReuseAfter(u32 index) const;
 	bool CreateGlobalDescriptorPool();
@@ -560,6 +561,7 @@ private:
 	VkPhysicalDevice m_physical_device = VK_NULL_HANDLE;
 	VkDevice m_device = VK_NULL_HANDLE;
 	VmaAllocator m_allocator = VK_NULL_HANDLE;
+	VmaAllocator m_upload_growth_allocator = VK_NULL_HANDLE;
 
 	VkCommandBuffer m_current_command_buffer = VK_NULL_HANDLE;
 

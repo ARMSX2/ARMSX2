@@ -4,6 +4,7 @@
 #pragma once
 
 #include "GS/Renderers/Common/GSStreamRingFlushRange.h"
+#include "GS/Renderers/Common/GSStreamRingGrowth.h"
 #include "GS/Renderers/Common/GSStreamRingRegistry.h"
 #include "GS/Renderers/Vulkan/VKLoader.h"
 
@@ -76,6 +77,15 @@ private:
 	// Replaces the buffer with an empty one of new_size bytes. The old buffer is destroyed once the
 	// command buffer being recorded retires, since draws already recorded in it still read it.
 	bool Grow(u32 new_size);
+	struct Storage;
+	static bool Allocate(Storage& storage, VmaAllocator allocator, VkBufferUsageFlags usage, u32 size,
+		const char* name, bool dedicated, VkMemoryPropertyFlags required, bool touch);
+	void Install(Storage& storage, VkBufferUsageFlags usage, const char* name, u32 max_size);
+	bool BeginGrowth(u32 size);
+	void PollGrowth(bool must_finish);
+	void GrowthFailed(u32 size);
+	void GrowthComplete(u32 old_size);
+	GSStreamRingGrowth::Preparation<Storage> m_growth;
 
 	u32 m_size = 0;
 	u32 m_max_size = 0;
@@ -86,6 +96,7 @@ private:
 	VkBufferUsageFlags m_usage = 0;
 	const char* m_name = "";
 
+	VmaAllocator m_allocator = VK_NULL_HANDLE;
 	VmaAllocation m_allocation = VK_NULL_HANDLE;
 	VkBuffer m_buffer = VK_NULL_HANDLE;
 	u8* m_host_pointer = nullptr;

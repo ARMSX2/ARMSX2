@@ -125,7 +125,7 @@ object WindowImpl {
                 androidx.compose.runtime.LaunchedEffect(gameOnScreen, runningGame, savedSettings, overlayVisible.value, inGameScreen.value, showLibrary.value) {
                     if (gameOnScreen) com.armsx2.OverlayRepo.refresh()
                 }
-                if (gameOnScreen && !showLibrary.value) {
+                if (gameOnScreen && !showLibrary.value && com.armsx2.SecondScreen.mainScreenPanel.value == null) {
                     com.armsx2.OverlayRepo.activeBitmap()?.let { art ->
                         androidx.compose.foundation.Image(
                             bitmap = art.asImageBitmap(),

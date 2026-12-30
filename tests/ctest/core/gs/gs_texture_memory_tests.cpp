@@ -180,6 +180,113 @@ namespace
 		EXPECT_EQ(g_texture_cache->GetSourceMemoryUsage(), 0u);
 	}
 
+	TEST_F(GSTextureMemoryCounters, AnIndexedCopyInsideATargetIsReusedUntilItsPagesAreWritten)
+	{
+		GSConfig.UserHacks_TextureInsideRt = GSTextureInRtMode::InsideTargets;
+		BringUp();
+		GSTextureCache::Target* const t = GSTextureCache::Target::Create(
+			GIFRegTEX0::Create(0x3800, 8, PSMCT32), 512, 256, 1.0f, kColor, true);
+		ASSERT_NE(t, nullptr);
+		t->UpdateValidity(GSVector4i(0, 0, 512, 256));
+		t->m_used = t->m_valid_rgb = t->m_valid_alpha_high = t->m_valid_alpha_low = true;
+
+		// Six pages across and two rows down is (384, 64) in the target and (768, 128) in the copy.
+		GIFRegTEX0 tex = GIFRegTEX0::Create(0x3ac0, 16, PSMT8);
+		tex.TW = 10;
+		tex.TH = 9;
+		GIFRegCLAMP clamp = {};
+		clamp.WMS = clamp.WMT = CLAMP_REGION_REPEAT;
+		clamp.MINU = clamp.MINV = 127;
+		GIFRegFRAME frame = {};
+		frame.FBP = 0x1c00 >> 5;
+		frame.FBW = 8;
+		const auto lookup = [&]() {
+			return g_texture_cache->LookupSource(true, tex, GIFRegTEXA{}, clamp, GSVector4i(0, 0, 128, 128), nullptr,
+				false, false, frame);
+		};
+		const auto write_page = [&](u32 bp) {
+			g_texture_cache->InvalidateVideoMem(m_gs->m_mem.GetOffset(bp, 8, PSMCT32), GSVector4i(0, 0, 64, 32), false);
+		};
+
+		GSTextureCache::Source* const src = lookup();
+		ASSERT_NE(src, nullptr);
+		ASSERT_EQ(src->m_from_target, t);
+		ASSERT_FALSE(src->m_shared_texture);
+		EXPECT_EQ(src->m_region.GetMinX(), 768);
+		EXPECT_EQ(src->m_region.GetMinY(), 128);
+		const u64 bytes = g_texture_cache->GetSourceMemoryUsage();
+		write_page(frame.Block());
+		tex.CBP = 0x100;
+		EXPECT_EQ(lookup(), src);
+		EXPECT_EQ(g_texture_cache->GetSourceMemoryUsage(), bytes);
+
+		// The second sampled page is one target row after the first.
+		write_page(0x3bc0);
+		EXPECT_TRUE(g_texture_cache->GetSources().empty());
+		ASSERT_NE(lookup(), nullptr);
+		write_page(0x3ac0);
+		EXPECT_TRUE(g_texture_cache->GetSources().empty());
+	}
+
+	// A one-page texture can have a narrower pitch than the target. The converted image
+	// still has ten pages per row. On a 16-bit target only the horizontal offset doubles.
+	TEST_F(GSTextureMemoryCounters, AnIndexedCopyUsesTheTargetPageStride)
+	{
+		GSConfig.UserHacks_TextureInsideRt = GSTextureInRtMode::InsideTargets;
+		BringUp();
+		GSTextureCache::Target* const t = MakeTarget(0x3800, PSMCT16, 384);
+		ASSERT_NE(t, nullptr);
+		GIFRegTEX0 tex = GIFRegTEX0::Create(0x3ec0, 2, PSMT8);
+		tex.TW = 7;
+		tex.TH = 6;
+		const GSTextureCache::Source* const src = g_texture_cache->LookupSource(true, tex, GIFRegTEXA{}, GIFRegCLAMP{},
+			GSVector4i(0, 0, 128, 64), nullptr, false, false, GIFRegFRAME{});
+		ASSERT_NE(src, nullptr);
+		ASSERT_EQ(src->m_from_target, t);
+		EXPECT_EQ(src->m_region.GetMinX(), 512);
+		EXPECT_EQ(src->m_region.GetMinY(), 320);
+		std::set<u32> pages;
+		src->m_pages.loopPages([&](u32 page) { pages.insert(page); });
+		EXPECT_EQ(pages, std::set<u32>{static_cast<u32>(tex.TBP0) >> 5});
+	}
+
+	// The conversion shader can repack a target into a different number of pages per row.
+	TEST_F(GSTextureMemoryCounters, AnIndexedCopyAtTheTargetBaseUsesTheTexturePageStride)
+	{
+		BringUp();
+		for (u32 psm : {PSMCT32, PSMCT16})
+		{
+			const u32 bp = (psm == PSMCT32) ? 0x800 : 0x2000;
+			GSTextureCache::Target* const t = MakeTarget(bp, psm, 192);
+			ASSERT_NE(t, nullptr);
+			for (u32 tbw : {8u, 20u})
+			{
+				SCOPED_TRACE(::testing::Message() << "target PSM " << psm << " texture TBW " << tbw);
+				GIFRegTEX0 tex = GIFRegTEX0::Create(bp, tbw, PSMT8);
+				tex.TW = tex.TH = 7;
+				const auto lookup = [&]() {
+					return g_texture_cache->LookupSource(true, tex, GIFRegTEXA{}, GIFRegCLAMP{},
+						GSVector4i(0, 0, 128, 128), nullptr, false, false, GIFRegFRAME{});
+				};
+				const auto* src = lookup();
+				ASSERT_NE(src, nullptr);
+				ASSERT_EQ(src->m_from_target, t);
+				ASSERT_FALSE(src->m_shared_texture);
+
+				// The copy spans two 128x64 pages, one per row. The page to the right is outside it.
+				const auto write_page = [&](u32 page) {
+					g_texture_cache->InvalidateVideoMem(m_gs->m_mem.GetOffset(bp + page * 32, 10, psm),
+						GSVector4i(0, 0, 64, GSLocalMemory::m_psm[psm].pgs.y), false);
+				};
+				write_page(1);
+				EXPECT_FALSE(g_texture_cache->GetSources().empty());
+				ASSERT_NE(lookup(), nullptr);
+				write_page(tbw / 2);
+				EXPECT_TRUE(g_texture_cache->GetSources().empty());
+			}
+		}
+	}
+
 	TEST_F(GSTextureMemoryCounters, AConvertedCopyThatOutlivesItsTargetGivesItsBytesBack)
 	{
 		BringUp();

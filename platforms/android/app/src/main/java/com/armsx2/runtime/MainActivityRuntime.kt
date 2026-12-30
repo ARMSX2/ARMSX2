@@ -2037,7 +2037,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 usbKeyboardActive = settings.system.usbKeyboard
                 upscale.value = settings.output.upscaleFloat
                 NativeApp.renderUpscalemultiplier(upscale.value)
-                surface.value?.applyOutputScale()
+                EmulationSurface.output?.applyOutputScale()
                 // A game with nothing of its own keeps its settings file as it is, as at a boot.
                 if (com.armsx2.config.ConfigStore.loadOverrides(serial) == null) settings.applyTo()
                 else com.armsx2.config.ConfigStore.resolveForGame(serial).applyToRunningGame(serial, base = settings)
@@ -3785,6 +3785,7 @@ open class MainActivityRuntime : ComponentActivity() {
                     eState.value, currentGame.value?.settingsKey, surface.value
                 ) {
                     surface.value?.setGameActive(eState.value == EmuState.RUNNING)
+                    com.armsx2.SecondScreen.setInGame(applicationContext, eState.value == EmuState.RUNNING || eState.value == EmuState.PAUSED)
                 }
                 WindowImpl.Window {
                     if (surface.value != null) {
@@ -3933,6 +3934,14 @@ open class MainActivityRuntime : ComponentActivity() {
                                     },
                                 )
                             })
+                    }
+
+                    // Screens swapped: the second screen's panel, where the game was.
+                    com.armsx2.SecondScreen.mainScreenPanel.value?.let { panel ->
+                        androidx.compose.runtime.key(panel) {
+                            AndroidView(factory = { panel.detachedFromParent() },
+                                modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black))
+                        }
                     }
 
                     // TV mode drawing the game on the TV from here: black behind the controls and
@@ -5167,6 +5176,13 @@ open class MainActivityRuntime : ComponentActivity() {
         val on = !com.armsx2.SecondScreen.enabled.value
         com.armsx2.SecondScreen.set(applicationContext, on)
         hotkeyToast(if (on) "Second screen ON" else "Second screen OFF")
+    }
+
+    private fun toggleSwapScreens() {
+        val on = !com.armsx2.SecondScreen.swap.value
+        if (com.armsx2.SecondScreen.setSwap(this, on, hotkey = true)) {
+            hotkeyToast(com.armsx2.i18n.I18n.get(if (on) "secondScreen.swap.on" else "secondScreen.swap.off"))
+        }
     }
 
     private fun cycleDisplayRefresh() {
@@ -6563,6 +6579,7 @@ open class MainActivityRuntime : ComponentActivity() {
             ControllerMappings.SysHotkey.TOGGLE_KEYBOARD -> toggleSoftKeyboard()
             ControllerMappings.SysHotkey.DISPLAY_REFRESH -> cycleDisplayRefresh()
             ControllerMappings.SysHotkey.SECOND_SCREEN -> toggleSecondScreen()
+            ControllerMappings.SysHotkey.SWAP_SCREENS -> toggleSwapScreens()
             ControllerMappings.SysHotkey.PREV_SLOT -> cycleSaveSlot(-1)
             ControllerMappings.SysHotkey.PRESSURE_MOD -> {}
             // Per-slot save/load: same one-shot meaning on a stick edge as on a button.

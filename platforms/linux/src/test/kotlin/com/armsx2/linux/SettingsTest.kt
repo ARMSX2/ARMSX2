@@ -10,6 +10,8 @@ import com.armsx2.config.Settings
 import com.armsx2.navigation.AppRoute
 import com.armsx2.navigation.UiNavigator
 import com.armsx2.ui.settings.SettingsControllerNav
+import com.armsx2.ui.settingshub.SETTINGS_SEARCH_INDEX
+import com.armsx2.ui.settingshub.available
 import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.bios.BiosManagerViewModel
 import com.armsx2.ui.memorycards.MemoryCardItem
@@ -251,6 +253,15 @@ class RelocatedFoldersTest {
         val temporary = marker(File(app.cacheDir, "temp"))
         host.onUi { UiNavigator.navigate(AppRoute.Settings(com.armsx2.navigation.SettingsCategory.General)) }
         host.settle()
+        val androidOnly = setOf(
+            "secondScreen.label", "secondScreen.swap", "tvmode.label", "app.blockHome", "app.bootLogo",
+            "app.launcherRotation", "app.menuSfx", "perf.adpf.label", "perf.sustainedPerformance.label",
+        )
+        val settings = host.onUi { com.armsx2.ui.InGameOverlay.settingsState.value }
+        val results = SETTINGS_SEARCH_INDEX.filter { it.available(settings, stopped = true) }.map { it.text }
+        assertTrue("app.theme" in results)
+        assertEquals(emptySet(), results.intersect(androidOnly))
+        assertTrue(host.onUi { !SettingsControllerNav.selectByLabel("Second screen panel") })
         for (id in listOf("section.Maintenance", "app.clearCache")) {
             assertTrue(host.onUi { SettingsControllerNav.selectById(id) }, "missing $id")
             host.settle()

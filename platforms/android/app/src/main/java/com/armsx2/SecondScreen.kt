@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.toArgb
+import com.armsx2.config.Settings
 import com.armsx2.gamepanel.BarColours
 import com.armsx2.gamepanel.BarText
 import com.armsx2.gamepanel.GamePanel
@@ -26,17 +27,44 @@ import com.armsx2.gamepanel.GamePanelView
 import com.armsx2.gamepanel.PanelBar
 import com.armsx2.i18n.I18n
 import com.armsx2.runtime.MainActivityRuntime
+import com.armsx2.runtime.TvMode
+import com.armsx2.ui.InGameOverlay
+import com.armsx2.ui.InGameOverlay.OsdMode
 import com.armsx2.ui.achievements.baseSet
 import kr.co.iefriends.pcsx2.NativeApp
 
-/** The performance display over the game: [hide] takes it off while the second screen shows it, and
- *  [restore] puts back what the player has. Without a second screen neither happens. */
-internal class GameOsd(private val hide: () -> Unit, private val restore: () -> Unit) {
-    private var hidden = false
+internal enum class SecondScreenRole { Panel, Game }
 
+internal fun secondScreenRoute(
+    swap: Boolean, inGame: Boolean, displayId: Int, state: Int, flags: Int, type: Int, hasProduct: Boolean,
+): SecondScreenRole? = when {
+    !swap || !inGame -> SecondScreenRole.Panel
+    state != Display.STATE_ON || flags and Display.FLAG_PRIVATE != 0 -> null
+    // Built-in, wired and wireless displays. Some handhelds omit FLAG_PRESENTATION.
+    type in 1..3 -> SecondScreenRole.Game
+    type == -1 && (displayId == Display.DEFAULT_DISPLAY || hasProduct) -> SecondScreenRole.Game
+    else -> null
+}
+
+/** The panel can temporarily suppress the game's overlay without changing the player's choice. */
+internal class GameOsd(
+    private val selected: () -> OsdMode,
+    private val show: (OsdMode, Settings?) -> Unit,
+) {
+    private var onPanel = false
+
+    @Synchronized
     fun route(toPanel: Boolean) {
-        if (toPanel) hide() else if (hidden) restore()
-        hidden = toPanel
+        if (!toPanel && !onPanel) return
+        onPanel = toPanel
+        apply()
+    }
+
+    // Game startup and the UI can both reapply settings while a display is changing.
+    @Synchronized
+    fun apply(settings: Settings? = null) {
+        val mode = selected()
+        show(if (onPanel) OsdMode.Off else mode, settings)
     }
 }
 
@@ -184,6 +212,7 @@ object SecondScreen {
 
     private const val PREF_KEY = "secondScreen.enabled"
     private const val PREF_OSD_KEY = "secondScreen.moveOsd"
+    private const val PREF_SWAP = "secondScreen.swap"
     private const val TICK_MS = 500L
     /** As often as the emulator takes a sample of a game's gauges. */
     private const val GAUGES_TICK_MS = 50L
@@ -200,20 +229,9 @@ object SecondScreen {
     }
 
     /** Suppress the on-game OSD while the panel is up; restore the user's own flags when it isn't. */
-    private fun applyOsdRouting() = gameOsd.route(toPanel = moveOsd.value && presentation?.isShowing == true)
-
-    private val gameOsd = GameOsd(
-        hide = {
-            runCatching {
-                NativeApp.osdApplyFlags(
-                    false, false, false, false, false, false, false, false, false, false, false, false,
-                )
-            }
-        },
-        // Re-assert the user's own OSD mode rather than blanket-true, so someone who had
-        // most stats off doesn't get them all switched on when the panel goes away.
-        restore = { runCatching { com.armsx2.ui.InGameOverlay.reapplyOsdMode() } },
-    )
+    private fun applyOsdRouting() {
+        runCatching { InGameOverlay.gameOsd.route(toPanel = moveOsd.value && isUp) }
+    }
 
     /** User toggle (App settings). Default OFF — dual-screen owners turn it on themselves, and it
      *  should never surprise someone who plugs into a TV or casts (asked for by Shane [TDD]). The
@@ -227,7 +245,51 @@ object SecondScreen {
             MainActivityRuntime.prefs.run { if (contains(PREF_KEY)) getBoolean(PREF_KEY, false) else null }
         }.getOrNull()
 
-    private var presentation: Panel? = null
+    /** Swap screens: while a game is up it is drawn on the second display, and the panel on the main screen. */
+    val swap = mutableStateOf(false)
+
+    fun setSwap(context: Context, value: Boolean, hotkey: Boolean = false): Boolean {
+        val error = when {
+            !enabled.value -> "secondScreen.swap.disabled"
+            hotkey && !inGame -> "secondScreen.swap.noGame"
+            inGame && (TvMode.active.value || TvMode.appOnTv) -> "secondScreen.swap.tv"
+            hotkey && !isUp -> "secondScreen.swap.unavailable"
+            inGame && !trySwap(context, value) -> "secondScreen.swap.unavailable"
+            else -> null
+        }
+        if (error != null) {
+            com.armsx2.ui.ps2.ps2Toast(context, I18n.get(error), long = false)
+            return false
+        }
+        swap.value = value
+        runCatching { MainActivityRuntime.prefs.edit().putBoolean(PREF_SWAP, value).apply() }
+        return true
+    }
+
+    private fun trySwap(context: Context, value: Boolean): Boolean {
+        if (!foreground) return false
+        val target = freeDisplay(context, value) ?: return false
+        return runCatching { show(context, target) }.onFailure {
+            // Restore the previous arrangement if Android refused the new window.
+            refresh(context)
+        }.isSuccess
+    }
+
+    /** The panel's views while the screens are swapped, for the activity to show under its menus. */
+    val mainScreenPanel = mutableStateOf<View?>(null)
+    private var gameScreen: TvMode.Screen? = null
+    private var inGame = false
+
+    fun setInGame(context: Context, value: Boolean) {
+        if (inGame == value) return
+        inGame = value
+        if (swap.value) refresh(context)
+    }
+
+    private val isUp get() = gameScreen != null || presentation?.isShowing == true
+
+    private var presentation: PanelWindow? = null
+    private var embeddedPanel: Panel? = null
     private var listener: DisplayManager.DisplayListener? = null
     private val handler = Handler(Looper.getMainLooper())
 
@@ -235,6 +297,7 @@ object SecondScreen {
         enabled.value = choice ?: false
         runCatching {
             moveOsd.value = MainActivityRuntime.prefs.getBoolean(PREF_OSD_KEY, true)
+            swap.value = MainActivityRuntime.prefs.getBoolean(PREF_SWAP, false)
         }
         runCatching { GamePanel.loadPreferences() }
         loadBackground()
@@ -276,7 +339,10 @@ object SecondScreen {
     /** Start watching for a second display and show the panel on one if present. */
     fun attach(context: Context) {
         if (!enabled.value || !foreground) return
-        if (listener == null) listener = watchDisplays(context) { refresh(context) }
+        if (listener == null) {
+            val app = context.applicationContext
+            listener = watchDisplays(app) { if (enabled.value && foreground) refresh(app) }
+        }
         refresh(context)
     }
 
@@ -286,7 +352,7 @@ object SecondScreen {
         val l = object : DisplayManager.DisplayListener {
             override fun onDisplayAdded(displayId: Int) = changed()
             override fun onDisplayRemoved(displayId: Int) = changed()
-            override fun onDisplayChanged(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) = changed()
         }
         return runCatching { dm.registerDisplayListener(l, handler) }.map { l }.getOrNull()
     }
@@ -296,24 +362,41 @@ object SecondScreen {
         runCatching { dm?.unregisterDisplayListener(l) }
     }
 
-    /** Tear the panel down and put it back, so a layout change shows immediately. The panel is
-     *  built once in onCreate — cheaper than making every tile individually reconfigurable, and
-     *  the only thing that triggers it is a human editing the grid. */
+    /** An edit to the panel must leave the game's window and surface alone. */
     fun rebuild() {
-        if (presentation?.isShowing != true) return
-        val ctx = MainActivityRuntime.instance?.applicationContext ?: return
+        if (!isUp) return
+        val activity = MainActivityRuntime.instance ?: return
+        if (gameScreen != null) {
+            val panel = Panel(activity)
+            showEmbedded(panel, panel.build())
+            return
+        }
         detach()
-        attach(ctx)
+        attach(activity.applicationContext)
+    }
+
+    private fun showEmbedded(panel: Panel, views: View) {
+        embeddedPanel?.stopTicking()
+        embeddedPanel = panel
+        mainScreenPanel.value = views
+        panel.startTicking()
     }
 
     fun detach() {
+        embeddedPanel?.stopTicking()
+        embeddedPanel = null
         runCatching { presentation?.dismiss() }
         presentation = null
+        mainScreenPanel.value = null
+        gameScreen?.let { screen ->
+            gameScreen = null
+            screen.closeGame()
+        }
         // Hand the OSD back to the game screen the moment the panel is gone.
         applyOsdRouting()
         // The game's gauges and pictures outlive a panel that is only built again, or down while the
         // app is in the background. They go when no panel has taken this one's place.
-        handler.post { if (presentation == null && foreground) GamePanel.forget() }
+        handler.post { if (!isUp && foreground) GamePanel.forget() }
     }
 
     /** Fully release (activity destroy). */
@@ -400,14 +483,23 @@ object SecondScreen {
         MainActivityRuntime.instance?.let { refresh(it.applicationContext) }
     }
 
-    private fun secondaryDisplay(context: Context): Display? {
+    private data class Target(val display: Display, val role: SecondScreenRole)
+
+    private fun secondaryDisplay(context: Context, swapping: Boolean): Target? {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return null
         val hostId = hostDisplayId(context)
         val ignored = ignoredDisplays.value
         // A TV or monitor is TV mode's while it is on (TvMode.isTv): the panel keeps to built-in
         // second screens then.
-        fun usable(d: Display) = d.displayId != hostId && d.name !in ignored &&
-            !(com.armsx2.runtime.TvMode.enabled.value && com.armsx2.runtime.TvMode.isTv(d))
+        fun target(d: Display): Target? {
+            if (d.displayId == hostId || d.name in ignored) return null
+            if (TvMode.enabled.value && TvMode.isTv(d)) return null
+            val role = secondScreenRoute(
+                swapping, inGame, d.displayId, d.state, d.flags, TvMode.typeOf(d),
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && d.deviceProductInfo != null,
+            ) ?: return null
+            return Target(d, role)
+        }
         // PRESENTATION category is the one Android intends for this; fall back to "any display the
         // app itself isn't on" because some handhelds don't tag their second panel. Both paths
         // exclude the host — a display can be PRESENTATION-tagged and still be the one showing the
@@ -415,18 +507,18 @@ object SecondScreen {
         val presentationDisplays = runCatching {
             dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
         }.getOrNull()
-        presentationDisplays?.firstOrNull { usable(it) }?.let { return it }
+        presentationDisplays?.firstNotNullOfOrNull(::target)?.let { return it }
         return runCatching {
-            dm.displays?.firstOrNull { usable(it) }
+            dm.displays?.firstNotNullOfOrNull(::target)
         }.getOrNull()
     }
 
     /** The display the panel goes on now, or null when there is none for it. */
-    private fun freeDisplay(context: Context): Display? {
+    private fun freeDisplay(context: Context, swapping: Boolean = swap.value): Target? {
         // TV mode has the app (or the game) on a TV: the handheld shows the remote screen or the
         // cover, and the panel would sit over it.
         if (com.armsx2.runtime.TvMode.active.value || com.armsx2.runtime.TvMode.appOnTv) return null
-        return secondaryDisplay(context)
+        return secondaryDisplay(context, swapping)
     }
 
     /** Whether there is a second display for the panel, on or off. */
@@ -442,15 +534,7 @@ object SecondScreen {
         if (!enabled.value || !foreground) { detach(); return }
         val target = freeDisplay(context)
         if (target == null) { detach(); return }
-        // Already showing on this display? Leave it alone.
-        presentation?.let { if (it.display?.displayId == target.displayId && it.isShowing) return }
-        detach()
-        runCatching {
-            val p = Panel(context, target)
-            p.show()
-            presentation = p
-            applyOsdRouting()
-        }.onFailure { e ->
+        runCatching { show(context, target) }.onFailure { e ->
             // Cold start: the host window isn't visible yet, so the system rejects the panel. Retry.
             // Contributed by LuK1337 (PR #1088). Each wait twice the last, 50 ms to 1.6 s (about three
             // seconds in all), so a slow first frame is still caught without twenty quick tries.
@@ -462,13 +546,74 @@ object SecondScreen {
         }.onSuccess { retries = 0 }
     }
 
+    private fun show(context: Context, target: Target) {
+        val swapped = target.role == SecondScreenRole.Game
+        val current = if (swapped) gameScreen else presentation
+        if (current?.isShowing == true && current.display?.displayId == target.display.displayId) return
+        detach()
+        if (swapped) {
+            showSwapped(target.display)
+        } else {
+            presentation = PanelWindow(context, target.display).also { it.show() }
+        }
+        applyOsdRouting()
+    }
+
+    private fun showSwapped(target: Display) {
+        val activity = checkNotNull(MainActivityRuntime.instance)
+        val screen = TvMode.Screen(activity, target)
+        // Android closes the window by itself when its display goes or changes.
+        screen.setOnDismissListener { if (gameScreen === screen) { detach(); refresh(activity) } }
+        val panel = Panel(activity)
+        val views = panel.build()
+        screen.showGame()
+        gameScreen = screen
+        showEmbedded(panel, views)
+    }
+
     private var retries = 0
     private var retryContext: Context? = null
     private val retryRefresh = Runnable { retryContext?.let { refresh(it, retry = true) } }
     private val RETRY_MS = longArrayOf(50, 100, 200, 400, 800, 1600)
 
-    /** The panel itself. */
-    private class Panel(context: Context, display: Display) : Presentation(context, display) {
+    private class PanelWindow(context: Context, display: Display) : Presentation(context, display) {
+        private val panel = Panel(this.context, display)
+
+        override fun onCreate(savedInstanceState: Bundle?) {
+            super.onCreate(savedInstanceState)
+            setCancelable(false)
+            setCanceledOnTouchOutside(false)
+            // Tapping the panel must not cancel buttons held on the controller.
+            window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+            setContentView(panel.build())
+        }
+
+        @Deprecated("Dialog.onBackPressed", ReplaceWith(""))
+        override fun onBackPressed() = Unit
+
+        override fun show() {
+            try {
+                super.show()
+            } catch (e: Exception) {
+                // Android can refuse a window after onStart without calling onStop.
+                onStop()
+                throw e
+            }
+        }
+
+        override fun onStart() {
+            super.onStart()
+            panel.startTicking()
+        }
+
+        override fun onStop() {
+            panel.stopTicking()
+            super.onStop()
+        }
+    }
+
+    /** A null display means the panel shares the activity with the menus. */
+    private class Panel(private val context: Context, private val panelDisplay: Display? = null) {
 
         private lateinit var stats: TextView
         private lateinit var idleLabel: TextView
@@ -506,7 +651,7 @@ object SecondScreen {
                 if (ps2() != ps2) {
                     // PS2 Mode came or went (or its letters were read) while it was up: built again in the other look.
                     ticking = false
-                    handler.post { MainActivityRuntime.instance?.let { activity -> detach(); attach(activity) } }
+                    handler.post { rebuild() }
                     return
                 }
                 updateStats()
@@ -525,19 +670,8 @@ object SecondScreen {
             }
         }
 
-        override fun onCreate(savedInstanceState: Bundle?) {
-            super.onCreate(savedInstanceState)
-            // ★ A Presentation is a Dialog, so BACK dismissed it — and nothing re-showed it, since
-            // the panel is only (re)created when a display is added or removed. Reported by Shane
-            // [TDD]: "hit back on the bottom screen and I can't get it back". The panel is not a
-            // dialog the user opened, so it should not be dismissable; the App-settings toggle and
-            // unplugging the display are the ways out.
-            setCancelable(false)
-            setCanceledOnTouchOutside(false)
-            // A tap here must not take the input focus from the main screen: Android cancels every key held there,
-            // and the game would lose the controller until the main screen is touched again.
-            window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-            dp = resources.displayMetrics.density
+        fun build(): View {
+            dp = context.resources.displayMetrics.density
             val pad = (dp * 14).toInt()
 
             // ★ Styled in code, not from a theme/XML. A Presentation gets the *system* dialog
@@ -589,7 +723,28 @@ object SecondScreen {
                 }
             }
             bar = PanelBar(context, topBarClock, barStatus, topBarBattery, pageSwitch, gap = (dp * 12).toInt())
-            rootView.addView(bar, lp())
+            if (panelDisplay != null) {
+                rootView.addView(bar, lp())
+            } else {
+                // Reserve a real touch target even with the clock hidden or the gauges showing.
+                val size = (dp * 48).toInt()
+                val menu = TextView(context).apply {
+                    styleAsTile(action = true)
+                    setPadding(0, 0, 0, 0)
+                    minLines = 1
+                    maxLines = 1
+                    text = "☰"
+                    textSize = 20f
+                    contentDescription = I18n.get("secondScreen.menu")
+                    setOnClickListener { com.armsx2.ui.InGameOverlay.open() }
+                }
+                val header = LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(menu, LinearLayout.LayoutParams(size, size).apply { marginEnd = (dp * 8).toInt() })
+                    addView(bar, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                }
+                rootView.addView(header, lp())
+            }
             // A hairline under it, so the bar reads as chrome and not as another tile.
             barRule = View(context).apply { setBackgroundColor(BORDER) }
             rootView.addView(
@@ -661,7 +816,7 @@ object SecondScreen {
                             // of the panel's height reads as a cover without crowding out the
                             // tiles people actually press, and the tile-height slider overrides
                             // it for anyone who wants it bigger.
-                            (resources.displayMetrics.heightPixels / 3).coerceAtLeast((dp * 96).toInt())
+                            (context.resources.displayMetrics.heightPixels / 3).coerceAtLeast((dp * 96).toInt())
                         }
                         else -> ViewGroup.LayoutParams.WRAP_CONTENT
                     }
@@ -688,25 +843,22 @@ object SecondScreen {
             // Scrollable, because the panel has no say in how tall it gets: the user picks how
             // many tiles are on it and how tall each one is, and a fixed root simply clipped
             // whatever did not fit off the bottom of the display with no indication it was there.
-            setContentView(
-                android.widget.ScrollView(context).apply {
-                    isFillViewport = true
-                    // Laid out the way ARMSX2's language reads, not the phone's (Armsx2LayoutDirection);
-                    // dressed as PS2 Mode, left to right as the console's screens are.
-                    layoutDirection = if (!ps2 && com.armsx2.i18n.I18n.isRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-                    addView(
-                        rootView,
-                        android.widget.FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ),
-                    )
-                },
-            )
+            val scroll = android.widget.ScrollView(context).apply {
+                isFillViewport = true
+                if (panelDisplay == null) {
+                    isFocusable = false
+                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                }
+                layoutDirection = if (!ps2 && I18n.isRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                addView(rootView, android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                ))
+            }
             barTexts = listOfNotNull(topBarClock, topBarBattery, barStatus, pageSwitch).associateWith { it.textColors }
             switchTile = pageSwitch.background
             showPage()
             updateStats()
+            return scroll
         }
 
         /** Puts the bar in the colours of a game's gauges, or back in its own. */
@@ -781,6 +933,7 @@ object SecondScreen {
          *  same box with a press effect and a click. Returns null for a macro with nothing
          *  assigned — an empty macro tile is a button that does nothing. */
         private fun buildTile(tile: SecondScreenTile): View? {
+            if (tile == SecondScreenTile.NOT_HERE && panelDisplay == null) return null
             macroFor(tile)?.let { id ->
                 if (runCatching { com.armsx2.ui.touch.TouchControls.macroCodes(id).isEmpty() }
                         .getOrDefault(true)
@@ -1013,7 +1166,7 @@ object SecondScreen {
                         MainActivityRuntime.pause()
                     }
                 // The panel knows its own display; the settings screen does not.
-                SecondScreenTile.NOT_HERE -> ignoreDisplay(display?.name.orEmpty())
+                SecondScreenTile.NOT_HERE -> ignoreDisplay(panelDisplay?.name.orEmpty())
                 SecondScreenTile.SCREENSHOT ->
                     MainActivityRuntime.instance?.applicationContext?.let { Screenshots.capture(it) }
                 SecondScreenTile.ASPECT -> {
@@ -1308,34 +1461,16 @@ object SecondScreen {
             else -> "▱▱▱▱"
         }
 
-        /** Belt-and-braces with setCancelable(false): some OEM shells still route BACK here. */
-        @Deprecated("Dialog.onBackPressed", ReplaceWith(""))
-        override fun onBackPressed() {
-            // Intentionally nothing — the panel is not dismissable from the second screen.
-        }
-
-        /** The system can refuse the window after [onStart] has run. Then nothing else calls [onStop]. */
-        override fun show() {
-            try {
-                super.show()
-            } catch (e: Exception) {
-                onStop()
-                throw e
-            }
-        }
-
-        override fun onStart() {
-            super.onStart()
+        fun startTicking() {
             ticking = true
             handler.post(tick)
             handler.post(gaugesTick)
         }
 
-        override fun onStop() {
+        fun stopTicking() {
             ticking = false
             handler.removeCallbacks(tick)
             handler.removeCallbacks(gaugesTick)
-            super.onStop()
         }
     }
 }

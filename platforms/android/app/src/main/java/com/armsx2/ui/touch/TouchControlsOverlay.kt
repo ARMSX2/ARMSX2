@@ -200,6 +200,8 @@ fun TouchControlsOverlay() {
     // opened from the main-menu Pad settings — not only in-game. (Lines below already
     // let the overlay paint over the library while editing.)
     if (!running && !edit) return
+    // The embedded panel has its own menu button. Leave no invisible pause hotspot on its controls.
+    if (!edit && com.armsx2.SecondScreen.mainScreenPanel.value != null) return
     // Hide while the pause overlay is up so the pause menu owns the screen.
     // In edit mode we ignore overlayVisible — the user enters edit mode
     // from the pause menu, and the overlay closes itself when toggling on.
@@ -280,8 +282,7 @@ fun TouchControlsOverlay() {
             }
         }
 
-        val showPad = edit || TouchControls.padShown()
-        if (!showPad) return@BoxWithConstraints
+        if (!edit && !TouchControls.padShown()) return@BoxWithConstraints
 
         if (edit) {
             // Dim backdrop. Two jobs:

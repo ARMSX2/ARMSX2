@@ -113,7 +113,8 @@ internal fun SettingsSearchOverlay(scope: BoxScope, gameSpecific: Boolean, gameM
     I18n.current // subscribe: results relabel live on language switch
     val settings = com.armsx2.ui.InGameOverlay.settingsState.value
     val stopped = com.armsx2.runtime.MainActivityRuntime.eState.value == com.armsx2.EmuState.STOPPED
-    val results = remember(q, I18n.current, gameSpecific, gameMetadataAvailable, settings, stopped) {
+    val panelEnabled = com.armsx2.SecondScreen.enabled.value
+    val results = remember(q, I18n.current, gameSpecific, gameMetadataAvailable, settings, stopped, panelEnabled) {
         if (q.isEmpty()) emptyList() else {
             val inputSearch = SettingsCategoryNav.hostInputSearch
             val entries = if (inputSearch == null) SETTINGS_SEARCH_INDEX + hotkeySearchEntries() else {
@@ -139,7 +140,9 @@ internal fun SettingsSearchOverlay(scope: BoxScope, gameSpecific: Boolean, gameM
                         }
                     }
                     if (!matchesQuery(q, words)) return@mapNotNull null
-                    SettingsSearch.Result(label, e.category, e.sections.map { I18n.get(it) }, e.focusId)
+                    val focusId = if (e.text == "secondScreen.swap" && !panelEnabled)
+                        "toggle:" + I18n.get("secondScreen.label") else e.focusId
+                    SettingsSearch.Result(label, e.category, e.sections.map { I18n.get(it) }, focusId)
                 }
                 .toList()
             val topics = settingsDestinations(gameSpecific, gameMetadataAvailable).mapNotNull { destination ->
@@ -242,6 +245,10 @@ private fun matchesQuery(query: String, words: List<String>): Boolean =
     query.split(Regex("\\s+")).all { token -> words.any { it.contains(token, ignoreCase = true) } }
 
 internal fun SettingsSearchEntry.available(settings: com.armsx2.config.Settings, stopped: Boolean): Boolean {
+    if (com.armsx2.BuildConfig.LINUX) when (text) {
+        "secondScreen.label", "secondScreen.swap", "tvmode.label", "app.blockHome", "app.bootLogo",
+        "app.launcherRotation", "app.menuSfx", "perf.adpf.label", "perf.sustainedPerformance.label" -> return false
+    }
     val graphics = settings.graphics
     val vulkan = settings.output.renderer in listOf("auto", "vulkan")
     return when (text) {

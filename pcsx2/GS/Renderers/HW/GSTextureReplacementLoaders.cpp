@@ -199,7 +199,7 @@ bool PNGLoader(const std::string& filename, GSTextureReplacements::ReplacementTe
 		return false;
 
 	const u64 data_size = static_cast<u64>(width) * height * sizeof(u32);
-	if (data_size > UINT32_MAX)
+	if (data_size > UINT32_MAX || (tex->reserve && !tex->reserve(data_size)))
 		return false;
 
 	const u32 pitch = width * sizeof(u32);
@@ -754,6 +754,8 @@ static bool ASTCLoader(const std::string& filename, GSTextureReplacements::Repla
 	tex->height = info.height;
 	tex->format = info.format;
 	tex->pitch = pitch;
+	if (tex->reserve && !tex->reserve(payload_size))
+		return false;
 	tex->data.resize(payload_size);
 
 	auto fp = FileSystem::OpenManagedCFile(filename.c_str(), "rb");
@@ -878,6 +880,12 @@ bool GSTextureReplacements::LoadKTXTexture(
 		}
 	}
 
+	size_t total = 0;
+	for (u32 level = 0; level < info.mip_count; level++)
+		total += levels[level].payload_size;
+	if (tex->reserve && !tex->reserve(total))
+		return false;
+
 	GSTextureReplacements::ReplacementTexture loaded{};
 	loaded.width = info.width;
 	loaded.height = info.height;
@@ -925,6 +933,26 @@ bool DDSLoader(const std::string& filename, GSTextureReplacements::ReplacementTe
 	if (!ParseDDSHeader(fp.get(), &info))
 		return false;
 
+	const u32 max_levels = static_cast<u32>(
+		GSDevice::GetMipmapLevelsForSize(static_cast<int>(info.width), static_cast<int>(info.height)));
+	const u32 mip_levels = only_base_image ? 1 : std::min(info.mip_count, max_levels);
+	if (tex->reserve)
+	{
+		// Software BC decompression and RGB24 expansion keep the input while writing
+		// RGBA. The temporary allocation is reused across levels.
+		const bool expand = info.decompress || info.bytes_per_block == 3;
+		size_t bytes = expand ? info.base_image_size : 0;
+		u32 width = info.width, height = info.height, pitch = info.base_image_pitch, size = info.base_image_size;
+		for (u32 i = 0; i < mip_levels; ++i)
+		{
+			if (i)
+				CalcBlockMipmapSize(info.block_size, info.bytes_per_block, info.width, info.height, i, width, height, pitch, size);
+			bytes += expand ? static_cast<size_t>(width) * height * sizeof(u32) : size;
+		}
+		if (!tex->reserve(bytes))
+			return false;
+	}
+
 	// always load the base image
 	if (FileSystem::FSeek64(fp.get(), info.base_image_offset, SEEK_SET) != 0)
 		return false;
@@ -953,9 +981,6 @@ bool DDSLoader(const std::string& filename, GSTextureReplacements::ReplacementTe
 		// on us). Cap the level count at what the size can actually hold (the same
 		// bound the assert uses). Regressed when da04d9ef2 reverted the GS subsystem
 		// to canonical; restored here.
-		const u32 max_levels = static_cast<u32>(
-			GSDevice::GetMipmapLevelsForSize(static_cast<int>(info.width), static_cast<int>(info.height)));
-		const u32 mip_levels = std::min(info.mip_count, max_levels);
 		for (u32 level = 1; level < mip_levels; level++)
 		{
 			GSTextureReplacements::ReplacementTexture::MipData md;

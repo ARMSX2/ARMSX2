@@ -21,9 +21,6 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
     private var viewWidth = 0
     private var viewHeight = 0
 
-    // Auto-tune's trial of the hw scaler (AutoTuneStore.onDisplayScale): the step to use in place of the saved
-    // setting, -1 for none. Written from the core's thread, read on the UI thread.
-    @Volatile private var autoTuneScaler = -1
     private var gameActive = false
     private val frameRateVote = RefreshRateVote { hz ->
         val accepted = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !holder.surface.isValid) {
@@ -170,15 +167,15 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
         NativeApp.onNativeSurfaceDestroyed()
     }
 
-    /** In TV mode only the TV's surface talks to the emulator; otherwise only the handheld's. */
-    private fun mayDeliver(): Boolean = owner?.let { it === this } ?: !isTv
+    private fun mayDeliver(): Boolean = output === this
 
     /** Hands the emulator this surface again, as it is now (TV mode giving the game back). */
-    fun redeliverSurface() {
+    private fun redeliverSurface() {
         // post(): straight after a window change the view may not be laid out yet, and a 0x0
         // report is what the native side is told to ignore.
         post {
             if (!mayDeliver()) return@post
+            applyOutputScale()
             val current = holder.surface
             if (current != null && current.isValid && width > 0 && height > 0) {
                 // The SURFACE's size, as surfaceChanged reports it, not the view's: a resolution
@@ -188,6 +185,8 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
                 val h = if (frame.height() > 0) frame.height() else height
                 delivered = this
                 reportActualDisplayRefreshRate()
+                pushDisplayCutoutInset(w, h)
+                pushCameraRotation()
                 NativeApp.onNativeSurfaceChanged(current, w, h)
             }
         }
@@ -296,17 +295,8 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
         applyOutputScale()
     }
 
-    /**
-     * Auto-tune tries a hw scaler step: [value] >= 0 is used in place of the saved setting until it is set to -1,
-     * which goes back to the saved one. Any thread; the surface is resized on the UI thread.
-     */
-    fun setAutoTuneScaler(value: Int) {
-        autoTuneScaler = value
-        post { applyOutputScale() }
-    }
-
     fun applyOutputScale() {
-        if (viewWidth <= 0 || viewHeight <= 0) return
+        if (!mayDeliver() || viewWidth <= 0 || viewHeight <= 0) return
         // Scoped, not a raw pref: both of these are per-game overridable, so resolve the
         // effective Settings for whatever is running. Reading prefs here would ignore a
         // per-game value (and writing them there was the bug that made a Game-scope
@@ -318,7 +308,7 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
         val effective = runCatching {
             com.armsx2.config.ConfigStore.resolveForGame(MainActivityRuntime.currentGame.value?.settingsKey)
         }.getOrElse { com.armsx2.ui.InGameOverlay.settingsState.value }
-        val multiplier = if (autoTuneScaler >= 0) autoTuneScaler else effective.output.hwScaler
+        val multiplier = autoTuneScaler.takeIf { it >= 0 } ?: effective.output.hwScaler
 
         // Base output resolution: an explicit "WxH" override when set (fixes wrong panel detection,
         // e.g. a 1920x1080 panel mis-reported as 1920x1200 which squishes 16:9 games — issue #398),
@@ -370,11 +360,27 @@ class EmulationSurface(context: Context, private val isTv: Boolean = false) :
         runCatching { display?.refreshRate ?: 0f }.getOrDefault(0f)
 
     companion object {
-        /** TV mode's surface while the game is drawn on the TV from the handheld; null otherwise. */
-        @Volatile var owner: EmulationSurface? = null
+        @Volatile private var handheld: EmulationSurface? = null
+        @Volatile private var external: EmulationSurface? = null
+        val output: EmulationSurface? get() = external ?: handheld
 
-        /** The activity's own game surface. */
-        @Volatile var handheld: EmulationSurface? = null
+        // A trial follows the game across a screen swap. The core calls from its own thread.
+        @Volatile private var autoTuneScaler = -1
+
+        fun setAutoTuneScaler(value: Int) {
+            autoTuneScaler = value
+            MainActivityRuntime.instance?.runOnUiThread { output?.applyOutputScale() }
+        }
+
+        internal fun showOn(surface: EmulationSurface) {
+            external = surface
+        }
+
+        internal fun returnFrom(surface: EmulationSurface) {
+            if (external !== surface) return
+            external = null
+            handheld?.redeliverSurface()
+        }
 
         /** The surface the emulator was last handed, so only that one reports going away. */
         @Volatile private var delivered: EmulationSurface? = null

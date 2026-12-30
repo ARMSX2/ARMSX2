@@ -7403,6 +7403,13 @@ void GSTextureCache::IncAge()
 	}
 }
 
+// In 64-texel units. At the same base the shader repacks pages to the texture's pitch.
+// An offset copy keeps the target's pages per row, with 128 indexed texels per page.
+static u32 IndexedCopyBufferWidth(const GIFRegTEX0& target, const GIFRegTEX0& texture)
+{
+	return (target.TBP0 == texture.TBP0) ? std::max<u32>(texture.TBW, 1u) : 2 * std::max<u32>(target.TBW, 1u);
+}
+
 // FIXME: A target with another buffer width (TBW) is read in its own layout; nothing rearranges it. The exception is an
 // 8-bit texture at the target's own address: ConvertToIndexedTexture gets both widths and moves the blocks.
 GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, Target* dst, int x_offset, int y_offset, const GSVector2i* lod, const GSVector4i* src_range, GSTexture* gpu_clut, SourceRegion region, bool force_temp)
@@ -7703,7 +7710,7 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 						sTex = dst->m_texture;
 					}
 
-					const u32 destination_tbw = (dst->m_TEX0.TBP0 == TEX0.TBP0) ? (std::max<u32>(TEX0.TBW, 1u) * 64) : std::max<u32>(dst->m_TEX0.TBW, 1u) * 128;
+					const u32 destination_tbw = IndexedCopyBufferWidth(dst->m_TEX0, TEX0) * 64;
 					if (!GSConfig.UserHacks_NativePaletteDraw && dst->GetScale() > 1.0f)
 					{
 						GSTexture* tmpTex = g_gs_device->FetchSurface(dst->m_texture->GetUsage(), dst->m_unscaled_size, 1, dst->m_texture->GetFormat(), false, PreferReusedLabelledTexture());
@@ -8506,6 +8513,17 @@ GSTextureCache::HashCacheMap::iterator GSTextureCache::RemoveFromHashCache(HashC
 	return m_hash_cache.erase(it);
 }
 
+void GSTextureCache::TrimUnusedReplacements()
+{
+	for (auto it = m_hash_cache.begin(); it != m_hash_cache.end();)
+	{
+		if (it->second.is_replacement && !it->second.refcount)
+			it = RemoveFromHashCache(it);
+		else
+			++it;
+	}
+}
+
 void GSTextureCache::AgeHashCache()
 {
 	constexpr u32 MAX_HASH_CACHE_AGE = 30;
@@ -9176,15 +9194,18 @@ void GSTextureCache::Source::SetPages()
 		m_p2t = g_gs_renderer->m_mem.GetPage2TileMap(m_TEX0);
 	}
 
-	// Target regions are inverted - we're pointing to an area from the target BP, which might be offset,
-	// not an area from the source BP which is definitely offset. So use the target's BP instead, otherwise
-	// if the target gets invalidated, and we're offset, and the area doesn't cover us, we won't get removed.
-	const GSOffset offset =
-		(m_target && m_region.HasEither()) ?
-			g_gs_renderer->m_mem.GetOffset(m_from_target_TEX0.TBP0, m_from_target_TEX0.TBW, m_from_target_TEX0.PSM) :
-			g_gs_renderer->m_mem.GetOffset(m_TEX0.TBP0, m_TEX0.TBW, m_TEX0.PSM);
 	const GSVector4i rect = m_region.GetRect(tw, th);
-	m_pages = offset.pageLooperForRect(rect);
+	if (m_target && !m_target_direct && m_TEX0.PSM == PSMT8)
+	{
+		const u32 bw = IndexedCopyBufferWidth(m_from_target_TEX0, m_TEX0);
+		m_pages = GSOffset::fromKnownPSM(m_from_target_TEX0.TBP0, bw, PSMT8).pageLooperForRect(rect);
+	}
+	else
+	{
+		// Direct target regions are relative to the target's base.
+		const GIFRegTEX0& layout = (m_target && m_region.HasEither()) ? m_from_target_TEX0 : m_TEX0;
+		m_pages = g_gs_renderer->m_mem.GetOffset(layout.TBP0, layout.TBW, layout.PSM).pageLooperForRect(rect);
+	}
 }
 
 void GSTextureCache::Source::Update(const GSVector4i& rect, int level)
