@@ -83,7 +83,7 @@ jobs:
             build-essential ccache clang-17 cmake curl git lld-17 llvm-17 ninja-build nasm patchelf pkg-config zstd zlib1g-dev \
             libasound2-dev libaio-dev libcurl4-openssl-dev libdbus-1-dev libdrm-dev libegl-dev libevdev-dev libgbm-dev \
             libgudev-1.0-dev libinput-dev libopengl-dev libpcap-dev libpipewire-0.3-dev libpulse-dev libssl-dev libudev-dev \
-            libwayland-dev libx11-dev
+            libwayland-dev libx11-dev libgl1 libfontconfig1
 
       - name: Cache Dependencies
         id: cache-deps
@@ -147,6 +147,8 @@ jobs:
         env:
           NAME: ${{ steps.artifact-metadata.outputs.artifact-name }}
         run: |
+          bash .github/workflows/scripts/linux/stage-skiko-gl.sh build/bin/ui \
+            /usr/lib/aarch64-linux-gnu /usr/share/doc/libgl1/copyright
           .github/workflows/scripts/linux/package-sdl.sh "$(realpath .)" "$(realpath ./build)" "$HOME/deps" "$NAME"
           mkdir -p "$GITHUB_WORKSPACE"/ci-artifacts/
           mv "${NAME}.tar.zst" "$GITHUB_WORKSPACE"/ci-artifacts/

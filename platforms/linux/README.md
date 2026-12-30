@@ -20,6 +20,14 @@ ARM64 GraalVM toolchain. The packagers run `tools/stage_ui.py` to check native e
 and copy the runtime files next to it. Native Image headers stay in the build tree. The SDL archive includes
 the bundled patch database when the checkout has no downloaded copy.
 
+For handhelds with only GLES, the SDL workflow runs this step before packaging on Ubuntu ARM64:
+
+    bash .github/workflows/scripts/linux/stage-skiko-gl.sh build/bin/ui /usr/lib/aarch64-linux-gnu /usr/share/doc/libgl1/copyright
+
+Skiko links to desktop OpenGL even when rendering with Vulkan. The script places the GL dispatch libraries
+under `ui/native/gl` and checks that Skiko finds them there. The system still supplies libX11, Fontconfig,
+EGL and the Vulkan driver. Direct display needs no running X server or Wayland compositor.
+
 Native Image compiles the full application on the build machine. There is no cache training on the handheld.
 `tools/native_metadata.py` registers the host and Skiko callbacks and classes accessed by reflection.
 `native-image/reachability-metadata.json` declares the calls to setenv and open, the main dispatcher and the download protocols.
@@ -76,5 +84,6 @@ with a smaller UI. Neither suite replaces launching the packaged library on a de
 - Android's own classes, Compose, Kotlin, Coil and Droid Sans Fallback: Apache-2.0.
 - Noto and Nanum fonts: SIL Open Font License 1.1.
 - Skia: BSD.
+- The SDL package carries the GLVND notices in `ui/native/gl/copyright`.
 - The icon sets and pictures are those of the Android app.
 - The Java runtime: GPL-2.0 with the Classpath Exception.
