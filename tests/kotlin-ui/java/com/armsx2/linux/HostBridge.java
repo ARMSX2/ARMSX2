@@ -257,6 +257,18 @@ public final class HostBridge {
 			case "resume": NativeApp.resume(); return "ok";
 			case "shutdown": NativeApp.shutdownVM(false); return "ok";
 			case "frames": return Integer.toString(NativeApp.getPresentedFrameCount());
+			case "panel": {
+				int[] frame = new int[2048];
+				new com.armsx2.gamepanel.GamePanelNative().read(frame);
+				// Id, Generation, Valid, Scene in GamePanelFrame.
+				return frame[0] + " " + frame[2] + " " + frame[1] + " " + frame[37];
+			}
+			case "outline": {
+				var receiver = new com.armsx2.gamepanel.PictureReceiver();
+				int missing = new com.armsx2.gamepanel.GamePanelNative().load(
+					Integer.parseInt(c[1]), Integer.parseInt(c[2]), Integer.parseInt(c[3]), 2, receiver);
+				return missing + " " + receiver.received;
+			}
 			case "renderer":
 				switch (c[1]) {
 					case "software": NativeApp.renderSoftware(); break;

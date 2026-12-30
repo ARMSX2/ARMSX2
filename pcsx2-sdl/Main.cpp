@@ -96,6 +96,7 @@
 #ifdef ENABLE_KOTLIN_UI
 #include "KotlinBridge.h"
 #include "KotlinUI.h"
+#include "platforms/android/app/src/main/cpp/game_panels.h"
 #endif
 
 #include "svnrev.h"
@@ -866,11 +867,15 @@ void Host::OnPerformanceMetricsUpdated()
 
 void Host::OnSaveStateLoading(const std::string_view filename)
 {
+#ifdef ENABLE_KOTLIN_UI
+	GamePanelHost::OnStateLoading();
+#endif
 }
 
 void Host::OnSaveStateLoaded(const std::string_view filename, bool was_successful)
 {
 #ifdef ENABLE_KOTLIN_UI
+	GamePanelHost::OnStateLoaded();
 	if (was_successful)
 		KotlinUI::OnStateLoaded();
 #endif
@@ -878,6 +883,9 @@ void Host::OnSaveStateLoaded(const std::string_view filename, bool was_successfu
 
 void Host::OnSaveStateSaving(const std::string_view filename)
 {
+#ifdef ENABLE_KOTLIN_UI
+	GamePanelHost::OnStateSaving();
+#endif
 }
 
 void Host::OnSaveStateSaved(const std::string_view filename)
@@ -925,6 +933,7 @@ void Host::PumpMessagesOnCPUThread()
 
 	Pcsx2SDL::DrainCPUThreadQueue();
 #ifdef ENABLE_KOTLIN_UI
+	GamePanelHost::Update();
 	KotlinUI::Input::PollWindow();
 	KotlinUI::PollInput();
 #endif

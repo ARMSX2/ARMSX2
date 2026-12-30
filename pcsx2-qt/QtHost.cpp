@@ -36,6 +36,7 @@
 #include "pcsx2/SIO/Pad/FirstPad.h"
 #include "pcsx2/SIO/Sio.h"
 #include "KotlinUI.h"
+#include "platforms/android/app/src/main/cpp/game_panels.h"
 #include "pcsx2/GS/GSHostOverlay.h"
 #endif
 #include "pcsx2/INISettingsInterface.h"
@@ -1203,12 +1204,18 @@ void Host::OnPerformanceMetricsUpdated()
 
 void Host::OnSaveStateLoading(const std::string_view filename)
 {
+#ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+		GamePanelHost::OnStateLoading();
+#endif
 	emit g_emu_thread->onSaveStateLoading(QtUtils::StringViewToQString(filename));
 }
 
 void Host::OnSaveStateLoaded(const std::string_view filename, bool was_successful)
 {
 #ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+		GamePanelHost::OnStateLoaded();
 	if (s_kotlin_fullscreen && was_successful)
 		KotlinUI::OnStateLoaded();
 #endif
@@ -1217,6 +1224,10 @@ void Host::OnSaveStateLoaded(const std::string_view filename, bool was_successfu
 
 void Host::OnSaveStateSaving(const std::string_view filename)
 {
+#ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+		GamePanelHost::OnStateSaving();
+#endif
 }
 
 void Host::OnSaveStateSaved(const std::string_view filename)
@@ -1366,6 +1377,8 @@ void Host::PumpMessagesOnCPUThread()
 {
 	g_emu_thread->getEventLoop()->processEvents(QEventLoop::AllEvents);
 #ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+		GamePanelHost::Update();
 	if (s_kotlin_stop_after_write && !MemcardBusy::IsWriting())
 	{
 		const bool save_state = *s_kotlin_stop_after_write;

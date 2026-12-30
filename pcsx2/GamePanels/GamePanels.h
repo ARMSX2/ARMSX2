@@ -2737,6 +2737,8 @@ namespace GamePanels
 	class OwnDisplay
 	{
 	public:
+		bool HasWork(u32 items) const { return items || !m_taken.empty() || m_look_for_marks; }
+
 		/// Once per field. Takes off those of `items` that are on the screen, but only while there are gauges to read, and
 		/// puts back what it has taken off and the panel no longer draws. In hardcore mode the game keeps everything.
 		/// Returns whether it wrote to memory, which it does only when something changes. For a player without the panel it

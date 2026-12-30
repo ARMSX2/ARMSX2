@@ -11,6 +11,7 @@ add_library(LinuxKotlinUI OBJECT
 	KotlinUI.cpp
 	KotlinUI.h
 	"${android_bridge}"
+	"${CMAKE_SOURCE_DIR}/platforms/android/app/src/main/cpp/game_panels.cpp"
 )
 set_source_files_properties("${android_bridge}" PROPERTIES COMPILE_OPTIONS "-Wno-unused-variable")
 target_include_directories(LinuxKotlinUI

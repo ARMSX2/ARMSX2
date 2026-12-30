@@ -4277,9 +4277,7 @@ namespace BridgeHost = KotlinBridge;
 
 void BridgeHost::OnGameChanged(const std::string& title, const std::string& elf_override, const std::string& disc_path,
                          const std::string& disc_serial, u32 disc_crc, u32 current_crc) {
-#ifdef __ANDROID__
     GamePanelHost::OnGameChanged(elf_override, disc_serial, current_crc);
-#endif
     const bool game_loaded = current_crc != 0 || !disc_path.empty() || !title.empty();
 
     // Free-software / anti-resale notice on each game boot, rendered through PCSX2's own OSD (the
@@ -5749,9 +5747,7 @@ void BridgeHost::OnVMDestroyed()
     s_android_pause = {};
     s_overlay_suppresses_audio = false;
     SPU2::SetOutputPauseSuppressed(false);
-#ifdef __ANDROID__
     GamePanelHost::OnVMDestroyed();
-#endif
 }
 
 void BridgeHost::OnVMPaused()

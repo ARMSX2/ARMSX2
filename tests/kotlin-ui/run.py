@@ -257,6 +257,7 @@ class Setup:
         self.work = tempfile.mkdtemp(prefix="kotlin-ui-", dir=args.work)
         self.bios_dir = os.path.abspath(args.bios_dir) if args.bios_dir else None
         self.game = os.path.abspath(args.game) if args.game else ""
+        self.gt4_state = args.gt4_state
         icds = glob.glob("/usr/share/vulkan/icd.d/lvp_icd*%s*.json" % platform.machine())
         self.icd = args.icd or (icds[0] if icds else None)
         if self.icd == "none":
@@ -680,6 +681,52 @@ def test_save_slots(setup, emu):
 test_save_slots.needs_game = True
 
 
+def test_panel(setup, emu):
+    """Request a game sample only after boot, then close the game and reject its stale frame."""
+    emu.connect_ui()
+    emu.wait_event("gpuDraw new")
+    emu.boot(setup)
+    emu.tell("visible", 0, 0)
+
+    def reading():
+        game, generation, valid, scene = map(int, emu.tell("panel").split())
+        return (game, generation, valid, scene) if generation else None
+
+    check("no sample before requesting one", reading(), None)
+    game, generation, _, scene = wait_for("a panel sample for the running game", reading, 120)
+    print("    panel id %d, generation %d" % (game, generation))
+    if setup.gt4_state:
+        check("US GT4", game, 11)
+        slot = emu.tell("slot", 0)
+        check("private test slot", os.path.commonpath([emu.data, os.path.realpath(slot)]), emu.data)
+        shutil.copyfile(setup.gt4_state, slot)
+        check("load race", emu.tell("load", 0), "true")
+        emu.wait_event("onStateLoaded")
+
+        def race():
+            sample = reading()
+            return sample if sample and sample[0] == game and sample[1] != generation and sample[2] else None
+
+        wait_for("new race reading", race, 60)
+        check("stale picture", emu.tell("outline", game, generation, scene), "2 none")
+        # Like PictureSearch, give the game time to load the map after the gauges become valid.
+        for delay in (0, 2, 4):
+            time.sleep(delay)
+            _, current, _, track = wait_for("current race reading", race, 10)
+            outline = emu.tell("outline", game, current, track)
+            if outline != "2 none":
+                break
+        print("    track picture:", outline)
+        check("track", outline.split()[:2], ["0", "outline"])
+    emu.tell("shutdown")
+    wait_for("VM shutdown", lambda: emu.tell("active") == "false")
+    wait_for("panel cleared", lambda: reading() is None)
+    emu.stop()
+
+
+test_panel.needs_game = True
+
+
 def test_command_line_game(setup, emu):
     """A game from the command line starts no Java. The guide button does."""
     emu.connect_pine()
@@ -746,6 +793,7 @@ def main():
     parser.add_argument("--lib", help="directory with the Skia and Kotlin jars")
     parser.add_argument("--bios-dir")
     parser.add_argument("--game", help="a disc image or ELF to boot in place of the BIOS")
+    parser.add_argument("--gt4-state", help="US Gran Turismo 4 race state to check panel data and the track image")
     parser.add_argument("--icd", help="Vulkan driver JSON (default: lavapipe; none: the system's)")
     parser.add_argument("--set", action="append", default=[], metavar="SECTION:KEY=VALUE",
                         help="a setting for every test, e.g. EmuCore/GS:UseDebugDevice=true for Vulkan validation")

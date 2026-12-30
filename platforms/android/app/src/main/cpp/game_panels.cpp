@@ -152,6 +152,8 @@ void GamePanelHost::OnStateSaving()
 
 void GamePanelHost::OnVMDestroyed()
 {
+	s_drawn_items.store(0);
+	s_sample_wanted.store(false, std::memory_order_relaxed);
 	s_game = Game::None;
 	s_program = 0;
 	s_unknown.clear();
@@ -162,8 +164,9 @@ void GamePanelHost::OnVMDestroyed()
 void GamePanelHost::Update()
 {
 	// While a program is loaded, what is in memory is no longer the last one and not yet the next.
-	if (s_game != Game::None && eeMem && VMManager::HasValidVM() && VMManager::Internal::HasBootedELF())
-		s_own_display.Update(s_game, eeMem->Main, s_drawn_items.load(), Achievements::IsHardcoreModeActive());
+	const u32 items = s_drawn_items.load();
+	if (s_game != Game::None && s_own_display.HasWork(items) && eeMem && VMManager::HasValidVM() && VMManager::Internal::HasBootedELF())
+		s_own_display.Update(s_game, eeMem->Main, items, Achievements::IsHardcoreModeActive());
 
 	if (!s_sample_wanted.load(std::memory_order_relaxed))
 		return;

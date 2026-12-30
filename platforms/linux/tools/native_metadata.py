@@ -21,6 +21,7 @@ output.mkdir(parents=True, exist_ok=True)
 skiko, = lib.glob("skiko-awt-[0-9]*.jar")
 jni = [
     "com.armsx2.linux.HostBridge", "kr.co.iefriends.pcsx2.NativeApp", "com.armsx2.BiosInfo",
+    "com.armsx2.gamepanel.GamePanelNative", "com.armsx2.gamepanel.PictureReceiver",
     "java.lang.String", "java.lang.Object", "java.lang.Long", "kotlin.Pair",
     "org.jetbrains.skia.VulkanMemoryAllocator$Allocation", "kotlin.jvm.functions.Function0",
     "java.util.Iterator", "java.io.OutputStream", "java.lang.Float", "java.lang.Boolean",
