@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(DarkCloud2, DarkCloud2Gauges())
+DISC(DarkCloud2, "SCUS-97213", 0x1DF41F33)

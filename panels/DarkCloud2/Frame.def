@@ -1,0 +1,18 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 maximum Capacity
+s32 rows BagRows
+s32 cursor Selected
+const COLUMNS 6
+const SLOTS 144
+
+// Zero for an empty place, otherwise one plus the displayed quantity.
+// The medal holder can contain zero medals.
+u8 low[SLOTS] Points+0
+u4 high[SLOTS] Points+36
+// Crowd has one line per occupied place, in bag order.
+s32 nameWords Points+54
+// The medal total shows even when it is one. Slot number from one, or zero when absent.
+u8 holder Points+55

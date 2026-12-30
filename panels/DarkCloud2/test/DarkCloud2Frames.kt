@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+package com.armsx2.gamepanel
+
+internal object DarkCloud2Frames : PanelFrames {
+    fun bag(cursor: Int = -1): GamePanelFrame = frame(
+        Field.BagRows to 24, Field.Health to 999, Field.Capacity to 999, Field.Selected to cursor,
+    ).put(0, 0x00e80102).put(36, 0x300).put(35, 0xd1000000.toInt()).put(53, 0x70000000)
+        .put(54, 12).put(GamePanelFrame.POINT_COUNT, "Key\nCase\nA long name for a tool\nAnother item")
+
+    override fun usual() = listOf(
+        PanelGame.DarkCloud2 to bag(2),
+        PanelGame.DarkCloud2 to bag(143),
+        PanelGame.DarkCloud2 to frame(
+            Field.BagRows to 24, Field.Health to 0, Field.Capacity to 32, Field.Selected to 4,
+        ).put(0, *IntArray(36) { 0xe8e8e8e8.toInt() }).put(36, *IntArray(18) { 0x33333333 })
+            .put(54, 360).put(GamePanelFrame.POINT_COUNT, "Long name\n".repeat(144)),
+    )
+}
