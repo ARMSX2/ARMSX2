@@ -12,8 +12,8 @@ internal class DarkCloud2Gauges : GameGauges() {
     override val bar = BarColours(LEATHER, IVORY, BRASS)
     override val gameFont = GameFont(
         // The English sheet skips the backslash, so 'a' starts the third row.
-        "type", GameFont.Grid((' '..'~').filter { it != '\\' }.joinToString(""), 32, 16, 20),
-        capital = 15f, base = 17f, gap = 2, space = 6, stretch = 1.23f, steady = true,
+        "type", GameFont.Grid((' '..'~').filter { it != '\\' }.joinToString(""), 32, 16, 22),
+        capital = 15f, base = 18f, gap = 2, space = 6, stretch = 1.23f, steady = true,
         under = GameFont.Under("type", 0xff080309.toInt(), 1f, 1.4f), narrowest = .68f,
     )
     private var page = 0
@@ -57,13 +57,15 @@ internal class DarkCloud2Gauges : GameGauges() {
             put("floor", Bitmap.createBitmap(tiles, width, height, Bitmap.Config.ARGB_8888))
         }
         textures["type"]?.let { sheet ->
-            val pixels = IntArray(sheet.width * sheet.height)
-            sheet.getPixels(pixels, 0, sheet.width, 0, 0, sheet.width, sheet.height)
+            // Leave a transparent line above and below each 20-pixel row.
+            val pixels = IntArray(sheet.width * 66)
+            for (row in 0..2)
+                sheet.getPixels(pixels, (row * 22 + 1) * sheet.width, sheet.width, 0, row * 20, sheet.width, 20)
             for (i in pixels.indices) {
                 val alpha = ((pixels[i] ushr 24) * 3 / 2).coerceAtMost(255)
                 pixels[i] = (alpha shl 24) or 0xffffff
             }
-            put("type", Bitmap.createBitmap(pixels, sheet.width, sheet.height, Bitmap.Config.ARGB_8888))
+            put("type", Bitmap.createBitmap(pixels, sheet.width, 66, Bitmap.Config.ARGB_8888))
         }
     }
 

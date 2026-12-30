@@ -30,6 +30,18 @@ class DarkCloud2GaugesTest : FrameValues {
         assertEquals('z', letters[89])
     }
 
+    @Test fun filteringCannotPickUpTheNextRowOfLetters() {
+        val ink = IntArray(512 * 96) { -1 }
+        val sheet = Bitmap.createBitmap(ink, 512, 96, Bitmap.Config.ARGB_8888) ?: return
+        val page = DarkCloud2Gauges()
+        val type = page.pictures(mapOf("type" to sheet)).getValue("type")
+        val height = (page.gameFont.places as GameFont.Grid).height
+        val column = IntArray(height * 3)
+        type.getPixels(column, 0, 1, 0, 0, 1, column.size)
+        for (i in column.indices)
+            assertEquals(if (i % height in 1..20) 255 else 0, column[i] ushr 24)
+    }
+
     @Test fun theUpperScreenKeepsAnythingThePanelCannotDraw() {
         val page = DarkCloud2Gauges()
         val v = DarkCloud2Frames.dungeon()
