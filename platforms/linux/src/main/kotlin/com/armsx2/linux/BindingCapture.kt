@@ -29,6 +29,18 @@ internal object BindingCapture {
 
     fun cancel() {
         finish = null
+        resetInputs()
+    }
+
+    fun disconnect(id: Int) {
+        if (!active || id < 100) return
+        val prefix = "SDL-${id - 100}/"
+        // A disconnected stick may never send its release. Discard the incomplete shortcut
+        // without saving a subset of it or closing the dialog.
+        if (chord.any { it.startsWith(prefix) } || held.any { it.startsWith(prefix) }) resetInputs()
+    }
+
+    private fun resetInputs() {
         origin = null
         chord.clear()
         held.clear()

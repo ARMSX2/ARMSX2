@@ -45,6 +45,7 @@ object LinuxInput {
         if (connected) InputDevice.connect(id, name, vendor, product)
         else {
             InputDevice.disconnect(id)
+            BindingCapture.disconnect(id)
             modalEscapes.remove(id)
             facePresses.keys.removeAll { it.first == id }
             // Whatever it held is let go, or a list would scroll for ever.

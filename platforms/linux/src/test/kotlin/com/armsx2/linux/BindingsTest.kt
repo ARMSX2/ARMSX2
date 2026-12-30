@@ -46,6 +46,12 @@ class BindingsTest {
         assertEquals(before + ("Pad1/Cross" to listOf("SDL-1/FaceEast")), FakeCore.base.toMap())
         choose("Pad1/LRight")
         choose("binding.replace")
+        // An unplugged stick may never send a neutral sample. Keep listening on the other pad.
+        HostBridge.onDevice(101, "Second pad", 0, 0, false, true)
+        HostBridge.onAxes(101, 0f, 0.9f, 0f, 0f, 0f, 0f, 0f, 0f)
+        HostBridge.onDevice(101, "", 0, 0, false, false)
+        host.settle()
+        assertTrue(host.onUi { BindingCapture.active })
         for (x in listOf(0.2f, -0.85f, 0f)) {
             HostBridge.onAxes(100, x, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
             host.settle()
@@ -59,8 +65,11 @@ class BindingsTest {
         assertTrue(host.onUi { !SettingsControllerNav.selectById("Hotkeys/ToggleSoftwareRendering") })
         choose("Hotkeys/OpenPauseMenu")
         choose("binding.add")
+        HostBridge.onDevice(101, "Replacement", 0, 0, false, true)
+        HostBridge.onDevice(102, "Third pad", 0, 0, false, true)
         for (down in listOf(true, false)) {
             button(5, KeyEvent.KEYCODE_BUTTON_MODE, down)
+            if (down) HostBridge.onDevice(102, "", 0, 0, false, false)
             button(3, KeyEvent.KEYCODE_BUTTON_Y, down)
         }
         assertEquals(listOf("Keyboard/Escape", "SDL-1/Guide & SDL-1/FaceNorth"), FakeCore.base["Hotkeys/OpenPauseMenu"])
