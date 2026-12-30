@@ -340,6 +340,30 @@ fun AppTab() {
             }
             com.armsx2.ui.saves.AutoOptions(Modifier.fillMaxWidth(), advanced = true)
         }
+        if (com.armsx2.BuildConfig.LINUX) {
+            CollapsibleSection(str("screenshots.title")) {
+                val overlay = com.armsx2.ui.InGameOverlay
+                val settings = overlay.settingsState.value
+                val system = settings.system
+                fun apply(value: com.armsx2.config.SystemSettings) = overlay.saveSettings(settings.copy(system = value))
+                SegmentedRow(str("screenshots.resolution"),
+                    listOf(str("screenshots.display"), str("screenshots.internal"), str("screenshots.raw")),
+                    system.screenshotSize, description = str("screenshots.aspect"), field = "screenshotSize") {
+                    apply(system.copy(screenshotSize = it))
+                }
+                SegmentedRow(str("screenshots.format"), listOf("PNG", "JPEG", "WebP"),
+                    system.screenshotFormat, field = "screenshotFormat") {
+                    apply(system.copy(screenshotFormat = it))
+                }
+                IntSliderRow(str("screenshots.quality"), system.screenshotQuality, 1, 100,
+                    valueFormatter = { "$it%" }, field = "screenshotQuality") {
+                    apply(system.copy(screenshotQuality = it))
+                }
+                ToggleRow(str("screenshots.byGame"), system.organizeScreenshotsByGame, field = "organizeScreenshotsByGame") {
+                    apply(system.copy(organizeScreenshotsByGame = it))
+                }
+            }
+        }
         if (libraryMode) {
             CollapsibleSection(str("library.backupTransfer"), initiallyExpanded = true) {
                 BackupRestoreRows()

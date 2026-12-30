@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
 
 class StateOptionsTest {
     @Test
-    fun shutdownAndCompression() {
+    fun saveStatesAndScreenshots() {
         val root = Files.createTempDirectory("armsx2-state-options").toFile()
         File(root, "bios").mkdirs()
         File(root, "bios/scph39001.bin").writeBytes(ByteArray(4 * 1024 * 1024))
@@ -36,8 +36,18 @@ class StateOptionsTest {
         choose("toggle:Keep a backup when overwriting a state")
         choose("segmented:Compression level")
         choose("segmented:Compression method")
+        choose("section.Screenshots")
+        choose("segmented:Screenshot resolution")
+        choose("segmented:Screenshot format")
+        assertTrue(host.onUi { SettingsControllerNav.selectByLabel("Screenshot quality") })
+        host.settle()
+        host.press(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        choose("toggle:Separate folder for each game")
+        host.picture("screenshot-options")
         val changed = mapOf("EmuCore/SaveStateOnShutdown" to listOf("true"), "EmuCore/BackupSavestate" to listOf("false"),
-            "EmuCore/SavestateCompressionType" to listOf("0"), "EmuCore/SavestateCompressionRatio" to listOf("0"))
+            "EmuCore/SavestateCompressionType" to listOf("0"), "EmuCore/SavestateCompressionRatio" to listOf("0"),
+            "EmuCore/GS/ScreenshotSize" to listOf("1"), "EmuCore/GS/ScreenshotFormat" to listOf("1"),
+            "EmuCore/GS/ScreenshotQuality" to listOf("91"), "EmuCore/GS/OrganizeScreenshotsByGame" to listOf("true"))
         assertEquals(before + changed, FakeCore.base.toMap())
         host.onUi {
             val original = Settings().readFromIni(before.mapValues { it.value.last() })
