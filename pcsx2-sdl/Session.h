@@ -27,22 +27,6 @@ namespace SDLFrontend
 	void ResetSettings(SettingsInterface& si, bool folders, bool core, bool controllers, bool hotkeys, bool ui,
 		const InputManager::GenericInputBindingMapping& controller = {});
 
-	/// The buttons of the first pad on settings that this frontend has made, because there was no usable file. The default ones
-	/// are keys of a keyboard, which nothing here reads, so the first controller gives it its own and opens the pause menu.
-	/// The settings are marked until then, so a later start that finds the file does it too.
-	class FirstPad
-	{
-	public:
-		/// Marks `si`, which holds the defaults. A file without the mark is the player's or a firmware's, and no controller
-		/// changes it.
-		static void SettingsMade(SettingsInterface& si);
-
-		/// CPU thread, holding the settings lock: a controller was connected, and `buttons` is its GetGenericBindingMapping, empty
-		/// when SDL does not know its layout. The first one with a known layout ends the wait: it is mapped, unless the buttons of
-		/// the pad are no longer the default ones. Returns whether it was mapped, which has to be saved.
-		static bool ControllerConnected(SettingsInterface& si, const InputManager::GenericInputBindingMapping& buttons);
-	};
-
 	enum class StartMode
 	{
 		/// Boot what the command line names.

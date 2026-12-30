@@ -33,6 +33,7 @@
 #include "pcsx2/IopThread/OwnerAsserts.h"
 #ifdef ENABLE_KOTLIN_UI
 #include "KotlinBridge.h"
+#include "pcsx2/SIO/Pad/FirstPad.h"
 #include "pcsx2/SIO/Sio.h"
 #include "KotlinUI.h"
 #include "pcsx2/GS/GSHostOverlay.h"
@@ -198,6 +199,9 @@ void EmuThread::startFullscreenUI(bool fullscreen, bool booting)
 	if (use_kotlin)
 	{
 		s_kotlin_fullscreen = true;
+		// The CPU thread may have opened a controller before fullscreen startup.
+		for (const auto& [id, name] : InputManager::EnumerateDevices())
+			Pad::FirstPad::TryMap(*s_base_settings_interface, id);
 		KotlinUI::InstallHooks(!Host::InNoGUIMode() && !Host::InBatchMode());
 		if (KotlinUI::IsStarted())
 		{
@@ -1498,6 +1502,11 @@ bool QtHost::InitializeConfig()
 			s_base_settings_interface->Clear(); // or it could not be replaced
 		VMManager::SetDefaultSettings(*s_base_settings_interface, true, true, true, true, true);
 
+#ifdef ENABLE_KOTLIN_UI
+		if (!settings_exists && s_start_big_picture_mode && KotlinUI::IsAvailable())
+			Pad::FirstPad::SettingsMade(*s_base_settings_interface);
+#endif
+
 		// Flag for running the setup wizard if this is our first run. We want to run it next time if they don't finish it.
 		s_base_settings_interface->SetBoolValue("UI", "SetupWizardIncomplete", true);
 
@@ -1892,7 +1901,10 @@ void Host::OnInputDeviceConnected(const std::string_view identifier, const std::
 {
 #ifdef ENABLE_KOTLIN_UI
 	if (s_kotlin_fullscreen)
+	{
+		Pad::FirstPad::TryMap(*s_base_settings_interface, identifier);
 		KotlinUI::OnDeviceConnected(identifier, device_name);
+	}
 #endif
 	emit g_emu_thread->onInputDeviceConnected(identifier.empty() ? QString() : QString::fromUtf8(identifier.data(), identifier.size()),
 		device_name.empty() ? QString() : QString::fromUtf8(device_name.data(), device_name.size()));

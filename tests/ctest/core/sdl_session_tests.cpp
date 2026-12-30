@@ -20,6 +20,7 @@
 #include "ImGui/ImGuiManager.h"
 #include "LayeredSettingsInterface.h"
 #include "MTGS.h"
+#include "SIO/Pad/FirstPad.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadDualshock2.h"
 #include "SIO/Sio.h"
@@ -632,7 +633,7 @@ TEST(SDLSession, OnNewSettingsTheFirstControllerOpensThePauseMenu)
 {
 	MemorySettingsInterface si;
 	VMManager::SetDefaultSettings(si, true, true, true, true, true);
-	SDLFrontend::FirstPad pad;
+	Pad::FirstPad pad;
 	pad.SettingsMade(si);
 	ASSERT_TRUE(pad.ControllerConnected(si, kPadWithGuide));
 	EXPECT_TRUE(OpensThePauseMenu(si, kGuideAndTriangle));
@@ -741,7 +742,7 @@ namespace
 				}
 			}
 
-			SDLFrontend::FirstPad pad;
+			Pad::FirstPad pad;
 			pad.SettingsMade(Base());
 			ASSERT_TRUE(pad.ControllerConnected(Base(), InputManager::GetGenericBindingMapping(m_device)));
 
@@ -1033,7 +1034,7 @@ TEST(SDLSession, OnNewSettingsTheFirstControllerPlaysTheGame)
 {
 	MemorySettingsInterface si;
 	VMManager::SetDefaultSettings(si, true, true, true, true, true);
-	SDLFrontend::FirstPad pad;
+	Pad::FirstPad pad;
 	pad.SettingsMade(si);
 	EXPECT_TRUE(pad.ControllerConnected(si, kPad));
 	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
@@ -1061,7 +1062,7 @@ namespace
 				std::string("sdl_first_pad_") + testing::UnitTest::GetInstance()->current_test_info()->name() + ".ini");
 			INISettingsInterface si(m_path);
 			VMManager::SetDefaultSettings(si, true, true, true, true, true);
-			SDLFrontend::FirstPad pad;
+			Pad::FirstPad pad;
 			pad.SettingsMade(si);
 			ASSERT_TRUE(si.Save());
 		}
@@ -1074,7 +1075,7 @@ namespace
 		{
 			INISettingsInterface si(m_path);
 			ASSERT_TRUE(si.Load());
-			SDLFrontend::FirstPad pad;
+			Pad::FirstPad pad;
 			use(si, pad);
 			ASSERT_TRUE(si.Save());
 		}
@@ -1086,18 +1087,18 @@ namespace
 // The wireless pad was asleep, or the program ended before it looked for one.
 TEST_F(SDLFirstPadFile, TheFirstControllerIsMappedOnALaterStartToo)
 {
-	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) { EXPECT_FALSE(pad.ControllerConnected(si, {})); });
-	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+	Start([](SettingsInterface& si, Pad::FirstPad& pad) { EXPECT_FALSE(pad.ControllerConnected(si, {})); });
+	Start([](SettingsInterface& si, Pad::FirstPad& pad) {
 		EXPECT_TRUE(pad.ControllerConnected(si, kPadWithGuide));
 		EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
 		EXPECT_TRUE(OpensThePauseMenu(si, kSelectAndTriangle));
 	});
 	// From then on the pad is the player's.
-	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+	Start([](SettingsInterface& si, Pad::FirstPad& pad) {
 		EXPECT_FALSE(pad.ControllerConnected(si, kPadWithGuide));
 		Pad::SetDefaultControllerConfig(si);
 	});
-	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+	Start([](SettingsInterface& si, Pad::FirstPad& pad) {
 		EXPECT_FALSE(pad.ControllerConnected(si, kPadWithGuide));
 		EXPECT_NE(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
 	});
@@ -1120,8 +1121,8 @@ TEST_F(SDLFirstPadFile, AFirstPadThatSomebodyHasSetUpIsLeftAlone)
 		SCOPED_TRACE(what);
 		TearDown();
 		SetUp();
-		Start([&](SettingsInterface& si, SDLFrontend::FirstPad&) { change(si); });
-		Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+		Start([&](SettingsInterface& si, Pad::FirstPad&) { change(si); });
+		Start([](SettingsInterface& si, Pad::FirstPad& pad) {
 			const auto before = si.GetKeyValueList("Pad1");
 			EXPECT_FALSE(pad.ControllerConnected(si, kPadWithGuide));
 			EXPECT_EQ(si.GetKeyValueList("Pad1"), before);
@@ -1133,8 +1134,8 @@ TEST_F(SDLFirstPadFile, AFirstPadThatSomebodyHasSetUpIsLeftAlone)
 // They say nothing about the buttons.
 TEST_F(SDLFirstPadFile, OtherSettingsOfTheFirstPadStay)
 {
-	Start([](SettingsInterface& si, SDLFrontend::FirstPad&) { si.SetFloatValue("Pad1", "Deadzone", 0.5f); });
-	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+	Start([](SettingsInterface& si, Pad::FirstPad&) { si.SetFloatValue("Pad1", "Deadzone", 0.5f); });
+	Start([](SettingsInterface& si, Pad::FirstPad& pad) {
 		EXPECT_TRUE(pad.ControllerConnected(si, kPadWithGuide));
 		EXPECT_EQ(si.GetFloatValue("Pad1", "Deadzone", 0.0f), 0.5f);
 	});
@@ -1143,8 +1144,8 @@ TEST_F(SDLFirstPadFile, OtherSettingsOfTheFirstPadStay)
 // Nothing was mapped, and the buttons are still the default ones.
 TEST_F(SDLFirstPadFile, AResetWithoutAControllerGoesOnWaitingForOne)
 {
-	Start([](SettingsInterface& si, SDLFrontend::FirstPad&) { SDLFrontend::ResetSettings(si, false, true, true, true, true); });
-	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+	Start([](SettingsInterface& si, Pad::FirstPad&) { SDLFrontend::ResetSettings(si, false, true, true, true, true); });
+	Start([](SettingsInterface& si, Pad::FirstPad& pad) {
 		EXPECT_TRUE(pad.ControllerConnected(si, kPadWithGuide));
 		EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
 	});
@@ -1156,7 +1157,7 @@ TEST(SDLSession, AControllerOfUnknownLayoutLeavesNewSettingsToTheNextOne)
 	MemorySettingsInterface si;
 	VMManager::SetDefaultSettings(si, true, true, true, true, true);
 	const std::string key = si.GetStringValue("Pad1", "Cross", "");
-	SDLFrontend::FirstPad pad;
+	Pad::FirstPad pad;
 	pad.SettingsMade(si);
 	EXPECT_FALSE(pad.ControllerConnected(si, {}));
 	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), key);
@@ -1171,7 +1172,7 @@ TEST(SDLSession, AControllerLeavesTheSettingsOfAFileAlone)
 	MemorySettingsInterface si;
 	VMManager::SetDefaultSettings(si, true, true, true, true, true);
 	const std::string key = si.GetStringValue("Pad1", "Cross", "");
-	SDLFrontend::FirstPad pad;
+	Pad::FirstPad pad;
 	EXPECT_FALSE(pad.ControllerConnected(si, kPad));
 	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), key);
 
@@ -1186,7 +1187,7 @@ TEST(SDLSession, AControllerLeavesButtonsAloneThatWereBoundBeforeIt)
 	MemorySettingsInterface si;
 	VMManager::SetDefaultSettings(si, true, true, true, true, true);
 	const std::string key = si.GetStringValue("Pad1", "Cross", "");
-	SDLFrontend::FirstPad pad;
+	Pad::FirstPad pad;
 	pad.SettingsMade(si);
 	si.SetStringValue("Pad1", "Triangle", "SDL-0/JoyButton3 & SDL-0/Back");
 	EXPECT_FALSE(pad.ControllerConnected(si, kPad));

@@ -66,6 +66,7 @@
 #include "common/Threading.h"
 
 #include "Session.h"
+#include "pcsx2/SIO/Pad/FirstPad.h"
 
 #include "pcsx2/PrecompiledHeader.h"
 
@@ -253,7 +254,7 @@ bool Pcsx2SDL::InitializeConfig()
 	{
 		Console.WriteLnFmt("Initialising fresh config at {}.", ini_path);
 		VMManager::SetDefaultSettings(*s_base_settings, true, true, true, true, true);
-		SDLFrontend::FirstPad::SettingsMade(*s_base_settings);
+		Pad::FirstPad::SettingsMade(*s_base_settings);
 	}
 
 	// A file from before a default changed is moved to the new default once; the Save below writes it. A file just
@@ -761,14 +762,7 @@ void Host::OnInputDeviceConnected(const std::string_view identifier, const std::
 	KotlinUI::OnDeviceConnected(identifier, device_name);
 #endif
 
-	const InputManager::GenericInputBindingMapping buttons = InputManager::GetGenericBindingMapping(identifier);
-	{
-		auto lock = Host::GetSettingsLock();
-		if (!SDLFrontend::FirstPad::ControllerConnected(*s_base_settings, buttons))
-			return;
-	}
-	Host::CommitBaseSettingChanges();
-	VMManager::ReloadInputBindings(true);
+	Pad::FirstPad::TryMap(*s_base_settings, identifier);
 }
 
 void Host::OnInputDeviceDisconnected(const InputBindingKey key, const std::string_view identifier)
