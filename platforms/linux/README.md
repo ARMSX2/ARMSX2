@@ -54,8 +54,13 @@ with a smaller UI. Neither suite replaces launching the packaged library on a de
   `android-classes.txt`. All others are generated without code, only so that the app's classes load.
   `tools/AndroidClasses.java` does the copying and generating, and its `check` mode finds a call to a method that no
   class has, which Java would otherwise report only when the call is made.
-- **The host.** `HostBridge` is the only door to the C++ side besides the app's own `NativeApp`: input, the window's
-  size, drawing, and `PCSX2.ini`.
+- **The host.** `HostBridge` handles input, window size, drawing and `PCSX2.ini`. The app also calls its own
+  `NativeApp` and `GamePanelNative` methods in the executable.
+- **Second screen.** With two monitors, the Qt fullscreen UI offers Android's second-screen switch in App settings.
+  Gran Turismo 4 can show its race dashboard on the monitor opposite the game. For direct launches, open the pause
+  menu once to start the UI. The same native image draws the dashboard and the menus. The window checks each
+  picture against the current game and track before telling the emulator which instruments it can hide.
+  Disconnecting the monitor restores them. SDL has the game reader but no second window yet.
 - **Threads.** `HostBridge.run` stays in the UI thread's loop, which is Android's main thread to the app. Compose lays
   out and records a frame there as a Skia picture. The GS thread draws the last picture into the image it is given.
 - **Settings.** `PCSX2.ini` is the master. At the start the app's settings are read from it. After a change in the app,

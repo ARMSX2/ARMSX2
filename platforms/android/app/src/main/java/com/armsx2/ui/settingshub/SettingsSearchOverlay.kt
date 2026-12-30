@@ -114,7 +114,8 @@ internal fun SettingsSearchOverlay(scope: BoxScope, gameSpecific: Boolean, gameM
     val settings = com.armsx2.ui.InGameOverlay.settingsState.value
     val stopped = com.armsx2.runtime.MainActivityRuntime.eState.value == com.armsx2.EmuState.STOPPED
     val panelEnabled = com.armsx2.SecondScreen.enabled.value
-    val results = remember(q, I18n.current, gameSpecific, gameMetadataAvailable, settings, stopped, panelEnabled) {
+    val results = remember(q, I18n.current, gameSpecific, gameMetadataAvailable, settings, stopped, panelEnabled,
+        SettingsCategoryNav.hostSecondScreen) {
         if (q.isEmpty()) emptyList() else {
             val inputSearch = SettingsCategoryNav.hostInputSearch
             val entries = if (inputSearch == null) SETTINGS_SEARCH_INDEX + hotkeySearchEntries() else {
@@ -246,7 +247,8 @@ private fun matchesQuery(query: String, words: List<String>): Boolean =
 
 internal fun SettingsSearchEntry.available(settings: com.armsx2.config.Settings, stopped: Boolean): Boolean {
     if (com.armsx2.BuildConfig.LINUX) when (text) {
-        "secondScreen.label", "secondScreen.swap", "tvmode.label", "app.blockHome", "app.bootLogo",
+        "secondScreen.label" -> return SettingsCategoryNav.hostSecondScreen != null
+        "secondScreen.swap", "tvmode.label", "app.blockHome", "app.bootLogo",
         "app.launcherRotation", "app.menuSfx", "perf.adpf.label", "perf.sustainedPerformance.label" -> return false
     }
     val graphics = settings.graphics

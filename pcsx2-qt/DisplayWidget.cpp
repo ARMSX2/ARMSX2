@@ -8,6 +8,7 @@
 
 #ifdef ENABLE_KOTLIN_UI
 #include "KotlinUI.h"
+#include "GamePanelWindow.h"
 #include "pcsx2/GS/GSHostOverlay.h"
 #endif
 
@@ -37,6 +38,9 @@
 DisplaySurface::DisplaySurface()
 	: QWindow()
 {
+#ifdef ENABLE_KOTLIN_UI
+	GamePanelWindow::Watch(this);
+#endif
 	m_resize_debounce_timer = new QTimer(this);
 	m_resize_debounce_timer->setSingleShot(true);
 	m_resize_debounce_timer->setTimerType(Qt::PreciseTimer);

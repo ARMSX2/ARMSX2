@@ -3,6 +3,7 @@
 
 #include "KotlinUI.h"
 #include "KotlinBridge.h"
+#include "platforms/android/app/src/main/cpp/game_panels.h"
 
 #include "pcsx2/Config.h"
 #include "pcsx2/GameList.h"
@@ -61,6 +62,7 @@ namespace
 		OPEN_PAUSE_MENU,
 		ADOPT_GAME,
 		REQUEST_EXIT,
+		PANEL,
 		NUM_METHODS,
 	};
 
@@ -86,6 +88,7 @@ namespace
 		{"openPauseMenu", "()V"},
 		{"adoptGame", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V"},
 		{"requestExit", "()V"},
+		{"panel", "(ZFFZ)[I"},
 	};
 
 	/// Compose recurses deeply when it lays out.
@@ -454,6 +457,41 @@ void KotlinUI::InstallHooks(bool has_desktop)
 	s_has_desktop.store(has_desktop);
 	Input::Install();
 	GSHostOverlay::SetPauseMenuHandler([]() { Host::RunOnCPUThread(&KotlinUI::OpenPauseMenu); });
+}
+
+bool KotlinUI::Panel::Current() const
+{
+	return !pixels.empty() && GamePanelHost::IsCurrentFrame(generation, scene);
+}
+
+void KotlinUI::Panel::Presented(bool visible) const
+{
+	GamePanelHost::Presented(generation, scene, visible && Current() ? items : 0);
+}
+
+bool KotlinUI::Panel::Update(bool connected, float x, float y, bool held)
+{
+	const bool changed = Upcall(PANEL, false, [&](JNIEnv* env, jmethodID id) {
+		const auto data = static_cast<jintArray>(env->CallStaticObjectMethod(s_bridge, id, connected, x, y, held));
+		if (!data)
+			return false;
+		if (env->GetArrayLength(data) != 3 + WIDTH * HEIGHT)
+		{
+			pixels.clear();
+			return false;
+		}
+		jint tag[3];
+		env->GetIntArrayRegion(data, 0, 3, tag);
+		generation = static_cast<u32>(tag[0]);
+		scene = tag[1];
+		items = static_cast<u32>(tag[2]);
+		pixels.resize(WIDTH * HEIGHT);
+		env->GetIntArrayRegion(data, 3, WIDTH * HEIGHT, reinterpret_cast<jint*>(pixels.data()));
+		return true;
+	});
+	if (!connected || !Current())
+		pixels.clear();
+	return changed && !pixels.empty();
 }
 
 bool KotlinUI::IsStarted()

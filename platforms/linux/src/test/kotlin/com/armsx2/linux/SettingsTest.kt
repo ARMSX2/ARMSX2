@@ -262,6 +262,18 @@ class RelocatedFoldersTest {
         assertTrue("app.theme" in results)
         assertEquals(emptySet(), results.intersect(androidOnly))
         assertTrue(host.onUi { !SettingsControllerNav.selectByLabel("Second screen panel") })
+        HostBridge.panel(true, -1f, -1f, false)
+        host.settle()
+        val panel = SETTINGS_SEARCH_INDEX.single { it.text == "secondScreen.label" }
+        assertTrue(host.onUi { SettingsControllerNav.selectByLabel("Second screen panel") })
+        host.settle()
+        host.press(host.confirm)
+        assertTrue(MainActivityRuntime.prefs.getBoolean("secondScreen.enabled", false))
+        assertTrue(host.onUi { panel.available(settings, stopped = true) })
+        HostBridge.panel(false, -1f, -1f, false)
+        host.settle()
+        assertTrue(host.onUi { !panel.available(settings, stopped = true) })
+        assertTrue(host.onUi { !SettingsControllerNav.selectByLabel("Second screen panel") })
         for (id in listOf("section.Maintenance", "app.clearCache")) {
             assertTrue(host.onUi { SettingsControllerNav.selectById(id) }, "missing $id")
             host.settle()

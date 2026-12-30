@@ -169,6 +169,7 @@ public final class HostBridge {
 	private static volatile int presented;
 
 	static void onPresented(long nanoTime) { presented++; }
+	static int[] panel(boolean connected, float x, float y, boolean held) { return new int[0]; }
 	static void onResize(int w, int h, float refresh) { note("onResize " + w + "x" + h + " " + refresh); }
 	static void onKey(int device, int source, int key, int scan, boolean down, int repeat) {
 		note("onKey " + device + " 0x" + Integer.toHexString(source) + " " + key + (down ? " down " : " up ") + (repeat > 0 ? "repeat" : "0"));

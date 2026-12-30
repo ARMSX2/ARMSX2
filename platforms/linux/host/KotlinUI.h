@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 /// The Android app's Kotlin UI in place of Big Picture. It runs as a native image in the `ui` directory beside
 /// the program, on a thread of its own, and is drawn over the game through GSHostOverlay.
@@ -34,6 +35,19 @@ namespace KotlinUI
 
 	/// Start() was called, and the UI has not failed since.
 	bool IsStarted();
+
+	/// Window thread. A tap is in panel coordinates. A negative x requests the next sample without a tap.
+	struct Panel
+	{
+		static constexpr int WIDTH = 1280, HEIGHT = 800;
+		u32 generation = 0;
+		s32 scene = 0;
+		u32 items = 0;
+		std::vector<u32> pixels;
+		bool Current() const;
+		void Presented(bool visible) const;
+		bool Update(bool connected, float x = -1, float y = -1, bool held = false);
+	};
 
 	/// Whether Java was ever started in this process. It is still running then.
 	bool HasRun();

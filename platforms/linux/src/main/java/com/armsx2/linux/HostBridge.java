@@ -21,7 +21,7 @@ public final class HostBridge {
 		try { System.loadLibrary("emucore"); } catch (UnsatisfiedLinkError e) { System.err.println("HostBridge: " + e.getMessage()); }
 	}
 
-	private static synchronized void post(Runnable r) {
+	static synchronized void post(Runnable r) {
 		if (ui != null) ui.post(r); else early.add(r);
 	}
 
@@ -47,6 +47,9 @@ public final class HostBridge {
 	public static boolean softwareDraw(java.nio.ByteBuffer rgba, int w, int h, int stride) { return Picture.INSTANCE.softwareDraw(rgba, w, h, stride); }
 
 	public static void onPresented(long nanoTime) { post(LinuxUi.INSTANCE::presented); }
+	public static int[] panel(boolean connected, float x, float y, boolean held) {
+		return PanelOutput.INSTANCE.exchange(connected, x, y, held);
+	}
 	public static void onResize(int w, int h, float refresh) { post(() -> LinuxUi.INSTANCE.resize(w, h, refresh)); }
 	public static void onKey(int deviceId, int source, int keyCode, int scanCode, boolean down, int repeat) {
 		post(() -> LinuxInput.INSTANCE.key(deviceId, source, keyCode, scanCode, down, repeat));

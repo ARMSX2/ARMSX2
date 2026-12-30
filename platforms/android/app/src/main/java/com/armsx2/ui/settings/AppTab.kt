@@ -342,7 +342,8 @@ fun AppTab() {
             )
         }
 
-        if (!com.armsx2.BuildConfig.LINUX) ToggleRow(
+        if (com.armsx2.BuildConfig.LINUX) com.armsx2.ui.settingshub.SettingsCategoryNav.hostSecondScreen?.invoke()
+        else ToggleRow(
             label = str("secondScreen.label"),
             value = com.armsx2.SecondScreen.enabled.value,
             description = str("secondScreen.desc"),

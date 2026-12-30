@@ -245,6 +245,8 @@ void EmuThread::stopFullscreenUI()
 #ifdef ENABLE_KOTLIN_UI
 	if (s_kotlin_fullscreen.exchange(false))
 	{
+		GamePanelHost::Presented(0, 0, 0);
+		GamePanelHost::OnStateSaving();
 		GSHostOverlay::SetPauseMenuHandler(nullptr);
 		KotlinUI::Input::Uninstall();
 		GSHostOverlay::SetVisible(false, false);

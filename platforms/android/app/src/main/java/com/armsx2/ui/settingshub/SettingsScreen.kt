@@ -90,6 +90,7 @@ object SettingsCategoryNav {
     // A host which handles game input itself supplies its own global bindings.
     internal var hostInputSearch: (() -> List<SettingsSearchEntry>)? = null
     var hostInputTab: (@Composable (SettingsCategory) -> Unit)? = null
+    internal var hostSecondScreen by mutableStateOf<(@Composable () -> Unit)?>(null)
 
     /** -1 = previous tab, +1 = next. Null whenever the settings screen isn't showing. */
     @Volatile
