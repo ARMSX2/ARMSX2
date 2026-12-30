@@ -15,7 +15,7 @@ if [ -e "$out" ]; then
 	exit 1
 fi
 
-"$here/../android/gradlew" -p "$here" collectJars collectFonts
+"$here/../android/gradlew" -p "$here" collectJars collectFonts collectNotices
 app=$here/../android/app/src/main
 mkdir -p "$out/native" "$out/res"
 out=$(cd "$out" && pwd)
@@ -35,6 +35,11 @@ done
 cp -r "$app"/res/drawable* "$app"/res/font "$app"/res/raw "$out/res/"
 cp -r "$app/assets" "$out/"
 cp -r "$here/build/ui-fonts" "$out/fonts"
+cp -r "$here/build/ui-notices" "$out/notices"
+mkdir "$out/notices/graalvm"
+# LICENSE_NATIVEIMAGE.txt can be a symlink into the build JDK.
+cp -rL "$JAVA_HOME"/{LICENSE.txt,LICENSE_NATIVEIMAGE.txt,THIRD_PARTY_LICENSE.txt,legal} "$out/notices/graalvm/"
+python3 "$here/tools/jar_notices.py" "$here/build/ui-lib" "$out/notices"
 (
 	cd "$out"
 	IFS=:

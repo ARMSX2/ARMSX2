@@ -157,19 +157,19 @@ val checkLinks by tasks.registering {
 }
 tasks.check { dependsOn(checkLinks) }
 
-/** The fonts of the package: the program's own and those of fonts.txt. */
-val collectFonts by tasks.registering {
-    val own = listOf("Roboto-Regular.ttf", "RobotoMono-Medium.ttf", "Twemoji.Mozilla.ttf").map { file("../../bin/resources/fonts/$it") }
-    val out = layout.buildDirectory.dir("ui-fonts").get().asFile
-    inputs.files(own, "fonts.txt")
+fun Task.collectFiles(kind: String, vararg local: String) {
+    val own = local.map { file("../../bin/resources/fonts/$it") }
+    val manifest = file("$kind.txt")
+    val out = layout.buildDirectory.dir("ui-$kind").get().asFile
+    inputs.files(own, manifest)
     outputs.dir(out)
     doLast {
-        val fonts = file("fonts.txt").readLines().filter { it.isNotBlank() && !it.startsWith("#") }
-        val wanted = own.map { it.name } + fonts.map { it.substringBefore(' ') }
+        val downloads = manifest.readLines().filter { it.isNotBlank() && !it.startsWith("#") }
+        val wanted = own.map { it.name } + downloads.map { it.substringBefore(' ') }
         out.mkdirs()
         out.listFiles().orEmpty().filter { it.name !in wanted }.forEach { it.delete() }
         own.forEach { it.copyTo(out.resolve(it.name), overwrite = true) }
-        fonts.forEach { line ->
+        downloads.forEach { line ->
             val (name, sum, from) = line.split(" ")
             fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
             val target = out.resolve(name)
@@ -180,6 +180,14 @@ val collectFonts by tasks.registering {
             target.writeBytes(bytes)
         }
     }
+}
+
+val collectFonts by tasks.registering {
+    collectFiles("fonts", "Roboto-Regular.ttf", "RobotoMono-Medium.ttf", "Twemoji.Mozilla.ttf")
+}
+
+val collectNotices by tasks.registering {
+    collectFiles("notices", "Roboto-Regular-copyright", "Twemoji.Mozilla-license")
 }
 
 /** Everything the program needs on its class path, for package.sh. */

@@ -81,6 +81,10 @@ with a smaller UI. Neither suite replaces launching the packaged library on a de
 
 ## Licences of what the package brings along
 
+Both release packages keep the runtime notices in `ui/notices`. The build copies the GraalVM toolchain's
+legal files and collects notices found in the input jars into `libraries.txt`. Check `notices.txt` when
+updating Skiko or the downloaded fonts. Android's existing license page remains in `ui/assets/licenses`.
+
 - Android's own classes, Compose, Kotlin, Coil and Droid Sans Fallback: Apache-2.0.
 - Noto and Nanum fonts: SIL Open Font License 1.1.
 - Skia: BSD.

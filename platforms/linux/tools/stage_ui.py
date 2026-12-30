@@ -29,7 +29,8 @@ def check_exports(program):
 
 def stage(ui, program):
     check_exports(program)
-    for name in ("libui.so", "native/libskiko-linux-arm64.so", "fonts/Roboto-Regular.ttf"):
+    for name in ("libui.so", "native/libskiko-linux-arm64.so", "fonts/Roboto-Regular.ttf",
+                 "notices/graalvm/LICENSE_NATIVEIMAGE.txt", "notices/Skia-LICENSE.txt", "notices/libraries.txt"):
         if not (ui / name).is_file() or not (ui / name).stat().st_size:
             raise ValueError(f"Missing or empty {ui / name}")
     symbols = subprocess.check_output(["nm", "-D", "--defined-only", ui / "libui.so"], text=True)
@@ -40,7 +41,7 @@ def stage(ui, program):
             raise ValueError(f"Empty {ui / name}")
     dest = program.parent / "ui"
     dest.mkdir()
-    for name in ("assets", "res", "fonts", "native"):
+    for name in ("assets", "res", "fonts", "native", "notices"):
         shutil.copytree(ui / name, dest / name)
     for library in ui.glob("*.so"):
         shutil.copy2(library, dest)
