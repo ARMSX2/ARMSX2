@@ -154,7 +154,10 @@ namespace GameList
 
 	/// Add played time for the specified serial.
 	void AddPlayedTimeForSerial(const std::string& serial, std::time_t last_time, std::time_t add_time);
-	void ClearPlayedTimeForSerial(const std::string& serial);
+	bool ClearPlayedTimeForSerial(const std::string& serial);
+
+	/// Reads the history once, including games outside the scanned directories.
+	void EnumeratePlayedTime(const std::function<void(const std::string& serial, std::time_t total, std::time_t last)>& visit);
 
 	/// Returns the total time played for a game. Requires the game to be scanned in the list.
 	std::time_t GetCachedPlayedTimeForSerial(const std::string& serial);
