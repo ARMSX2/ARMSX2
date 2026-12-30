@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Dark Cloud 2, US disc. Underground Channel map, Max's health and the shared item bag.
+// Dark Cloud 2, US disc. Underground Channel, equipped items and the shared bag.
 
 #include "GamePanels/DarkCloud2Frame.h"
 #include "GamePanels/Panel.h"
@@ -61,7 +61,98 @@ namespace GamePanels
 		constexpr u32 MAP = 0x1ea04c0;
 		constexpr u32 DUNGEON = 0x1ddb1f0;
 
-		void FloorName(const Memory& m, DarkCloud2Frame data)
+		// The HUD rounds up after ignoring floating point residue near whole numbers.
+		s32 DisplayValue(float value)
+		{
+			const s32 whole = static_cast<s32>(value);
+			return whole + (value - whole >= 0.00005f);
+		}
+
+		void Equipment(const Memory& m, DarkCloud2Frame data, u32 character)
+		{
+			data.setDefense(m.Read<u16>(character + 0xa));
+			const u32 active = m.Read(0x1e9f6ec);
+			data.setActive(active < 3 ? static_cast<s32>(active) : -1);
+			for (u32 i = 0; i < 5; i++)
+			{
+				const u32 slot = character + 0x2c + i * 0x6c;
+				const u32 kind = m.Read<u16>(slot);
+				const u32 number = m.Read<u16>(slot + 2);
+				const u8 category = m.Read<u8>(slot + 4);
+				if (!kind || !number)
+					continue;
+				const u32 row = ItemRow(m, number, category);
+				if (!row)
+					continue;
+				const u32 tile = m.Read<u16>(row + 6);
+				const u32 sheet = m.Read<u8>(row + 0x20);
+				if (tile >= 192 || sheet > 1)
+					continue;
+				if (i < 3)
+				{
+					const u32 count = Quantity(m, slot, kind, number, category);
+					if (!count || count > m.Read<u16>(row + 30))
+						continue;
+					data.setQuantity(i, count);
+				}
+				else
+				{
+					if (kind != 3)
+						continue;
+					const u32 weapon = i - 3;
+					const float maximum = m.Read<float>(slot + 0x10);
+					const float health = m.Read<float>(slot + 0x14);
+					if (!(maximum >= 1 && maximum <= 65535 && health >= 0 && health <= maximum))
+						continue;
+					data.setWhpMax(weapon, static_cast<s32>(maximum));
+					data.setWhp(weapon, DisplayValue(health));
+					const float level = m.Read<float>(slot + 0x18);
+					const float earned = m.Read<float>(slot + 0x1c);
+					if (level >= 1 && level <= 65535 && earned >= 0 && earned <= level)
+					{
+						const float ratio = static_cast<float>(DisplayValue(earned)) / static_cast<s32>(level);
+						data.setAbs(weapon, std::lround(1000.f * std::min(1.f, ratio)));
+					}
+				}
+				data.setIcon(i, 1 + tile + 192 * sheet);
+			}
+		}
+
+		bool CopyLabel(const Memory& m, u32 address, s32* dest, size_t size)
+		{
+			if (!address || address + size > m.bytes.size())
+				return false;
+			const auto* start = m.bytes.data() + address;
+			const auto* end = std::find(start, start + size, 0);
+			if (end == start || end == start + size ||
+				!std::all_of(start, end, [](u8 c) { return c >= 32 && c < 127; }))
+				return false;
+			std::memcpy(dest, start, end - start);
+			return true;
+		}
+
+		void Goals(const Memory& m, DarkCloud2Frame data, u32 node, u32 floor)
+		{
+			if (floor > 8 || m.Read(0x1e1ddc4) != 0 || !m.Text(DUNGEON + 0x24, "d01f01"))
+				return;
+			// The area string is byte-aligned.
+			const u32 area = m.Read(0x1f0de48);
+			if (area == 0x1f0f179)
+				CopyLabel(m, area, data.area(), 24);
+			if (m.Read(node + 0x2c) != 1)
+				return;
+			data.setTimeLimit(m.Read(node + 0x30) / 60);
+			const u8 type = m.Read<u8>(node + 0x3a);
+			const u32 rule = m.Read(node + 0x3c);
+			if (type >= 1 && type <= 4 && rule <= 6)
+				data.setChallenge(rule + 1);
+			else if (type == 5)
+				data.setChallenge(8);
+			data.setSpheda(m.Read<u8>(node + 0x35) == 1 && (m.Read(0x1e01834) & (1u << 29)));
+			data.setMedals(m.Read<u16>(0x1e1de00 + 0x14 * floor + 0xe));
+		}
+
+		void ReadFloor(const Memory& m, DarkCloud2Frame data)
 		{
 			const u32 floor = m.Read(0x1e1ddc8);
 			const u32 rows = m.Object(DUNGEON + 0x18);
@@ -73,31 +164,30 @@ namespace GamePanels
 				const u32 node = rows + i * 0x70;
 				if (m.Read<u16>(node) != 1 || m.Read<u8>(node + 0x28) != floor)
 					continue;
-				const u32 name = m.Object(node + 0x24);
-				if (!name || name + 40 > m.bytes.size())
-					return;
-				const auto* start = m.bytes.data() + name;
-				const auto* end = std::find(start, start + 40, 0);
-				if (end != start && end < start + 40 &&
-					std::all_of(start, end, [](u8 c) { return c >= 32 && c < 127; }))
+				if (CopyLabel(m, m.Object(node + 0x24), data.title(), 40))
 				{
-					std::memcpy(data.title(), start, end - start);
 					data.setFloorNumber(floor);
+					Goals(m, data, node, floor);
 				}
 				return;
 			}
 		}
 
+		bool OnFloor(const Memory& m)
+		{
+			// Map records survive the return to town.
+			const u32 player = m.Object(0x3772c8);
+			return m.Object(0x3772a0) == DUNGEON && !m.Read<u16>(DUNGEON + 0x46) && !m.Read(DUNGEON + 0x58) &&
+				!(m.Read(DUNGEON + 8) & 0x100) && player && m.Read(player) == 0x3756f0 &&
+				m.Object(MAP) && m.Read(MAP + 0x134) == 0x33aa80;
+		}
+
 		void ReadMap(const Memory& m, DarkCloud2Frame data)
 		{
-			// Map records survive the return to town. Check the controller, player and
-			// tile set before using them. The upper screen's Select setting is independent.
-			const u32 player = m.Object(0x3772c8);
-			if (m.Object(0x3772a0) != DUNGEON || m.Read<u16>(DUNGEON + 0x46) || m.Read(DUNGEON + 0x58) ||
-				(m.Read(DUNGEON + 8) & 0x100) || !player || m.Read(player) != 0x3756f0 ||
-				!m.Object(MAP) || m.Read(MAP + 0x134) != 0x33aa80)
+			if (!OnFloor(m))
 				return;
 
+			const u32 player = m.Object(0x3772c8);
 			const u32 pieces = m.Object(MAP + 4);
 			const u32 count = m.Read(MAP + 8);
 			const u32 grid = m.Object(MAP + 0x130);
@@ -145,7 +235,7 @@ namespace GamePanels
 			data.setPlayerX(std::lround(x * 128));
 			data.setPlayerZ(std::lround(z * 128));
 			data.setHeading(std::lround(yaw * 180 / std::numbers::pi_v<float>));
-			FloorName(m, data);
+			ReadFloor(m, data);
 
 			const auto mark = [&](u32 pos, int kind) {
 				const float mx = m.Read<float>(pos) / dx;
@@ -179,6 +269,15 @@ namespace GamePanels
 				mark(0x1ea51d0, 3);
 		}
 
+		bool FindLeather(Bytes bytes, Texture& t)
+		{
+			// The workshop and dungeon keep the menu in different texture packs.
+			const u32 base = Memory{bytes}.Read(0x1b74910) == 0x324d4954 ? 0x1b74910 : 0x5a91e0;
+			t.pixels = base + 0x40;
+			t.palette = base + 0x30040;
+			return true;
+		}
+
 		bool FindSheet(Bytes bytes, Texture& t)
 		{
 			const Memory m{bytes};
@@ -203,14 +302,27 @@ namespace GamePanels
 				m.Read(0x1e69574) != ITEMS || m.Read(0x376fe4) != BAG - 0x1d2a0)
 				return false;
 
-			const float maximum = m.Read<float>(0x1e229f8);
-			const float health = m.Read<float>(0x1e229fc);
-			if (!(maximum >= 1 && maximum <= 999 && health >= 0 && health <= maximum))
-				return false;
-
 			DarkCloud2Frame data{f};
-			data.setHealth(static_cast<s32>(health));
-			data.setMaximum(static_cast<s32>(maximum));
+			ReadMap(m, data);
+			const u32 fighter = data.across() ? m.Read<u16>(0x1e9b130) : 0;
+			if (fighter < 2)
+			{
+				const u32 character = 0x1e229f8 + fighter * 0x38c;
+				const float maximum = m.Read<float>(character);
+				const float health = m.Read<float>(character + 4);
+				if (!(maximum >= 1 && maximum <= 999 && health >= 0 && health <= maximum))
+					return false;
+				data.setHealth(DisplayValue(health));
+				data.setMaximum(static_cast<s32>(maximum));
+				if (data.across())
+				{
+					data.setFighter(fighter);
+					Equipment(m, data, character);
+				}
+			}
+			else
+				data.setFighter(-1);
+
 			// Story flag 254 unlocks one more row. The storage after it is outside the item menu.
 			const u32 rows = (m.Read(BAG - 0x1d2a0 + 0x1c) & (1u << 30)) ? 24 : 23;
 			data.setRows(rows);
@@ -248,7 +360,6 @@ namespace GamePanels
 				return false;
 
 			// Shorten long names only if the full list would exceed the frame.
-			ReadMap(m, data);
 			const size_t room = (data.across() ? DarkCloud2Frame::NAME_WORDS : CROWD_COUNT) * sizeof(s32);
 			const size_t limit = bytes > room ? room / used - 1 : 21;
 			char* text = reinterpret_cast<char*>(f.data() + Crowd);
@@ -267,12 +378,45 @@ namespace GamePanels
 			return true;
 		}
 
+		std::vector<Switch> DungeonDisplay(const Memory& m)
+		{
+			if (m.Read(0x1d02dc) != 0x8c420014 || m.Read(0x1bc61c) != 0x0c04d104)
+				return {};
+			const u32 keep = OnFloor(m) && !m.Read(0x1ece624) && !m.Read(0x1ece62c) ? 0 : Bit(Item::Other);
+			const u16 fighter = m.Read<u16>(0x1e9b130);
+			const bool human = fighter < 2 && m.Object(0x377290) == BAG && m.Read<u16>(BAG + 0x44d96) == fighter;
+			const u32 gear = Bit(Item::Health) | Bit(Item::Weapon) | keep | (human ? 0 : Bit(Item::Other));
+			const Switch draws[] = {
+				// Take the normal map-off path. Leave Select and the separate map menu alone.
+				{Bit(Item::Map) | keep, 0x1d02e0, ~0u, 0x10000059, 0x10400059},
+				// The sprites, icons, selection ring and count. Keep the ring animation,
+				// status effects and low-health warnings that the same routine updates.
+				{gear, 0x1bc680, ~0u, 0, 0x0c079f7c},
+				{gear, 0x1bc6a0, ~0u, 0, 0x0c079f7c},
+				{gear, 0x1bc6c0, ~0u, 0, 0x0c079f7c},
+				{gear, 0x1bc714, ~0u, 0, 0x0c079fa8},
+				{gear, 0x1bc750, ~0u, 0, 0x0c079fa8},
+				{gear, 0x1bc78c, ~0u, 0, 0x0c079fa8},
+				{gear, 0x1bc84c, ~0u, 0, 0x0c06efe0},
+				{gear, 0x1bc8b0, ~0u, 0, 0x0c06eeb8},
+				// Skip the complete drawing packets for HP and both weapons.
+				{gear, 0x1bcb90, ~0u, 0x10000278, 0x0c04d104},
+			};
+			return FixedSwitches(m, draws);
+		}
+
 		constexpr Texture MENU[] = {
-			{"leather", 768, 512, 4, Layout::Linear, 0x5a9220, 0x5d9220, 0x82ec51d9, 0x12e0e1a2},
+			{"leather", 768, 512, 4, Layout::Linear, 0, 0, 0x82ec51d9, 0x12e0e1a2, 0, FindLeather},
 			{"floor", 256, 192, 8, Layout::Upload, 0, 0, 0xe0d09af2, 0, 0, FindSheet},
 			{"frame", 384, 256, 8, Layout::Upload, 0, 0, 0xd371fd29, 0, 0, FindSheet},
+			// The first three rows hold the English menu alphabet. The other font pages share its palette.
+			{"type", 512, 96, 4, Layout::HighTop, 0x1a0000, 0x1f40180, 0xfcb388d7, 0x3e7fb1a9},
+			{"items", 256, 768, 8, Layout::Linear, 0x1afccc0, 0x1b2ccc0, 0x1c74124c, 0x5c0ca0de},
+			{"weapons", 256, 768, 8, Layout::Linear, 0x1b2d100, 0x1b5d100, 0x1d4cbc4a, 0xfa0678d8},
+			{"menu", 256, 256, 8, Layout::Upload, 0x1ba49d0, 0x1bb49d0, 0x7eca2231},
+			{"medals", 256, 256, 8, Layout::Upload, 0x1cdbd20, 0x1cebd20, 0xca639c11},
 		};
 	} // namespace
 
-	constexpr Panel DarkCloud2Panel = {.read = ReadDarkCloud2, .memory = MENU};
+	constexpr Panel DarkCloud2Panel = {.read = ReadDarkCloud2, .memory = MENU, .switches = DungeonDisplay};
 } // namespace GamePanels

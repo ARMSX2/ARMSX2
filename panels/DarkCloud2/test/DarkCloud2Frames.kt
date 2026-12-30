@@ -10,6 +10,9 @@ internal object DarkCloud2Frames : PanelFrames {
         .put(54, 12).put(GamePanelFrame.POINT_COUNT, "Key\nCase\nA long name for a tool\nAnother item")
 
     fun dungeon() = bag().put(56, 2, 2, 128, 128, -45, 1, 2)
+        .put(GamePanelFrame.POINT_COUNT + 184, 4, 0, 0, 193, 1 shl 16, 2, 1, 0,
+            22 + (36 shl 16), 44 + (36 shl 16), 313 + (923 shl 16), 180, 2, 0, 0)
+        .put(GamePanelFrame.POINT_COUNT + 202, "Underground Channel")
         .put(GamePanelFrame.POINT_COUNT + 208, 0x07001500)
         .put(GamePanelFrame.POINT_COUNT + 308, 10)
         .put(GamePanelFrame.POINT_COUNT + 321, 128)
