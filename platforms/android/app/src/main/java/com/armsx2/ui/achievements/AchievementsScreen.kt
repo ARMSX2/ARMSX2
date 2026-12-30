@@ -739,19 +739,19 @@ private fun LibraryProgressSection() {
             ),
         )
         Spacer(Modifier.height(8.dp))
+        val updateKey: (String) -> Unit = {
+            // Text copied from the site can include trailing whitespace.
+            key = it.trim()
+            com.armsx2.RaLibrary.webApiKey = key
+        }
         OutlinedTextField(
             value = key,
-            onValueChange = {
-                // Trim on entry: the site's copy button tends to bring whitespace with it, and a
-                // stray space produces a silent 401 that looks like the feature being broken.
-                key = it.trim()
-                com.armsx2.RaLibrary.webApiKey = key
-            },
+            onValueChange = updateKey,
             label = { Text(str("ra.library.apiKey")) },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().loginField("ra.library.apiKey", key, secret = true, update = updateKey),
         )
         // RetroPoints come with the key: fetched once typing settles, no sync needed.
         LaunchedEffect(key) {
@@ -761,15 +761,16 @@ private fun LibraryProgressSection() {
             }
         }
         Spacer(Modifier.height(8.dp))
+        val canSync = !syncing && key.isNotEmpty()
         val sync = {
-            if (!com.armsx2.RaLibrary.syncNow()) {
+            if (canSync && !com.armsx2.RaLibrary.syncNow()) {
                 com.armsx2.RaLibrary.lastResult.value = com.armsx2.i18n.I18n.get("ra.library.notReady")
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Button(
                 onClick = sync,
-                enabled = !syncing && key.isNotEmpty(),
+                enabled = canSync,
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.controllerFocusable(
                     "ra.library.sync", RoundedCornerShape(18.dp), onConfirm = sync,

@@ -27,6 +27,36 @@ private fun openLogin(): FakeHost {
     return host
 }
 
+class LibraryKeyTest {
+    @Test
+    fun enterMaskedKeyByController() {
+        // No username, so this test never requests a profile from the web API.
+        FakeCore.achievementsJson = """{"loggedIn":true}"""
+        val host = openLogin()
+        fun selected() = host.onUi { com.armsx2.ui.settings.SettingsControllerNav.currentSelectedId() }
+        repeat(6) { if (selected() != "ra.library.controlPanel") host.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        assertEquals("ra.library.controlPanel", selected())
+        host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("ra.library.apiKey", selected())
+        host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("ra.library.sync", selected())
+        host.press(host.confirm)
+        assertEquals("", host.onUi { com.armsx2.RaLibrary.lastResult.value })
+        host.press(KeyEvent.KEYCODE_DPAD_UP)
+        host.press(host.confirm)
+        host.press(host.confirm)
+        assertEquals("•", host.onUi { LibraryKeyboard.displayText })
+        host.hammer(KeyEvent.KEYCODE_DPAD_DOWN, 4)
+        host.hammer(KeyEvent.KEYCODE_DPAD_RIGHT, 6)
+        host.press(host.confirm)
+        assertEquals("", host.onUi { LibraryKeyboard.text.value })
+        assertEquals("1", com.armsx2.RaLibrary.webApiKey)
+        host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("ra.library.sync", selected())
+        host.exit()
+    }
+}
+
 class ControllerLoginTest {
     @Test
     fun signInByController() {

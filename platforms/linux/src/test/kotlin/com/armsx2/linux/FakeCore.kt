@@ -16,6 +16,7 @@ object FakeCore {
     val played = linkedMapOf<String, Pair<Long, Long>>()
     var desktop = false
     var circleConfirm = false
+    var achievementsJson = ""
     private var frames = 0
     /** PCSX2.ini as the program holds it. */
     val base = LinkedHashMap<String, List<String>>()
@@ -42,6 +43,7 @@ object FakeCore {
     fun call(name: String, returnType: String, a: Array<Any?>): Any? {
         calls += name + a.joinToString(",", "(", ")")
         val answer: Any? = when (name) {
+            "getAchievementsJSON" -> achievementsJson
             "getInputProfiles" -> profiles.toTypedArray()
             "saveInputProfile" -> profiles.add(a[0] as String) || a[1] == true
             "loadInputProfile" -> a[0] in profiles
