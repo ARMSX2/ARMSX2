@@ -247,6 +247,9 @@ namespace QtHost
 	/// Returns true if the calling thread is the UI thread.
 	bool IsOnUIThread();
 
+	/// Whether the active window system can confine the mouse to the game.
+	bool SupportsMouseLock();
+
 	/// Returns true if advanced settings should be shown.
 	bool ShouldShowAdvancedSettings();
 

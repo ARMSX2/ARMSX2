@@ -1374,7 +1374,7 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 	const bool use_kotlin_ui = KotlinUI::IsAvailable();
 	if (use_kotlin_ui)
 	{
-		KotlinUI::InstallHooks(false);
+		KotlinUI::InstallHooks({});
 		KotlinUI::Input::InstallWindow();
 	}
 #else

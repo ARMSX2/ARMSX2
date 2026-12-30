@@ -23,8 +23,15 @@ namespace KotlinUI
 	/// Warm the file cache for the native image and Skia while controllers are being detected.
 	void PrefetchLibrary();
 
+	struct WindowActions
+	{
+		bool desktop : 1;
+		bool toggle_fullscreen : 1;
+		bool mouse_lock : 1;
+	};
+
 	/// CPU thread, before input is polled. Has the pause menu hotkey and the guide button open this UI.
-	void InstallHooks(bool has_desktop);
+	void InstallHooks(WindowActions actions);
 
 	/// CPU thread, after VMManager::Internal::CPUThreadInitialize: that installs the fault handlers, and Java
 	/// has to find them in place, so that it passes on the faults that are not its own.

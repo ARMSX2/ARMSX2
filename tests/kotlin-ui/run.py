@@ -448,6 +448,25 @@ def test_settings(setup, emu):
     emu.stop()
 
 
+def test_window_hotkeys(setup, emu):
+    """SDL has no window mode or mouse lock toggle. Keep bindings shared with Qt."""
+    emu.connect_ui()
+    emu.wait_event("gpuDraw new")
+    options = emu.tell("inputOptions").split("\x1f")
+    keys = {key for group, key in zip(options[::3], options[1::3]) if group == "Hotkeys"}
+    check("pause remains available", "OpenPauseMenu" in keys, True)
+    check("unsupported SDL actions", sorted(keys & {"ToggleFullscreen", "ToggleMouseLock"}), [])
+    emu.tell("set", "Pad1", "AxisScale", "float", "1.33")
+    emu.tell("commit")
+    for section, key, binding in test_window_hotkeys.settings:
+        check(key, emu.read_ini()[section, key], [binding])
+    emu.stop()
+
+
+test_window_hotkeys.settings = [("Hotkeys", "ToggleFullscreen", "Keyboard/F11"),
+                                ("Hotkeys", "ToggleMouseLock", "Keyboard/F10")]
+
+
 def test_input_profile(setup, emu):
     """Both wheel pedal bindings survive a profile round trip outside the default folder."""
     emu.connect_ui()

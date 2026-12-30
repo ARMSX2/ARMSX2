@@ -104,7 +104,7 @@ namespace
 	// Set before the UI thread starts. The answer is delivered on the CPU thread.
 	std::string s_resume_state;
 	std::optional<bool> s_resume_answer;
-	std::atomic<bool> s_has_desktop{false};
+	std::atomic<KotlinUI::WindowActions> s_window_actions{};
 	std::atomic<bool> s_started{false};
 	// CPU thread. A direct launch queues the first action until adoptGame has been posted.
 	std::optional<Method> s_pending_action;
@@ -487,9 +487,9 @@ void KotlinUI::PrefetchLibrary()
 #endif
 }
 
-void KotlinUI::InstallHooks(bool has_desktop)
+void KotlinUI::InstallHooks(WindowActions actions)
 {
-	s_has_desktop.store(has_desktop);
+	s_window_actions.store(actions);
 	Input::Install();
 	GSHostOverlay::SetPauseMenuHandler([]() { Host::RunOnCPUThread(&KotlinUI::OpenPauseMenu); });
 }
@@ -972,8 +972,16 @@ JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getInputOptions(
 				items.insert(items.end(), {type, binding.name, binding.display_name});
 		}
 	}
+	// Hosts can share a profile. Filter the editor and search without changing the bindings.
+	const auto actions = s_window_actions.load();
 	for (const HotkeyInfo* key : InputManager::GetHotkeyList())
+	{
+		const std::string_view name(key->name);
+		if ((!actions.toggle_fullscreen && name == "ToggleFullscreen") ||
+			(!actions.mouse_lock && name == "ToggleMouseLock"))
+			continue;
 		items.insert(items.end(), {"Hotkeys", key->name, key->display_name});
+	}
 	return StringArray(env, items);
 }
 
@@ -1016,13 +1024,13 @@ JNIEXPORT void JNICALL Java_com_armsx2_linux_HostBridge_answerResume(JNIEnv*, jc
 
 JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_HostBridge_hasDesktop(JNIEnv*, jclass)
 {
-	return s_has_desktop.load() ? JNI_TRUE : JNI_FALSE;
+	return s_window_actions.load().desktop ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL Java_com_armsx2_linux_HostBridge_returnToDesktop(JNIEnv*, jclass)
 {
 	Host::RunOnCPUThread([]() {
-		if (s_has_desktop.load() && VMManager::GetState() == VMState::Shutdown)
+		if (s_window_actions.load().desktop && VMManager::GetState() == VMState::Shutdown)
 			Host::RequestExitBigPicture();
 	});
 }

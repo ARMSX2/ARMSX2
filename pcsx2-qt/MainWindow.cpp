@@ -186,7 +186,7 @@ void MainWindow::initialize()
 	registerForDeviceNotifications();
 #endif
 
-	if (Host::GetBoolSettingValue("EmuCore", "EnableMouseLock", false))
+	if (QtHost::SupportsMouseLock() && Host::GetBoolSettingValue("EmuCore", "EnableMouseLock", false))
 		setupMouseMoveHandler();
 }
 
@@ -3066,11 +3066,8 @@ void MainWindow::mouseModeRequested(bool relative_mode, bool hide_cursor)
 
 void MainWindow::mouseLockRequested(bool state)
 {
-#ifdef __linux__ // Mouse locking is only supported on X11
-	const bool mouse_lock_supported = QGuiApplication::platformName().toLower() == "xcb";
-	if (!mouse_lock_supported)
+	if (!QtHost::SupportsMouseLock())
 		return;
-#endif
 
 	Host::SetBaseBoolSettingValue("EmuCore", "EnableMouseLock", state);
 	Host::CommitBaseSettingChanges();

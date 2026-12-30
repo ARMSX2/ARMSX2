@@ -203,7 +203,11 @@ void EmuThread::startFullscreenUI(bool fullscreen, bool booting)
 		// The CPU thread may have opened a controller before fullscreen startup.
 		for (const auto& [id, name] : InputManager::EnumerateDevices())
 			Pad::FirstPad::TryMap(*s_base_settings_interface, id);
-		KotlinUI::InstallHooks(!Host::InNoGUIMode() && !Host::InBatchMode());
+		KotlinUI::InstallHooks({
+			.desktop = !Host::InNoGUIMode() && !Host::InBatchMode(),
+			.toggle_fullscreen = true,
+			.mouse_lock = QtHost::SupportsMouseLock(),
+		});
 		if (KotlinUI::IsStarted())
 		{
 			GSHostOverlay::SetVisible(true, true);
@@ -2029,6 +2033,15 @@ void Host::OnInputDeviceDisconnected(const InputBindingKey key, const std::strin
 void Host::SetMouseMode(bool relative_mode, bool hide_cursor)
 {
 	emit g_emu_thread->onMouseModeRequested(relative_mode, hide_cursor);
+}
+
+bool QtHost::SupportsMouseLock()
+{
+#ifdef __linux__
+	return QGuiApplication::platformName().toLower() == "xcb";
+#else
+	return true;
+#endif
 }
 
 void Host::SetMouseLock(bool state)

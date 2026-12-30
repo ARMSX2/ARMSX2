@@ -103,13 +103,7 @@ InterfaceSettingsWidget::InterfaceSettingsWidget(SettingsWindow* settings_dialog
 	SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.preferEnglishGameList, "UI", "PreferEnglishGameList", false);
 	connect(m_ui.preferEnglishGameList, &QCheckBox::checkStateChanged, this, [this] { emit preferEnglishGameListChanged(); });
 
-#ifdef __linux__ // Mouse locking is only supported on X11
-	const bool mouse_lock_supported = QGuiApplication::platformName().toLower() == "xcb";
-#else
-	const bool mouse_lock_supported = true;
-#endif
-
-	if (mouse_lock_supported)
+	if (QtHost::SupportsMouseLock())
 	{
 		SettingWidgetBinder::BindWidgetToBoolSetting(sif, m_ui.mouseLock, "EmuCore", "EnableMouseLock", false);
 		connect(m_ui.mouseLock, &QCheckBox::checkStateChanged, [](Qt::CheckState state) {
