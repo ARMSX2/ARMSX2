@@ -1685,6 +1685,15 @@ void MainWindow::requestExit(bool allow_confirm)
 	// requestShutdown() clears this flag.
 	const bool vm_was_valid = QtHost::IsVMValid();
 
+#ifdef ENABLE_KOTLIN_UI
+	// An unattended fullscreen exit must let the game finish writing the card before onVMStopped quits.
+	if (!allow_confirm && vm_was_valid && QtHost::RequestKotlinShutdown(s_current_disc_crc != 0 && EmuConfig.SaveStateOnShutdown))
+	{
+		m_is_closing = true;
+		return;
+	}
+#endif
+
 	// this is block, because otherwise closeEvent() will also prompt
 	if (!requestShutdown(allow_confirm, true, EmuConfig.SaveStateOnShutdown))
 		return;

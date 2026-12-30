@@ -291,6 +291,9 @@ namespace QtHost
 	/// VM state, safe to access on UI thread.
 	bool IsVMValid();
 	bool IsVMPaused();
+#ifdef ENABLE_KOTLIN_UI
+	bool RequestKotlinShutdown(bool save_state);
+#endif
 
 	/// Accessors for game information.
 	const QString& GetCurrentGameTitle();

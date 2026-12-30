@@ -1334,6 +1334,15 @@ bool KotlinBridge::UsesExternalLauncher()
 	return false; // Qt decides whether to exit in MainWindow::onVMStopped().
 }
 
+bool QtHost::RequestKotlinShutdown(bool save_state)
+{
+	if (!s_kotlin_fullscreen)
+		return false;
+
+	Host::RunOnCPUThread([save_state]() { KotlinBridge::RequestGameShutdown(save_state); });
+	return true;
+}
+
 void KotlinBridge::RequestGameShutdown(bool save_state)
 {
 	if (!VMManager::HasValidVM())
