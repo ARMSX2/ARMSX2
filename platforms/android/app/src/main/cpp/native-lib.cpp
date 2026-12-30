@@ -4879,7 +4879,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_flushShaderCache(JNIEnv *env, jclass clazz)
 #ifdef __ANDROID__
 extern "C"
 JNIEXPORT void JNICALL
-Java_kr_co_iefriends_pcsx2_NativeApp_shutdown(JNIEnv *env, jclass clazz) {
+Java_kr_co_iefriends_pcsx2_NativeApp_shutdownVM(JNIEnv *env, jclass clazz, jboolean /*allowResume*/) {
     // Only signal Stopping when there's actually a VM to stop. Calling
     // SetState(Stopping) with no active VM leaves s_state stuck at Stopping,
     // which then makes the next VMManager::Initialize fail (it requires

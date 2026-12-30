@@ -41,6 +41,9 @@ namespace KotlinBridge
 
 	// In KotlinBridge.cpp.
 
+	/// CPU thread. A game started outside the UI now participates in its shutdown wait.
+	void OnCommandLineBoot();
+
 	/// CPU thread. VMManager::Shutdown has returned, so another game can start.
 	void OnVMEnded();
 

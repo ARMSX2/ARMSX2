@@ -318,6 +318,26 @@ fun AppTab() {
             }
         }
         CollapsibleSection(str("savestate.settings.advanced")) {
+            if (com.armsx2.BuildConfig.LINUX) {
+                val overlay = com.armsx2.ui.InGameOverlay
+                val settings = overlay.settingsState.value
+                val system = settings.system
+                fun apply(value: com.armsx2.config.SystemSettings) = overlay.saveSettings(settings.copy(system = value))
+                ToggleRow(str("savestate.shutdown"), system.saveStateOnShutdown, str("savestate.shutdown.hint"), field = "saveStateOnShutdown") {
+                    apply(system.copy(saveStateOnShutdown = it))
+                }
+                ToggleRow(str("savestate.keepBackup"), system.backupSavestate, field = "backupSavestate") {
+                    apply(system.copy(backupSavestate = it))
+                }
+                SegmentedRow(str("savestate.compression"), listOf("None", "Deflate", "Zstandard"),
+                    system.savestateCompressionType, field = "savestateCompressionType") {
+                    apply(system.copy(savestateCompressionType = it))
+                }
+                SegmentedRow(str("savestate.level"), listOf("Low", "Medium", "High", "Very high"),
+                    system.savestateCompressionRatio, field = "savestateCompressionRatio") {
+                    apply(system.copy(savestateCompressionRatio = it))
+                }
+            }
             com.armsx2.ui.saves.AutoOptions(Modifier.fillMaxWidth(), advanced = true)
         }
         if (libraryMode) {

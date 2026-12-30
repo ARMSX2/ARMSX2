@@ -1761,9 +1761,10 @@ open class MainActivityRuntime : ComponentActivity() {
             val doAutosave = !repeat && !closeUnsaved && (saveAutosave || (!restartAfterStop && autoSaveOnExit() && !isStateToBeLoaded()))
             // The game can run on for its autosave, and stay open if there is none.
             if (doAutosave && speedChanged) applySpeed()
+            val allowResume = !repeat && !closeUnsaved && !restartAfterStop && !isStateToBeLoaded()
             vmStopControl.execute {
                 try {
-                    stopOnStopThread(doAutosave, saveAutosave, restartAfterStop)
+                    stopOnStopThread(doAutosave, saveAutosave, restartAfterStop, allowResume)
                 } finally {
                     synchronized(vmLifecycleLock) { vmStopTasks-- }
                 }
@@ -1881,7 +1882,7 @@ open class MainActivityRuntime : ComponentActivity() {
         private fun canAutosave(): Boolean = ExitAutosave.canSave(
             NativeApp.getPauseGameSerial(), NativeApp.isArcadeSession(), NativeApp.isReplayingDump())
 
-        private fun stopOnStopThread(doAutosave: Boolean, saveAutosave: Boolean, restartAfterStop: Boolean) {
+        private fun stopOnStopThread(doAutosave: Boolean, saveAutosave: Boolean, restartAfterStop: Boolean, allowResume: Boolean) {
             println("@@ANDROID_STOP_JAVA@@ begin saveAutosave=$doAutosave forced=$saveAutosave restart=$restartAfterStop")
             // Auto-save on exit has nothing to do in the BIOS, which has no save states. Save State &
             // Exit still says that it could not save.
@@ -1899,7 +1900,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 println("@@ANDROID_STOP_JAVA@@ autosave=$outcome")
                 if (outcome != ExitAutosave.CLOSE && stayOpen(outcome)) return
             }
-            NativeApp.shutdown()
+            NativeApp.shutdownVM(allowResume && !vmRestartAfterStop)
             println("@@ANDROID_STOP_JAVA@@ shutdown_return active=${NativeApp.hasActiveVM()} runLoop=$vmRunLoopActive state=${eState.value}")
             if (!vmRunLoopActive && (eState.value == EmuState.STOPPED || !NativeApp.hasActiveVM())) {
                 eState.value = EmuState.STOPPED

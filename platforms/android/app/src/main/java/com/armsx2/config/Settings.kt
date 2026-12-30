@@ -716,6 +716,12 @@ data class NetworkSettings(
 /** Memory cards, the per-game BIOS and USB devices. Part of [Settings]. */
 data class SystemSettings(
 
+    // ---- Linux save states ----
+    val saveStateOnShutdown: Boolean = false,
+    val backupSavestate: Boolean = true,
+    val savestateCompressionType: Int = 2,
+    val savestateCompressionRatio: Int = 1,
+
     // ---- MemoryCards ----
     val memoryCardSlot1Enabled: Boolean = true,
     val memoryCardSlot1Filename: String = "mcd001.ps2",
@@ -1166,6 +1172,12 @@ data class Settings(
         }
         put("DEV9/Hdd", "HddEnable", "bool", network.dev9HddEnable.toString())
         put("DEV9/Hdd", "HddFile", "string", network.dev9HddFile.ifEmpty { "DEV9hdd.raw" })
+        if (com.armsx2.BuildConfig.LINUX) {
+            put("EmuCore", "SaveStateOnShutdown", "bool", system.saveStateOnShutdown.toString())
+            put("EmuCore", "BackupSavestate", "bool", system.backupSavestate.toString())
+            put("EmuCore", "SavestateCompressionType", "int", system.savestateCompressionType.toString())
+            put("EmuCore", "SavestateCompressionRatio", "int", system.savestateCompressionRatio.toString())
+        }
         put("MemoryCards", "Slot1_Enable", "bool", system.memoryCardSlot1Enabled.toString())
         put("MemoryCards", "Slot1_Filename", "string", system.memoryCardSlot1Filename.cardFilename("mcd001.ps2"))
         put("MemoryCards", "Slot2_Enable", "bool", system.memoryCardSlot2Enabled.toString())
@@ -1624,6 +1636,10 @@ data class Settings(
             ),
             system = this.system.copy(
                 // ---- MemoryCards ----
+                saveStateOnShutdown = boolAt("EmuCore/SaveStateOnShutdown") ?: this.system.saveStateOnShutdown,
+                backupSavestate = boolAt("EmuCore/BackupSavestate") ?: this.system.backupSavestate,
+                savestateCompressionType = intAt("EmuCore/SavestateCompressionType") ?: this.system.savestateCompressionType,
+                savestateCompressionRatio = intAt("EmuCore/SavestateCompressionRatio") ?: this.system.savestateCompressionRatio,
                 memoryCardSlot1Enabled = boolAt("MemoryCards/Slot1_Enable") ?: this.system.memoryCardSlot1Enabled,
                 memoryCardSlot1Filename = strAt("MemoryCards/Slot1_Filename") ?: this.system.memoryCardSlot1Filename,
                 memoryCardSlot2Enabled = boolAt("MemoryCards/Slot2_Enable") ?: this.system.memoryCardSlot2Enabled,
@@ -2204,6 +2220,12 @@ data class Settings(
         })
         put("dev9HddEnable", network.dev9HddEnable)
         put("dev9HddFile", network.dev9HddFile)
+        if (com.armsx2.BuildConfig.LINUX) {
+            put("saveStateOnShutdown", system.saveStateOnShutdown)
+            put("backupSavestate", system.backupSavestate)
+            put("savestateCompressionType", system.savestateCompressionType)
+            put("savestateCompressionRatio", system.savestateCompressionRatio)
+        }
         put("memoryCardSlot1Enabled", system.memoryCardSlot1Enabled)
         put("memoryCardSlot1Filename", system.memoryCardSlot1Filename)
         put("biosFilename", system.biosFilename)
@@ -2655,6 +2677,10 @@ data class Settings(
                     dev9HddFile = json.optString("dev9HddFile", def.network.dev9HddFile).ifEmpty { def.network.dev9HddFile },
                 ),
                 system = SystemSettings(
+                    saveStateOnShutdown = json.optBoolean("saveStateOnShutdown", def.system.saveStateOnShutdown),
+                    backupSavestate = json.optBoolean("backupSavestate", def.system.backupSavestate),
+                    savestateCompressionType = json.optInt("savestateCompressionType", def.system.savestateCompressionType),
+                    savestateCompressionRatio = json.optInt("savestateCompressionRatio", def.system.savestateCompressionRatio),
                     memoryCardSlot1Enabled = json.optBoolean("memoryCardSlot1Enabled", def.system.memoryCardSlot1Enabled),
                     memoryCardSlot1Filename = json.optString("memoryCardSlot1Filename", def.system.memoryCardSlot1Filename).cardFilename(def.system.memoryCardSlot1Filename),
                     biosFilename = json.optString("biosFilename", def.system.biosFilename),
@@ -2909,6 +2935,10 @@ data class Settings(
             }
             if (current.network.dev9HddEnable       != base.network.dev9HddEnable)       j.put("dev9HddEnable", current.network.dev9HddEnable)
             if (current.network.dev9HddFile         != base.network.dev9HddFile)         j.put("dev9HddFile", current.network.dev9HddFile)
+            if (current.system.saveStateOnShutdown != base.system.saveStateOnShutdown) j.put("saveStateOnShutdown", current.system.saveStateOnShutdown)
+            if (current.system.backupSavestate != base.system.backupSavestate) j.put("backupSavestate", current.system.backupSavestate)
+            if (current.system.savestateCompressionType != base.system.savestateCompressionType) j.put("savestateCompressionType", current.system.savestateCompressionType)
+            if (current.system.savestateCompressionRatio != base.system.savestateCompressionRatio) j.put("savestateCompressionRatio", current.system.savestateCompressionRatio)
             if (current.system.memoryCardSlot1Enabled != base.system.memoryCardSlot1Enabled) j.put("memoryCardSlot1Enabled", current.system.memoryCardSlot1Enabled)
             if (current.system.memoryCardSlot1Filename != base.system.memoryCardSlot1Filename) j.put("memoryCardSlot1Filename", current.system.memoryCardSlot1Filename)
             if (current.system.biosFilename != base.system.biosFilename) j.put("biosFilename", current.system.biosFilename)
@@ -3269,6 +3299,10 @@ data class Settings(
                 dev9HddFile = if (overrides.has("dev9HddFile")) overrides.getString("dev9HddFile").ifEmpty { base.network.dev9HddFile } else base.network.dev9HddFile,
             ),
             system = SystemSettings(
+                saveStateOnShutdown = overrides.optBoolean("saveStateOnShutdown", base.system.saveStateOnShutdown),
+                backupSavestate = overrides.optBoolean("backupSavestate", base.system.backupSavestate),
+                savestateCompressionType = overrides.optInt("savestateCompressionType", base.system.savestateCompressionType),
+                savestateCompressionRatio = overrides.optInt("savestateCompressionRatio", base.system.savestateCompressionRatio),
                 memoryCardSlot1Enabled = if (overrides.has("memoryCardSlot1Enabled")) overrides.getBoolean("memoryCardSlot1Enabled") else base.system.memoryCardSlot1Enabled,
                 memoryCardSlot1Filename = if (overrides.has("memoryCardSlot1Filename")) overrides.getString("memoryCardSlot1Filename").cardFilename(base.system.memoryCardSlot1Filename) else base.system.memoryCardSlot1Filename,
                 biosFilename = if (overrides.has("biosFilename")) overrides.getString("biosFilename") else base.system.biosFilename,

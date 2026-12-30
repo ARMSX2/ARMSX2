@@ -883,6 +883,7 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
     val closePrompt = str("hotkeys.confirmClose.title")
     val saveMessage = str("pause.closeSave")
     val loseMessage = str("pause.closeNoSave")
+    val resumeMessage = str("savestate.shutdown.close")
     val actions = listOf(
         MenuAction(str("action.resume"), str("action.play"), "▶", Success, key = "resume", action = viewModel::resume),
         MenuAction(
@@ -896,7 +897,12 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
         ) { MainActivityRuntime.instance?.toggleFastForward(); viewModel.resume() },
         MenuAction(close, "", "■", Danger, key = "close") {
             val auto = com.armsx2.runtime.AutoSaveOnExit.appliesTo(com.armsx2.ui.InGameOverlay.runningGameKey()) && !state.hardcore
-            com.armsx2.ui.common.GlobalConfirm.ask(closePrompt, if (auto) saveMessage else loseMessage, close, destructive = true) {
+            val message = when {
+                auto -> saveMessage
+                com.armsx2.BuildConfig.LINUX && !state.hardcore && InGameOverlay.runningSettings().system.saveStateOnShutdown -> resumeMessage
+                else -> loseMessage
+            }
+            com.armsx2.ui.common.GlobalConfirm.ask(closePrompt, message, close, destructive = true) {
                 MainActivityRuntime.closeGame()
             }
         },

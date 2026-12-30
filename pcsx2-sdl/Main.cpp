@@ -1448,6 +1448,7 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 					}
 					VMManager::SetState(VMState::Running);
 #ifdef ENABLE_KOTLIN_UI
+					KotlinBridge::OnCommandLineBoot();
 					if (KotlinUI::IsStarted())
 						KotlinUI::AdoptGame();
 #endif

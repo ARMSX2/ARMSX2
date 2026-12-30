@@ -17,7 +17,6 @@
 #include "common/Error.h"
 #include "common/FileSystem.h"
 
-#include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -118,6 +117,13 @@ Error::Type KotlinBridge::LastBootFileError()
 	return s_boot_file_error;
 }
 
+void KotlinBridge::OnCommandLineBoot()
+{
+	// Command-line boots bypass Boot(), but the same shutdown call must wait for them.
+	std::lock_guard lock(s_mutex);
+	s_vm_ended = false;
+}
+
 void KotlinBridge::OnVMEnded()
 {
 	{
@@ -195,15 +201,15 @@ JNIEXPORT jboolean JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_runVMThread(JNIE
 	return JNI_TRUE;
 }
 
-// Returns when the game has ended, or after 5 seconds.
-JNIEXPORT void JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_shutdown(JNIEnv*, jclass)
+JNIEXPORT void JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_shutdownVM(JNIEnv*, jclass, jboolean allow_resume)
 {
-	Host::RunOnCPUThread([]() {
-		Host::RequestVMShutdown(true, false, false);
+	Host::RunOnCPUThread([allow_resume]() {
+		Host::RequestVMShutdown(true, allow_resume == JNI_TRUE, EmuConfig.SaveStateOnShutdown);
 	});
 
+	// The host waits for memory card writes and flushes the resume state before returning to the library.
 	std::unique_lock lock(s_mutex);
-	s_vm_ended_cv.wait_for(lock, std::chrono::seconds(5), []() { return s_vm_ended; });
+	s_vm_ended_cv.wait(lock, []() { return s_vm_ended; });
 }
 
 JNIEXPORT jboolean JNICALL Java_kr_co_iefriends_pcsx2_NativeApp_saveStateToSlot(JNIEnv*, jclass, jint slot)
