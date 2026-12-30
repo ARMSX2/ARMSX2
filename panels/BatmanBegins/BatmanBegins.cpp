@@ -3,6 +3,7 @@
 
 // Batman Begins, the US disc.
 
+#include "panels/BatmanBegins/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

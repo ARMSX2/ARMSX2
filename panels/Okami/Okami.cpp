@@ -4,6 +4,7 @@
 // Okami, the US disc. The program is one piece that is always loaded, so all of its data is at fixed addresses. What the
 // player can look up in the game's menus is read the way the menus find it.
 
+#include "panels/Okami/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

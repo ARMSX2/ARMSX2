@@ -466,7 +466,7 @@ internal class TormentedGauges : GameGauges() {
         private val RIGHT = android.graphics.Paint.Align.RIGHT
         private val CENTER = android.graphics.Paint.Align.CENTER
 
-        // The numbers of GamePanels.h for this game.
+        // The numbers of Layout.h for this game.
         private const val ROOMS = 125
         private const val ROOMS_AT = 0
         private const val DOORS = 96

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "panels/Onimusha3/Layout.h"
 #include "GamePanelTestSupport.h"
 #include "OnimushaTestSupport.h"
 

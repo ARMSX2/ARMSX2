@@ -3,6 +3,7 @@
 
 // Crash Twinsanity's panel: its reader, what it takes off the screen, and the pictures from the disc.
 
+#include "panels/CrashTwinsanity/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

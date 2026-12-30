@@ -3,6 +3,7 @@
 
 // True Crime: New York City, the US disc.
 
+#include "panels/TrueCrime/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

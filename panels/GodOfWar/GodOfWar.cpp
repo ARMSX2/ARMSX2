@@ -3,6 +3,7 @@
 
 // The first God of War, the US disc and the European one. They are two programs with the same code and their values at other addresses.
 
+#include "panels/GodOfWar/Layout.h"
 #include "GamePanels/GodOfWarLevel.h"
 
 #include <algorithm>

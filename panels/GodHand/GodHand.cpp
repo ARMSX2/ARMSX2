@@ -3,6 +3,7 @@
 
 // God Hand, the US and European discs. Its program keeps the names of its functions and variables; the ones here are its own.
 
+#include "panels/GodHand/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

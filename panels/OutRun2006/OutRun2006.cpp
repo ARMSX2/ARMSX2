@@ -4,6 +4,7 @@
 // OutRun 2006: Coast 2 Coast, the European disc. The game's parts are at fixed addresses. Its pictures lie in groups that it puts
 // anywhere, and a list says where.
 
+#include "panels/OutRun2006/Layout.h"
 #include "GamePanels/Enlarge.h"
 #include "GamePanels/Panel.h"
 

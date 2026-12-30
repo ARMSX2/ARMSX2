@@ -3,6 +3,7 @@
 
 // Armored Core 3, the US disc.
 
+#include "panels/ArmoredCore3/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

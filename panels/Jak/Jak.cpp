@@ -8,6 +8,7 @@
 // symbol is at a fixed address and leads to everything here, and symbols, types and names are compared before anything is
 // believed. Jak 3 has nearly the same program as Jak II, so one reader does for both, with the places of each.
 
+#include "panels/Jak/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

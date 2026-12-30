@@ -4,6 +4,7 @@
 // Rogue Galaxy, SCUS-97490. The program and everything it keeps for good are at fixed addresses. Maps and their pictures
 // belong to the planet and are found through pointers.
 
+#include "panels/RogueGalaxy/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

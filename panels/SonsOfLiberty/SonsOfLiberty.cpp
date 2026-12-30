@@ -3,6 +3,7 @@
 
 // Metal Gear Solid 2: Sons of Liberty and Substance.
 
+#include "panels/SonsOfLiberty/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

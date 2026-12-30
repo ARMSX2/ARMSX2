@@ -5,6 +5,7 @@
 // what it shows, with the places on it that the game has worked out for this frame, and the page takes those: it cannot know more
 // than the compass does.
 
+#include "panels/CallOfDuty3/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

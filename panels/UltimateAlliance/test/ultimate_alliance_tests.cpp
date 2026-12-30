@@ -3,7 +3,7 @@
 
 // Marvel: Ultimate Alliance's panel.
 
-#include "GamePanels/GamePanels.h"
+#include "panels/UltimateAlliance/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

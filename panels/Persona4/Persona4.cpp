@@ -4,6 +4,7 @@
 // Shin Megami Tensei: Persona 4, the US disc. What a saved game holds is at fixed addresses. What belongs to a place or to a
 // fight is found through the program's pointers, most of them to one of its tasks, which have names.
 
+#include "panels/Persona4/Layout.h"
 #include "GamePanels/Atlus.h"
 
 #include <algorithm>

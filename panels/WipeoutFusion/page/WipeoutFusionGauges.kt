@@ -545,7 +545,7 @@ internal class WipeoutGauges : GameGauges() {
         /** Units of the page to one of the game's in the near view. */
         const val CLOSE = .8f
 
-        // As in GamePanels.h.
+        // As in Layout.h.
         const val TRIAL = 2
         const val ZONE = 9
         const val SHIPS = 16

@@ -4,6 +4,7 @@
 // Midnight Club 3: DUB Edition, two revisions of the US disc, and its Remix with one more city, on the US and the European disc. What the
 // panel shows follows the functions that draw the game's own display, and their conditions.
 
+#include "panels/MidnightClub3/Layout.h"
 #include "GamePanels/NeedForSpeed.h"
 
 #include <array>

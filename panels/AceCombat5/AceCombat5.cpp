@@ -4,6 +4,7 @@
 // Ace Combat 5: The Unsung War, the US disc. The whole game is one program, so its functions and its fixed data stay in
 // place. Everything else is found from one pointer.
 
+#include "panels/AceCombat5/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

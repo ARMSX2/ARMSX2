@@ -3,6 +3,7 @@
 
 // Scarface: The World Is Yours, the US and European discs.
 
+#include "panels/Scarface/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

@@ -5,6 +5,7 @@
 
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
+#include "GamePanels/NeedForSpeed.h"
 
 #include <cmath>
 #include <map>

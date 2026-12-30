@@ -3,6 +3,7 @@
 
 // The panel of Mortal Kombat: Shaolin Monks.
 
+#include "panels/ShaolinMonks/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

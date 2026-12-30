@@ -3,6 +3,7 @@
 
 // LEGO Batman's panel: its reader, what it takes off the screen, and the pictures from the disc.
 
+#include "panels/LegoBatman/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

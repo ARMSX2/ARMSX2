@@ -3,6 +3,7 @@
 
 // Ratchet & Clank: Up Your Arsenal, the US disc.
 
+#include "GamePanels/RatchetLayout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

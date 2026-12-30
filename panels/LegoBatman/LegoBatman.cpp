@@ -3,6 +3,7 @@
 
 // LEGO Batman, the US disc.
 
+#include "panels/LegoBatman/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

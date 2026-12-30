@@ -5,6 +5,7 @@
 // finds it. Two of the scripts have what the panel needs: the one of the display, and one for the whole world with all that is
 // saved. The map of a place is a model for each floor, whose corners belong to pieces that are uncovered one after the other.
 
+#include "panels/BeyondGoodAndEvil/Layout.h"
 #include "GamePanels/ModelPicture.h"
 #include "GamePanels/Panel.h"
 

@@ -789,7 +789,7 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
         const val DUNGEON = 2
         const val FIGHT = 3
 
-        // The parts of Points, as GamePanels.h has them.
+        // The parts of Points, as Layout.h has them.
         const val HELD = 16
         const val AROUND = 18
         const val REST = 22

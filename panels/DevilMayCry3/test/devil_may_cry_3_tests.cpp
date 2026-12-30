@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "panels/DevilMayCry3/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 #include "GamePanels/Panel.h"

@@ -40,7 +40,7 @@ class JakXGaugesTest {
 
     // They cross from C++ as bare numbers.
     @Test fun theEmulatorPutsItsValuesWhereThePageLooks() {
-        val path = "pcsx2/GamePanels/GamePanels.h"
+        val path = "panels/JakX/Layout.h"
         val header = File(generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, path).isFile }, path).readText()
         fun value(name: String) = header.substringAfter("$name = ").substringBefore(';').substringBefore(',')
         assertEquals("6", value("JAKX_CARS"))

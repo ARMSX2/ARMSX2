@@ -4,7 +4,7 @@
 // Sly 3's panel.
 
 #include "GamePanels/GamePanelArt.h"
-#include "GamePanels/GamePanels.h"
+#include "panels/Sly3/Layout.h"
 #include "GamePanelTestSupport.h"
 
 #include <map>

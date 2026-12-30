@@ -3,6 +3,7 @@
 
 // Onimusha: Dawn of Dreams, both US discs. Their programs differ in a few words that nothing here needs, and the files are at the same place.
 
+#include "panels/OnimushaDawn/Layout.h"
 #include "GamePanels/OnimushaFiles.h"
 
 #include <algorithm>
@@ -94,7 +95,7 @@ namespace GamePanels
 			angle -= std::lround(turned * 2048 / std::numbers::pi_v<float>);
 		}
 
-		/// Where a person stands on the map's picture and where they look, as GamePanels.h says. 0 when they are not on it.
+		/// Where a person stands on the map's picture and where they look, as Layout.h says. 0 when they are not on it.
 		s32 PlaceOnMap(const Memory& m, u32 person)
 		{
 			const u32 area = m.Read<u16>(AREA), form = m.Read(MAP_AREA);

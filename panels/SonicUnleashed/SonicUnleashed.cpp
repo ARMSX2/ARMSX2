@@ -3,6 +3,7 @@
 
 // Sonic Unleashed, the US and European discs.
 
+#include "panels/SonicUnleashed/Layout.h"
 #include "GamePanels/ModelPicture.h"
 #include "GamePanels/Panel.h"
 

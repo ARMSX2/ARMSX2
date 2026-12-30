@@ -3,6 +3,7 @@
 
 // Manhunt 2: the reader with its radar, what comes off its screen, and its pictures.
 
+#include "panels/Manhunt2/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

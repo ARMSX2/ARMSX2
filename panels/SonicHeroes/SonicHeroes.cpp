@@ -3,6 +3,7 @@
 
 // Sonic Heroes, the US disc.
 
+#include "panels/SonicHeroes/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

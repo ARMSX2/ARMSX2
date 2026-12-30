@@ -3,6 +3,7 @@
 
 // The panel of OutRun 2006.
 
+#include "panels/OutRun2006/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

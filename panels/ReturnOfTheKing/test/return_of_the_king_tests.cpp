@@ -3,6 +3,7 @@
 
 // The panel of The Lord of the Rings: The Return of the King: its reader, what it takes off the screen, and the pictures.
 
+#include "panels/ReturnOfTheKing/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 #include "GamePanels/Panel.h"

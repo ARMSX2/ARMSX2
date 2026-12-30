@@ -3,6 +3,7 @@
 
 // Magna Carta's panel: its reader, what it takes off the game's screen, and the pictures it makes from the disc.
 
+#include "panels/MagnaCarta/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

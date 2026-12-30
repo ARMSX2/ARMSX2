@@ -3,6 +3,7 @@
 
 // Half-Life, the US and European discs. Its display is the one of the PC, so its parts have the names they have there.
 
+#include "panels/HalfLife/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

@@ -3,6 +3,7 @@
 
 // Spider-Man 3's panel: its reader, and the map and the icons it takes from memory.
 
+#include "panels/SpiderMan3/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

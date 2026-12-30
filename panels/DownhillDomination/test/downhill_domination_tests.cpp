@@ -3,6 +3,7 @@
 
 // Downhill Domination: the reader, what comes off its screen, and its digits.
 
+#include "panels/DownhillDomination/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

@@ -3,6 +3,7 @@
 
 // Black. Only the table of mission numbers moves on the European disc.
 
+#include "panels/Black/Layout.h"
 #include "GamePanels/ModelPicture.h"
 
 #include <algorithm>

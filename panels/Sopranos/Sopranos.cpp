@@ -3,6 +3,7 @@
 
 // The Sopranos: Road to Respect, the US disc. All of it is read off the parts of the game's own display.
 
+#include "panels/Sopranos/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

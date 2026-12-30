@@ -3,7 +3,7 @@
 
 // Rogue Galaxy's panel.
 
-#include "GamePanels/GamePanels.h"
+#include "panels/RogueGalaxy/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

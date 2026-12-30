@@ -3,6 +3,7 @@
 
 // Everybody's Golf 4, the Korean disc with English text, and Hot Shots Golf Fore! (US).
 
+#include "panels/EverybodysGolf4/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

@@ -9,12 +9,19 @@ import org.junit.Test
 import java.io.File
 
 class GamePanelFrameTest {
-    /** The emulator's header, found from the module's directory. */
+    /** The frame headers, found from the module's directory. */
     private val header: String = run {
         var dir: File? = File("").absoluteFile
         while (dir != null && !File(dir, HEADER).isFile) dir = dir.parentFile
         assertNotNull("$HEADER not found above ${File("").absolutePath}", dir)
-        File(dir, HEADER).readText()
+        listOf(
+            HEADER,
+            "panels/ArmoredCore3/Layout.h",
+            "pcsx2/GamePanels/RatchetLayout.h",
+            "panels/DragonQuest8/Layout.h",
+            "panels/Jak/Layout.h",
+            "panels/GodOfWar/Layout.h",
+        ).joinToString("\n") { File(dir, it).readText() }
     }
 
     private fun namesOf(declaration: String): List<String> {

@@ -3,6 +3,7 @@
 
 // Everybody's Golf 4: the reader, what comes off its screen, and its pictures.
 
+#include "panels/EverybodysGolf4/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

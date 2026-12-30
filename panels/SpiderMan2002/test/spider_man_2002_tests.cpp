@@ -3,6 +3,7 @@
 
 // Spider-Man, the game of the first film: the reader, what comes off its screen, and its pictures.
 
+#include "panels/SpiderMan2002/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

@@ -3,6 +3,7 @@
 
 // The panel of Ratchet & Clank: Up Your Arsenal.
 
+#include "GamePanels/RatchetLayout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

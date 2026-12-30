@@ -637,7 +637,7 @@ internal class DevilSagaGauges : GameGauges() {
         const val DUNGEON = 2
         const val FIGHT = 3
 
-        // Where things are in the frame's points; see GamePanels.h.
+        // Where things are in the frame's points; see Layout.h.
         const val MEMBER = 6
         const val AREA = 30
         const val NAME = 36

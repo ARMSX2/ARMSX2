@@ -4,6 +4,7 @@
 // WipEout Fusion, the US disc. The ships, the race and what the game's own display shows are at fixed addresses. The course
 // is where one pointer leads to: the whole surface on which the ships fly, as triangles, and what lies on it.
 
+#include "panels/WipeoutFusion/Layout.h"
 #include "GamePanels/ModelPicture.h"
 #include "GamePanels/Panel.h"
 

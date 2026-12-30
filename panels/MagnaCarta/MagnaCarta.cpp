@@ -4,6 +4,7 @@
 // Magna Carta: Tears of Blood, the US disc. It runs on an engine whose objects name their class, and whose classes and functions
 // are loaded once, at the start of the game, and to the same addresses each time.
 
+#include "panels/MagnaCarta/Layout.h"
 #include "GamePanels/Enlarge.h"
 #include "GamePanels/Panel.h"
 

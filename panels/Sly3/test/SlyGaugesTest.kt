@@ -16,7 +16,7 @@ class SlyGaugesTest {
 
     // The reader and the page have to agree on where the parts are.
     @Test fun theTextsAreWhereTheReaderPutsThem() {
-        val name = "pcsx2/GamePanels/GamePanels.h"
+        val name = "panels/Sly3/Layout.h"
         val header = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, name) }.first { it.isFile }.readText()
         fun value(of: String) = header.substringAfter("$of = ").substringBefore(';')
         fun namesOf(declaration: String) = header.substringAfter(declaration).substringAfter('{').substringBefore('}').lines()

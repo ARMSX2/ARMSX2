@@ -3,6 +3,7 @@
 
 // Sonic Riders: Zero Gravity: the reader, what comes off its screen, and its pictures.
 
+#include "panels/SonicRidersZeroGravity/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

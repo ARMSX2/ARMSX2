@@ -3,6 +3,7 @@
 
 // Devil May Cry 3: Dante's Awakening, the original and Special Edition discs in the US and Europe.
 
+#include "panels/DevilMayCry3/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

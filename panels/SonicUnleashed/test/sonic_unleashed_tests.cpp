@@ -3,6 +3,7 @@
 
 // Sonic Unleashed: the reader, what comes off its screen, its pictures and the ones that are made of its map.
 
+#include "panels/SonicUnleashed/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

@@ -4,6 +4,7 @@
 // Valkyrie Profile 2: Silmeria. What a saved game holds is in blocks that the program has a table of pointers to. Most
 // numbers in them are scrambled, each with a constant of its own.
 
+#include "panels/ValkyrieProfile2/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

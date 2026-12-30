@@ -6,6 +6,7 @@
 // The game has a map in memory only while the player looks at it, so the maps come from the disc, those of one place at
 // a time. The frame's Scene says which. It is 0 where the game would show none, also when the party lacks the map.
 
+#include "panels/DragonQuest8/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

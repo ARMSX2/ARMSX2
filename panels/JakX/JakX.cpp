@@ -8,6 +8,7 @@
 // the program's symbols, whose values lead to everything here. What the game has on its display is a list of items for each
 // kind of event, so this goes by the list that is up.
 
+#include "panels/JakX/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

@@ -4,6 +4,7 @@
 // Stuntman, the US disc. The scene that is played is one object with a list of everything that its script is made of, and the
 // parts of the display are in it. Where they stand on the screen is fixed data that the game only reads.
 
+#include "panels/Stuntman/Layout.h"
 #include "GamePanels/Enlarge.h"
 #include "GamePanels/Panel.h"
 

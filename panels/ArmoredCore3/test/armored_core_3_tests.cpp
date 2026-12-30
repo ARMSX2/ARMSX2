@@ -3,7 +3,7 @@
 
 // Armored Core 3's panel.
 
-#include "GamePanels/GamePanels.h"
+#include "panels/ArmoredCore3/Layout.h"
 #include "GamePanelTestSupport.h"
 
 #include <bit>

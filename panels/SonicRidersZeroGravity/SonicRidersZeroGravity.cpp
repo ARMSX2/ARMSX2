@@ -3,6 +3,7 @@
 
 // Sonic Riders: Zero Gravity, the US disc.
 
+#include "panels/SonicRidersZeroGravity/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

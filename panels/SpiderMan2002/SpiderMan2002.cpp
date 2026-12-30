@@ -3,6 +3,7 @@
 
 // Spider-Man, the game of the first film, the US disc in its version 2.01.
 
+#include "panels/SpiderMan2002/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

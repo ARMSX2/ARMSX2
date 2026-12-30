@@ -20,7 +20,7 @@ class NeedForSpeedGaugesTest {
 
     // The marks and the table cross from C++ as bare numbers.
     @Test fun theEmulatorPutsItsValuesWhereThePageLooks() {
-        val path = "pcsx2/GamePanels/GamePanels.h"
+        val path = "pcsx2/GamePanels/NeedForSpeed.h"
         val header = File(generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, path).isFile }, path).readText()
         fun names(declaration: String) = header.substringAfter(declaration).substringAfter('{').substringBefore('}').lines()
             .map { it.substringBefore("//").trim().trimEnd(',') }.filter { it.isNotEmpty() }
@@ -35,7 +35,7 @@ class NeedForSpeedGaugesTest {
         assertEquals("${RoadRacer.SIZE}", value("BOARD_SIZE"))
         assertEquals(RoadMilestone.entries.map { it.name }, names("enum class RoadMilestone : u32"))
         assertEquals("${RoadGoal.SIZE}", value("MILESTONE_SIZE"))
-        assertEquals("four rows at the end", RoadGoal.AT, value("POINT_COUNT").toInt() - RoadGoal.SIZE * value("MILESTONE_ROWS").toInt())
+        assertEquals("four rows at the end", RoadGoal.AT, GamePanelFrame.POINT_COUNT - RoadGoal.SIZE * value("MILESTONE_ROWS").toInt())
         assertEquals("0x40", value("ROAD_GOAL"))
         assertEquals("0x20", value("ROAD_DONE"))
         assertEquals("INT32_MIN", value("BOARD_NO_GAP"))

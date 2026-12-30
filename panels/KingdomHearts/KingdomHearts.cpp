@@ -4,6 +4,7 @@
 // Kingdom Hearts, SLUS-20370. What a saved game holds is at a fixed address, and so is the list of the gauges that the game
 // has on its screen. A gauge leads to the one it belongs to, who has his health there, and his portrait.
 
+#include "panels/KingdomHearts/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

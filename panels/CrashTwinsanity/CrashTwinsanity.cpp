@@ -3,6 +3,7 @@
 
 // Crash Twinsanity, the US and European discs.
 
+#include "panels/CrashTwinsanity/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

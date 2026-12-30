@@ -3,6 +3,7 @@
 
 // Baldur's Gate: Dark Alliance and Dark Alliance II, the US discs. The second one has more of everything at other places.
 
+#include "panels/DarkAlliance/Layout.h"
 #include "GamePanels/Snowblind.h"
 
 #include <algorithm>

@@ -382,7 +382,7 @@ internal class BeyondGoodAndEvilGauges : GameGauges() {
         const val GOALS = 3
         const val MOST_THINGS = 40
 
-        // What Points has, as in GamePanels.h.
+        // What Points has, as in Layout.h.
         const val HILLYS_PLAYED = 0
         const val HILLYS_FRIEND = 1
         const val HILLYS_FRIEND_HEALTH = 2

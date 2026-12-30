@@ -4,6 +4,7 @@
 // Mortal Kombat: Shaolin Monks, the US and European discs. Its story, for one player or two (which it calls Ko-op). It has no panel for
 // the fights of its Versus mode.
 
+#include "panels/ShaolinMonks/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

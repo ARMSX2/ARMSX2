@@ -3,7 +3,7 @@
 
 // Dragon Quest VIII's panel.
 
-#include "GamePanels/GamePanels.h"
+#include "panels/DragonQuest8/Layout.h"
 #include "GamePanels/GuestMemory.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"

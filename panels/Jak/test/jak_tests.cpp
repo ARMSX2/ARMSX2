@@ -3,6 +3,7 @@
 
 // The panel of Jak II and Jak 3.
 
+#include "panels/Jak/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 #include "GamePanels/Panel.h"

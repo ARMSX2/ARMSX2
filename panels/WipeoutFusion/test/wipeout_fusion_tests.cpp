@@ -3,6 +3,7 @@
 
 // The panel of WipEout Fusion.
 
+#include "panels/WipeoutFusion/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

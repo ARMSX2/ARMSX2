@@ -20,7 +20,7 @@ class SpiderManGaugesTest {
 
     // The reader and the page have to agree on where the parts are.
     @Test fun theMarkersAreWhereTheReaderPutsThem() {
-        val name = "pcsx2/GamePanels/GamePanels.h"
+        val name = "panels/SpiderMan3/Layout.h"
         val header = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, name) }.first { it.isFile }.readText()
         fun value(of: String) = header.substringAfter("$of = ").substringBefore(';')
         assertEquals("${SpiderManGauges.MARKERS}", value("WAYMARK_COUNT"))

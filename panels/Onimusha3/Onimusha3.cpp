@@ -3,6 +3,7 @@
 
 // Onimusha 3: Demon Siege, the US disc.
 
+#include "panels/Onimusha3/Layout.h"
 #include "GamePanels/OnimushaFiles.h"
 
 #include <algorithm>

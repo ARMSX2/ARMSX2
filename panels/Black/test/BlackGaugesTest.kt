@@ -15,7 +15,7 @@ class BlackGaugesTest {
     }
 
     private val header = generateSequence(File("").absoluteFile) { it.parentFile }
-        .map { File(it, "pcsx2/GamePanels/GamePanels.h") }.first { it.isFile }.readText()
+        .map { File(it, "panels/Black/Layout.h") }.first { it.isFile }.readText()
 
     private fun GamePanelFrame.put(index: Int, text: String) = text.toByteArray().forEachIndexed { i, b ->
         val at = Field.Points.ordinal + index + i / 4

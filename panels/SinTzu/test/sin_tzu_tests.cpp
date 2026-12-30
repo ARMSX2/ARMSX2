@@ -3,6 +3,7 @@
 
 // The panel of Batman: Rise of Sin Tzu: its reader, what it takes off the screen, and the pictures from main memory.
 
+#include "panels/SinTzu/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 #include "GamePanels/Panel.h"

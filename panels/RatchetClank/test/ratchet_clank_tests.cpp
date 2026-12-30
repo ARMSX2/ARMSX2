@@ -3,6 +3,7 @@
 
 // The panel of the first Ratchet & Clank.
 
+#include "GamePanels/RatchetLayout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

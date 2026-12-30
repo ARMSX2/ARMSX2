@@ -5,6 +5,7 @@
 // what a saved game holds are at fixed addresses, which are others in each of the three. The fighters are there only during a fight, and a place's floor and its
 // figures belong to the place; both are found through pointers.
 
+#include "panels/FinalFantasyX/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

@@ -3,6 +3,7 @@
 
 // Spider-Man 3, the US and European discs.
 
+#include "panels/SpiderMan3/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

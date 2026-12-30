@@ -3,6 +3,7 @@
 
 // True Crime: New York City's panel: its reader, what it takes off the game's screen, and the map and pictures it makes from the disc.
 
+#include "panels/TrueCrime/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

@@ -3,6 +3,7 @@
 
 // The Lord of the Rings: The Return of the King, the US disc.
 
+#include "panels/ReturnOfTheKing/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

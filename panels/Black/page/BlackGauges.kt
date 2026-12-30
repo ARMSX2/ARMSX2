@@ -209,7 +209,7 @@ internal class BlackGauges : GameGauges() {
     }
 
     companion object {
-        /** How the reader fills [Field.Points] after the weapons: BLACK_FIRE_MODE and the others in pcsx2/GamePanels/GamePanels.h. */
+        /** How the reader fills [Field.Points] after the weapons: BLACK_FIRE_MODE and the others in panels/Black/Layout.h. */
         const val FIRE_MODE = 14
         const val ROUNDS = 21
         const val OBJECTIVE = 27

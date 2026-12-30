@@ -3,6 +3,7 @@
 
 // Driv3r, the US disc.
 
+#include "panels/Driver3/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

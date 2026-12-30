@@ -29,7 +29,7 @@ class FantasyGaugesTest {
 
     // The values cross from C++ as bare numbers.
     @Test fun theEmulatorPutsItsValuesWhereThePageLooks() {
-        val path = "pcsx2/GamePanels/GamePanels.h"
+        val path = "panels/FinalFantasyX/Layout.h"
         val header = File(generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, path).isFile }, path).readText()
         fun names(declaration: String) = header.substringAfter("enum class $declaration : u32").substringAfter('{').substringBefore('}').lines()
             .map { it.substringBefore("//").trim().trimEnd(',') }.filter { it.isNotEmpty() }

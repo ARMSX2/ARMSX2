@@ -443,7 +443,7 @@ internal class JakXGauges : GameGauges() {
         /** A face is as wide as this times its height, by which the game makes its pixels wider. */
         const val FACE = 1.4f
 
-        // As in GamePanels.h.
+        // As in Layout.h.
         const val ROAD = 0x80 // in Scene
         const val RANK = 1
         const val LAP = 2

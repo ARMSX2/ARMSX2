@@ -3,7 +3,7 @@
 
 // Ace Combat 5's panel.
 
-#include "GamePanels/GamePanels.h"
+#include "panels/AceCombat5/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

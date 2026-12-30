@@ -5,6 +5,7 @@
 // what its display shows, to the soldier who is played, and to the lists of all soldiers and vehicles. A soldier or a vehicle
 // has a bit that says whether the game's radar shows it now, and only those get into a frame.
 
+#include "panels/ModernCombat/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

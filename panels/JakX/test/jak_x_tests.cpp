@@ -3,6 +3,7 @@
 
 // The panel of Jak X.
 
+#include "panels/JakX/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 #include "GamePanels/Panel.h"

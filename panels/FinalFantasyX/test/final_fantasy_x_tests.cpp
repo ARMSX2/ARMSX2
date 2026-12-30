@@ -3,7 +3,7 @@
 
 // Final Fantasy X's panel, for each of the programs that it knows.
 
-#include "GamePanels/GamePanels.h"
+#include "panels/FinalFantasyX/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

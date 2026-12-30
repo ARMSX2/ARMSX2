@@ -3,6 +3,7 @@
 
 // Samurai Champloo: Sidetracked: the reader, what comes off its screen, and its pictures.
 
+#include "panels/SamuraiChamploo/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

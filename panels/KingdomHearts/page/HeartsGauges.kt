@@ -562,7 +562,7 @@ internal class HeartsGauges : GameGauges() {
         private const val EDGE = 24f
         private const val SPLIT = 736f
 
-        // The values in Points, as GamePanels.h has them.
+        // The values in Points, as Layout.h has them.
         private const val PARTY = 3
         private const val PLACE_SIZE = 6
         private const val SHORTCUTS_AT = 6

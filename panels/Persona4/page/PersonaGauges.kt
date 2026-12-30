@@ -429,7 +429,7 @@ internal class PersonaGauges : GameGauges() {
     /** Which slant starts in a cell, or 0. */
     private fun slant(ways: Int) = ways ushr 8 and 7
 
-    /** A piece of two by two cells that goes at a slant, as P4Slant in GamePanels.h has them. */
+    /** A piece of two by two cells that goes at a slant, as P4Slant in Layout.h has them. */
     private fun Pen.slant(kind: Int, x: Float, y: Float, k: Float, gap: Float) {
         if (kind !in 1..4) return
         val across = kind <= 2
@@ -736,7 +736,7 @@ internal class PersonaGauges : GameGauges() {
         const val DUNGEON = 2
         const val FIGHT = 3
 
-        // Where things are in the frame's points; see GamePanels.h.
+        // Where things are in the frame's points; see Layout.h.
         const val SKILLS = 12
         const val STOCK = 16
         const val PLACE = 28

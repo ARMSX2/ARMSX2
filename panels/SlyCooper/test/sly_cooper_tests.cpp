@@ -3,6 +3,7 @@
 
 // The panel of Sly Cooper and the Thievius Raccoonus.
 
+#include "panels/SlyCooper/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

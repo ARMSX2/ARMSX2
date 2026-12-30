@@ -3,6 +3,7 @@
 
 // Fatal Frame III's panel: its reader, what it takes off the game's screen, and the map, letters and pictures it makes from the disc.
 
+#include "panels/FatalFrame3/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

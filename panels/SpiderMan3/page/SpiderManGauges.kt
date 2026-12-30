@@ -291,7 +291,7 @@ internal class SpiderManGauges : GameGauges() {
         const val DECIMETRES_TO_PIXEL = 20f
         val POINTS = arrayOf(6f to Pen.BLACK, 0f to RED)
 
-        /** How the reader fills [Field.Points]: WAYMARK_COUNT and the others in pcsx2/GamePanels/GamePanels.h. */
+        /** How the reader fills [Field.Points]: WAYMARK_COUNT and the others in panels/SpiderMan3/Layout.h. */
         const val MARKERS = 15
         const val DISTANCES = 30
         const val TEXT = 45

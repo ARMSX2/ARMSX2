@@ -3,6 +3,7 @@
 
 // Devil May Cry, the US disc.
 
+#include "panels/DevilMayCry/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

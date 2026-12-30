@@ -5,6 +5,7 @@
 // recipes and places is in tables that it keeps in memory all the time. The world map and the fights are programs of their own
 // that are loaded to the same place, so what belongs to them counts only while the right one is there.
 
+#include "panels/TalesOfTheAbyss/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

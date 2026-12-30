@@ -3,6 +3,7 @@
 
 // Batman: Rise of Sin Tzu, the US disc.
 
+#include "panels/SinTzu/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

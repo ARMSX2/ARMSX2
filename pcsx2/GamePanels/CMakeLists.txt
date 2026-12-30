@@ -21,7 +21,7 @@ file(GLOB reader_sources CONFIGURE_DEPENDS "${panels_dir}/*/*.cpp" "${panels_dir
 
 # Only the programs that show panels or test them link this.
 add_library(GamePanels STATIC EXCLUDE_FROM_ALL ${common_sources} ${reader_sources})
-target_include_directories(GamePanels PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/include")
+target_include_directories(GamePanels PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/include" "${ARMSX2_REPO_ROOT}")
 target_link_libraries(GamePanels PRIVATE PCSX2_FLAGS)
 # What the readers use of the core. The programs that link GamePanels link PCSX2 themselves; this puts it after.
 target_link_libraries(GamePanels INTERFACE PCSX2 common)

@@ -63,7 +63,7 @@ class AllianceGaugesTest {
 
     // They cross from C++ as bare numbers.
     @Test fun theEmulatorPutsItsValuesWhereThePageLooks() {
-        val path = "pcsx2/GamePanels/GamePanels.h"
+        val path = "panels/UltimateAlliance/Layout.h"
         val header = File(generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, path).isFile }, path).readText()
         fun names(declaration: String) = header.substringAfter(declaration).substringAfter('{').substringBefore('}').lines()
             .map { it.substringBefore("//").trim().trimEnd(',') }.filter { it.isNotEmpty() }

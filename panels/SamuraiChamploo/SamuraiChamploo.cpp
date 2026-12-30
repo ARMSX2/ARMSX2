@@ -3,6 +3,7 @@
 
 // Samurai Champloo: Sidetracked, the US disc.
 
+#include "panels/SamuraiChamploo/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

@@ -526,7 +526,7 @@ internal class OkamiGauges : GameGauges() {
         const val OCHRE = 0xffb88a30.toInt()
         const val EMPTY = 0x38201810
 
-        /** GamePanels.h has these too. */
+        /** Layout.h has these too. */
         const val SUN = 300
         const val INK_POT = 0x3c00
         const val POUCH = 200

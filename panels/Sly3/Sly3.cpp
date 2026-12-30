@@ -3,6 +3,7 @@
 
 // Sly 3: Honor Among Thieves, the US and European discs.
 
+#include "panels/Sly3/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

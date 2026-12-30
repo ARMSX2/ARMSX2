@@ -3,6 +3,7 @@
 
 // Ape Escape 2, the US disc.
 
+#include "panels/ApeEscape2/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <string_view>

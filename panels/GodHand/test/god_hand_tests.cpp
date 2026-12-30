@@ -4,7 +4,7 @@
 // God Hand's panel.
 
 #include "GamePanels/GamePanelArt.h"
-#include "GamePanels/GamePanels.h"
+#include "panels/GodHand/Layout.h"
 #include "GamePanels/Panel.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"

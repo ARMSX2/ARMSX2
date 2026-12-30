@@ -3,6 +3,7 @@
 
 // The panel of FlatOut 2.
 
+#include "panels/FlatOut2/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

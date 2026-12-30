@@ -3,6 +3,7 @@
 
 // Driv3r's panel: its reader, what it takes off the game's screen, and the maps and pictures it makes from the disc.
 
+#include "panels/Driver3/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

@@ -3,6 +3,7 @@
 
 // Dirge of Cerberus - Final Fantasy VII, the US disc.
 
+#include "panels/DirgeOfCerberus/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

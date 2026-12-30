@@ -3,6 +3,7 @@
 
 // Downhill Domination, the US and European discs.
 
+#include "panels/DownhillDomination/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

@@ -4,6 +4,7 @@
 // Shin Megami Tensei: Digital Devil Saga 2, the US disc. The party, the money and what has been seen of the maps are in the data
 // that the game writes on a memory card, all behind one pointer. The maps themselves are in files, one for each area.
 
+#include "panels/DigitalDevilSaga2/Layout.h"
 #include "GamePanels/Atlus.h"
 
 #include <algorithm>

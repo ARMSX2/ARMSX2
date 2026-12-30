@@ -3,6 +3,7 @@
 
 // The Godfather: The Game, the US and European discs.
 
+#include "panels/Godfather/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

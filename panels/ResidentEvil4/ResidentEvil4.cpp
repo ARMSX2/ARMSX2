@@ -3,6 +3,7 @@
 
 // Resident Evil 4, the US disc and the European one. The European program has all its own values 0x280 bytes farther on.
 
+#include "panels/ResidentEvil4/Layout.h"
 #include "GamePanels/ModelPicture.h"
 
 #include <algorithm>

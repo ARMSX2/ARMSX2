@@ -3,6 +3,7 @@
 
 // Manhunt 2, the US and European discs. The radar is read as the game itself draws it: who is on it, in which shape and colour, and how faded.
 
+#include "panels/Manhunt2/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

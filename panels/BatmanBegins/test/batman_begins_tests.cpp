@@ -3,6 +3,7 @@
 
 // Batman Begins: the reader, what comes off its screen, and its pictures.
 
+#include "panels/BatmanBegins/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

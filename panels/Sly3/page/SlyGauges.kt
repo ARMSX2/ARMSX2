@@ -571,7 +571,7 @@ internal class SlyGauges : GameGauges() {
         )
         val BOLT = arrayOf(.1f to -.5f, -.3f to .08f, -.02f to .08f, -.12f to .5f, .3f to -.1f, .02f to -.1f)
 
-        /** How the reader fills [Field.Points]: SLY_JOB and the others in pcsx2/GamePanels/GamePanels.h. */
+        /** How the reader fills [Field.Points]: SLY_JOB and the others in panels/Sly3/Layout.h. */
         const val MARK_COUNT = 6
         const val JOB = 12
         const val JOB_SIZE = 6

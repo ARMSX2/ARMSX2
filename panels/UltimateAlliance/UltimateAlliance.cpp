@@ -4,6 +4,7 @@
 // Marvel: Ultimate Alliance, the US disc. One program runs all levels. What it keeps for good is at fixed addresses, and the heroes,
 // the map and the pictures are found from there.
 
+#include "panels/UltimateAlliance/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

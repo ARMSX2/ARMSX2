@@ -3,6 +3,7 @@
 
 // The panel of Black.
 
+#include "panels/Black/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

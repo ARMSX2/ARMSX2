@@ -59,7 +59,7 @@ class OutRunGaugesTest {
 
     // They cross from C++ as bare numbers.
     @Test fun theEmulatorPutsItsValuesWhereThePageLooks() {
-        val path = "pcsx2/GamePanels/GamePanels.h"
+        val path = "panels/OutRun2006/Layout.h"
         val header = File(generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, path).isFile }, path).readText()
         assertTrue("OUTRUN_COURSE = 0, OUTRUN_STAGES = ${OutRunGauges.STAGES}, OUTRUN_CARS = OUTRUN_STAGES, OUTRUN_CARS_SHOWN = ${OutRunGauges.CARS};" in header)
         assertTrue("OUTRUN_WON = OUTRUN_CARS + OUTRUN_CARS_SHOWN, OUTRUN_WAY = 5;" in header)

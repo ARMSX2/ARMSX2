@@ -3,7 +3,7 @@
 
 // Metal Gear Solid 2's panel, for Sons of Liberty and Substance.
 
-#include "GamePanels/GamePanels.h"
+#include "panels/SonsOfLiberty/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

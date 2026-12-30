@@ -3,6 +3,7 @@
 
 // The panels of Baldur's Gate: Dark Alliance and of Dark Alliance II.
 
+#include "panels/DarkAlliance/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 #include "SnowblindTestSupport.h"

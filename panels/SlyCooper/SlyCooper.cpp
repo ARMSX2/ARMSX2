@@ -3,6 +3,7 @@
 
 // Sly Cooper and the Thievius Raccoonus (US) and Sly Raccoon (Europe).
 
+#include "panels/SlyCooper/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

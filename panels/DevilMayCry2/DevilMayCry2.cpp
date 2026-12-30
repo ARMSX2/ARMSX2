@@ -3,6 +3,7 @@
 
 // Devil May Cry 2, the US discs. There is one for Dante and one for Lucia, with the same program and the same files.
 
+#include "panels/DevilMayCry2/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

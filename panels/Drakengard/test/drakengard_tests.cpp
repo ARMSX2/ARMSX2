@@ -3,6 +3,7 @@
 
 // Drakengard: the reader, what comes off its screen, and its pictures.
 
+#include "panels/Drakengard/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

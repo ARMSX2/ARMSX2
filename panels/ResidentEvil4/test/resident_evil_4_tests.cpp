@@ -3,6 +3,7 @@
 
 // Resident Evil 4's panel, for each of the programs that it knows.
 
+#include "panels/ResidentEvil4/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

@@ -3,6 +3,7 @@
 
 // Ape Escape 2: the reader, what comes off its screen, and its pictures.
 
+#include "panels/ApeEscape2/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

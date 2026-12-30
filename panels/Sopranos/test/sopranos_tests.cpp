@@ -3,6 +3,7 @@
 
 // The Sopranos: the reader, what comes off its screen, and its pictures.
 
+#include "panels/Sopranos/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

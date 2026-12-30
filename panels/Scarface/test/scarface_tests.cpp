@@ -3,6 +3,7 @@
 
 // Scarface's panel: its reader, and the maps and the pictures it takes from the disc.
 
+#include "panels/Scarface/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 

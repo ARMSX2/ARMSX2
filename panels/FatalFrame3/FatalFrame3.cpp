@@ -3,6 +3,7 @@
 
 // Fatal Frame III: The Tormented (US) and Project Zero 3 (Europe).
 
+#include "panels/FatalFrame3/Layout.h"
 #include "GamePanels/Enlarge.h"
 #include "GamePanels/Panel.h"
 

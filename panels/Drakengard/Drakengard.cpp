@@ -3,6 +3,7 @@
 
 // Drakengard, the US disc: the missions on foot. While he rides the dragon the game keeps its own display.
 
+#include "panels/Drakengard/Layout.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>

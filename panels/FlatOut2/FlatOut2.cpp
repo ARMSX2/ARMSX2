@@ -4,6 +4,7 @@
 // FlatOut 2, the US disc. The race, its drivers and the display are found through a few fixed pointers. The game loads all
 // of its pictures by the names of their files, and keeps a list of them.
 
+#include "panels/FlatOut2/Layout.h"
 #include "GamePanels/Enlarge.h"
 #include "GamePanels/Panel.h"
 

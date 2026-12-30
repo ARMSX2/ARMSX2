@@ -4,7 +4,7 @@
 // The first God of War's panel, for each of the programs that it knows.
 
 #include "GamePanels/GamePanelArt.h"
-#include "GamePanels/GamePanels.h"
+#include "panels/GodOfWar/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 #include "GodOfWarTestSupport.h"
