@@ -495,6 +495,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
         if (!system.memoryCardSlot1Enabled || !system.memoryCardSlot2Enabled) return false
         val first = system.memoryCardSlot1Filename
         val second = system.memoryCardSlot2Filename
+        if (first.isEmpty() || second.isEmpty()) return false
         if (first.equals(second, true)) return true
         val directory = cardDirectory().toPath()
         return try {
@@ -599,6 +600,12 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
     internal fun setSlotEnabled(game: GameInfo?, slot: Int, enabled: Boolean) {
         editCards(game, I18n.get("memcard.slotFailed").format(slot), null) {
             it.put("memoryCardSlot${slot}Enabled", enabled)
+        }
+    }
+
+    internal fun eject(game: GameInfo?, slot: Int) {
+        editCards(game, I18n.get("memcard.slotFailed").format(slot), null) {
+            it.put("memoryCardSlot${slot}Filename", "")
         }
     }
 

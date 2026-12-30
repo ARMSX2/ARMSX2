@@ -118,19 +118,29 @@ fun MemoryCardScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Memo
                         val label = str(if (slot == 1) "memcard.slot1" else "memcard.slot2")
                         val enabled = if (slot == 1) system.memoryCardSlot1Enabled else system.memoryCardSlot2Enabled
                         val name = if (slot == 1) system.memoryCardSlot1Filename else system.memoryCardSlot2Filename
-                        ToggleRow(label, enabled, name, focusId = "memcard.enable.$slot") {
+                        ToggleRow(label, enabled, if (name.isEmpty()) str("memcard.emptySlot") else name, focusId = "memcard.enable.$slot") {
                             viewModel.setSlotEnabled(own, slot, it)
                         }
-                        if (own != null && overrides != null &&
-                            (overrides.has("memoryCardSlot${slot}Enabled") || overrides.has("memoryCardSlot${slot}Filename"))) {
-                            val clear = { viewModel.clearGameCard(own, slot) }
-                            TextButton(onClick = clear, modifier = Modifier.controllerFocusable("memcard.global.$slot", onConfirm = clear)) {
-                                Text("$label · ${str("memcard.useGlobal")}")
+                        Row {
+                            if (enabled && name.isNotEmpty()) {
+                                val eject = { viewModel.eject(own, slot) }
+                                TextButton(onClick = eject, modifier = Modifier.controllerFocusable("memcard.eject.$slot", onConfirm = eject)) {
+                                    Text("${str("memcard.eject")} · $label")
+                                }
+                            }
+                            if (own != null && overrides != null &&
+                                (overrides.has("memoryCardSlot${slot}Enabled") || overrides.has("memoryCardSlot${slot}Filename"))) {
+                                val clear = { viewModel.clearGameCard(own, slot) }
+                                TextButton(onClick = clear, modifier = Modifier.controllerFocusable("memcard.global.$slot", onConfirm = clear)) {
+                                    Text("$label · ${str("memcard.useGlobal")}")
+                                }
                             }
                         }
                     }
-                    DescribedActionRow("memcard.swap", str("memcard.swap"), str("memcard.swapHint")) {
-                        viewModel.swapSlots(own)
+                    if (system.memoryCardSlot1Filename.isNotEmpty() && system.memoryCardSlot2Filename.isNotEmpty()) {
+                        DescribedActionRow("memcard.swap", str("memcard.swap"), str("memcard.swapHint")) {
+                            viewModel.swapSlots(own)
+                        }
                     }
                 }
             }

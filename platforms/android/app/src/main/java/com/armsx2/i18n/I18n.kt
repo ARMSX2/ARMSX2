@@ -1112,6 +1112,8 @@ private val BASE_EN: Map<String, String> = mapOf(
     "memcard.exportFailed" to "Export failed for %s.",
     "memcard.slotSet" to "%1\$s assigned to slot %2\$s.",
     "memcard.swap" to "Swap memory cards",
+    "memcard.eject" to "Eject",
+    "memcard.emptySlot" to "No card inserted",
     "memcard.swapHint" to "Exchange the selected cards. Each slot keeps its on or off setting.",
     "memcard.swapFailed" to "Unable to swap memory cards.",
     "memcard.nextBoot" to "Slot changes take effect the next time this game starts.",

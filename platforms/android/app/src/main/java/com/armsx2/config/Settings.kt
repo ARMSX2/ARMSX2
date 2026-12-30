@@ -8,6 +8,10 @@ import kr.co.iefriends.pcsx2.NativeApp
 import org.json.JSONArray
 import org.json.JSONObject
 
+// On Linux an explicit empty filename ejects the card. Only an absent key inherits a name.
+private fun String.cardFilename(fallback: String): String =
+    if (com.armsx2.BuildConfig.LINUX) this else ifEmpty { fallback }
+
 /**
  * Resolved emulator config used to drive a VM launch / live-apply.
  *
@@ -1163,9 +1167,9 @@ data class Settings(
         put("DEV9/Hdd", "HddEnable", "bool", network.dev9HddEnable.toString())
         put("DEV9/Hdd", "HddFile", "string", network.dev9HddFile.ifEmpty { "DEV9hdd.raw" })
         put("MemoryCards", "Slot1_Enable", "bool", system.memoryCardSlot1Enabled.toString())
-        put("MemoryCards", "Slot1_Filename", "string", system.memoryCardSlot1Filename.ifEmpty { "mcd001.ps2" })
+        put("MemoryCards", "Slot1_Filename", "string", system.memoryCardSlot1Filename.cardFilename("mcd001.ps2"))
         put("MemoryCards", "Slot2_Enable", "bool", system.memoryCardSlot2Enabled.toString())
-        put("MemoryCards", "Slot2_Filename", "string", system.memoryCardSlot2Filename.ifEmpty { "mcd002.ps2" })
+        put("MemoryCards", "Slot2_Filename", "string", system.memoryCardSlot2Filename.cardFilename("mcd002.ps2"))
         // USB keyboard (#254). Persist [USB1] Type so USBOptions::LoadSave attaches
         // the emulated HID keyboard on the next boot. The live attach/detach on a
         // running VM is NativeApp.usbApplyPorts below.
@@ -2652,10 +2656,10 @@ data class Settings(
                 ),
                 system = SystemSettings(
                     memoryCardSlot1Enabled = json.optBoolean("memoryCardSlot1Enabled", def.system.memoryCardSlot1Enabled),
-                    memoryCardSlot1Filename = json.optString("memoryCardSlot1Filename", def.system.memoryCardSlot1Filename).ifEmpty { def.system.memoryCardSlot1Filename },
+                    memoryCardSlot1Filename = json.optString("memoryCardSlot1Filename", def.system.memoryCardSlot1Filename).cardFilename(def.system.memoryCardSlot1Filename),
                     biosFilename = json.optString("biosFilename", def.system.biosFilename),
                     memoryCardSlot2Enabled = json.optBoolean("memoryCardSlot2Enabled", def.system.memoryCardSlot2Enabled),
-                    memoryCardSlot2Filename = json.optString("memoryCardSlot2Filename", def.system.memoryCardSlot2Filename).ifEmpty { def.system.memoryCardSlot2Filename },
+                    memoryCardSlot2Filename = json.optString("memoryCardSlot2Filename", def.system.memoryCardSlot2Filename).cardFilename(def.system.memoryCardSlot2Filename),
                     usbKeyboard = json.optBoolean("usbKeyboard", def.system.usbKeyboard),
                 ),
                 graphics = GraphicsSettings(
@@ -3266,10 +3270,10 @@ data class Settings(
             ),
             system = SystemSettings(
                 memoryCardSlot1Enabled = if (overrides.has("memoryCardSlot1Enabled")) overrides.getBoolean("memoryCardSlot1Enabled") else base.system.memoryCardSlot1Enabled,
-                memoryCardSlot1Filename = if (overrides.has("memoryCardSlot1Filename")) overrides.getString("memoryCardSlot1Filename").ifEmpty { base.system.memoryCardSlot1Filename } else base.system.memoryCardSlot1Filename,
+                memoryCardSlot1Filename = if (overrides.has("memoryCardSlot1Filename")) overrides.getString("memoryCardSlot1Filename").cardFilename(base.system.memoryCardSlot1Filename) else base.system.memoryCardSlot1Filename,
                 biosFilename = if (overrides.has("biosFilename")) overrides.getString("biosFilename") else base.system.biosFilename,
                 memoryCardSlot2Enabled = if (overrides.has("memoryCardSlot2Enabled")) overrides.getBoolean("memoryCardSlot2Enabled") else base.system.memoryCardSlot2Enabled,
-                memoryCardSlot2Filename = if (overrides.has("memoryCardSlot2Filename")) overrides.getString("memoryCardSlot2Filename").ifEmpty { base.system.memoryCardSlot2Filename } else base.system.memoryCardSlot2Filename,
+                memoryCardSlot2Filename = if (overrides.has("memoryCardSlot2Filename")) overrides.getString("memoryCardSlot2Filename").cardFilename(base.system.memoryCardSlot2Filename) else base.system.memoryCardSlot2Filename,
                 usbKeyboard = if (overrides.has("usbKeyboard")) overrides.getBoolean("usbKeyboard") else base.system.usbKeyboard,
             ),
             graphics = GraphicsSettings(
