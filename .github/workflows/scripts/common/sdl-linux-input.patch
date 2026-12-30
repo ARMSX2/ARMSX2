@@ -1,0 +1,23 @@
+--- a/src/joystick/linux/SDL_sysjoystick.c
++++ b/src/joystick/linux/SDL_sysjoystick.c
+@@ -470,9 +470,5 @@ static void MaybeAddDevice(const char *path)
+-    fd = open(path, O_RDONLY | O_CLOEXEC, 0);
+-    if (fd < 0) {
+-        return;
+-    }
+-
+-    if (fstat(fd, &sb) == -1) {
+-        close(fd);
++    // IsJoystick and IsSensor open the device if needed after checking udev.
++    // Closing an evdev handle can wait for a kernel grace period per device.
++    if (stat(path, &sb) == -1) {
+         return;
+     }
+@@ -563,4 +559,6 @@ static void MaybeAddDevice(const char *path)
+ done:
+-    close(fd);
++    if (fd >= 0) {
++        close(fd);
++    }
+     SDL_UnlockJoysticks();
+ }
