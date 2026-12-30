@@ -53,6 +53,7 @@ class SetupByControllerTest {
         File(drive, "ps2").mkdirs()
         File(drive, "ps2/SLUS-20312 Final Fantasy X.iso").writeBytes(ByteArray(4096))
         System.setProperty("user.home", drive.path)
+        FakeCore.base["UI/SetupWizardIncomplete"] = listOf("true")
         host = FakeHost(root)
         host.settle()
         picture("welcome")
@@ -79,10 +80,15 @@ class SetupByControllerTest {
         picture("games-found")
         nextPage("performance")
         nextPage("ready")
+        assertEquals(listOf("true"), FakeCore.base["UI/SetupWizardIncomplete"])
         nextPage("library")
         assertTrue(host.onUi { MainActivityRuntime.setupComplete.value })
         assertEquals<Map<String, List<String>>>(
-            mapOf("Filenames/BIOS" to listOf("scph39001.bin"), "GameList/RecursivePaths" to listOf(File(drive, "ps2").path)), FakeCore.base,
+            mapOf(
+                "UI/SetupWizardIncomplete" to listOf("false"),
+                "Filenames/BIOS" to listOf("scph39001.bin"),
+                "GameList/RecursivePaths" to listOf(File(drive, "ps2").path),
+            ), FakeCore.base,
         )
         assertTrue(File(root, "bios/scph39001.bin").isFile, "the BIOS was not copied")
         assertTrue(!host.onUi { com.armsx2.navigation.UiNavigator.drawerOpen.value })

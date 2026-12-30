@@ -30,6 +30,7 @@ object SettingsSync : SharedPreferences.OnSharedPreferenceChangeListener, Settin
     /** What the stored global settings write: "section/key" to type and value. */
     private var written: Map<String, Pair<String, String>> = emptyMap()
     private var importing = false
+    private var hostSetupPending = false
 
     /** Called by NativeApp.setSetting and commitSettings: see native-app.txt. */
     @JvmStatic fun ignored() {}
@@ -59,6 +60,7 @@ object SettingsSync : SharedPreferences.OnSharedPreferenceChangeListener, Settin
     /** Builds the app's settings from the core's. Before any screen or store reads a preference. */
     fun load(prefs: SharedPreferences, lists: Map<String, List<String>>) {
         val ini = lists.mapValues { it.value.last() }
+        hostSetupPending = ini["UI/SetupWizardIncomplete"].let { it == "1" || it.equals("true", ignoreCase = true) }
 
         // The app's one-time corrections of old Android settings have nothing to correct here, and would change the player's.
         val stored = prefs.getString(GLOBAL, null)?.let { runCatching { Settings.fromJson(JSONObject(it)) }.getOrNull() }
@@ -113,6 +115,12 @@ object SettingsSync : SharedPreferences.OnSharedPreferenceChangeListener, Settin
         synchronized(this) {
             when {
                 importing -> return
+                key == "setupComplete" && hostSetupPending && prefs.getBoolean(key, false) -> {
+                    // Qt reads this marker on the next desktop launch.
+                    write("UI/SetupWizardIncomplete", "bool", "false")
+                    HostBridge.commitBaseSettings()
+                    hostSetupPending = false
+                }
                 key == GLOBAL -> globalChanged()
                 key == "romsDirs" || key == "romsDirsWithoutSubfolders" -> gameFoldersChanged()
                 key == "bios" -> biosChanged(prefs.getString("bios", null))
