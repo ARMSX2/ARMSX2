@@ -21,6 +21,8 @@
 
 #include "imgui.h"
 
+#include <cstring>
+
 namespace GSHostOverlay
 {
 	std::atomic<u32> Detail::s_flags{0};
@@ -179,6 +181,34 @@ void GSHostOverlay::BeginFrame()
 	Detail::s_in_frame = (g_gs_device->GetRenderAPI() == RenderAPI::Vulkan && !s_gpu_failed) ? DrawVulkan(size) : DrawInMemory(size);
 }
 
+#ifdef ENABLE_VULKAN
+// Skia selects secondary command buffers for Arm GPUs. malisx2 only executes
+// primary buffers and Skiko exposes no option for this. Use Skia's generic
+// path for this context only, leaving driver detection in the GS untouched.
+static void VKAPI_CALL OverlayProperties(VkPhysicalDevice device, VkPhysicalDeviceProperties* properties)
+{
+	vkGetPhysicalDeviceProperties(device, properties);
+	properties->vendorID = 0;
+}
+
+static void VKAPI_CALL OverlayProperties2(VkPhysicalDevice device, VkPhysicalDeviceProperties2* properties)
+{
+	vkGetPhysicalDeviceProperties2(device, properties);
+	properties->properties.vendorID = 0;
+}
+
+static PFN_vkVoidFunction VKAPI_CALL MaliSX2OverlayProc(VkInstance instance, const char* name)
+{
+	const auto proc = vkGetInstanceProcAddr(instance, name);
+	if (proc && std::strcmp(name, "vkGetPhysicalDeviceProperties") == 0)
+		return reinterpret_cast<PFN_vkVoidFunction>(OverlayProperties);
+	if (proc && (std::strcmp(name, "vkGetPhysicalDeviceProperties2") == 0 ||
+					std::strcmp(name, "vkGetPhysicalDeviceProperties2KHR") == 0))
+		return reinterpret_cast<PFN_vkVoidFunction>(OverlayProperties2);
+	return proc;
+}
+#endif
+
 bool GSHostOverlay::DrawVulkan(const GSVector2i& size)
 {
 #ifdef ENABLE_VULKAN
@@ -192,7 +222,7 @@ bool GSHostOverlay::DrawVulkan(const GSVector2i& size)
 			reinterpret_cast<uintptr_t>(dev->GetDevice()),
 			reinterpret_cast<uintptr_t>(dev->GetGraphicsQueue()),
 			dev->GetGraphicsQueueFamilyIndex(),
-			reinterpret_cast<uintptr_t>(vkGetInstanceProcAddr),
+			reinterpret_cast<uintptr_t>(dev->IsDeviceMaliSX2() ? MaliSX2OverlayProc : vkGetInstanceProcAddr),
 			reinterpret_cast<uintptr_t>(vkGetDeviceProcAddr),
 			// What the instance was created for, whatever the device offers beyond it.
 			VK_API_VERSION_1_1,
