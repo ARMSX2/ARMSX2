@@ -1,0 +1,15 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 members Members
+s32 selected Selected
+
+// Four bits per portrait in display order. Reload the pictures on a lineup change.
+s32 lineup Scene
+const PARTY 4
+const LETTERS 8
+u16 health[PARTY] Points+0:0 4
+u16 maxHealth[PARTY] Points+0:16 4
+u16 spirit[PARTY] Points+1:0 4
+u16 maxSpirit[PARTY] Points+1:16 4
+u8 letter[PARTY][LETTERS] Points+2 4
