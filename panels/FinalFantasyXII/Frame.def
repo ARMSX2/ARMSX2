@@ -13,3 +13,25 @@ s32 capacity[PARTY] Points+2 4
 u16 mp[PARTY] Points+3:0 4
 // Thousandths of a full charge, or -1 when the action has no timer.
 s16 charge[PARTY] Points+3:16 4
+u16 maxMp[PARTY] Points+16:0 1
+
+bool battle Points+20:0
+u12 enabled Points+20:1
+u9 facing Points+20:13
+bool completeLog Points+20:22
+bool plainParty Points+20:23
+u16 mapX Points+21:0
+u16 mapY Points+21:16
+u16 mapWidth Points+22:0
+u16 mapHeight Points+22:16
+utf8 area Points+23 10
+utf8 room Points+33 10
+// Only the map squares the game has uncovered.
+s32 explored[32] Crowd+0 1
+
+const RULES 12
+u16 targetId[RULES] Points+43
+u16 actionId[RULES] Points+49
+utf8 condition[RULES] Crowd+32 20 12
+utf8 command[RULES] Crowd+44 20 8
+utf8 message[2] Crowd+272 24 24

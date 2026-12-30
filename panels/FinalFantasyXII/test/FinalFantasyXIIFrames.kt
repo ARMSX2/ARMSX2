@@ -16,9 +16,22 @@ internal object FinalFantasyXIIFrames : PanelFrames {
         }
     }
 
+    fun battle() = party(4, 1).also { v ->
+        val points = Field.Points.ordinal
+        val crowd = points + GamePanelFrame.POINT_COUNT
+        v.values[points + 20] = 3
+        v.values[points + 43] = 0x60a36001
+        v.values[points + 49] = 0x96
+        v.values[crowd + 32] = 0x656f46
+        v.values[crowd + 44] = 0x746948
+        v.values[crowd + 52] = 0x796c6c41
+        v.values[crowd + 64] = 0x65727543
+        v.values[crowd + 272] = 0x6f47
+    }
+
     override fun usual() = emptyList<Pair<PanelGame, GamePanelFrame>>()
 
     override fun arranged() = listOf(
-        PanelGame.FinalFantasyXII to listOf(party(1, 0), party(2, 1), party(3, 0), party(4, 2)),
+        PanelGame.FinalFantasyXII to listOf(party(1, 0), party(2, 1), party(3, 0), party(4, 2), battle()),
     )
 }

@@ -9,38 +9,50 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FinalFantasyXIIGaugesTest {
-    @Test fun leadershipAndGambitsFollowTheIndividualRows() {
+    @Test fun showsTheRosterWhileWaitingForTheCurrentRoom() {
         val p = NotingPen(800f)
         val gauges = FinalFantasyXIIGauges()
-        val battle = FinalFantasyXIIFrames.party(4, 1)
-        p.page(gauges, battle)
-        val texts = p.texts.map { it.text }
-        assertEquals(3, texts.count { it == "G" })
-        assertEquals(1, texts.count { it == "LEADER" })
-        assertTrue(texts.indexOf("LEADER") in texts.indexOf("Penelo") until texts.indexOf("Vaan"))
+        val field = FinalFantasyXIIFrames.party(4, 2)
+        field.values[Field.Points.ordinal + 22] = 0x00800100
+        assertEquals(listOf("map"), gauges.needed(field))
+        p.page(gauges, field)
+        assertEquals(3, p.texts.count { it.text == "G" })
         assertTrue(p.has("99999"))
         assertTrue(p.has("9999"))
         assertTrue(p.has("Vossler"))
-        assertTrue(p.has("GUEST"))
-        assertEquals(listOf("guest"), gauges.needed(battle))
-        val field = FinalFantasyXIIFrames.party(3, 0)
+        assertFalse(p.has("N"))
+        assertFalse(p.has("ON"))
+        assertFalse(gauges.stays("map"))
+        assertTrue(gauges.stays("digits"))
+        field.values[Field.Points.ordinal + 20] = 1 shl 23
         p.page(gauges, field)
-        assertFalse(p.has("GUEST"))
-        assertFalse(p.has("Vossler"))
-        assertTrue(gauges.needed(field).isEmpty())
+        assertEquals(setOf(Item.Party), gauges.draws(p.pictures))
     }
 
-    @Test fun marksFullChargeAndLeavesIdleActionsBlank() {
-        val v = FinalFantasyXIIFrames.party(3, 1)
-        val data = FinalFantasyXIIFrame(v)
-        assertEquals(1000, data.charge(0))
-        assertEquals(440, data.charge(1))
-        assertEquals(-1, data.charge(2))
+    @Test fun theLeaderHasGambitsInOrderAndTwoIndependentSwitches() {
+        val v = FinalFantasyXIIFrames.battle()
         val p = NotingPen(800f)
-        p.page(FinalFantasyXIIGauges(), v)
-        val tracks = p.shapes.filter { it.left == 58f }
-        assertEquals(4, tracks.size)
-        assertEquals(tracks[0].right, tracks[1].right, .01f)
-        assertEquals(456f * .44f, tracks[3].right - tracks[3].left, .01f)
+        val gauges = FinalFantasyXIIGauges()
+        p.page(gauges, v)
+        val text = p.texts.map { it.text }
+        assertTrue(p.has("Penelo"))
+        assertFalse(p.has("Vossler"))
+        assertTrue(p.has("ON"))
+        assertTrue(p.has("OFF"))
+        assertTrue(p.has("Go"))
+        assertTrue(gauges.draws(p.pictures).isEmpty())
+        v.values[Field.Points.ordinal + 20] = 3 or (1 shl 22)
+        p.page(gauges, v)
+        assertEquals(setOf(Item.Goal), gauges.draws(p.pictures))
+        assertTrue(text.indexOf("Foe") in 0 until text.indexOf("Ally"))
+        assertTrue(text.indexOf("Hit") in 0 until text.indexOf("Cure"))
+        v.values[Field.Points.ordinal + 4] = 5
+        p.page(gauges, v)
+        assertFalse(p.has("ON"))
+        assertTrue(p.has("Cure"))
+        v.values[Field.Points.ordinal + 20] = 0
+        p.page(gauges, v)
+        assertFalse(p.has("Cure"))
+        assertFalse(p.has("Go"))
     }
 }
