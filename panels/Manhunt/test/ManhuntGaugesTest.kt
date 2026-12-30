@@ -18,19 +18,35 @@ class ManhuntGaugesTest {
         assertEquals(2500, data.down(0))
         assertEquals(6, data.colour(0))
         val p = page(v)
-        assertTrue(p.has("OBJECTIVES"))
-        assertTrue(p.has("BAT"))
+        assertTrue(p.has("TEST SCENE"))
+        assertTrue(p.has("CAM 1"))
+        assertTrue(p.has("Club"))
+        assertTrue(p.has("In shadow"))
+        assertTrue(p.has("Quiet"))
         assertFalse(p.has("/"))
-        val centre = p.shapes[3]
-        val goal = p.shapes[5]
-        assertEquals(-159f, (goal.left + goal.right - centre.left - centre.right) / 2, .01f)
-        assertEquals(79.5f, (goal.top + goal.bottom - centre.top - centre.bottom) / 2, .01f)
+        val centre = p.shapes[4]
+        val goal = p.shapes[2]
+        assertEquals(-134f, (goal.left + goal.right - centre.left - centre.right) / 2, .01f)
+        assertEquals(67f, (goal.top + goal.bottom - centre.top - centre.bottom) / 2, .01f)
     }
 
-    @Test fun hardcoreHasTheWeaponAndBarsOnly() {
+    @Test fun noHunterCaptionAfterLosingContactOrOnHardcore() {
+        val hunter = ManhuntFrames.hunter()
+        val p = page(hunter)
+        assertTrue(p.has("Hunter unaware"))
+        assertEquals(listOf(-90f), p.turns)
+        hunter.values[Field.Points.ordinal + 37] = 0
+        assertFalse(page(hunter).has("Hunter unaware"))
+        val hard = ManhuntFrames.hunter()
+        hard.values[Field.Shown.ordinal] = 0
+        assertFalse(page(hard).has("Hunter unaware"))
+        assertFalse(page(hard).has("Quiet"))
+    }
+
+    @Test fun hardcoreHasNoRadar() {
         val p = page(ManhuntFrames.revolver())
-        assertEquals(listOf("REVOLVER", "5", "/", "29", "HEALTH", "STAMINA"), p.texts.map { it.text })
-        val (health, stamina) = p.shapes.takeLast(6).chunked(3)
+        assertEquals(listOf("CAM", "In light", "Revolver", "5/29"), p.texts.map { it.text })
+        val (health, stamina) = p.shapes.take(6).chunked(3)
         for ((parts, fraction) in listOf(health to .8f, stamina to .84f)) {
             val (_, track, fill) = parts
             assertEquals(track.bottom, fill.bottom, .01f)
