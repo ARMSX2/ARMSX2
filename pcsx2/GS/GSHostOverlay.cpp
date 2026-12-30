@@ -269,6 +269,15 @@ bool GSHostOverlay::DrawVulkan(const GSVector2i& size)
 	s_client_calls.fetch_add(1, std::memory_order_relaxed);
 	const DrawResult result = s_client->DrawGPU(reinterpret_cast<u64>(tex->GetImage()), static_cast<u32>(tex->GetVkFormat()),
 		usage, static_cast<u32>(size.x), static_cast<u32>(size.y));
+	if (result == DrawResult::Failed)
+	{
+		// The client may already have consumed the new recording. Repaint it
+		// into a fresh upload texture even if there is no further input.
+		Console.Error("GS: the host overlay could not draw on Vulkan, drawing it on the CPU.");
+		ReleaseTexture(false);
+		s_gpu_failed = true;
+		return DrawInMemory(size);
+	}
 	s_has_picture |= (result == DrawResult::Drawn);
 	if (!s_has_picture)
 		return false;

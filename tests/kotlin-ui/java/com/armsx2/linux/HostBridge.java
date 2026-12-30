@@ -60,6 +60,7 @@ public final class HostBridge {
 	private static final CountDownLatch exit = new CountDownLatch(1);
 	private static volatile int version = 1;
 	private static volatile boolean throwInDraw;
+	private static volatile boolean failDraw;
 
 	/** Every upcall is noted with its thread, for run.py to check. */
 	public static void note(String event) {
@@ -89,12 +90,15 @@ public final class HostBridge {
 	static boolean gpuInit(long instance, long physicalDevice, long device, long queue, int family, long getInstanceProcAddr,
 		long getDeviceProcAddr, int apiVersion) {
 		note("gpuInit");
+		failDraw = false;
 		context = DirectContext.Companion.makeVulkan(instance, physicalDevice, device, queue, family, getInstanceProcAddr,
 			getDeviceProcAddr, apiVersion, null);
 		return true;
 	}
 
 	static int gpuDraw(long image, int format, int usage, int w, int h) {
+		if (failDraw)
+			return -1;
 		if (throwInDraw) {
 			throwInDraw = false;
 			throw new IllegalStateException("asked to fail");
@@ -236,6 +240,7 @@ public final class HostBridge {
 			case "redraw": version++; invalidate(); return Integer.toString(version);
 			case "presented": return Integer.toString(presented);
 			case "throw": throwInDraw = true; version++; invalidate(); return "ok";
+			case "failDraw": failDraw = true; version++; invalidate(); return Integer.toString(version);
 			case "set": setBaseSetting(c[1], c[2], c[3], c.length > 4 ? c[4].replace("\\n", "\n") : null); return "ok";
 			case "commit": commitBaseSettings(); return "ok";
 			case "circle": return Boolean.toString(regionalCircleConfirm());

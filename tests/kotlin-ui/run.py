@@ -483,6 +483,33 @@ def test_exceptions(setup, emu):
     emu.stop()
 
 
+def test_draw_failure(setup, emu):
+    """A failed GPU draw must replace the stale frame and keep accepting new pictures."""
+    emu.connect_pine()
+    emu.connect_ui()
+    emu.wait_event("gpuDraw new")
+    check_picture(emu.shot())
+    version = int(emu.tell("failDraw"))
+    check_picture(emu.shot(), version)
+    seen = []
+    emu.wait_event("softwareDraw", seen, timeout=5)
+    check("shutdown", [e for e in seen if "gpuShutdown" in e], ["GS gpuShutdown lost=false"])
+    version = int(emu.tell("redraw"))
+    check_picture(emu.shot(), version)
+    emu.tell("set", "EmuCore/GS", "Renderer", "int", "12")
+    emu.tell("commit")
+    wait_for("the renderer change", lambda: "Reopening GS with new device" in emu.log())
+    check_picture(emu.shot(), version)
+    emu.tell("set", "EmuCore/GS", "Renderer", "int", "14")
+    emu.tell("commit")
+    emu.wait_event("gpuDraw new")
+    check_picture(emu.shot(), version)
+    emu.stop()
+
+
+test_draw_failure.env = {"LIBGL_ALWAYS_SOFTWARE": "1"}
+
+
 def test_osd_message(setup, emu):
     emu.connect_pine()
     emu.connect_ui()
