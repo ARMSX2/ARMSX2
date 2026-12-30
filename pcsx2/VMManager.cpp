@@ -24,6 +24,7 @@
 #include "GSDumpReplayer.h"
 #include "GameDatabase.h"
 #include "GameList.h"
+#include "HLE/Movie.h"
 #include "Host.h"
 #include "INISettingsInterface.h"
 #include "ImGui/FullscreenUI.h"
@@ -3247,6 +3248,7 @@ void VMManager::Shutdown(bool save_resume_state)
 	IopThread::StopThread();
 	Patch::UnloadPatches();
 	R3000A::ioman::reset();
+	MovieHLE::Reset();
 	vtlb_Shutdown();
 	USBclose();
 	SPU2::Close();
