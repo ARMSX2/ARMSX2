@@ -302,7 +302,14 @@ bool Common::InhibitScreensaver(bool inhibit)
 	return SetScreensaverInhibitDBus(inhibit, "PCSX2", "PCSX2 VM is running.");
 }
 
-#if defined(X11_API)
+#else // __ANDROID__
+bool Common::InhibitScreensaver(bool inhibit)
+{
+	return false;
+}
+#endif
+
+#if defined(X11_API) && !defined(__ANDROID__)
 void Common::SetMousePosition(int x, int y)
 {
 	Display* display = XOpenDisplay(nullptr);
@@ -407,16 +414,8 @@ void Common::DetachMousePositionCb()
 		mouseThread.join();
 	}
 }
-#endif // X11_API
-
-#else // __ANDROID__
-
-// Android has no X11 or D-Bus screensaver/session service; these are no-ops.
-bool Common::InhibitScreensaver(bool inhibit)
-{
-	return false;
-}
-
+#else
+// Global pointer tracking and warping require X11.
 void Common::SetMousePosition(int x, int y)
 {
 }
@@ -430,7 +429,7 @@ void Common::DetachMousePositionCb()
 {
 }
 
-#endif // !__ANDROID__
+#endif
 
 // Desktop-Linux only: the aplay/gstreamer approach uses posix_spawnp (bionic API 30+)
 // and external audio tools. Android provides its own Common::PlaySoundAsync (native-lib).
