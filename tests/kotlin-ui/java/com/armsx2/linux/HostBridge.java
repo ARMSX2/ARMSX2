@@ -49,6 +49,9 @@ public final class HostBridge {
 	public static native void setBaseSetting(String section, String key, String type, String value);
 	public static native void commitBaseSettings();
 	public static native String[] getBaseSettings();
+	public static native String[] getInputProfiles();
+	public static native boolean saveInputProfile(String name, boolean overwrite);
+	public static native boolean loadInputProfile(String name);
 	public static native boolean regionalCircleConfirm();
 	public static native void osdMessage(String text, float seconds);
 	public static native void exitApp();
@@ -235,6 +238,9 @@ public final class HostBridge {
 			case "commit": commitBaseSettings(); return "ok";
 			case "circle": return Boolean.toString(regionalCircleConfirm());
 			case "settings": return String.join("\u001f", getBaseSettings());
+			case "profiles": return String.join("\u001f", getInputProfiles());
+			case "saveProfile": return Boolean.toString(saveInputProfile(c[1], Boolean.parseBoolean(c[2])));
+			case "loadProfile": return Boolean.toString(loadInputProfile(c[1]));
 			case "osd": osdMessage(c[1], Float.parseFloat(c[2])); return "ok";
 			case "events":
 				synchronized (events) {

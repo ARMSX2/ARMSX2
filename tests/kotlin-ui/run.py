@@ -444,6 +444,35 @@ def test_settings(setup, emu):
     emu.stop()
 
 
+def test_input_profile(setup, emu):
+    """Both wheel pedal bindings survive a profile round trip outside the default folder."""
+    emu.connect_ui()
+    emu.wait_event("gpuDraw new")
+    pedals = ["SDL-0/+RightTrigger", "Keyboard/W"]
+    emu.tell("set", "USB2", "Type", "string", "Pad")
+    emu.tell("set", "USB2", "Pad_subtype", "int", "0")
+    emu.tell("set", "USB2", "Pad_Throttle", "list", "\\n".join(pedals))
+    emu.tell("commit")
+    check("base pedals", emu.read_ini()["USB2", "Pad_Throttle"], pedals)
+    check("save profile", emu.tell("saveProfile", "Race", "false"), "true")
+    check("relocated profile", os.path.isfile(os.path.join(emu.data, "my profiles", "Race.ini")), True)
+    check("list profiles", emu.tell("profiles"), "Race")
+    check("protect existing profile", emu.tell("saveProfile", "Race", "false"), "false")
+    emu.tell("set", "USB2", "Type", "string", "None")
+    emu.tell("set", "USB2", "Pad_Throttle", "string", "Keyboard/X")
+    emu.tell("set", "Hotkeys", "OpenPauseMenu", "string", "Keyboard/Escape")
+    emu.tell("commit")
+    check("load profile", emu.tell("loadProfile", "Race"), "true")
+    restored = emu.read_ini()
+    check("wheel", restored["USB2", "Type"], ["Pad"])
+    check("restored pedals", restored.get(("USB2", "Pad_Throttle")), pedals)
+    check("shared hotkeys", restored["Hotkeys", "OpenPauseMenu"], ["Keyboard/Escape"])
+    emu.stop()
+
+
+test_input_profile.settings = [("Folders", "InputProfiles", "my profiles")]
+
+
 def test_exceptions(setup, emu):
     emu.connect_pine()
     emu.connect_ui()
