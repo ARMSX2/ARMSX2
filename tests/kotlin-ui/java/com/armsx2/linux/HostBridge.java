@@ -64,7 +64,7 @@ public final class HostBridge {
 
 	// Upcalls -------------------------------------------------------------------------------------------------
 
-	static void run(String dataRoot, String resources, String uiDir, int w, int h, float refresh, boolean library) throws Exception {
+	static void run(String dataRoot, String resources, String uiDir, int w, int h, float refresh, boolean library, String resumeState) throws Exception {
 		System.setProperty("testsdl", Path.of(uiDir, "testsdl.so").toString());
 		note("run " + w + "x" + h + " " + refresh + " library=" + library);
 		Thread server = new Thread(() -> serve(Path.of(System.getenv("XDG_RUNTIME_DIR"), "ui.sock")), "commands");
@@ -250,7 +250,7 @@ public final class HostBridge {
 			case "active": return Boolean.toString(NativeApp.hasActiveVM());
 			case "pause": NativeApp.pause(); return "ok";
 			case "resume": NativeApp.resume(); return "ok";
-			case "shutdown": NativeApp.shutdown(); return "ok";
+			case "shutdown": NativeApp.shutdownVM(false); return "ok";
 			case "frames": return Integer.toString(NativeApp.getPresentedFrameCount());
 			case "renderer":
 				switch (c[1]) {

@@ -11,7 +11,7 @@
 #include <string>
 #include <string_view>
 
-/// Between the SDL program and the native functions of the Android app's NativeApp class. Most of those are in
+/// Between the Linux frontend and the native functions of the Android app's NativeApp class. Most of those are in
 /// native-lib.cpp, which on Android is also the app's Host:: implementation. Here Main.cpp is that, and
 /// KotlinBridge.cpp has the native functions that work differently in this program.
 namespace KotlinBridge

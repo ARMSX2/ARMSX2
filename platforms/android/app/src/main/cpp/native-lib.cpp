@@ -76,7 +76,7 @@
 #ifdef __ANDROID__
 #include "common/HTTPDownloaderAndroid.h"
 #else
-#include "KotlinBridge.h" // the SDL program is the host there
+#include "KotlinBridge.h"
 #endif
 #include "Host.h"
 #include "Host/AudioStream.h"
@@ -5842,7 +5842,6 @@ void Host::RunOnCPUThread(std::function<void()> function, bool block /* = false 
     std::unique_lock wait_lock(wait_mutex);
     wait_cv.wait(wait_lock, [&]() { return done; });
 }
-#endif
 
 // Post to the GS thread from anywhere. The MTGS ring is single-producer and s_WritePos belongs to
 // the CPU thread, so the call hops to the CPU thread first, which pushes the packet. Our JNI entry
@@ -5860,7 +5859,6 @@ void Host::RunOnGSThread(std::function<void()> function)
     });
 }
 
-#ifdef __ANDROID__
 void Host::RefreshGameListAsync(bool invalidate_cache)
 {
 }

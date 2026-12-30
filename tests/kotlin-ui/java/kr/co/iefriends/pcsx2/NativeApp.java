@@ -15,7 +15,7 @@ public final class NativeApp {
 	public static native boolean hasActiveVM();
 	public static native void pause();
 	public static native void resume();
-	public static native void shutdown();
+	public static native void shutdownVM(boolean allowResume);
 	public static native int getPresentedFrameCount();
 	public static native void renderSoftware();
 	public static native void renderVulkan();

@@ -931,6 +931,7 @@ void Host::PumpMessagesOnCPUThread()
 
 	Pcsx2SDL::DrainCPUThreadQueue();
 #ifdef ENABLE_KOTLIN_UI
+	KotlinUI::Input::PollWindow();
 	KotlinUI::PollInput();
 #endif
 }
@@ -1061,6 +1062,16 @@ void Pcsx2SDL::StopGameListRefreshThread()
 	if (s_gamelist_thread.joinable())
 		s_gamelist_thread.join();
 }
+
+#ifdef ENABLE_KOTLIN_UI
+void Host::RunOnGSThread(std::function<void()> function)
+{
+	RunOnCPUThread([fn = std::move(function)]() {
+		if (MTGS::IsOpen())
+			MTGS::RunOnGSThread(std::move(fn));
+	});
+}
+#endif
 
 void Host::RefreshGameListAsync(bool invalidate_cache)
 {
@@ -1326,7 +1337,10 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 #ifdef ENABLE_KOTLIN_UI
 	const bool use_kotlin_ui = KotlinUI::IsAvailable();
 	if (use_kotlin_ui)
+	{
 		KotlinUI::InstallHooks();
+		KotlinUI::Input::InstallWindow();
+	}
 #else
 	constexpr bool use_kotlin_ui = false;
 #endif
@@ -1466,6 +1480,7 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 				// same lock.
 				VMManager::IdlePollUpdate();
 #ifdef ENABLE_KOTLIN_UI
+				KotlinUI::Input::PollWindow();
 				KotlinUI::PollInput();
 #endif
 

@@ -5,8 +5,6 @@
 
 #include "common/Pcsx2Types.h"
 
-#include <SDL3/SDL_events.h>
-
 #include <optional>
 #include <string>
 #include <string_view>
@@ -72,6 +70,9 @@ namespace KotlinUI
 	namespace Input
 	{
 		void Install();
+		// SDL owns the window only in the handheld frontend.
+		void InstallWindow();
+		void PollWindow();
 		/// CPU thread. The overlay was shown or hidden: whoever loses the sticks gets them centred.
 		void OnVisibilityChanged(bool visible);
 		void Poll();
