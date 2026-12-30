@@ -52,8 +52,8 @@ jobs:
   build_linux:
     name: ${{ inputs.jobName }}
     runs-on: ${{ inputs.os }}
-    # Set some sort of timeout in the event of run-away builds.  We are limited on concurrent jobs so, get rid of them.
-    timeout-minutes: 90
+    # Allow 20 minutes for the two additional Native Image builds and their tests.
+    timeout-minutes: 110
     env:
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -125,7 +125,7 @@ jobs:
             libwayland-dev libx11-dev libx11-xcb-dev libx264-dev libxcb1-dev libxcb-composite0-dev libxcb-cursor-dev libxcb-damage0-dev libxcb-glx0-dev libxcb-icccm4-dev \
             libxcb-image0-dev libxcb-keysyms1-dev libxcb-present-dev libxcb-randr0-dev libxcb-render0-dev libxcb-render-util0-dev libxcb-shape0-dev \
             libxcb-shm0-dev libxcb-sync-dev libxcb-util-dev libxcb-xfixes0-dev libxcb-xinput-dev libxcb-xkb-dev libxext-dev libxkbcommon-x11-dev libxrandr-dev \
-            lld-17 llvm-17 nasm ninja-build patchelf pkg-config zlib1g-dev
+            libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers lld-17 llvm-17 nasm ninja-build patchelf pkg-config zlib1g-dev
 
       - name: Cache Dependencies
         id: cache-deps
@@ -155,6 +155,12 @@ jobs:
 
       - name: Build the Linux UI with GraalVM Native Image
         run: bash .github/workflows/scripts/linux/build-ui.sh build/bin/ui
+
+      - name: Test Compose screens in GraalVM Native Image
+        timeout-minutes: 15
+        env:
+          GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.project.kotlin.compiler.execution.strategy=in-process
+        run: platforms/linux/native-test.sh
 
       - name: Generate CMake
         env:
@@ -187,6 +193,15 @@ jobs:
           ninja
           # Save the Cache
           ccache -s
+
+      # The virtual controller in testsdl.so needs the same shared SDL as the host.
+      # The separate handheld job links SDL statically.
+      - name: Test the Linux UI host with software Vulkan and OpenGL
+        timeout-minutes: 5
+        run: |
+          ninja -C build pcsx2-sdl
+          C_INCLUDE_PATH="$HOME/deps/include" LD_LIBRARY_PATH="$HOME/deps/lib" \
+            python3 tests/kotlin-ui/run.py --binary build/bin/armsx2-sdl --jdk "$JAVA_HOME"
 
       # One binary covers ARMv8.0 cores without LSE too (cmake/BuildParameters.cmake), so no
       # LSE instruction may sit outside the runtime-dispatched outline-atomics helpers.
