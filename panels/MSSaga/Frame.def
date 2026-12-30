@@ -14,6 +14,6 @@ u16 techniqueMax[PARTY] Points+1:16 10
 text pilot[PARTY] Points+2 10 3
 text suit[PARTY] Points+5 10 5
 u8 level[PARTY] Points+60
-u8 energy[FRONT] Points+62
+u8 energy[PARTY] Points+62
 // Portrait slots stay put when Switch changes formation order.
-u4 portrait[PARTY] Points+63
+u4 portrait[PARTY] Face

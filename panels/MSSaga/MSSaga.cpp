@@ -63,14 +63,31 @@ namespace GamePanels
 				data.setTechnique(i, tp);
 				data.setTechniqueMax(i, max_tp);
 				data.setLevel(i, level);
-				// Only the three combatants have EN on the formation screen.
-				if (i < MSSagaFrame::FRONT)
-					data.setEnergy(i, m.Read<u8>(suit + 21));
+				// Suit EN in the formation menu, including the value after a swap.
+				data.setEnergy(i, m.Read<u8>(suit + 21));
 				data.setPortrait(i, slot);
 				data.setLineup(data.lineup() | ((who + 1) << (slot * 4)));
 				data.setMembers(i + 1);
 			}
 			return data.members() > 0;
+		}
+
+		template <u32 entry>
+		bool Raster(Bytes bytes, Texture& t)
+		{
+			const Memory m{bytes};
+			const u32 raster = m.Object(entry);
+			if (!raster || m.Object(raster) != raster || m.Read<u16>(entry - 4) != t.width ||
+				m.Read<u16>(entry - 2) != t.height ||
+				m.Read<s32>(raster + 12) != t.width ||
+				m.Read<s32>(raster + 16) != t.height || m.Read<s32>(raster + 20) != t.depth)
+				return false;
+			const u32 pixels = m.Object(raster + 4), palette = m.Object(raster + 8);
+			if (!pixels || !palette)
+				return false;
+			t.pixels = pixels;
+			t.palette = palette;
+			return true;
 		}
 
 		// The party menu keeps one raster per slot. Only use a portrait we can match
@@ -85,29 +102,25 @@ namespace GamePanels
 			const u32 who = m.Read<u8>(0x1fddb90 + slot * 12);
 			if (who >= std::size(checksums) || !checksums[who])
 				return false;
-			const u32 entry = 0x730fe4 + slot * 20;
-			const u32 raster = m.Object(entry);
-			if (!raster || m.Object(raster) != raster || m.Read(entry - 4) != 0x00400040 ||
-				m.Read(raster + 12) != 64 || m.Read(raster + 16) != 64 || m.Read(raster + 20) != 8)
-				return false;
-			const u32 pixels = m.Object(raster + 4), palette = m.Object(raster + 8);
-			if (!pixels || !palette)
-				return false;
-			t.pixels = pixels;
-			t.palette = palette;
 			t.pixel_crc = checksums[who];
-			return true;
+			return Raster<0x730fe4 + slot * 20>(bytes, t);
 		}
 
-		constexpr Texture PORTRAITS[] = {
+		constexpr Texture MENU[] = {
 			{"face0", 64, 64, 8, Layout::Upload, 0, 0, 0, 0, 0, Portrait<0>},
 			{"face1", 64, 64, 8, Layout::Upload, 0, 0, 0, 0, 0, Portrait<1>},
 			{"face2", 64, 64, 8, Layout::Upload, 0, 0, 0, 0, 0, Portrait<2>},
 			{"face3", 64, 64, 8, Layout::Upload, 0, 0, 0, 0, 0, Portrait<3>},
 			{"face4", 64, 64, 8, Layout::Upload, 0, 0, 0, 0, 0, Portrait<4>},
 			{"face5", 64, 64, 8, Layout::Upload, 0, 0, 0, 0, 0, Portrait<5>},
+			{"pilot", 256, 256, 4, Layout::Upload, 0, 0, 0x38869d6f, 0, 0, Raster<0x730a08>},
+			{"suit", 256, 256, 4, Layout::Upload, 0, 0, 0xc3d00ac3, 0, 0, Raster<0x730b34>},
+			{"digits", 64, 64, 4, Layout::Upload, 0, 0, 0x86b1e89f, 0, 0, Raster<0x7314a8>},
+			{"plate", 256, 128, 4, Layout::Upload, 0, 0, 0x8ee665cf, 0, 0, Raster<0x7314bc>},
+			{"wall", 512, 512, 4, Layout::Upload, 0, 0, 0xbb87251f, 0, 0, Raster<0x73155c>},
+			{"level", 32, 32, 4, Layout::Upload, 0, 0, 0xc9263251, 0, 0, Raster<0x73150c>},
 		};
 	} // namespace
 
-	constexpr Panel MSSagaPanel = {.read = ReadMSSaga, .memory = PORTRAITS};
+	constexpr Panel MSSagaPanel = {.read = ReadMSSaga, .memory = MENU};
 } // namespace GamePanels

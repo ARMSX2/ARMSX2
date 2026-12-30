@@ -59,10 +59,12 @@ TEST(MSSaga, SwitchWithReserve)
 	EXPECT_EQ(data.level(4), 21);
 	EXPECT_EQ(data.portrait(1), 4);
 	EXPECT_EQ(data.portrait(4), 1);
-	EXPECT_EQ(f[Points + 63], 0x513240);
+	EXPECT_EQ(f[Face], 0x513240);
 	EXPECT_EQ(f[Scene], lineup);
 	EXPECT_EQ(f[Points + 60], 0x17161814);
-	EXPECT_EQ(f[Points + 62], 0x050703);
+	EXPECT_EQ(f[Points + 62], 0x06050703);
+	EXPECT_EQ(f[Points + 63], 0x0804);
+	EXPECT_EQ(data.energy(4), 4);
 	EXPECT_EQ(f[Points + 50], (305 << 16) | 105);
 }
 
@@ -79,7 +81,7 @@ TEST(MSSaga, FaceBelongsToPilot)
 	mem.Put<u32>(raster + 16, 64);
 	mem.Put<u32>(raster + 20, 8);
 	auto shots = TexturesInMemory(GAME, AllParts(GAME));
-	ASSERT_EQ(shots.size(), 6u);
+	ASSERT_GE(shots.size(), 6u);
 	CaptureMain(shots, mem.Bytes());
 	EXPECT_FALSE(shots[0].captured); // No verified portrait for pilot 10.
 	mem.Put<u8>(MEMBERS, 0);
@@ -90,6 +92,29 @@ TEST(MSSaga, FaceBelongsToPilot)
 	mem.Put<u32>(raster + 16, 128);
 	CaptureMain(shots, mem.Bytes());
 	EXPECT_FALSE(shots[0].captured);
+}
+
+TEST(MSSaga, MenuRaster)
+{
+	auto mem = Formation();
+	constexpr u32 entry = 0x7314a8, raster = 0x101000;
+	mem.Put<u32>(entry - 4, 0x00400040);
+	mem.Put<u32>(entry, raster);
+	mem.Put<u32>(raster, raster);
+	mem.Put<u32>(raster + 4, 0x200000);
+	mem.Put<u32>(raster + 8, 0x300000);
+	mem.Put<u32>(raster + 12, 64);
+	mem.Put<u32>(raster + 16, 64);
+	mem.Put<u32>(raster + 20, 4);
+	auto shots = TexturesInMemory(GAME, AllParts(GAME));
+	ASSERT_EQ(shots.size(), 12u);
+	CaptureMain(shots, mem.Bytes());
+	ASSERT_TRUE(shots[8].captured);
+	EXPECT_STREQ(shots[8].texture.name, "digits");
+	EXPECT_EQ(shots[8].texture.pixel_crc, 0x86b1e89fu);
+	mem.Put<u32>(raster + 20, 8);
+	CaptureMain(shots, mem.Bytes());
+	EXPECT_FALSE(shots[8].captured);
 }
 
 TEST(MSSaga, ShortPartyAndEmptyGauges)
