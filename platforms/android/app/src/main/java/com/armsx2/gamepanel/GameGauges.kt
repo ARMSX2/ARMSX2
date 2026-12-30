@@ -24,7 +24,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * How one game's gauges look. A game with a panel is a file in pcsx2/GamePanels, one of these, and its [PanelGame].
+ * How one game's gauges look. A game with a panel is a folder in panels/ with its reader, one of these, and a Panel.def.
  *
  * The drawing is laid out for [GamePanelFit.WIDTH] by [GamePanelFit.HEIGHT] units and takes the height there is, either with
  * [Pen.at], [Pen.tall] and [Pen.grow] or with a second arrangement and [Pen.pick]. It has to look finished without any of its

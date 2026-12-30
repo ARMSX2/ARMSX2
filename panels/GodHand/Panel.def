@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(GodHand, GodHandGauges())
+PANEL(GodHandEurope, GodHandGauges())
+DISC(GodHand, "SLUS-21503", 0x6FB69282)
+DISC(GodHandEurope, "SLES-54490", 0xDE9722A5)

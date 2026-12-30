@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(JakX, JakXGauges())
+DISC(JakX, "SCUS-97429", 0x3091E6FB)

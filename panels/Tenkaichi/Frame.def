@@ -1,0 +1,10 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 scene Scene
+s32 health Health
+s32 foeHealth FoeHealth
+
+s32 trail[2] Points+0
+s32 ki[2] Points+2
+s32 stock[2] Points+4

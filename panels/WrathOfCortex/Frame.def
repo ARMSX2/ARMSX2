@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 progress Progress
+s32 primaryDone PrimaryDone
+s32 score Score
+s32 targets Targets
+s32 lives Lives
+s32 crystals Crystals
+
+text levelName Points+0 8

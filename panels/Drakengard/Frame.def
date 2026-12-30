@@ -1,0 +1,35 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 nearby Nearby
+s32 scene Scene
+
+// Coordinates run from 0 to 32767 across and down the map. The whole word is -1 off the map.
+s32 hero Points+0
+u16 heroRight Points+0:16
+u15 heroDown Points+0:1
+// that are left, or -1
+s32 seconds Points+1
+s32 health Points+2
+s32 mostHealth Points+3
+s32 magic Points+4
+s32 mostMagic Points+5
+// or 0 while the game does not show it
+s32 chain Points+6
+s32 kills Points+7
+s32 level Points+8
+// on the way to the next level, in thousandths
+s32 experience Points+9
+// from 1 to 4, or 0 without a weapon
+s32 weaponLevel Points+10
+s32 weaponKills Points+11
+// kills for its next level, or 0 on the last
+s32 weaponNeeds Points+12
+text weaponName Points+13 6
+
+// The targets move to the beginning of the list as whole words.
+const SOLDIERS 384
+s32 soldier[SOLDIERS] Crowd+0
+u16 right[SOLDIERS] Crowd+0:16 1
+u15 down[SOLDIERS] Crowd+0:1 1
+bool target[SOLDIERS] Crowd+0:0 1

@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(GodOfWar2, GodOfWarGauges())
+PANEL(GodOfWar, GodOfWar1Gauges())
+PANEL(GodOfWar2Europe, GodOfWarGauges())
+PANEL(GodOfWarEurope, GodOfWar1Gauges())
+DISC(GodOfWar2, "SCUS-97481", 0x2F123FD8)
+DISC(GodOfWar, "SCUS-97399", 0xD6385328)
+DISC(GodOfWar2Europe, "SCES-54206", 0x44A8A22A)
+DISC(GodOfWarEurope, "SCES-53133", 0xFB0E6D72)

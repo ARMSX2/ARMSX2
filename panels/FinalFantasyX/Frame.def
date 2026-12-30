@@ -1,0 +1,37 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 money Money
+s32 east East
+s32 north North
+s32 facing Facing
+s32 selected Selected
+s32 nearby Nearby
+s32 scene Scene
+s32 inFight InFight
+s32 members Members
+s32 turned Turned
+
+const PARTY 7
+text name[PARTY] Points+0 6 2
+u17 health[PARTY] Points+2:0 6
+u7 overdrive[PARTY] Points+2:17 6
+u7 levels[PARTY] Points+2:24 6
+bool front[PARTY] Points+2:31 6
+u17 mostHealth[PARTY] Points+3:0 6
+u15 lateEffects[PARTY] Points+3:17 6
+u16 magic[PARTY] Points+4:16 6
+u16 mostMagic[PARTY] Points+4:0 6
+u25 effects[PARTY] Points+5:0 6
+u7 face[PARTY] Points+5:25 6
+
+text place Points+42 8
+const MARKS 14
+u4 colour[MARKS] Points+50:28 1
+u2 form[MARKS] Points+50:26 1
+s13 markEast[MARKS] Points+50:13 1
+s13 markNorth[MARKS] Points+50:0 1
+
+// During a fight, turn badges and enemy names replace the place and map.
+u16 turn[12] Points+42
+text foeName[4] Points+48 4 4

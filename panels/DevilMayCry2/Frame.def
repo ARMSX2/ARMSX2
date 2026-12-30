@@ -1,0 +1,29 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 money Money
+s32 magic Magic
+s32 magicCap MagicCap
+u4 gunsOwned Weapons:0
+u4 swordsOwned Weapons:4
+u8 map Scene:0
+u4 person Scene:8
+u20 swordSet Scene:12
+s32 foe Foe
+s32 foeHealth FoeHealth
+s32 foeCapacity FoeCapacity
+s32 room Room
+s32 held Held
+s32 timeLeft TimeLeft
+s32 equipped Equipped
+s32 style Style
+s32 triggered Triggered
+s32 inMenu InMenu
+
+s32 itemCount[48] Points+0
+s32 heart[3] Points+48
+// The four guns precede the four swords.
+s32 weaponLevel[8] Points+51
+u2 areaState[10] Points+59

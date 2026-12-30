@@ -11,6 +11,41 @@
 
 #include <string>
 
+namespace GamePanels
+{
+	/// In Champions of Norrath Points holds the skills on the eight places of his wheel first, clockwise from the top: a byte for
+	/// each with the number of its cell in the picture "skills", which has SNOW_SKILL_COLUMNS in a row, or 0. Then comes a value with two bytes for
+	/// each of two buttons, the first one low: which place it casts, from 1, or 0, and which of the SNOW_BUTTON_KINDS buttons it is.
+	inline constexpr u32 SNOW_SKILLS = 8;
+	inline constexpr u32 SNOW_SKILL_KINDS = 62;
+	inline constexpr u32 SNOW_SKILL_COLUMNS = 8;
+	inline constexpr u32 SNOW_BUTTONS_AT = SNOW_SKILLS / 4;
+	inline constexpr u32 SNOW_BUTTON_KINDS = 12;
+
+	/// From SNOW_MARKS_AT on there are Nearby marks of the map: a SnowMark (from bit 28), how much of it is uncovered, up to 15 (from bit 24), and its place
+	/// to the east (from bit 12) and to the north (from bit 0) in sixteenths of a cell.
+	inline constexpr u32 SNOW_MARKS_AT = 4;
+	inline constexpr u32 SNOW_MARKS = POINT_COUNT - SNOW_MARKS_AT;
+	inline constexpr s32 SNOW_CELL = 100;
+
+	enum class SnowMark : u32
+	{
+		Crystal, // where he can save
+		Portal,
+		Up, // ways to another area, to this side of the map
+		Down,
+		Left,
+		Right,
+		LadderUp,
+		LadderDown,
+	};
+
+	/// The picture "words" has a row for his name, for the area, for what he has in his right hand and in the other one, and from
+	/// SNOW_QUEST_LINE on two for each quest, its name and what there is to do.
+	inline constexpr u32 SNOW_QUEST_LINE = 4;
+	inline constexpr u32 SNOW_LINES = SNOW_QUEST_LINE + 2 * 4;
+}
+
 namespace GamePanels::Snowblind
 {
 	/// How a game lists the loaded files, and each file its parts.

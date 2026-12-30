@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 clip Clip
+s32 reserve Reserve
+s32 nearby Nearby
+s32 scene Scene
+s32 rank Rank
+s32 cars Cars
+s32 lap Lap
+s32 laps Laps
+s32 lapTime LapTime
+s32 shown Shown
+s32 boost Boost
+s32 held Held
+s32 score Score
+s32 mapSide MapSide
+s32 equipped Equipped
+s32 others Others
+s32 darkEco DarkEco
+s32 event Event
+s32 aim Aim
+s32 medal Medal
+s32 aimCount AimCount
+
+// Car coordinates are in sixteenths of a pixel. Both are 0xffff off the map.
+const CARS 6
+u16 carRight[CARS] Points+0:16 6
+u16 carDown[CARS] Points+0:0 6
+u5 carRank[CARS] Points+1:0 6
+u5 driver[CARS] Points+1:5 6
+bool own[CARS] Points+1:10 6
+bool wrecked[CARS] Points+1:11 6
+u4 colour[CARS] Points+1:12 6
+u9 heading[CARS] Points+1:16 6
+s32 carScore[CARS] Points+2 6
+text driverName[CARS] Points+3 6 3
+
+// Other marks use whole pixels and sixteenths of a turn.
+const MARKS 28
+u12 markRight[MARKS] Points+36:12 1
+u12 markDown[MARKS] Points+36:0 1
+u4 markKind[MARKS] Points+36:24 1
+u4 markHeading[MARKS] Points+36:28 1

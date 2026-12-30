@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(CallOfDuty3, DutyGauges())
+PANEL(CallOfDuty3Europe, DutyGauges())
+DISC(CallOfDuty3, "SLUS-21426", 0x5E843024)
+DISC(CallOfDuty3Europe, "SLES-54167", 0x247F025E)

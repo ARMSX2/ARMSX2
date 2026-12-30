@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(FinalFantasyX, FantasyGauges())
+PANEL(FinalFantasyXInternational, FantasyGauges())
+PANEL(FinalFantasyXEarlier, FantasyGauges())
+DISC(FinalFantasyX, "SLUS-20312", 0xBB3D833A)
+DISC(FinalFantasyXInternational, "SLPS-25088", 0x658597E2)
+DISC(FinalFantasyXEarlier, "SLUS-20312", 0xF0800C1E)

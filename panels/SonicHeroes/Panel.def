@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(SonicHeroes, SonicHeroesGauges())
+DISC(SonicHeroes, "SLUS-20718", 0x78FF4E3B)

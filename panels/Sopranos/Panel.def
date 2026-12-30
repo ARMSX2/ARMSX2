@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Sopranos, SopranosGauges())
+DISC(Sopranos, "SLUS-21388", 0x7C006C52)

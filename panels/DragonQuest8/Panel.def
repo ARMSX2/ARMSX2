@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(DragonQuest8, DragonQuestGauges())
+DISC(DragonQuest8, "SLUS-21207", 0xF4715852)

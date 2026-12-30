@@ -1,0 +1,28 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 money Money
+s32 selected Selected
+s32 scene Scene
+s32 progress Progress
+s32 room Room
+bool learned[7] Powers
+s32 lives Lives
+s32 charms Charms
+s32 bottles Bottles
+s32 bottlesCap BottlesCap
+
+// Nine levels for each of five worlds. The sprint time is in tenths of a second.
+const LEVELS 45
+u4 earned[LEVELS] Points+0:0 1
+u4 offered[LEVELS] Points+0:4 1
+bool open[LEVELS] Points+0:8 1
+u16 best[LEVELS] Points+0:16 1
+bool known[5] Points+45:0 1
+bool gate[5] Points+45:1 1
+u8 keys[5] Points+45:8 1
+u8 vaults[5] Points+45:16 1
+u8 sprints[5] Points+45:24 1
+s32 extraSign[4] Points+50 3
+s32 extraValue[4] Points+51 3
+s32 extraMost[4] Points+52 3

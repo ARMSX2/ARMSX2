@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(RatchetClank3, RatchetGauges())
+DISC(RatchetClank3, "SCUS-97353", 0x45FE0CC4)

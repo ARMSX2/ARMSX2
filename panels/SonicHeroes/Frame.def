@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 scene Scene
+
+s32 score Points+0
+// in hundredths of a second
+s32 time Points+1
+s32 rings Points+2
+// what the gauge does now, a HeroesBlast
+s32 blast Points+3
+// how much of it is full
+s32 charge Points+4
+// the hero in front
+s32 leader Points+5
+s32 level[3] Points+6
+// One bit for each hero that cannot take the lead now.
+s32 blocked Points+9
+// what is left of the flight, or -1 without its meter
+s32 flight Points+10

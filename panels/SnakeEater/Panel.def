@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(SnakeEater, SnakeEaterGauges(64))
+PANEL(SnakeEaterOriginal, SnakeEaterGauges(0))
+PANEL(SnakeEaterEurope, SnakeEaterGauges(0))
+DISC(SnakeEater, "SLUS-21359", 0x053D2239)
+DISC(SnakeEaterOriginal, "SLUS-20915", 0xAA31B5BF)
+DISC(SnakeEaterEurope, "SLES-82013", 0x086273D2)

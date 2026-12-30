@@ -1,0 +1,29 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 condition Condition
+s32 east East
+s32 north North
+s32 facing Facing
+s32 magic Magic
+s32 magicCap MagicCap
+s32 face Face
+s32 energy Energy
+s32 charging Charging
+u8 area Scene:0
+s24 world Scene:8
+s32 shown Shown
+s32 members Members
+s32 room Room
+s32 radar Radar
+s32 level Level
+s32 changed Changed
+
+const FRIENDS 2
+u16 friendHealth[FRIENDS] Points+0:16 3
+u16 friendCapacity[FRIENDS] Points+0:0 3
+u16 friendMagic[FRIENDS] Points+1:16 3
+u16 friendMagicCap[FRIENDS] Points+1:0 3
+s32 friendNumber[FRIENDS] Points+2 3

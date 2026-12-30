@@ -1,0 +1,31 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 vehicle Vehicle
+s32 condition Condition
+s32 east East
+s32 north North
+s32 facing Facing
+s32 clip Clip
+s32 reserve Reserve
+s32 weapons Weapons
+s32 nearby Nearby
+s32 scene Scene
+s32 magazine Magazine
+s32 radar Radar
+s32 held Held
+s32 grenades Grenades
+u2 goalState[16] PrimaryDone
+s32 special Special
+s32 goals Goals
+s32 kit Kit
+s32 pose Pose
+
+const MARKS 32
+s16 right[MARKS] Points+0:16 2
+s16 down[MARKS] Points+0:0 2
+u3 kind[MARKS] Points+1:0 2
+u4 solid[MARKS] Points+1:4 2
+u4 ring[MARKS] Points+1:8 2
+// A goal has a ring diameter in place of an arrow angle.
+u16 angleOrDiameter[MARKS] Points+1:16 2

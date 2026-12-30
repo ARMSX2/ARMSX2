@@ -1,0 +1,39 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 money Money
+s32 east East
+s32 north North
+s32 facing Facing
+s32 selected Selected
+s32 scene Scene
+s32 members Members
+s32 mapped Mapped
+s32 view View
+s32 storey Storey
+s32 sagaPlace SagaPlace
+s32 solarNoise SolarNoise
+const TURNS 8
+u2 turnIcon[TURNS] TurnIcons
+bool enemiesTurn TurnIcons:16
+
+const PARTY 5
+u16 health[PARTY] Points+0:16 6
+u16 healthCap[PARTY] Points+0:0 6
+u16 magic[PARTY] Points+1:16 6
+u16 magicCap[PARTY] Points+1:0 6
+u16 states[PARTY] Points+2:0 6
+u4 who[PARTY] Points+2:16 6
+u8 level[PARTY] Points+2:20 6
+bool fights[PARTY] Points+2:28 6
+u2 order[PARTY] Points+2:29 6
+s32 missing[PARTY] Points+3 6
+s32 mantra[PARTY] Points+4 6
+s32 atma[PARTY] Points+5 6
+text areaName Points+30 6
+text floorName Points+36 7
+const SKILLS 8
+s32 skill[SKILLS] Points+43
+u16 skillNumber[SKILLS] Points+43:0 1
+u10 cost[SKILLS] Points+43:16 1
+bool takesHealth[SKILLS] Points+43:30 1

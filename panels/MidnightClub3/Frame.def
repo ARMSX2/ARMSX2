@@ -1,0 +1,29 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+use Road
+use Race
+s32 money Money
+s32 condition Condition
+s32 clip Clip
+s32 redLine RedLine
+s32 lastLap LastLap
+s32 bestLap BestLap
+s32 turbo Turbo
+s32 boost Boost
+s32 goldTime GoldTime
+s32 beaten Beaten
+s32 unexplored Unexplored
+s32 adrenaline Adrenaline
+s32 magazine Magazine
+s32 dial Dial
+s32 special Special
+s32 timeLeft TimeLeft
+s32 raging Raging
+s32 police Police
+s32 gate Gate
+s32 gates Gates
+s32 painted Painted
+s32 style Style
+s32 event Event
+s32 lapHistory[5] Points+28

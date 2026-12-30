@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Tenkaichi3, TenkaichiGauges())
+PANEL(Tenkaichi3Europe, TenkaichiGauges())
+PANEL(SparkingMeteor, TenkaichiGauges())
+DISC(Tenkaichi3, "SLUS-21678", 0x428113C2)
+DISC(Tenkaichi3Europe, "SLES-54945", 0xA422BB13)
+DISC(SparkingMeteor, "SLPS-25815", 0xF28D21F1)

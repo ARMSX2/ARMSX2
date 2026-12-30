@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(SlyCooper, ThiefGauges())
+PANEL(SlyRaccoon, ThiefGauges())
+DISC(SlyCooper, "SCUS-97198", 0xC77AF2CA)
+DISC(SlyRaccoon, "SCES-50917", 0xDA3DD765)

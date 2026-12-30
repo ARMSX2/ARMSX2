@@ -1,0 +1,17 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 scene Scene
+
+// or -1 where the game has no counters
+s32 wumpa Points+0
+// or -1
+s32 lives Points+1
+// who is played: Crash, Cortex, Coco, Nina, the evil Crash, the Mechabandicoot, or TWIN_HEADS for none of them
+s32 head Points+2
+// the number of the picture of the place's title
+s32 title Points+3
+s32 crystals Points+4
+// a bit for each gem found in this place: blue, clear, green, purple, red, yellow
+s32 gems Points+5
+s32 percent Points+6

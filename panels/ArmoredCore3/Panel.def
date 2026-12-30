@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(ArmoredCore3, ArmoredCoreGauges())
+DISC(ArmoredCore3, "SLUS-20435", 0xFDB4D261)

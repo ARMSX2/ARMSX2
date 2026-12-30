@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(SonsOfLiberty, SonsOfLibertyGauges(17671f))
+PANEL(Substance, SonsOfLibertyGauges(17671f))
+PANEL(SonsOfLibertyEurope, SonsOfLibertyGauges(20000f))
+DISC(SonsOfLiberty, "SLUS-20144", 0xBFBBB524)
+DISC(Substance, "SLUS-20554", 0xC539049D)
+DISC(SonsOfLibertyEurope, "SLES-50383", 0xA630B37E)

@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(HalfLife, HalfLifeGauges())
+PANEL(HalfLifeEurope, HalfLifeGauges())
+DISC(HalfLife, "SLUS-20066", 0xA880AE9B)
+DISC(HalfLifeEurope, "SLES-50504", 0xF9E3CF90)

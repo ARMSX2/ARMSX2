@@ -1,0 +1,10 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Jak2, JakGauges(third = false))
+PANEL(Jak3, JakGauges(third = true))
+PANEL(Jak3Europe, JakGauges(third = true))
+DISC(Jak2, "SCUS-97265", 0x9184AAF1)
+DISC(Jak2, "SCUS-97265", 0x9E84AAF1)
+DISC(Jak3, "SCUS-97330", 0x644CFD03)
+DISC(Jak3Europe, "SCES-52460", 0x12804727)

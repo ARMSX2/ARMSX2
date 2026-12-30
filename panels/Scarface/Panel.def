@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Scarface, ScarfaceGauges())
+PANEL(ScarfaceEurope, ScarfaceGauges())
+DISC(Scarface, "SLUS-21111", 0x41F4A178)
+DISC(ScarfaceEurope, "SLES-54182", 0x301A1B6E)

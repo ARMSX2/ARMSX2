@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(ApeEscape2, ApeEscape2Gauges())
+DISC(ApeEscape2, "SLUS-20685", 0xBDD9F5E1)

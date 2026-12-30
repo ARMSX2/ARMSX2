@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Sly3, SlyGauges())
+PANEL(Sly3Europe, SlyGauges())
+DISC(Sly3, "SCUS-97464", 0x8BC95883)
+DISC(Sly3Europe, "SCES-53409", 0x8164C614)

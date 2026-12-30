@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 wanted Wanted
+s32 heat Heat
+s32 miles Miles
+s32 height Height
+s32 altitude Altitude
+s32 reach Reach
+
+s32 opacity Points+0

@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(BatmanBegins, BatmanBeginsGauges())
+DISC(BatmanBegins, "SLUS-21198", 0x57EB973A)

@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 rank Rank
+s32 shown Shown
+s32 members Members
+s32 score Score
+s32 secondScore Points+0
+s32 counter[2] Points+1

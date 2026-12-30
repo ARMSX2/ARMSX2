@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(FatalFrame, FatalFrameGauges())
+DISC(FatalFrame, "SLUS-20388", 0x339A0B8C)

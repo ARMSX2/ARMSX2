@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(FatalFrame3, TormentedGauges())
+PANEL(ProjectZero3, TormentedGauges())
+DISC(FatalFrame3, "SLUS-21244", 0x2ADBA7BC)
+DISC(ProjectZero3, "SLES-53825", 0x23B754F4)

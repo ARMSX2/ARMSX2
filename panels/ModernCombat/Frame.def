@@ -1,0 +1,52 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 vehicle Vehicle
+s32 condition Condition
+s32 east East
+s32 north North
+s32 facing Facing
+s32 clip Clip
+s32 reserve Reserve
+s32 selected Selected
+s32 weapons Weapons
+s32 nearby Nearby
+s32 scene Scene
+s32 boost Boost
+s32 radar Radar
+s32 held Held
+bool finished[32] PrimaryDone
+s32 score Score
+s32 timeLeft TimeLeft
+s32 goals Goals
+s32 factor Factor
+s32 kit Kit
+s32 pose Pose
+const SEATS 8
+u2 seat[SEATS] Seats
+s32 played Played
+s32 effort Effort
+bool showRing Effort:0
+bool showFoes Effort:1
+bool showWedges Effort:2
+u4 wedges Effort:4
+u24 ringPercent Effort:8
+
+const WEAPONS 5
+u6 picture[WEAPONS] Points+0:0 1
+u10 loaded[WEAPONS] Points+0:6 1
+u14 spare[WEAPONS] Points+0:16 1
+
+// A vehicle's facing and an arrow's colour share their bits.
+const MARKS 29
+u16 markX[MARKS] Points+5:16 2
+u16 markY[MARKS] Points+5:0 2
+u3 markKind[MARKS] Points+6:0 2
+u4 markType[MARKS] Points+6:3 2
+bool beyond[MARKS] Points+6:7 2
+u4 fade[MARKS] Points+6:8 2
+u2 side[MARKS] Points+6:12 2
+u9 heading[MARKS] Points+6:16 2
+u12 colour[MARKS] Points+6:16 2

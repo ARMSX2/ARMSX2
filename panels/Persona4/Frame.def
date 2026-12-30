@@ -1,0 +1,49 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 money Money
+s32 east East
+s32 north North
+s32 facing Facing
+s32 selected Selected
+s32 nearby Nearby
+s32 scene Scene
+s32 members Members
+s32 personaPlace PersonaPlace
+s32 day Day
+s32 timeOfDay TimeOfDay
+s32 weather Weather
+s32 personaLevel PersonaLevel
+s32 missing Missing
+s32 mapped Mapped
+
+const PARTY 4
+u16 health[PARTY] Points+0:16 3
+u16 healthCap[PARTY] Points+0:0 3
+u16 spirit[PARTY] Points+1:16 3
+u16 spiritCap[PARTY] Points+1:0 3
+u21 states[PARTY] Points+2:0 3
+u4 who[PARTY] Points+2:21 3
+u7 level[PARTY] Points+2:25 3
+u16 skill[8] Points+12
+const STOCK 12
+s32 persona[STOCK] Points+16
+u9 kind[STOCK] Points+16:0 1
+u7 stockLevel[STOCK] Points+16:9 1
+bool inUse[STOCK] Points+16:16 1
+text place Points+28 7
+
+// The dungeon map, foes and town share the rest of the frame.
+u16 explored[24] Points+35
+u16 chest[8] Points+47
+u16 shadow[15] Points+51
+u16 person[2] Points+59
+
+const FOES 8
+u9 foeKind[FOES] Points+35:0 3
+u7 foeLevel[FOES] Points+35:9 3
+s32 affinities[FOES] Points+36 3
+s32 foeStates[FOES] Points+37 3
+
+u4 virtue[5] Points+35
+u16 link[21] Points+36

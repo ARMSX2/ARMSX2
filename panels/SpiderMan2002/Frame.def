@@ -1,0 +1,29 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 scene Scene
+// what the game shows now, a Spider2002Part each
+s32 parts Points+0
+s32 health Points+1
+// how far the health has turned yellow, when little is left
+s32 flash Points+2
+s32 web Points+3
+// the goal from where the camera looks, in tenths of a degree clockwise, or -1
+s32 angle Points+4
+// of the altimeter, from the top: his own and the goal's
+s32 cell Points+5
+s32 goalCell Points+6
+// in tenths of a second
+s32 time Points+7
+s32 timeColour Points+8
+// of what the sign shows, or -1
+s32 count Points+9
+// how close he is to the one he is after, or -1
+s32 chase Points+10
+// the letters from bit 0, and those he has from bit 4
+s32 keys Points+11
+
+// The same slots hold enemies and those the player protects.
+s32 foeLook[3] Points+12 3
+s32 foeHealth[3] Points+13 3
+s32 foeExtra[3] Points+14 3

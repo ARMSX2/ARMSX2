@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(GuitarHero, GuitarHeroGauges())
+DISC(GuitarHero, "SLUS-21672", 0xA46E2D44)

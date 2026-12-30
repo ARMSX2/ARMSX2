@@ -1,0 +1,28 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 vehicle Vehicle
+s32 east East
+s32 north North
+s32 facing Facing
+s32 stamina Stamina
+s32 staminaCap StaminaCap
+s32 selected Selected
+s32 nearby Nearby
+s32 foe Foe
+s32 foeHealth FoeHealth
+s32 foeCapacity FoeCapacity
+s32 beaten Beaten
+s32 horseAway HorseAway
+s32 colossusCharge ColossusCharge
+s32 colossusStab ColossusStab
+s32 colossusFlash ColossusFlash
+
+// Position on the map, in decimetres.
+const COLOSSI 16
+s16 horseEast Points+0:16
+s16 horseNorth Points+0:0
+s16 defeatedEast[COLOSSI] Points+1:16 1
+s16 defeatedNorth[COLOSSI] Points+1:0 1

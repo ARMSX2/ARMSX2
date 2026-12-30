@@ -169,8 +169,8 @@ class RoadMapTest {
         val v = GamePanelFrame().also {
             it.values[Field.Turned.ordinal] = -300
             it.values[Field.Nearby.ordinal] = 2
-            it.values[Field.Points.ordinal + RoadSign.HEADING_AT] = 50
-            it.values[Field.Points.ordinal + RoadSign.HEADING_AT + 1] = -1
+            it.values[Field.Points.ordinal + 14] = 50
+            it.values[Field.Points.ordinal + 14 + 1] = -1
         }
         val pen = NotingPen(GamePanelFit.HEIGHT)
         roads.headings.clear()

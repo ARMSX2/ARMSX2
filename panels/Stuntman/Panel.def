@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Stuntman, StuntmanGauges())
+DISC(Stuntman, "SLUS-20250", 0x76CBC428)

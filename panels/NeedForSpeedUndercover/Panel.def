@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Undercover, UndercoverGauges())
+DISC(Undercover, "SLUS-21801", 0x7029F4DB)

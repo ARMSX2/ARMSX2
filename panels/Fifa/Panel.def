@@ -1,0 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Fifa14, FifaGauges())
+DISC(Fifa14, "SLES-55671", 0xCB325472)
+DISC(Fifa14, "SLES-55672", 0xCB325472)

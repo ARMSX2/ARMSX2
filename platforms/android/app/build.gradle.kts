@@ -1,5 +1,7 @@
 @file:Suppress("UnstableApiUsage", "DEPRECATION")
 import org.gradle.api.GradleException
+import org.gradle.process.ExecOperations
+import javax.inject.Inject
 import java.util.Properties
 
 plugins {
@@ -130,6 +132,69 @@ tasks.matching { t ->
     dependsOn(generateSharedResources, generateLicenseDocs)
 }
 
+// The second-screen panels: a folder for each game in panels/ at the top of the repository, with its page in page/, the
+// page's tests in test/, and a Panel.def. The enum PanelGame is made from the Panel.def files, as the native code's list
+// of games is (pcsx2/GamePanels/CMakeLists.txt).
+val armsx2PanelFolders: List<File> = rootProject.layout.projectDirectory.dir("../../panels").asFile
+    .listFiles { folder -> folder.resolve("Panel.def").isFile }.orEmpty().sortedBy { it.name }
+
+abstract class GeneratePanelGames @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val definitions: ConfigurableFileCollection
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val frames: ConfigurableFileCollection
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val generator: RegularFileProperty
+
+    @get:Input
+    abstract val cmake: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        exec.exec {
+            commandLine(cmake.get(), "-DOUTPUT_DIR=${outputDirectory.get().asFile.absolutePath}", "-P", generator.get().asFile)
+        }
+        val panel = Regex("""PANEL\(\s*(\w+)\s*,\s*(.+)\)""")
+        val disc = Regex("""DISC\(\s*(\w+)\s*,\s*"[^"]*"\s*,\s*0x[0-9A-Fa-f]+\s*\)""")
+        val games = StringBuilder()
+        val names = HashSet<String>()
+        val discs = ArrayList<Pair<String, String>>() // the game and where its line is
+        for (file in definitions.files.sortedBy { it.parentFile.name }) {
+            file.readLines().forEachIndexed { number, line ->
+                val code = line.substringBefore("//").trim()
+                val where = "${file.path}:${number + 1}"
+                val found = panel.matchEntire(code)
+                if (found != null) {
+                    val (name, page) = found.destructured
+                    if (!names.add(name)) throw GradleException("$where: there is a PANEL($name) already")
+                    games.append("    // panels/${file.parentFile.name}/Panel.def\n    $name({ $page }),\n")
+                } else if (code.isNotEmpty()) {
+                    val of = disc.matchEntire(code) ?: throw GradleException("$where: neither PANEL(name, page) nor DISC(name, serial, checksum): $line")
+                    discs.add(of.groupValues[1] to where)
+                }
+            }
+        }
+        for ((name, where) in discs) {
+            if (name !in names) throw GradleException("$where: DISC($name) is for a game without a PANEL line")
+        }
+        val out = outputDirectory.get().asFile.resolve("com/armsx2/gamepanel")
+        out.mkdirs()
+        out.resolve("PanelGame.kt").writeText(
+            "// Made from panels/*/Panel.def.\n\npackage com.armsx2.gamepanel\n\n" +
+                "/** The games that have a panel, and what draws it: GamePanels::Game. */\n" +
+                "@androidx.annotation.Keep\ninternal enum class PanelGame(val gauges: (() -> GameGauges)?) {\n    None(null),\n$games}\n",
+        )
+    }
+}
+
 // Private, optional Discord SDK location. Set by release CI; absent in every public clone.
 // Deliberately not a product flavour: one release variant, and the only difference is whether this
 // directory was there at build time.
@@ -173,6 +238,10 @@ android {
     sourceSets {
         getByName("main") {
             if (armsx2DiscordSdkDir != null) jniLibs.srcDir(armsx2DiscordSdkDir)
+            armsx2PanelFolders.forEach { kotlin.srcDir(it.resolve("page")) }
+        }
+        getByName("test") {
+            armsx2PanelFolders.forEach { kotlin.srcDir(it.resolve("test")) }
         }
     }
 
@@ -361,6 +430,25 @@ android {
     }
 }
 
+val armsx2CmakeVersion = android.externalNativeBuild.cmake.version
+val panelSdk = androidComponents.sdkComponents.sdkDirectory
+val generatePanelGames by tasks.registering(GeneratePanelGames::class) {
+    definitions.from(rootProject.fileTree("../../panels") { include("*/Panel.def") })
+    frames.from(rootProject.fileTree("../../panels") { include("*/Frame.def") })
+    frames.from(rootProject.fileTree("../../pcsx2/GamePanels") { include("*.def", "Fields.inc") })
+    generator.set(rootProject.layout.projectDirectory.file("../../pcsx2/GamePanels/GenerateFrames.cmake"))
+    cmake.set(panelSdk.map { sdk ->
+        val bin = sdk.dir("cmake/$armsx2CmakeVersion/bin").asFile
+        listOf("cmake", "cmake.exe").map { bin.resolve(it) }.firstOrNull { it.isFile }?.absolutePath ?: "cmake"
+    })
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.kotlin!!.addGeneratedSourceDirectory(generatePanelGames, GeneratePanelGames::outputDirectory)
+    }
+}
+
 composeCompiler {
     // Keep R8 enabled while avoiding AGP's incompatible built-in Kotlin
     // compose-group-mapping producer. Source/line mappings remain preserved.
@@ -400,6 +488,8 @@ tasks.named("clean") {
 val checkNoWindowModals by tasks.registering {
     val sources = layout.projectDirectory.dir("src/main/java/com/armsx2")
     inputs.dir(sources)
+    val pages = armsx2PanelFolders.map { it.resolve("page") }.filter { it.isDirectory }
+    inputs.files(pages)
     outputs.upToDateWhen { true }
     doLast {
         val banned = Regex("""\b(AlertDialog|ModalBottomSheet|DropdownMenu)\s*\(|\bandroidx\.compose\.(material3|ui\.window)\.(AlertDialog|ModalBottomSheet|DropdownMenu|Dialog)\b""")
@@ -407,8 +497,9 @@ val checkNoWindowModals by tasks.registering {
             // (empty — every modal in the app goes through PadModal)
         )
         val hits = mutableListOf<String>()
-        sources.asFile.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { f ->
-            val rel = f.relativeTo(sources.asFile).path
+        (listOf(sources.asFile) + pages).flatMap { root -> root.walkTopDown().map { root to it }.toList() }
+            .filter { (_, f) -> f.isFile && f.extension == "kt" }.forEach { (root, f) ->
+            val rel = f.relativeTo(root).path
             if (rel in allowed) return@forEach
             f.readLines().forEachIndexed { i, line ->
                 val code = line.substringBefore("//")

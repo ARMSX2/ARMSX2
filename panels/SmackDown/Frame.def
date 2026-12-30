@@ -1,0 +1,14 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 members Members
+
+const SLOTS 6
+text name[SLOTS] Points+0 10 6
+s32 firstLetters[SLOTS] Points+0 10
+s32 pad[SLOTS] Points+6 10
+s32 charge[SLOTS] Points+7 10
+u4 ready[SLOTS] Points+8:0 10
+u4 capacity[SLOTS] Points+8:4 10
+// Head, torso, arms, legs and charge bar.
+u4 colour[SLOTS][5] Points+9 10

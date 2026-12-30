@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(SamuraiChamploo, SamuraiChamplooGauges())
+DISC(SamuraiChamploo, "SLUS-21343", 0x7A5B4F80)

@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(EverybodysGolf4, EverybodysGolf4Gauges())
+PANEL(HotShotsGolfFore, EverybodysGolf4Gauges(us = true))
+DISC(EverybodysGolf4, "SCKA-20057", 0xE12A4CFA)
+DISC(HotShotsGolfFore, "SCUS-97401", 0xD7F42600)

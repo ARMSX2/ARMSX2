@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(RogueGalaxy, RogueGalaxyGauges())
+DISC(RogueGalaxy, "SCUS-97490", 0x0643F90C)

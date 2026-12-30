@@ -1,0 +1,34 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 money Money
+s32 east East
+s32 north North
+s32 facing Facing
+s32 clip Clip
+s32 reserve Reserve
+s32 selected Selected
+s32 weapons Weapons
+s32 scene Scene
+s32 room Room
+s32 height Height
+s32 partnerHealth PartnerHealth
+s32 partnerCapacity PartnerCapacity
+s32 magazine Magazine
+s32 caseColumns CaseColumns
+s32 caseRows CaseRows
+s32 roomsShown RoomsShown
+s32 roomsEntered RoomsEntered
+s32 roomsSealed RoomsSealed
+s32 destination Destination
+s32 merchants Merchants
+
+const ITEMS 64
+u8 itemNumber[ITEMS] Points+0:0 1
+u10 count[ITEMS] Points+0:8 1
+u4 column[ITEMS] Points+0:18 1
+u3 row[ITEMS] Points+0:22 1
+u2 quarters[ITEMS] Points+0:25 1
+bool mirrored[ITEMS] Points+0:27 1

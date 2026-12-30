@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(BeyondGoodAndEvil, BeyondGoodAndEvilGauges())
+DISC(BeyondGoodAndEvil, "SLUS-20763", 0x36802E57)

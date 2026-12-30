@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(SinTzu, SinTzuGauges())
+DISC(SinTzu, "SLUS-20709", 0x24280F22)

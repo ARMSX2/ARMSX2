@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 shown Shown
+s32 progress Progress
+s32 score Score
+s32 factor Factor

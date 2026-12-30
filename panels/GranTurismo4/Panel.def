@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(GranTurismo4, GranTurismoGauges())
+PANEL(GranTurismo4Europe, GranTurismoGauges())
+DISC(GranTurismo4, "SCUS-97328", 0x77E61C8A)
+DISC(GranTurismo4Europe, "SCES-51719", 0x44A61C8F)

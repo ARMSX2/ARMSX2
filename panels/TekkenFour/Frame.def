@@ -1,0 +1,16 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 timeLeft TimeLeft
+
+s32 rounds Points+0
+s32 portrait[2] Points+1 3
+s32 life[2] Points+2 3
+s32 wins[2] Points+3 3
+text name[2] Points+7 3 3
+s32 hits Points+13
+
+const HITS 128
+s32 hitSide[HITS] Crowd+0 3
+s32 hitWidth[HITS] Crowd+1 3
+s32 hitAlpha[HITS] Crowd+2 3

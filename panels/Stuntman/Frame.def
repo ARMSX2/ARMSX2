@@ -1,0 +1,41 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 speed Speed
+s32 condition Condition
+s32 scene Scene
+s32 miles Miles
+s32 lap Lap
+s32 laps Laps
+s32 lapTime LapTime
+s32 bestLap BestLap
+s32 shown Shown
+s32 throttle Throttle
+s32 brake Brake
+s32 level Level
+s32 score Score
+s32 timeLeft TimeLeft
+s32 gate Gate
+s32 gates Gates
+s32 event Event
+s32 stuntmanStunts StuntmanStunts
+s32 stuntmanNeeded StuntmanNeeded
+s32 stuntmanPenalty StuntmanPenalty
+s32 stuntmanLap StuntmanLap
+
+const STUNTS 24
+const ACTIVE 1
+const DONE 2
+const MISSED 3
+u7 share[STUNTS] Points+0 1
+u8 icon[STUNTS] Points+0:8 1
+bool mirrored[STUNTS] Points+0:16 1
+bool upright[STUNTS] Points+0:17 1
+u2 state[STUNTS] Points+0:18 1
+u8 signIcon StuntmanSign:8
+bool signMirrored StuntmanSign:16
+bool signUpright StuntmanSign:17
+u2 signState StuntmanSign:18
+const NAME_SIZE 8
+text title Points+32 NAME_SIZE
+u8 letter[32] Points+32

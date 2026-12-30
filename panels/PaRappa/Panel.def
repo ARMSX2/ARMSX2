@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(PaRappa2, PaRappaGauges())
+PANEL(PaRappa2Europe, PaRappaGauges())
+DISC(PaRappa2, "SCUS-97167", 0x2D368982)
+DISC(PaRappa2Europe, "SCES-50408", 0x326339BF)

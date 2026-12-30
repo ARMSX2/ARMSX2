@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(DevilMayCry, DanteGauges())
+DISC(DevilMayCry, "SLUS-20216", 0x79B8A95F)

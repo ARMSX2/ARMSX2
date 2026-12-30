@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+use Pursuit
+use Road
+use Race
+s32 redLine RedLine
+s32 bestLap BestLap
+s32 turbo Turbo
+s32 boost Boost
+s32 damaged Damaged
+s32 cost Cost
+s32 bounty Bounty
+s32 milestones Milestones
+
+const MILESTONES 4
+u5 milestone[MILESTONES] Points+52 3
+bool reached[MILESTONES] Points+52:5 3
+s32 progress[MILESTONES] Points+53 3
+s32 target[MILESTONES] Points+54 3

@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+use Road
+use Race
+s32 redLine RedLine
+s32 bestLap BestLap
+s32 turbo Turbo
+s32 boost Boost
+s32 score Score
+text course Points+21 7

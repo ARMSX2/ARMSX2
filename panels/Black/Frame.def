@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 selected Selected
+s32 weapons Weapons
+s32 scene Scene
+s32 firstAid FirstAid
+s32 grenades Grenades
+s32 primaryDone PrimaryDone
+s32 secondaryDone SecondaryDone
+s32 secondaryAll SecondaryAll
+s32 secondaryWanted SecondaryWanted
+
+u16 loaded[2] Points+0:16 7
+u16 magazine[2] Points+0:0 7
+u16 spare[2] Points+1:16 7
+u8 weaponKind[2] Points+1:8 7
+bool switches[2] Points+1:0 7
+bool hasSuppressor[2] Points+1:1 7
+bool suppressed[2] Points+1:2 7
+utf8 weaponName[2] Points+2 7 5
+utf8 fireMode Points+14 7
+utf8 rounds Points+21 6
+utf8 objective Points+27 16
+utf8 levelName Points+43 8
+utf8 difficulty Points+51 6
+s16 achieved[5] Points+57:16 1
+s16 total[5] Points+57:0 1
+// Both halves are -1 between objectives.
+s16 part Points+62:16
+s16 parts Points+62:0

@@ -8,6 +8,7 @@
 
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
+#include "GamePanels/NeedForSpeed.h"
 
 #include <bit>
 #include <map>

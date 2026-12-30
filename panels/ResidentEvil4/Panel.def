@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(ResidentEvil4, ResidentEvilGauges())
+PANEL(ResidentEvil4Europe, ResidentEvilGauges())
+DISC(ResidentEvil4, "SLUS-21134", 0x013E349D)
+DISC(ResidentEvil4Europe, "SLES-53702", 0x6BA2F6B9)

@@ -1,0 +1,6 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Underground, UndergroundGauges())
+DISC(Underground, "SLUS-20811", 0xCB99CD12)
+DISC(Underground, "SLES-51967", 0xFDA10318) // with everything where the US program has it

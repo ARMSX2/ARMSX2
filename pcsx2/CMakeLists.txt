@@ -104,109 +104,6 @@ set(pcsx2Sources
 	FPU.cpp
 	GSPace.cpp
 	GameList.cpp
-	GamePanels/GamePanels.cpp
-	GamePanels/Copies.cpp
-	GamePanels/GamePanelArt.cpp
-	GamePanels/GrandTheftAuto.cpp
-	GamePanels/GodOfWar.cpp
-	GamePanels/GodOfWar2.cpp
-	GamePanels/SnakeEater.cpp
-	GamePanels/AceCombat5.cpp
-	GamePanels/SonsOfLiberty.cpp
-	GamePanels/ArmoredCore3.cpp
-	GamePanels/Jak.cpp
-	GamePanels/JakX.cpp
-	GamePanels/Katamari.cpp
-	GamePanels/Ultraman.cpp
-	GamePanels/Fifa.cpp
-	GamePanels/WarriorWithin.cpp
-	GamePanels/TekkenFour.cpp
-	GamePanels/HotPursuit.cpp
-	GamePanels/JustCause.cpp
-	GamePanels/GuitarHero.cpp
-	GamePanels/KungFuPanda.cpp
-	GamePanels/FatalFrame.cpp
-	GamePanels/SmackDown.cpp
-	GamePanels/Budokai.cpp
-	GamePanels/BurnoutRevenge.cpp
-	GamePanels/Nascar.cpp
-	GamePanels/Bully.cpp
-	GamePanels/Dokapon.cpp
-	GamePanels/WrathOfCortex.cpp
-	GamePanels/PaRappa.cpp
-	GamePanels/TekkenTag.cpp
-	GamePanels/Tenkaichi.cpp
-	GamePanels/Sly3.cpp
-	GamePanels/SlyCooper.cpp
-	GamePanels/UltimateAlliance.cpp
-	GamePanels/MidnightClub3.cpp
-	GamePanels/Burnout3.cpp
-	GamePanels/GranTurismo4.cpp
-	GamePanels/Colossus.cpp
-	GamePanels/RatchetClank.cpp
-	GamePanels/KingdomHearts2.cpp
-	GamePanels/RatchetClank3.cpp
-	GamePanels/ResidentEvil4.cpp
-	GamePanels/GodHand.cpp
-	GamePanels/FinalFantasyX.cpp
-	GamePanels/ShaolinMonks.cpp
-	GamePanels/RogueGalaxy.cpp
-	GamePanels/Scarface.cpp
-	GamePanels/SpiderMan2.cpp
-	GamePanels/UltimateSpiderMan.cpp
-	GamePanels/HalfLife.cpp
-	GamePanels/LegoBatman.cpp
-	GamePanels/CrashTwinsanity.cpp
-	GamePanels/SinTzu.cpp
-	GamePanels/ReturnOfTheKing.cpp
-	GamePanels/SpiderMan3.cpp
-	GamePanels/WipeoutFusion.cpp
-	GamePanels/DragonQuest8.cpp
-	GamePanels/Black.cpp
-	GamePanels/NeedForSpeed.cpp
-	GamePanels/NeedForSpeedUnderground.cpp
-	GamePanels/NeedForSpeedCarbon.cpp
-	GamePanels/NeedForSpeedUndercover.cpp
-	GamePanels/DevilMayCry3.cpp
-	GamePanels/DirgeOfCerberus.cpp
-	GamePanels/KingdomHearts.cpp
-	GamePanels/Okami.cpp
-	GamePanels/OutRun2006.cpp
-	GamePanels/Onimusha3.cpp
-	GamePanels/OnimushaDawn.cpp
-	GamePanels/OnimushaFiles.cpp
-	GamePanels/Persona4.cpp
-	GamePanels/Snowblind.cpp
-	GamePanels/ChampionsOfNorrath.cpp
-	GamePanels/DarkAlliance.cpp
-	GamePanels/ModernCombat.cpp
-	GamePanels/CallOfDuty3.cpp
-	GamePanels/ValkyrieProfile2.cpp
-	GamePanels/TalesOfTheAbyss.cpp
-	GamePanels/DevilMayCry.cpp
-	GamePanels/DevilMayCry2.cpp
-	GamePanels/FlatOut2.cpp
-	GamePanels/DigitalDevilSaga2.cpp
-	GamePanels/Driver3.cpp
-	GamePanels/TrueCrime.cpp
-	GamePanels/Godfather.cpp
-	GamePanels/BeyondGoodAndEvil.cpp
-	GamePanels/FatalFrame3.cpp
-	GamePanels/Xenosaga.cpp
-	GamePanels/Stuntman.cpp
-	GamePanels/MagnaCarta.cpp
-	GamePanels/DownhillDomination.cpp
-	GamePanels/Drakengard.cpp
-	GamePanels/SamuraiChamploo.cpp
-	GamePanels/BatmanBegins.cpp
-	GamePanels/SonicHeroes.cpp
-	GamePanels/SonicRidersZeroGravity.cpp
-	GamePanels/SpiderMan2002.cpp
-	GamePanels/EverybodysGolf4.cpp
-	GamePanels/ApeEscape2.cpp
-	GamePanels/Manhunt2.cpp
-	GamePanels/Sopranos.cpp
-	GamePanels/SonicUnleashed.cpp
 	Gif.cpp
 	Gif_Logger.cpp
 	Gif_Unit.cpp
@@ -335,18 +232,6 @@ set(pcsx2Headers
 	FW.h
 	GSPace.h
 	GameList.h
-	GamePanels/GamePanels.h
-	GamePanels/GamePanelArt.h
-	GamePanels/Enlarge.h
-	GamePanels/GuestMemory.h
-	GamePanels/ModelPicture.h
-	GamePanels/GodOfWarLevel.h
-	GamePanels/Snowblind.h
-	GamePanels/Atlus.h
-	GamePanels/NeedForSpeed.h
-	GamePanels/OnimushaFiles.h
-	GamePanels/NeedForSpeedLater.h
-	GamePanels/Panel.h
 	Gif.h
 	Gif_Unit.h
 	GS.h
@@ -2621,3 +2506,7 @@ source_group(Resources/GUI FILES ${pcsx2GuiResources})
 source_group(Resources/PAD FILES ${pcsx2PADResources})
 source_group(Resources/Recording FILES ${pcsx2RecordingVirtualPadResources})
 source_group(Resources REGULAR_EXPRESSION ${CMAKE_CURRENT_BINARY_DIR}/*)
+
+if(ANDROID OR ENABLE_TESTS)
+	add_subdirectory(GamePanels)
+endif()

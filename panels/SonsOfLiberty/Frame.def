@@ -1,0 +1,53 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 east East
+s32 north North
+s32 facing Facing
+s32 clip Clip
+s32 nearby Nearby
+s32 scene Scene
+s32 height Height
+s32 magazine Magazine
+s32 roomsShown RoomsShown
+s32 radar Radar
+s32 held Held
+s32 equipped Equipped
+s32 breath Breath
+s32 breathCap BreathCap
+s32 others Others
+s32 phase Phase
+s32 alarm Alarm
+s32 doors Doors
+s32 weak Weak
+
+// The weapon and item in hand, then up to three other gauges.
+text gearName[2] Points+0 4 3
+u16 left[2] Points+3:16 4
+u16 most[2] Points+3:0 4
+text gaugeName[3] Points+8 6 3
+s32 level[3] Points+11 6
+s32 emptyColour[3] Points+12 6
+s32 fullColour[3] Points+13 6
+
+// First the radar blips, then the doors. Both begin with a position.
+// A door's second endpoint replaces the direction and field of view.
+const RECORDS 19
+s11 right[RECORDS] Points+26:21 2
+s11 down[RECORDS] Points+26:10 2
+u2 kind[RECORDS] Points+26:0 2
+bool found[RECORDS] Points+26:2 2
+bool always[RECORDS] Points+26:3 2
+bool elsewhere[RECORDS] Points+26:4 2
+bool heard[RECORDS] Points+26:5 2
+bool sees[RECORDS] Points+26:6 2
+bool away[RECORDS] Points+26:7 2
+u12 direction[RECORDS] Points+27:0 2
+u6 angle[RECORDS] Points+27:12 2
+u14 reach[RECORDS] Points+27:18 2
+bool locked[RECORDS] Points+26:0 2
+bool doorElsewhere[RECORDS] Points+26:1 2
+s11 endRight[RECORDS] Points+27:21 2
+s11 endDown[RECORDS] Points+27:10 2

@@ -1,0 +1,21 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 armour Armour
+s32 money Money
+s32 wanted Wanted
+s32 hour Hour
+s32 minute Minute
+s32 clip Clip
+s32 reserve Reserve
+s32 vehicle Vehicle
+s32 speedKmh Speed
+s32 condition Condition
+
+// Position in decimetres. Facing is in degrees, map turn in tenths of a degree.
+s32 east East
+s32 north North
+s32 facing Facing
+s32 turned Turned
+s32 nearby Nearby
