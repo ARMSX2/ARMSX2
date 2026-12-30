@@ -177,9 +177,8 @@ void EmuThread::startFullscreenUI(bool fullscreen, bool booting)
 	if (VMManager::HasValidVM() || MTGS::IsOpen())
 		return;
 
-	// A command-line game already has a boot request queued behind this one.
 #ifdef ENABLE_KOTLIN_UI
-	const bool use_kotlin = !booting && KotlinUI::IsAvailable() && (!KotlinUI::HasRun() || KotlinUI::IsStarted());
+	const bool use_kotlin = KotlinUI::IsAvailable() && (!KotlinUI::HasRun() || KotlinUI::IsStarted());
 #else
 	constexpr bool use_kotlin = false;
 #endif
@@ -205,7 +204,7 @@ void EmuThread::startFullscreenUI(bool fullscreen, bool booting)
 			GSHostOverlay::SetVisible(true, true);
 			KotlinUI::Input::OnVisibilityChanged(true);
 		}
-		else
+		else if (!booting) // A direct boot loads the image on the first pause or return to the library.
 			KotlinUI::Start(true);
 	}
 #endif
@@ -215,6 +214,14 @@ void EmuThread::startFullscreenUI(bool fullscreen, bool booting)
 	stopBackgroundControllerPollTimer();
 	startBackgroundControllerPollTimer();
 }
+
+#ifdef ENABLE_KOTLIN_UI
+void EmuThread::showLibraryAfterDirectBoot()
+{
+	if (s_kotlin_fullscreen && !KotlinUI::HasRun() && MTGS::IsOpen() && VMManager::GetState() == VMState::Shutdown)
+		KotlinUI::Start(true);
+}
+#endif
 
 void EmuThread::stopFullscreenUI()
 {
@@ -295,6 +302,14 @@ void EmuThread::startVM(std::shared_ptr<VMBootParameters> boot_params)
 			return;
 		}
 
+#ifdef ENABLE_KOTLIN_UI
+		if (s_kotlin_fullscreen)
+		{
+			KotlinBridge::OnCommandLineBoot();
+			if (KotlinUI::IsStarted())
+				KotlinUI::AdoptGame();
+		}
+#endif
 		if (!Host::GetBoolSettingValue("UI", "StartPaused", false))
 		{
 			// This will come back and call OnVMResumed().
@@ -1314,6 +1329,11 @@ void Host::OpenHostFileSelectorAsync(std::string_view title, bool select_directo
 }
 
 #ifdef ENABLE_KOTLIN_UI
+bool KotlinBridge::UsesExternalLauncher()
+{
+	return false; // Qt decides whether to exit in MainWindow::onVMStopped().
+}
+
 void KotlinBridge::RequestGameShutdown(bool save_state)
 {
 	if (!VMManager::HasValidVM())

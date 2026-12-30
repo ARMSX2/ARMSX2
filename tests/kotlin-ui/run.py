@@ -703,7 +703,9 @@ def test_command_line_menu(setup, emu):
     emu.wait_event("openPauseMenu", seen)
     emu.wait_event("gpuDraw new", seen)
     check("run", [e for e in seen if " run " in e], ["main run %dx%d 30.0 library=false" % (WIDTH, HEIGHT)])
-    check("adopted", len([e for e in seen if "adoptGame" in e]), 1)
+    adopted = [e for e in seen if "adoptGame" in e]
+    check("adopted", len(adopted), 1)
+    check("external launcher", adopted[0].endswith("externalLauncher=true"), True)
     near("the menu", emu.shot().at(0.25, 0.1), RED)
 
     emu.tell("pause")

@@ -3,8 +3,9 @@
 This compiles the Kotlin screens of `platforms/android` into a GraalVM Native Image shared library. Put the resulting
 `ui` directory beside `armsx2-sdl` or `armsx2-qt`. Both frontends use the same `ui/libui.so` through the JNI
 Invocation API. With the directory absent they use Big Picture. In Qt, open the fullscreen library with
-`armsx2-qt -bigpicture`. The regular Qt window does not start the image. Direct Qt command-line game launches
-still use the original menu.
+`armsx2-qt -bigpicture`. The regular Qt window does not start the image. With `-bigpicture` and a disc on the command line,
+Qt starts the game first and loads the image when the pause menu or library is needed. Closing the game returns
+to the library unless Qt is running in batch mode. Rebuild the image and host together when HostBridge changes.
 
 ## Build
 

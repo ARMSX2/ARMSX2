@@ -75,6 +75,9 @@ public Q_SLOTS:
 	void loadSettings(SettingsInterface& si, std::unique_lock<std::mutex>& lock);
 	void checkForSettingChanges(const Pcsx2Config& old_config);
 	void startFullscreenUI(bool fullscreen, bool booting = false);
+#ifdef ENABLE_KOTLIN_UI
+	void showLibraryAfterDirectBoot();
+#endif
 	void stopFullscreenUI();
 	void startVM(std::shared_ptr<VMBootParameters> boot_params);
 	void resetVM();

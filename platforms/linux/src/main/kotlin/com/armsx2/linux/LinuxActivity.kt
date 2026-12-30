@@ -56,14 +56,14 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
     fun configurationChanged() { config.value = Configuration(resources.configuration) }
 
     /** A game the program started itself, from its command line, is running. */
-    fun adoptGame(path: String, serial: String, title: String) {
+    fun adoptGame(path: String, serial: String, title: String, externalLauncher: Boolean) {
         resumeFile.value = null
         val file = File(path)
         currentGame.value = GameInfo(
             uri = Uri.fromFile(file), title = title.ifBlank { file.nameWithoutExtension }, serial = serial.takeIf { it.isNotBlank() }, extension = file.extension.uppercase(),
         )
         contextGame.value = currentGame.value
-        launchedExternally = true
+        launchedExternally = externalLauncher
         eState.value = EmuState.RUNNING
         com.armsx2.input.PadRouter.reset()
         com.armsx2.ui.InGameOverlay.loadRunningGame()

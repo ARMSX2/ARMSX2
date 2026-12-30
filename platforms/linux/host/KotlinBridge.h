@@ -43,6 +43,9 @@ namespace KotlinBridge
 	/// Finish any memory card write before stopping the VM.
 	void RequestGameShutdown(bool save_state);
 
+	/// Whether the UI's exit-to-launcher preference applies to command-line games.
+	bool UsesExternalLauncher();
+
 	// In KotlinBridge.cpp.
 
 	/// CPU thread. A game started outside the UI now participates in its shutdown wait.

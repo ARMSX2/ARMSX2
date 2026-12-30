@@ -238,8 +238,8 @@ object LinuxUi {
         frame()
     }
 
-    fun adoptGame(path: String, serial: String, title: String) {
+    fun adoptGame(path: String, serial: String, title: String, externalLauncher: Boolean) {
         hideUntilGame = false
-        activity.adoptGame(path, serial, title)
+        activity.adoptGame(path, serial, title, externalLauncher)
     }
 }

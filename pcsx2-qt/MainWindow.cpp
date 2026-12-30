@@ -2531,6 +2531,11 @@ void MainWindow::onVMStopped()
 		return;
 	}
 
+#ifdef ENABLE_KOTLIN_UI
+	if (g_emu_thread->isRunningFullscreenUI())
+		QMetaObject::invokeMethod(g_emu_thread, &EmuThread::showLibraryAfterDirectBoot, Qt::QueuedConnection);
+#endif
+
 	if (m_display_surface)
 		updateDisplayWidgetCursor();
 	else

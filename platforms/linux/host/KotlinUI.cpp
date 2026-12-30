@@ -83,7 +83,7 @@ namespace
 		{"onText", "(Ljava/lang/String;)V"},
 		{"onDevice", "(ILjava/lang/String;IIZ)V"},
 		{"openPauseMenu", "()V"},
-		{"adoptGame", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"},
+		{"adoptGame", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V"},
 		{"requestExit", "()V"},
 	};
 
@@ -394,7 +394,8 @@ namespace
 
 		// These can arrive before `run` has got anywhere. HostBridge only queues them.
 		if (!library)
-			UpcallVoid(ADOPT_GAME, ToJava(env, path), ToJava(env, serial), ToJava(env, title));
+			UpcallVoid(ADOPT_GAME, ToJava(env, path), ToJava(env, serial), ToJava(env, title),
+				static_cast<jboolean>(KotlinBridge::UsesExternalLauncher()));
 		Host::RunOnCPUThread([]() {
 			KotlinUI::Input::SendDevices();
 			if (s_open_menu_when_ready.exchange(false))
@@ -492,7 +493,8 @@ void KotlinUI::AdoptGame()
 {
 	Upcall(ADOPT_GAME, false, [](JNIEnv* env, jmethodID id) {
 		env->CallStaticVoidMethod(s_bridge, id, ToJava(env, VMManager::GetDiscPath()),
-			ToJava(env, VMManager::GetDiscSerial()), ToJava(env, VMManager::GetTitle(false)));
+			ToJava(env, VMManager::GetDiscSerial()), ToJava(env, VMManager::GetTitle(false)),
+			static_cast<jboolean>(KotlinBridge::UsesExternalLauncher()));
 		return true;
 	});
 }
