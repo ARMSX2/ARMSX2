@@ -35,6 +35,7 @@ object LinuxInput {
     }
     private val pads = HashMap<Int, Pad>()
     private val down = HashMap<Pair<Int, Int>, Long>()
+    private val modalEscapes = mutableSetOf<Int>()
 
     private val nintendoPads = mutableSetOf<Int>()
     private val facePresses = mutableMapOf<Pair<Int, Int>, Int>()
@@ -44,6 +45,7 @@ object LinuxInput {
         if (connected) InputDevice.connect(id, name, vendor, product)
         else {
             InputDevice.disconnect(id)
+            modalEscapes.remove(id)
             facePresses.keys.removeAll { it.first == id }
             // Whatever it held is let go, or a list would scroll for ever.
             pads.remove(id)?.let { MainActivityRuntime.instance?.dispatchGenericMotionEvent(motion(id, Pad())) }
@@ -158,6 +160,20 @@ object LinuxInput {
             BindingCapture.button(id, scan, isDown, repeat)) return LinuxUi.inputArrived()
         if (source == InputDevice.SOURCE_KEYBOARD && (BindingCapture.keyboard(scan, isDown, repeat) || button == 0))
             return LinuxUi.inputArrived()
+        // Android's modal handler consumes Escape without dismissing. Send Back on press
+        // and keep the release away from the page uncovered by the dismissal.
+        if (source == InputDevice.SOURCE_KEYBOARD && button == KeyEvent.KEYCODE_ESCAPE) {
+            if (id in modalEscapes) {
+                if (!isDown) modalEscapes.remove(id)
+                return LinuxUi.inputArrived()
+            }
+            if (isDown && repeat == 0 && com.armsx2.ui.common.PadModals.visible &&
+                !com.armsx2.ui.home.LibraryKeyboard.visible.value) {
+                modalEscapes += id
+                activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+                return LinuxUi.inputArrived()
+            }
+        }
         val code = if (source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD) menuButton(id, button, isDown) else button
         // The app's on-screen keyboard expects a controller: there Enter types the selected key, and Backspace does nothing.
         if (com.armsx2.ui.home.LibraryKeyboard.visible.value && source and InputDevice.SOURCE_GAMEPAD != InputDevice.SOURCE_GAMEPAD &&

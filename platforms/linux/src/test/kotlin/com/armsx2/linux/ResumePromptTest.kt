@@ -4,6 +4,7 @@
 package com.armsx2.linux
 
 import android.view.KeyEvent
+import android.view.InputDevice
 import android.net.Uri
 import com.armsx2.GameInfo
 import com.armsx2.runtime.MainActivityRuntime
@@ -30,6 +31,25 @@ private fun prompt(down: Int, answer: String, delete: Boolean = false) {
 
 class ResumeLoadTest {
     @Test fun load() = prompt(0, "answerResume(true)")
+}
+
+class ResumeEscapeTest {
+    @Test fun escapeCancelsOnlyOnce() {
+        val root = Files.createTempDirectory("armsx2-escape").toFile()
+        val state = File(root, "game.resume.p2s").apply { writeText("test") }
+        FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
+        val host = FakeHost(root, resumeState = state.path)
+        host.settle()
+        fun escape(down: Boolean, repeat: Int) =
+            HostBridge.onKey(5, InputDevice.SOURCE_KEYBOARD, KeyEvent.KEYCODE_ESCAPE, 41, down, repeat)
+        escape(true, 0)
+        escape(true, 1)
+        escape(false, 0)
+        host.settle()
+        assertEquals(listOf("exitApp()"), FakeCore.calls.filter { it.startsWith("answerResume(") || it == "exitApp()" })
+        assertEquals("test", state.readText())
+        host.exit()
+    }
 }
 
 class ResumeFailureTest {
