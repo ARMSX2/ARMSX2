@@ -34,7 +34,10 @@ internal object BindingCapture {
 
     fun disconnect(id: Int) {
         if (!active || id < 100) return
-        val prefix = "SDL-${id - 100}/"
+        discardChord("SDL-${id - 100}/")
+    }
+
+    private fun discardChord(prefix: String) {
         // A disconnected stick may never send its release. Discard the incomplete shortcut
         // without saving a subset of it or closing the dialog.
         if (chord.any { it.startsWith(prefix) } || held.any { it.startsWith(prefix) }) resetInputs()
@@ -73,7 +76,14 @@ internal object BindingCapture {
     }
 
     fun pointer(action: Int, id: Int, x: Float, y: Float, scroll: Float): Boolean {
-        if (!active || action == 4) return false
+        if (!active) return false
+        if (action == 4) {
+            // A cancelled drag has no button-up. Discard the whole unfinished chord
+            // and let the scene cancel its pointer input too.
+            origin = null
+            discardChord("Pointer-")
+            return false
+        }
         fun pulse(axis: String, delta: Float) {
             val key = "Pointer-0/$axis" + if (delta < 0) "-" else "+"
             update(key, true)

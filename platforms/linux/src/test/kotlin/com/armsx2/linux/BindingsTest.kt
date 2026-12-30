@@ -233,6 +233,11 @@ class DesktopBindingsTest {
         HostBridge.onPointer(2, 1, 101f, 100f, false, 0, 0f)
         checkBinding("Pointer-0/RightButton")
         capture()
+        // Focus loss cancels the drag without sending a button release.
+        HostBridge.onPointer(0, 0, 90f, 100f, false, 1, 0f)
+        HostBridge.onPointer(4, 0, 0f, 0f, false, 0, 0f)
+        checkBinding("Pointer-0/RightButton")
+        assertTrue(host.onUi { BindingCapture.active })
         HostBridge.onPointer(1, 0, 101f, 100f, false, 0, 0f)
         HostBridge.onPointer(1, 0, 60f, 101f, false, 0, 0f)
         checkBinding("Pointer-0/X-")
