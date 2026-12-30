@@ -9187,15 +9187,20 @@ void GSTextureCache::Source::SetPages()
 		m_p2t = g_gs_renderer->m_mem.GetPage2TileMap(m_TEX0);
 	}
 
-	// Target regions are inverted - we're pointing to an area from the target BP, which might be offset,
-	// not an area from the source BP which is definitely offset. So use the target's BP instead, otherwise
-	// if the target gets invalidated, and we're offset, and the area doesn't cover us, we won't get removed.
-	const GSOffset offset =
-		(m_target && m_region.HasEither()) ?
-			g_gs_renderer->m_mem.GetOffset(m_from_target_TEX0.TBP0, m_from_target_TEX0.TBW, m_from_target_TEX0.PSM) :
-			g_gs_renderer->m_mem.GetOffset(m_TEX0.TBP0, m_TEX0.TBW, m_TEX0.PSM);
 	const GSVector4i rect = m_region.GetRect(tw, th);
-	m_pages = offset.pageLooperForRect(rect);
+	// Target regions are relative to the target's base. For an indexed copy inside the target,
+	// CreateSource stores the region in PSMT8 texels. Each page is now 128 texels wide, so
+	// double the width in 64-texel units to keep the same number of pages per row.
+	const GIFRegTEX0& layout = (m_target && m_region.HasEither()) ? m_from_target_TEX0 : m_TEX0;
+	if (!m_target_direct && m_TEX0.PSM == PSMT8 && layout.TBP0 != m_TEX0.TBP0)
+	{
+		const u32 bw = 2 * std::max<u32>(layout.TBW, 1u);
+		m_pages = GSOffset::fromKnownPSM(layout.TBP0, bw, PSMT8).pageLooperForRect(rect);
+	}
+	else
+	{
+		m_pages = g_gs_renderer->m_mem.GetOffset(layout.TBP0, layout.TBW, layout.PSM).pageLooperForRect(rect);
+	}
 }
 
 void GSTextureCache::Source::Update(const GSVector4i& rect, int level)
