@@ -125,6 +125,9 @@ mv "$DEPSDIR.bak" "$DEPSDIR"
 rm -fr "$OUTDIR/usr/bin/translations" "$OUTDIR/usr/translations"
 cp -a "$BUILDDIR/bin/translations" "$OUTDIR/usr/bin"
 
+# Keep linuxdeploy from rewriting Native Image and Skiko libraries.
+python3 "$PCSX2DIR/platforms/linux/tools/stage_ui.py" "$BUILDDIR/bin/ui" "$OUTDIR/usr/bin/armsx2-qt"
+
 # Generate AppStream meta-info.
 echo "Generating AppStream metainfo..."
 mkdir -p "$OUTDIR/usr/share/metainfo"

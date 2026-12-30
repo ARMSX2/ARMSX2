@@ -102,11 +102,15 @@ jobs:
         # everything we build ourselves goes inside the binary.
         run: ARMSX2_DEPS_STATIC=1 .github/workflows/scripts/linux/build-dependencies-runner.sh "$HOME/deps"
 
+      - name: Build the Linux UI with GraalVM Native Image
+        run: bash .github/workflows/scripts/linux/build-ui.sh build/bin/ui
+
       - name: Generate CMake
         run: |
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON \
+            -DENABLE_KOTLIN_UI=ON \
             -DCMAKE_PREFIX_PATH="$HOME/deps" \
             -DCMAKE_C_COMPILER=clang-17 \
             -DCMAKE_CXX_COMPILER=clang++-17 \

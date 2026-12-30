@@ -731,17 +731,9 @@ test_command_line_menu.needs_bios = True
 
 def test_natives(setup, emu):
     """Both NativeApp and the Linux host interface must survive link-time optimization."""
-    symbols = subprocess.check_output(["nm", "-D", "--defined-only", setup.program], text=True)
-    for root, cls, minimum in [
-        ("platforms/android/app", "kr/co/iefriends/pcsx2/NativeApp", 200),
-        ("platforms/linux", "com/armsx2/linux/HostBridge", 15),
-    ]:
-        with open(os.path.join(SOURCE, root, "src/main/java", cls + ".java")) as source:
-            names = set(re.findall(r"^\s*(?:\w+\s+)*native\s+[\w.\[\]]+\s+(\w+)\s*\(", source.read(), re.M))
-        if len(names) < minimum:
-            raise Failure("only found %d natives in %s" % (len(names), cls))
-        have = set(re.findall(r"Java_" + cls.replace("/", "_") + r"_(\w+)", symbols))
-        check("missing natives in " + cls, sorted(names - have), [])
+    sys.path.insert(0, os.path.join(SOURCE, "platforms/linux/tools"))
+    from stage_ui import check_exports
+    check_exports(setup.program)
 
 
 test_natives.static = True

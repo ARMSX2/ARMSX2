@@ -153,6 +153,9 @@ jobs:
           RA_UA_REQUIRED: "1"
         run: bash .github/workflows/scripts/common/write-ra-ua-secret.sh
 
+      - name: Build the Linux UI with GraalVM Native Image
+        run: bash .github/workflows/scripts/linux/build-ui.sh build/bin/ui
+
       - name: Generate CMake
         env:
           ADDITIONAL_CMAKE_ARGS: ${{ inputs.cmakeflags }}
@@ -161,6 +164,7 @@ jobs:
             -DCMAKE_BUILD_TYPE="${{ inputs.cmakeBuildType }}" \
             -DARMSX2_PGO_FRONTEND="${{ inputs.cmakeBuildType == 'Release' && 'qt' || '' }}" \
             -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=${{ case(inputs.cmakeBuildType == 'Debug', 'OFF', 'ON') }} \
+            -DENABLE_KOTLIN_UI=ON \
             -DCMAKE_PREFIX_PATH="$HOME/deps" \
             -DCMAKE_C_COMPILER=clang-17 \
             -DCMAKE_CXX_COMPILER=clang++-17 \

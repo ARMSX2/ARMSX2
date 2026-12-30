@@ -14,6 +14,12 @@ Build the selected Linux frontend with `ENABLE_KOTLIN_UI=ON` and `KOTLIN_UI_JDK`
 
     JAVA_HOME=/path/to/graalvm-jdk-25 platforms/linux/package.sh /path/to/armsx2/ui
 
+For the SDL tarball and Qt AppImage, build the image in the same checkout as the host, using
+`build/bin/ui` as the output. The Linux workflows use `.github/workflows/scripts/linux/build-ui.sh` to pin the
+ARM64 GraalVM toolchain. The packagers run `tools/stage_ui.py` to check native exports on the final executable
+and copy the runtime files next to it. Native Image headers stay in the build tree. The SDL archive includes
+the bundled patch database when the checkout has no downloaded copy.
+
 Native Image compiles the full application on the build machine. There is no cache training on the handheld.
 `tools/native_metadata.py` registers the host and Skiko callbacks and classes accessed by reflection.
 `native-image/reachability-metadata.json` declares the calls to setenv and open, the main dispatcher and the download protocols.
