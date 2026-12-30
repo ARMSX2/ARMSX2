@@ -35,6 +35,7 @@
 #include "R5900OpcodeTables.h"
 #include "R5900IssueModel.h"
 #include "Common.h"
+#include "HLE/Movie.h"
 #include "VMManager.h"
 #include "Patch.h"
 #include "Config.h"
@@ -5697,6 +5698,26 @@ static void recRecompile(const u32 startpc)
 			armEmitCall((void*)GoemonUnloadTlb);
 			armReloadEEClobberedPins(); // see GoemonPreloadTlb above
 		}
+	}
+
+	// libmpeg's picture decoder and color conversion, which the hardware may do instead (HLE/Movie.h). The setting is
+	// looked at when the block runs, so changing it needs no reset here.
+	if (const MovieHLE::Hook hook = MovieHLE::FindHook(startpc))
+	{
+		// Reads and writes guest registers; may also move the cycle counter to the next event.
+		armFlushCycleDelta();
+		armFlushEEGPRPins();
+		armEmitCall(reinterpret_cast<const void*>(hook));
+		armReloadCycleDelta();
+		armReloadEEGPRPins();
+		armAsm->Mov(RXSCRATCH, reinterpret_cast<uintptr_t>(&MovieHLE::g_handled));
+		armAsm->Ldr(RWSCRATCH, a64::MemOperand(RXSCRATCH));
+		a64::Label run_guest;
+		armAsm->Cbz(RWSCRATCH, &run_guest);
+		armAsm->Cmp(RECCYCLE, 0);
+		armEmitCondBranch(a64::ge, DispatcherEvent);
+		armEmitJmp(DispatcherReg);
+		armAsm->Bind(&run_guest);
 	}
 
 	// Scan for block boundary

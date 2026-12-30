@@ -5,6 +5,7 @@
 #include "IPU/IPU.h"
 #include "IPU/IPUdma.h"
 #include "IPU/IPU_MultiISA.h"
+#include "HLE/Movie.h"
 
 alignas(16) IPU_Fifo ipu_fifo;
 
@@ -108,6 +109,7 @@ int IPU_Fifo_Input::read(void *value)
 	}
 
 	CopyQWC(value, &data[readpos]);
+	MovieHLE::NoteInput(value);
 
 	readpos = (readpos + 4) & 31;
 	g_BP.IFC--;

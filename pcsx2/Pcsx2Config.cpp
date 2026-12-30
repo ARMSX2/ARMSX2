@@ -2323,6 +2323,7 @@ void Pcsx2Config::LoadSaveCore(SettingsWrapper& wrap)
 	SettingsWrapBitBool(EnableDiscordPresence);
 	SettingsWrapBitBool(InhibitScreensaver);
 	SettingsWrapBitBool(HostFs);
+	SettingsWrapBitBool(EnableHardwareMovieDecoder);
 	SettingsWrapBitBool(AutoTune);
 	SettingsWrapEntry(AutoTuneTrace);
 
