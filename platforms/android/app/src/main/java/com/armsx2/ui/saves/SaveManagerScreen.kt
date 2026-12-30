@@ -369,7 +369,9 @@ private fun SaveTile(
     val loadable = group.game != null && entry.canLoad
     val autosave = entry.id.kind == SaveKind.Autosave && !entry.isBackup
     TileFrame(
-        controllerId = if (loadable || deleteMode) "saves.tile.${entry.file.absolutePath}" else null,
+        // Focus scrolls the next row into view even when this disc is missing.
+        // TileFrame still checks enabled before accepting a press.
+        controllerId = "saves.tile.${entry.file.absolutePath}",
         borderColor = when {
             deleteMode -> DeleteColor
             autosave -> AutosaveColor.copy(alpha = 0.7f)
