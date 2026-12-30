@@ -25,6 +25,7 @@
 #include "SIO/Pad/PadDualshock2.h"
 #include "SIO/Sio.h"
 #include "StubHostTasks.h"
+#include "USB/usb-pad/usb-pad-sdl-ff.h"
 #include "VMManager.h"
 
 #include "common/FileSystem.h"
@@ -929,6 +930,32 @@ TEST_F(SDLDualShock3InAGame, LettingGoOfTriangleOpensThePauseMenu)
 		Push(with, false);
 		EXPECT_FALSE(MenuIsOpen()) << "it opened again for the second button";
 	}
+}
+
+class SDLGamepadWithRumble : public SDLControllerInAGame
+{
+protected:
+	void Describe(SDL_VirtualJoystickDesc& desc) override
+	{
+		desc.Rumble = [](void*, Uint16, Uint16) { return true; };
+	}
+};
+
+TEST_F(SDLGamepadWithRumble, NativeRumbleDoesNotStartHapticDiscovery)
+{
+	int count = 0;
+	SDL_free(SDL_GetJoysticks(&count));
+	if (count != 1)
+		GTEST_SKIP() << "Other controllers can require haptic discovery";
+	EXPECT_EQ(SDL_WasInit(SDL_INIT_HAPTIC), 0u);
+	// A wheel can still request effects on the same controller.
+	EXPECT_FALSE(usb_pad::SDLFFDevice::Create(m_device));
+	EXPECT_NE(SDL_WasInit(SDL_INIT_HAPTIC), 0u);
+}
+
+TEST_F(SDLControllerInAGame, HotplugWithoutNativeRumbleTriesHaptics)
+{
+	EXPECT_NE(SDL_WasInit(SDL_INIT_HAPTIC), 0u);
 }
 
 TEST_F(SDLControllerInAGame, PressureSensitiveButtonRequiresTheEntireChord)

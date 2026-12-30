@@ -45,7 +45,7 @@ namespace usb_pad
 			return nullptr;
 		}
 
-		SDL_Haptic* haptic = SDL_OpenHapticFromJoystick(joystick);
+		SDL_Haptic* haptic = source->OpenHaptic(joystick);
 		if (!haptic)
 		{
 			Console.Error(fmt::format("Haptic is not supported on {}.", device));

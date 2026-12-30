@@ -43,6 +43,7 @@ public:
 	bool ProcessSDLEvent(const SDL_Event* event);
 
 	SDL_Joystick* GetJoystickForDevice(const std::string_view device);
+	SDL_Haptic* OpenHaptic(SDL_Joystick* joystick);
 
 	static u32 GetRGBForPlayerId(SettingsInterface& si, u32 player_id);
 	static u32 ParseRGBForPlayerId(const std::string_view str, u32 player_id);
@@ -112,6 +113,7 @@ private:
 	std::vector<std::pair<std::string, std::string>> m_sdl_hints;
 
 	bool m_sdl_subsystem_initialized = false;
+	bool m_haptics_initialized = false;
 	bool m_enable_enhanced_reports = false;
 	bool m_use_raw_input = false;
 	bool m_enable_ps5_player_leds = false;

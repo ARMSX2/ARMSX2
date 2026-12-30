@@ -741,9 +741,9 @@ void SDLInputSource::SetHints()
 
 bool SDLInputSource::InitializeSubsystem()
 {
-	if (!SDL_InitSubSystem(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD | SDL_INIT_HAPTIC))
+	if (!SDL_InitSubSystem(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD))
 	{
-		Console.Error("SDL_InitSubSystem(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD | SDL_INIT_HAPTIC) failed");
+		Console.Error("SDL_InitSubSystem(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD) failed");
 		return false;
 	}
 
@@ -770,6 +770,21 @@ bool SDLInputSource::InitializeSubsystem()
 	return true;
 }
 
+SDL_Haptic* SDLInputSource::OpenHaptic(SDL_Joystick* joystick)
+{
+	// Native gamepad rumble needs no separate scan for force feedback devices.
+	if (!m_haptics_initialized)
+	{
+		if (!SDL_InitSubSystem(SDL_INIT_HAPTIC))
+		{
+			ERROR_LOG("SDL_InitSubSystem(SDL_INIT_HAPTIC) failed: {}", SDL_GetError());
+			return nullptr;
+		}
+		m_haptics_initialized = true;
+	}
+	return SDL_OpenHapticFromJoystick(joystick);
+}
+
 void SDLInputSource::ShutdownSubsystem()
 {
 	while (!m_controllers.empty())
@@ -777,7 +792,12 @@ void SDLInputSource::ShutdownSubsystem()
 
 	if (m_sdl_subsystem_initialized)
 	{
-		SDL_QuitSubSystem(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD | SDL_INIT_HAPTIC);
+		if (m_haptics_initialized)
+		{
+			SDL_QuitSubSystem(SDL_INIT_HAPTIC);
+			m_haptics_initialized = false;
+		}
+		SDL_QuitSubSystem(SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD);
 		m_sdl_subsystem_initialized = false;
 	}
 }
@@ -1477,14 +1497,17 @@ bool SDLInputSource::OpenDevice(SDL_JoystickID index, bool is_gamepad)
 			SDL_GetNumJoystickAxes(joystick), SDL_GetNumJoystickButtons(joystick), num_hats);
 	}
 
-	cd.use_gamepad_rumble = (gamepad && SDL_RumbleGamepad(gamepad, 0, 0, 0));
+	// A request for zero rumble can succeed even on a controller without motors.
+	cd.use_gamepad_rumble = gamepad &&
+		SDL_GetBooleanProperty(SDL_GetGamepadProperties(gamepad), SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false) &&
+		SDL_RumbleGamepad(gamepad, 0, 0, 0);
 	if (cd.use_gamepad_rumble)
 	{
 		INFO_LOG("SDLInputSource: Rumble is supported on '{}' via gamepad", name);
 	}
 	else
 	{
-		SDL_Haptic* haptic = SDL_OpenHapticFromJoystick(joystick);
+		SDL_Haptic* haptic = OpenHaptic(joystick);
 		if (haptic)
 		{
 			SDL_HapticEffect ef = {};
