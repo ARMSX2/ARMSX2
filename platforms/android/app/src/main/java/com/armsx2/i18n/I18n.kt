@@ -560,6 +560,7 @@ private val BASE_EN: Map<String, String> = mapOf(
     "action.search" to "Search",
     "action.close" to "Close",
     "action.scrollTop" to "Scroll to top",
+    "action.screenshot" to "Save Screenshot",
     "action.swapDisc" to "Swap Disc",
     "action.swapDisc.detail" to "Change disc without closing",
     "menu.arrange.title" to "Rearrange this tab",

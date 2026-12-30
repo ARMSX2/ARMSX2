@@ -884,7 +884,7 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
     val saveMessage = str("pause.closeSave")
     val loseMessage = str("pause.closeNoSave")
     val resumeMessage = str("savestate.shutdown.close")
-    val actions = listOf(
+    val actions = listOfNotNull(
         MenuAction(str("action.resume"), str("action.play"), "▶", Success, key = "resume", action = viewModel::resume),
         MenuAction(
             str("action.fastForward"),
@@ -895,6 +895,11 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
             key = "fastForward",
             on = MainActivityRuntime.fastForwardToggleActive,
         ) { MainActivityRuntime.instance?.toggleFastForward(); viewModel.resume() },
+        if (com.armsx2.BuildConfig.LINUX) MenuAction(str("action.screenshot"), "", "▣", null, key = "screenshot") {
+            // Let the core choose the filename, format and destination as it does for the hotkey.
+            kr.co.iefriends.pcsx2.NativeApp.saveScreenshot("")
+            viewModel.resume()
+        } else null,
         MenuAction(close, "", "■", Danger, key = "close") {
             val auto = com.armsx2.runtime.AutoSaveOnExit.appliesTo(com.armsx2.ui.InGameOverlay.runningGameKey()) && !state.hardcore
             val message = when {
