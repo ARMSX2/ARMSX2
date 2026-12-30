@@ -144,6 +144,7 @@ private const val COMBO_MIN_GAP_MS = 40L
 
 open class MainActivityRuntime : ComponentActivity() {
     open val returnToDesktop: (() -> Unit)? = null
+    open val toggleSoftwareRendering: (() -> Unit)? = null
     open val bootDisc: ((String, Boolean) -> Boolean)? = null
     open val copyGameSettings: ((String, String) -> Unit)? = null
     open val coverDownloader: (@androidx.compose.runtime.Composable (List<GameInfo>, () -> Unit) -> Unit)? = null

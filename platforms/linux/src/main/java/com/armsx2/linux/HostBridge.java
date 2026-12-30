@@ -87,6 +87,7 @@ public final class HostBridge {
 	public static native boolean saveInputProfile(String name, boolean overwrite);
 	public static native boolean loadInputProfile(String name);
 	public static native void osdMessage(String text, float seconds);
+	public static native void toggleSoftwareRendering();
 	public static native boolean hasDesktop();
 	public static native void returnToDesktop();
 	public static native void exitApp();

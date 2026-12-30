@@ -69,6 +69,37 @@ class FirstPauseTest {
     }
 }
 
+class RendererSwitchTest {
+    @Test fun switchBothWays() {
+        val row = "pause.action.switchRenderer"
+        val host = firstPauseAt(row)
+        val base = FakeCore.base.toMap()
+        fun switchTo(hardware: Boolean) {
+            val target = if (hardware) "hardware" else "software"
+            host.picture("switch-to-$target")
+            host.press(host.confirm)
+            host.waitFor(target) {
+                !FakeCore.visible && MainActivityRuntime.eState.value == EmuState.RUNNING && FakeCore.hardware == hardware
+            }
+            assertEquals(base, FakeCore.base)
+            assertFalse(FakeCore.calls.any { it.startsWith("shutdownVM(") || it.startsWith("runVMThread(") ||
+                it.startsWith("setBaseSetting(") || it.startsWith("gameIniPut(") })
+        }
+        switchTo(false)
+        FakeCore.calls.clear()
+        HostBridge.openPauseMenu()
+        host.waitFor("second pause") { FakeCore.visible && MainActivityRuntime.eState.value == EmuState.PAUSED }
+        host.settle()
+        kotlin.test.assertTrue(host.onUi { SettingsControllerNav.selectById(row) })
+        host.settle()
+        kotlin.test.assertTrue("isHardwareRenderer()" in FakeCore.calls)
+        switchTo(true)
+        assertEquals(1, FakeCore.calls.count { it == "toggleSoftwareRendering()" })
+        FakeCore.endFromHost()
+        host.exit()
+    }
+}
+
 class ScreenshotTest {
     @Test fun captureFromPauseMenu() {
         val host = firstPauseAt("pause.action.screenshot")
