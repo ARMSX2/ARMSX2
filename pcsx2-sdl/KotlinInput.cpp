@@ -22,8 +22,10 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <map>
+#include <utility>
 #include <vector>
 
 namespace
@@ -302,6 +304,91 @@ namespace
 		}
 	}
 
+	// These names are shared with Qt profiles. SDL's display names differ for modifiers,
+	// punctuation and the keypad, and can change with the keyboard layout.
+	constexpr auto s_key_names = [] {
+		std::array<std::string_view, SDL_SCANCODE_COUNT> names{};
+		auto group = [&](SDL_Scancode first, std::initializer_list<std::string_view> labels) {
+			std::copy(labels.begin(), labels.end(), names.begin() + first);
+		};
+		group(SDL_SCANCODE_A, {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+			"N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"});
+		group(SDL_SCANCODE_1, {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"});
+		group(SDL_SCANCODE_RETURN, {"Return", "Escape", "Backspace", "Tab", "Space", "Minus", "Equal",
+			"BracketLeft", "BracketRight", "Backslash", "NumberSign", "Semicolon", "Apostrophe",
+			"QuoteLeft", "Comma", "Period", "Slash", "CapsLock"});
+		group(SDL_SCANCODE_F1, {"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"});
+		group(SDL_SCANCODE_F13, {"F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24"});
+		group(SDL_SCANCODE_PRINTSCREEN, {"Print", "ScrollLock", "Pause", "Insert", "Home", "PageUp",
+			"Delete", "End", "PageDown", "Right", "Left", "Down", "Up", "NumLock"});
+		group(SDL_SCANCODE_KP_DIVIDE, {"NumpadSlash", "NumpadAsterisk", "NumpadMinus", "NumpadPlus",
+			"NumpadEnter", "Numpad1", "Numpad2", "Numpad3", "Numpad4", "Numpad5", "Numpad6",
+			"Numpad7", "Numpad8", "Numpad9", "Numpad0", "NumpadPeriod"});
+		group(SDL_SCANCODE_LCTRL, {"Control", "Shift", "Alt", "Meta"});
+		names[SDL_SCANCODE_APPLICATION] = "Menu";
+		names[SDL_SCANCODE_KP_EQUALS] = "NumpadEqual";
+		return names;
+	}();
+
+	u32 BindingCode(u32 scan)
+	{
+		return scan >= SDL_SCANCODE_RCTRL && scan <= SDL_SCANCODE_RGUI ?
+			scan - SDL_SCANCODE_RCTRL + SDL_SCANCODE_LCTRL : scan;
+	}
+
+	enum class Owner : u8 { None, Game, Menu };
+	std::array<Owner, SDL_SCANCODE_COUNT> s_keys{};
+	std::array<Owner, 32> s_mouse_buttons{};
+	std::atomic_bool s_relative{false}, s_hide_cursor{false};
+
+	void UpdateMouseMode()
+	{
+		if (SDL_Window* window = SDL_GetKeyboardFocus())
+		{
+			const bool game = !GSHostOverlay::IsVisible();
+			const bool relative = game && s_relative.load();
+			if (SDL_GetWindowRelativeMouseMode(window) != relative)
+				SDL_SetWindowRelativeMouseMode(window, relative);
+			if (game && s_hide_cursor.load())
+				SDL_HideCursor();
+			else
+				SDL_ShowCursor();
+		}
+	}
+
+	void HandleKey(SDL_Scancode scan, bool down, bool repeat)
+	{
+		if (scan <= SDL_SCANCODE_UNKNOWN || scan >= SDL_SCANCODE_COUNT)
+			return;
+		Owner& owner = s_keys[scan];
+		if (down && !repeat)
+			owner = GSHostOverlay::IsVisible() ? Owner::Menu : Owner::Game;
+		const Owner target = down ? owner : std::exchange(owner, Owner::None);
+		if (target == Owner::Menu && (!repeat || GSHostOverlay::IsVisible()))
+			KotlinUI::SendKey(KEYBOARD_DEVICE, SOURCE_KEYBOARD, KeyboardKeyCode(scan), scan, down, repeat ? 1 : 0);
+		else if (target == Owner::Game && !repeat)
+		{
+			const u32 key = BindingCode(scan);
+			// Releasing one Control key while the other is down keeps Control pressed.
+			if (key >= SDL_SCANCODE_LCTRL && key <= SDL_SCANCODE_LGUI &&
+				s_keys[scan == key ? key + SDL_SCANCODE_RCTRL - SDL_SCANCODE_LCTRL : key] == Owner::Game)
+				return;
+			InputManager::InvokeEvents(InputManager::MakeHostKeyboardKey(key), down ? 1.0f : 0.0f);
+		}
+	}
+
+	void ReleaseDesktopInput()
+	{
+		for (u32 i = 0; i < s_keys.size(); i++)
+			if (s_keys[i] != Owner::None)
+				HandleKey(static_cast<SDL_Scancode>(i), false, false);
+		for (u32 i = 0; i < s_mouse_buttons.size(); i++)
+			if (std::exchange(s_mouse_buttons[i], Owner::None) == Owner::Game)
+				InputManager::InvokeEvents(InputManager::MakePointerButtonKey(0, i), 0.0f);
+		if (GSHostOverlay::IsVisible())
+			KotlinUI::SendPointer(4, 0, 0, 0, false, 0, 0);
+	}
+
 	void HandleWindowEvent(const SDL_Event* event)
 	{
 		switch (event->type)
@@ -323,10 +410,17 @@ namespace
 				return;
 			}
 
-			// A release is passed on even when the UI has been hidden since the press; it knows which it had.
+			case SDL_EVENT_WINDOW_FOCUS_LOST:
+				ReleaseDesktopInput();
+				return;
+
+			case SDL_EVENT_WINDOW_FOCUS_GAINED:
+				UpdateMouseMode();
+				return;
+
+			case SDL_EVENT_KEY_DOWN:
 			case SDL_EVENT_KEY_UP:
-				if (const int code = KeyboardKeyCode(event->key.scancode); code != 0)
-					KotlinUI::SendKey(KEYBOARD_DEVICE, SOURCE_KEYBOARD, code, event->key.raw, false, 0);
+				HandleKey(event->key.scancode, event->key.down, event->key.repeat);
 				return;
 
 			case SDL_EVENT_FINGER_UP:
@@ -334,31 +428,15 @@ namespace
 				HandleFinger(event->tfinger);
 				return;
 
-			default:
-				break;
-		}
-
-		if (!GSHostOverlay::IsVisible())
-			return;
-
-		switch (event->type)
-		{
-			case SDL_EVENT_KEY_DOWN:
-			{
-				static int s_repeat = 0;
-				s_repeat = event->key.repeat ? (s_repeat + 1) : 0;
-				if (const int code = KeyboardKeyCode(event->key.scancode); code != 0)
-					KotlinUI::SendKey(KEYBOARD_DEVICE, SOURCE_KEYBOARD, code, event->key.raw, true, s_repeat);
-				return;
-			}
-
 			case SDL_EVENT_TEXT_INPUT:
-				KotlinUI::SendText(event->text.text);
+				if (GSHostOverlay::IsVisible())
+					KotlinUI::SendText(event->text.text);
 				return;
 
 			case SDL_EVENT_FINGER_DOWN:
 			case SDL_EVENT_FINGER_MOTION:
-				HandleFinger(event->tfinger);
+				if (GSHostOverlay::IsVisible())
+					HandleFinger(event->tfinger);
 				return;
 
 			// SDL also makes mouse events out of touches.
@@ -367,9 +445,21 @@ namespace
 			{
 				if (event->button.which == SDL_TOUCH_MOUSEID)
 					return;
+				const u32 button = event->button.button;
+				const u32 id = button == SDL_BUTTON_RIGHT ? 1 : button == SDL_BUTTON_MIDDLE ? 2 : button - 1;
+				if (id >= s_mouse_buttons.size())
+					return;
+				Owner& owner = s_mouse_buttons[id];
+				if (event->button.down)
+					owner = GSHostOverlay::IsVisible() ? Owner::Menu : Owner::Game;
+				const Owner target = event->button.down ? owner : std::exchange(owner, Owner::None);
+				if (target == Owner::Game)
+					InputManager::InvokeEvents(InputManager::MakePointerButtonKey(0, id), event->button.down ? 1.0f : 0.0f);
+				if (target != Owner::Menu)
+					return;
 				float x = event->button.x, y = event->button.y;
 				WindowToPixels(event->button.windowID, x, y);
-				KotlinUI::SendPointer(event->button.down ? 0 : 2, 0, x, y, false,
+				KotlinUI::SendPointer(event->button.down ? 0 : 2, id, x, y, false,
 					static_cast<int>(SDL_GetMouseState(nullptr, nullptr)), 0.0f);
 				return;
 			}
@@ -380,16 +470,34 @@ namespace
 					return;
 				float x = event->motion.x, y = event->motion.y;
 				WindowToPixels(event->motion.windowID, x, y);
-				KotlinUI::SendPointer(1, 0, x, y, false, static_cast<int>(event->motion.state), 0.0f);
+				if (GSHostOverlay::IsVisible())
+					KotlinUI::SendPointer(1, 0, x, y, false, static_cast<int>(event->motion.state), 0.0f);
+				else if (s_relative.load())
+				{
+					InputManager::UpdatePointerRelativeDelta(0, InputPointerAxis::X, event->motion.xrel);
+					InputManager::UpdatePointerRelativeDelta(0, InputPointerAxis::Y, event->motion.yrel);
+				}
+				else
+					InputManager::UpdatePointerAbsolutePosition(0, x, y);
 				return;
 			}
 
 			case SDL_EVENT_MOUSE_WHEEL:
 			{
+				if (event->wheel.which == SDL_TOUCH_MOUSEID)
+					return;
+				const float sign = event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
+				if (!GSHostOverlay::IsVisible())
+				{
+					InputManager::UpdatePointerRelativeDelta(0, InputPointerAxis::WheelX, sign * event->wheel.x);
+					InputManager::UpdatePointerRelativeDelta(0, InputPointerAxis::WheelY, sign * event->wheel.y);
+					return;
+				}
 				float x = event->wheel.mouse_x, y = event->wheel.mouse_y;
 				WindowToPixels(event->wheel.windowID, x, y);
-				KotlinUI::SendPointer(3, 0, x, y, false, static_cast<int>(SDL_GetMouseState(nullptr, nullptr)),
-					event->wheel.y);
+				const bool horizontal = std::abs(event->wheel.x) > std::abs(event->wheel.y);
+				KotlinUI::SendPointer(3, horizontal ? 1 : 0, x, y, false, static_cast<int>(SDL_GetMouseState(nullptr, nullptr)),
+					sign * (horizontal ? event->wheel.x : event->wheel.y));
 				return;
 			}
 
@@ -398,6 +506,30 @@ namespace
 		}
 	}
 } // namespace
+
+std::optional<u32> InputManager::ConvertHostKeyboardStringToCode(const std::string_view str)
+{
+	if (str.empty() || !KotlinUI::IsAvailable())
+		return std::nullopt;
+	const auto it = std::find(s_key_names.begin(), s_key_names.end(), str);
+	if (it == s_key_names.end())
+		return std::nullopt;
+	return static_cast<u32>(it - s_key_names.begin());
+}
+
+std::optional<std::string> InputManager::ConvertHostKeyboardCodeToString(u32 code)
+{
+	code = BindingCode(code);
+	if (code >= s_key_names.size() || s_key_names[code].empty())
+		return std::nullopt;
+	return std::string(s_key_names[code]);
+}
+
+void Host::SetMouseMode(bool relative_mode, bool hide_cursor)
+{
+	s_relative = relative_mode;
+	s_hide_cursor = hide_cursor;
+}
 
 void KotlinUI::Input::Install()
 {
@@ -435,11 +567,19 @@ void KotlinUI::Input::OnVisibilityChanged(bool visible)
 			visible ? SDL_StartTextInput(windows[i]) : SDL_StopTextInput(windows[i]);
 		SDL_free(windows);
 		s_text_input = visible;
+		UpdateMouseMode();
 	}
 }
 
 void KotlinUI::Input::Poll()
 {
+	static bool relative = false, hidden = false;
+	if (relative != s_relative.load() || hidden != s_hide_cursor.load())
+	{
+		relative = s_relative.load();
+		hidden = s_hide_cursor.load();
+		UpdateMouseMode();
+	}
 	if (s_ui_buttons.empty() || !GSHostOverlay::IsVisible())
 		return;
 

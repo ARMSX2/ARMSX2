@@ -768,6 +768,11 @@ JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_HostBridge_loadInputProfile(JNI
 	return true;
 }
 
+JNIEXPORT jstring JNICALL Java_com_armsx2_linux_HostBridge_keyboardName(JNIEnv* env, jclass, jint scan)
+{
+	return ToJava(env, InputManager::ConvertHostKeyboardCodeToString(scan).value_or(""));
+}
+
 JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getMappingDevices(JNIEnv* env, jclass)
 {
 	std::vector<std::string> devices;

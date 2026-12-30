@@ -332,9 +332,10 @@ private fun Calibration(settings: InputSettings, section: String) {
 @Composable
 private fun BindDialog(label: String, bindings: List<String>, close: () -> Unit, save: (List<String>) -> Unit) {
     var capturing by remember { mutableStateOf(false) }
+    var fullAxis by remember { mutableStateOf(false) }
     fun arm(add: Boolean) {
         capturing = true
-        BindingCapture.start { save(if (add) (bindings + it).distinct() else listOf(it)) }
+        BindingCapture.start(fullAxis) { save(if (add) (bindings + it).distinct() else listOf(it)) }
     }
     DisposableEffect(Unit) { onDispose { BindingCapture.cancel() } }
     if (capturing) LaunchedEffect(Unit) {
@@ -347,10 +348,11 @@ private fun BindDialog(label: String, bindings: List<String>, close: () -> Unit,
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(label, style = MaterialTheme.typography.titleLarge)
                 if (capturing) {
-                    HelpText("Press a gamepad button or move a stick. For a shortcut, hold up to four inputs together and release. Capture ends after 10 seconds.")
+                    HelpText("Press a key or button, move a stick or mouse, or scroll. For a shortcut, hold up to four inputs together and release. Capture ends after 10 seconds.")
                 } else {
                     if (bindings.isNotEmpty()) HelpText(bindings.joinToString("\n"))
                     PickerButton(if (bindings.isEmpty()) "Bind" else "Replace all bindings", "binding.replace") { arm(false) }
+                    ToggleRow("Full axis", fullAxis, "Use both directions of a controller axis as one input.") { fullAxis = it }
                     if (bindings.isNotEmpty()) {
                         PickerButton("Add binding", "binding.add") { arm(true) }
                         bindings.forEachIndexed { i, binding ->

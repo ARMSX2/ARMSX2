@@ -73,6 +73,7 @@ public final class HostBridge {
 	public static native void commitBaseSettings();
 	public static native String[] getBaseSettings();
 	public static native String[] getInputOptions();
+	public static native String keyboardName(int scan);
 	public static native String[] getMappingDevices();
 	public static native String[] getVibrationMotors();
 	public static native boolean mapController(int port, String device);

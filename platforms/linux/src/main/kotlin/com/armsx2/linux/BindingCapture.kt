@@ -17,13 +17,19 @@ internal object BindingCapture {
     private val held = mutableSetOf<String>()
     private var finish: ((String) -> Unit)? = null
 
-    fun start(done: (String) -> Unit) {
+    private var fullAxis = false
+    private var origin: Pair<Float, Float>? = null
+    val active get() = finish != null
+
+    fun start(fullAxis: Boolean = false, done: (String) -> Unit) {
         cancel()
+        this.fullAxis = fullAxis
         finish = done
     }
 
     fun cancel() {
         finish = null
+        origin = null
         chord.clear()
         held.clear()
     }
@@ -44,6 +50,48 @@ internal object BindingCapture {
         done?.invoke(value)
     }
 
+    fun keyboard(scan: Int, down: Boolean, repeat: Int): Boolean {
+        if (!active) return false
+        if (repeat == 0) {
+            val name = HostBridge.keyboardName(scan)
+            if (name.isNotEmpty()) update("Keyboard/$name", down)
+            checkReleased()
+        }
+        return true
+    }
+
+    fun pointer(action: Int, id: Int, x: Float, y: Float, scroll: Float): Boolean {
+        if (!active || action == 4) return false
+        fun pulse(axis: String, delta: Float) {
+            val key = "Pointer-0/$axis" + if (delta < 0) "-" else "+"
+            update(key, true)
+            update(key, false)
+        }
+        when (action) {
+            0, 2 -> {
+                val name = when (id) {
+                    0 -> "LeftButton"
+                    1 -> "RightButton"
+                    2 -> "MiddleButton"
+                    else -> "Button$id"
+                }
+                update("Pointer-0/$name", action == 0)
+            }
+            1 -> if (held.none { it.startsWith("Pointer-") }) {
+                val start = origin ?: (x to y).also { origin = it }
+                val dx = x - start.first
+                val dy = y - start.second
+                if (maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) >= 24f) {
+                    if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) pulse("X", dx) else pulse("Y", dy)
+                    origin = x to y
+                }
+            }
+            3 -> if (scroll != 0f) pulse(if (id == 1) "WheelX" else "WheelY", scroll)
+        }
+        checkReleased()
+        return true
+    }
+
     fun button(id: Int, scan: Int, down: Boolean, repeat: Int): Boolean {
         if (finish == null) return false
         if (id >= 100 && repeat == 0 && scan in buttons.indices) {
@@ -57,6 +105,11 @@ internal object BindingCapture {
         if (finish == null) return false
         if (id < 100) return true
         for ((i, axis) in axes.withIndex()) {
+            if (fullAxis) {
+                val value = kotlin.math.abs(values[i])
+                if (value <= 0.25f || value >= 0.6f) update("SDL-${id - 100}/Full$axis", value >= 0.6f)
+                continue
+            }
             for (sign in listOf(-1, 1)) {
                 val value = sign * values[i]
                 if (value > 0.25f && value < 0.6f) continue

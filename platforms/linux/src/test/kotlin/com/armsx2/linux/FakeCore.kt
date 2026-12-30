@@ -50,6 +50,7 @@ object FakeCore {
                 if (v == null) base.remove(key) else base[key] = if (a[2] == "list") v.split('\n') else listOf(v)
                 null
             }
+            "keyboardName" -> when (a[0]) { 224 -> "Control"; 4 -> "A"; else -> "" }
             "getMappingDevices" -> arrayOf("SDL-1", "Test gamepad")
             "getVibrationMotors" -> arrayOf("SDL-1/LargeMotor", "SDL-1/SmallMotor")
             "mapController" -> true

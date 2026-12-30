@@ -1267,6 +1267,10 @@ bool SDLInputSource::ProcessSDLEvent(const SDL_Event* event)
 	{
 		case SDL_EVENT_WINDOW_FOCUS_LOST:
 			VMManager::Internal::CancelTurboHold();
+#ifdef ENABLE_KOTLIN_UI
+			if (s_window_event_handler)
+				s_window_event_handler(event);
+#endif
 			return true;
 
 		case SDL_EVENT_GAMEPAD_ADDED:

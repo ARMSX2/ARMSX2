@@ -779,9 +779,11 @@ void Host::OnInputDeviceDisconnected(const InputBindingKey key, const std::strin
 #endif
 }
 
+#ifndef ENABLE_KOTLIN_UI
 void Host::SetMouseMode(bool relative_mode, bool hide_cursor)
 {
 }
+#endif
 
 void Host::SetMouseLock(bool state)
 {
@@ -1211,6 +1213,7 @@ std::string Host::TranslatePluralToString(const char* context, const char* msg, 
 	return Host::Internal::FormatPluralString(msg, count);
 }
 
+#ifndef ENABLE_KOTLIN_UI
 std::optional<u32> InputManager::ConvertHostKeyboardStringToCode(const std::string_view str)
 {
 	return std::nullopt;
@@ -1220,6 +1223,7 @@ std::optional<std::string> InputManager::ConvertHostKeyboardCodeToString(u32 cod
 {
 	return std::nullopt;
 }
+#endif
 
 const char* InputManager::ConvertHostKeyboardCodeToIcon(u32 code)
 {

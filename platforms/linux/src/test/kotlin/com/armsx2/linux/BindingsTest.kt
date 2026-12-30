@@ -183,3 +183,53 @@ class PortBindingsTest {
         host.exit()
     }
 }
+
+class DesktopBindingsTest {
+    @Test fun keyboardPointerAndFullAxis() {
+        val root = Files.createTempDirectory("armsx2-desktop-input").toFile()
+        File(root, "bios/scph39001.bin").apply { parentFile.mkdirs(); writeBytes(ByteArray(4 * 1024 * 1024)) }
+        FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
+        FakeCore.base["GameList/Paths"] = listOf(File(root, "games").apply { mkdirs() }.path)
+        val host = FakeHost(root)
+        host.onUi { UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Controls)) }
+        host.settle()
+        fun choose(id: String) {
+            assertTrue(host.onUi { SettingsControllerNav.selectById(id) }, "missing $id")
+            host.settle()
+            host.press(host.confirm)
+        }
+        fun capture(full: Boolean = false) {
+            choose("Pad1/Cross")
+            if (full) choose("toggle:Full axis")
+            choose("binding.replace")
+        }
+        fun checkBinding(value: String) {
+            host.settle()
+            assertEquals(listOf(value), FakeCore.base["Pad1/Cross"])
+        }
+        fun key(scan: Int, code: Int, down: Boolean) =
+            HostBridge.onKey(1, InputDevice.SOURCE_KEYBOARD, code, scan, down, 0)
+        capture()
+        key(224, 113, true)
+        key(4, 29, true)
+        key(4, 29, false)
+        key(224, 113, false)
+        checkBinding("Keyboard/Control & Keyboard/A")
+        capture()
+        HostBridge.onPointer(0, 1, 101f, 100f, false, 4, 0f)
+        HostBridge.onPointer(2, 1, 101f, 100f, false, 0, 0f)
+        checkBinding("Pointer-0/RightButton")
+        capture()
+        HostBridge.onPointer(1, 0, 101f, 100f, false, 0, 0f)
+        HostBridge.onPointer(1, 0, 60f, 101f, false, 0, 0f)
+        checkBinding("Pointer-0/X-")
+        capture()
+        HostBridge.onPointer(3, 0, 0f, 0f, false, 0, -1f)
+        checkBinding("Pointer-0/WheelY-")
+        capture(full = true)
+        for (x in listOf(-0.9f, -0.2f, 0f))
+            HostBridge.onAxes(100, x, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
+        checkBinding("SDL-0/FullLeftX")
+        host.exit()
+    }
+}

@@ -123,6 +123,8 @@ object LinuxInput {
         val activity = MainActivityRuntime.instance ?: return
         if (source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD &&
             BindingCapture.button(id, scan, isDown, repeat)) return LinuxUi.inputArrived()
+        if (source == InputDevice.SOURCE_KEYBOARD && (BindingCapture.keyboard(scan, isDown, repeat) || button == 0))
+            return LinuxUi.inputArrived()
         val code = if (swapConfirm) swapped(button) else button
         // The app's on-screen keyboard expects a controller: there Enter types the selected key, and Backspace does nothing.
         if (com.armsx2.ui.home.LibraryKeyboard.visible.value && source and InputDevice.SOURCE_GAMEPAD != InputDevice.SOURCE_GAMEPAD &&
@@ -170,6 +172,7 @@ object LinuxInput {
     private val touches = LinkedHashMap<Int, Offset>()
 
     fun pointer(action: Int, id: Int, x: Float, y: Float, touch: Boolean, buttons: Int, scrollY: Float) {
+        if (!touch && BindingCapture.pointer(action, id, x, y, scrollY)) return LinuxUi.inputArrived()
         val at = Offset(x, y)
         val type = if (touch) PointerType.Touch else PointerType.Mouse
         val pressed = action == 0 || action == 1 && (touch || buttons != 0)
@@ -179,7 +182,7 @@ object LinuxInput {
             else listOf(ComposeScenePointer(PointerId(0), at, pressed, type))
         val kind = when (action) { 0 -> PointerEventType.Press; 2 -> PointerEventType.Release; 3 -> PointerEventType.Scroll; else -> PointerEventType.Move }
         if (action == 0) com.armsx2.ui.common.PadInput.onTouch(MotionEvent.obtain(0, android.os.SystemClock.uptimeMillis(), MotionEvent.ACTION_DOWN, x, y, 0))
-        LinuxUi.scene.sendPointerEvent(kind, all, androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = pressed && !touch), scrollDelta = Offset(0f, -scrollY))
+        LinuxUi.scene.sendPointerEvent(kind, all, androidx.compose.ui.input.pointer.PointerButtons(isPrimaryPressed = pressed && !touch), scrollDelta = if (!touch && id == 1) Offset(-scrollY, 0f) else Offset(0f, -scrollY))
         if (action == 2) touches.remove(id)
         LinuxUi.inputArrived()
     }
@@ -220,6 +223,7 @@ object LinuxInput {
 
     /** Typed on a real keyboard. */
     fun text(s: String) {
+        if (BindingCapture.active) return
         val r = field
         if (r != null) {
             r.onEditCommand(listOf(CommitTextCommand(s, 1)))
