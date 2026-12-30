@@ -367,7 +367,7 @@ namespace
 
 		static void Clear(SettingsInterface& settings)
 		{
-			for (const char* key : {"Username", "Token", "LoginTimestamp", "Host"})
+			for (const char* key : {"Username", "Token", "LoginTimestamp", "Host", "LastScore", "LastScoreSoftcore"})
 				settings.DeleteValue("Achievements", key);
 		}
 
@@ -536,6 +536,37 @@ TEST_F(AchievementsClient, APlayerCanLogInAgainBeforeTheAnswerToTheLoginBeforeTh
 	EXPECT_TRUE(PollUntil([] { return LoggedInAs() == "User"; }));
 	EXPECT_EQ(Messages(), "");
 	EXPECT_EQ(StubHost::TakeLoginRequests(), 0);
+}
+
+TEST_F(AchievementsClient, LibraryShowsScoresWithoutARunningClientUntilLogout)
+{
+	ASSERT_EQ(LogIn().get(), "logged in");
+	EXPECT_NE(Achievements::GetAchievementsAsJSON().find(R"("score":100,"softcoreScore":5)"), std::string::npos);
+	Achievements::Logout();
+	EXPECT_FALSE(Secrets().ContainsValue("Achievements", "LastScore"));
+	EXPECT_FALSE(Secrets().ContainsValue("Achievements", "LastScoreSoftcore"));
+}
+
+TEST_F(AchievementsClient, SavedLoginRefreshesLibraryScores)
+{
+	Secrets().SetIntValue("Achievements", "LastScore", 7);
+	Secrets().SetIntValue("Achievements", "LastScoreSoftcore", 3);
+	ASSERT_NO_FATAL_FAILURE(StartGameLoggedIn());
+	Achievements::Shutdown(false);
+	EXPECT_NE(Achievements::GetAchievementsAsJSON().find(R"("score":100,"softcoreScore":5)"), std::string::npos);
+}
+
+TEST_F(AchievementsClient, LateReplyLeavesAnotherAccountsScoresAlone)
+{
+	SaveLogin(Server::TOKEN);
+	m_server.Hold("token");
+	ASSERT_NO_FATAL_FAILURE(StartGame());
+	ASSERT_TRUE(PollUntil([this] { return m_server.Count("token") == 1; }));
+	SaveLogin("Replacement");
+	Secrets().SetIntValue("Achievements", "LastScore", 17);
+	m_server.LetGo("token");
+	ASSERT_TRUE(PollUntil(&Achievements::HasActiveGame));
+	EXPECT_EQ(Secrets().GetIntValue("Achievements", "LastScore", -1), 17);
 }
 
 // Android keeps the name with the token too, and puts it back at the next start.

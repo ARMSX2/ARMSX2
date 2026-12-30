@@ -5907,20 +5907,6 @@ void Host::RequestVMShutdown(bool allow_confirm, bool allow_save_state, bool def
 
 void Host::OnAchievementsLoginSuccess(const char* username, u32 points, u32 sc_points, u32 unread_messages)
 {
-    // Cache the account score so the RA panels can show it even with no game loaded. The
-    // persistent rc_client (and thus rc_client_get_user_info, which is where GetAchievementsAsJSON
-    // normally reads the score) is null until a game WITH achievements loads — so before that the
-    // library / in-game RA menu had no score to show and hid the points chip. Persist it beside
-    // the token in secrets so it survives a restart; GetAchievementsAsJSON falls back to it.
-    // Runs on the thread that logs in and again on the CPU thread, when the running game's client has logged in.
-    if (s_secrets_settings_interface)
-    {
-        const auto secrets_lock = Host::GetSecretsSettingsLock();
-        const auto settings_lock = Host::GetSettingsLock();
-        s_secrets_settings_interface->SetIntValue("Achievements", "LastScore", static_cast<int>(points));
-        s_secrets_settings_interface->SetIntValue("Achievements", "LastScoreSoftcore", static_cast<int>(sc_points));
-        s_secrets_settings_interface->Save();
-    }
 }
 
 void Host::OnAchievementsLoginRequested(Achievements::LoginRequestReason reason)
