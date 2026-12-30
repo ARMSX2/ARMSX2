@@ -86,8 +86,12 @@ object TvMode {
             if (moveAppTo(activity, tv.displayId) || !gameActive) return
         }
         if (onTv && tv != null) {
-            if (!appOnTv) { appOnTv = true; AynClocks.refresh() }
-            appOnTv = true
+            if (!appOnTv) {
+                appOnTv = true
+                // The replaced activity skips onPause, so its swapped game can still own the output.
+                com.armsx2.SecondScreen.detach()
+                AynClocks.refresh()
+            }
             tvActivity = java.lang.ref.WeakReference(activity)
             if (presentation != null) stop()
             asTvMode(activity, tv)
@@ -96,6 +100,7 @@ object TvMode {
         }
         if (appOnTv) {
             appOnTv = false
+            com.armsx2.SecondScreen.attach(activity.applicationContext)
             AynClocks.refresh()
             // Android turns the TV off itself at critical heat (ExternalDisplayPolicy): say so,
             // so a TV picture that stopped isn't a mystery.
@@ -105,7 +110,6 @@ object TvMode {
             }.getOrDefault(false)
             if (hot) com.armsx2.ui.WelcomeBanner.show(com.armsx2.i18n.I18n.get("tvmode.heat"))
         }
-        appOnTv = false
         // Back on the handheld (the TV was unplugged): the remote screen has nothing to do.
         TvRemoteActivity.current?.let { runCatching { it.finish() } }
         val target = if (gameActive) tv else null
