@@ -9,7 +9,7 @@
 #include <optional>
 #include <vector>
 #ifdef ENABLE_KOTLIN_UI
-#include <set>
+#include <map>
 #endif
 
 class QCloseEvent;
@@ -67,7 +67,7 @@ private:
 	bool m_cursor_hidden = false;
 
 #ifdef ENABLE_KOTLIN_UI
-	std::set<u32> m_menu_keys;
+	std::map<u32, int> m_menu_keys;
 	Qt::MouseButtons m_menu_buttons{};
 #endif
 	std::vector<int> m_keys_pressed_with_modifiers;

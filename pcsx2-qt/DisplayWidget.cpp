@@ -40,6 +40,18 @@ DisplaySurface::DisplaySurface()
 {
 #ifdef ENABLE_KOTLIN_UI
 	GamePanelWindow::Watch(this);
+	// On Wayland the container can have keyboard focus instead of the display.
+	// Releases that happen in another application won't reach either window.
+	connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+		if (state == Qt::ApplicationActive)
+			return;
+		if (m_menu_buttons || GSHostOverlay::IsVisible())
+			KotlinUI::SendPointer(4, 0, 0, 0, false, 0, 0);
+		m_menu_buttons = {};
+		for (const auto& [scan, code] : m_menu_keys)
+			KotlinUI::SendKey(1, 0x101, code, scan, false, 0);
+		m_menu_keys.clear();
+	});
 #endif
 	m_resize_debounce_timer = new QTimer(this);
 	m_resize_debounce_timer->setSingleShot(true);
@@ -271,13 +283,13 @@ void DisplaySurface::handleKeyInputEvent(QEvent* event)
 			const bool down = event->type() == QEvent::KeyPress;
 			const u32 scan = QtUtils::KeyEventToCode(key_event);
 			if (down && !key_event->isAutoRepeat() && GSHostOverlay::IsVisible())
-				m_menu_keys.insert(scan);
-			if (m_menu_keys.contains(scan))
+				m_menu_keys.insert_or_assign(scan, MenuKey(key_event->key()));
+			if (auto it = m_menu_keys.find(scan); it != m_menu_keys.end())
 			{
 				if (down || !key_event->isAutoRepeat())
-					KotlinUI::SendKey(1, 0x101, MenuKey(key_event->key()), scan, down, key_event->isAutoRepeat() ? 1 : 0);
+					KotlinUI::SendKey(1, 0x101, it->second, scan, down, key_event->isAutoRepeat() ? 1 : 0);
 				if (!down && !key_event->isAutoRepeat())
-					m_menu_keys.erase(scan);
+					m_menu_keys.erase(it);
 				if (down && !key_event->text().isEmpty() && key_event->text().at(0).isPrint())
 					KotlinUI::SendText(key_event->text().toUtf8().constData());
 				return;
