@@ -20,3 +20,51 @@ u16 maxHealth[PARTY] Points+0:16 5
 u16 magic[PARTY] Points+1:0 5
 u16 maxMagic[PARTY] Points+1:16 5
 u8 letter[PARTY][LETTERS] Points+2 5
+
+// Auto-map uses north up. The party marker belongs only on the occupied floor.
+bool field Points+20:0
+bool player Points+20:1
+u9 heading Points+20:2
+u8 rooms Points+20:11
+u6 marks Points+20:19
+s16 mapX Points+21:0
+s16 mapY Points+21:16
+text location Points+22 7
+text floor Points+29 6
+// Kagutsuchi, one plus the phase in the sixteen-step cycle. Zero if absent.
+u5 moon Points+35:0
+bool complete Points+35:5
+
+const ROOMS 160
+const MARKS 48
+s16 left[ROOMS] Crowd+0:0 2
+s16 top[ROOMS] Crowd+0:16 2
+s16 right[ROOMS] Crowd+1:0 2
+s16 bottom[ROOMS] Crowd+1:16 2
+s16 markX[MARKS] Crowd+320:0 1
+s16 markY[MARKS] Crowd+320:16 1
+u4 kind[MARKS] Crowd+368
+u9 bearing Crowd+374:0
+// Compass glow. Blue, yellow, orange or red, with the game's current opacity.
+u3 radar Crowd+375:0
+u8 pulse Crowd+375:8
+
+// Target selection reveals race and name. Only Analyze can fill in the rest.
+bool analyzed Points+36:0
+u8 level Points+36:8
+u4 skills Points+36:16
+u16 foeHp Points+37:0
+u16 foeMaxHp Points+37:16
+u16 foeMp Points+38:0
+u16 foeMaxMp Points+38:16
+text foe Points+39 4
+text race Points+43 2
+text affinity Points+45 16
+// In battle the room list is unused.
+const SKILLS 8
+text skill[SKILLS] Crowd+0 4 4
+text learned[32] Crowd+32 4 4
+// First visible condition, one plus its sprite index. The status screen uses five attributes.
+u4 condition[PARTY] Points+61
+u8 heroLevel Points+61:16
+u8 stat[5] Points+62
