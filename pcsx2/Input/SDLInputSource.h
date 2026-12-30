@@ -68,6 +68,8 @@ private:
 		int player_id;
 		bool use_gamepad_rumble;
 
+		bool HasDualMotors() const { return use_gamepad_rumble || haptic_left_right_effect >= 0; }
+
 		// Used to disable Joystick controls that are used in Gamepad inputs so we don't get double events
 		std::vector<bool> joy_button_used_in_pad;
 		std::vector<bool> joy_axis_used_in_pad;

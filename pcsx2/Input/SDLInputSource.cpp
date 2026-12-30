@@ -1713,7 +1713,7 @@ std::vector<InputBindingKey> SDLInputSource::EnumerateMotors()
 	{
 		key.source_index = cd.player_id;
 
-		if (cd.use_gamepad_rumble || cd.haptic_left_right_effect)
+		if (cd.HasDualMotors())
 		{
 			// two motors
 			key.source_subtype = InputSubclass::ControllerMotor;
@@ -1791,12 +1791,12 @@ bool SDLInputSource::GetGenericBindingMapping(const std::string_view device, Inp
 			}
 		}
 
-		if (it->use_gamepad_rumble || it->haptic_left_right_effect)
+		if (it->HasDualMotors())
 		{
 			mapping->emplace_back(GenericInputBinding::SmallMotor, fmt::format("SDL-{}/SmallMotor", pid));
 			mapping->emplace_back(GenericInputBinding::LargeMotor, fmt::format("SDL-{}/LargeMotor", pid));
 		}
-		else
+		else if (it->haptic)
 		{
 			mapping->emplace_back(GenericInputBinding::SmallMotor, fmt::format("SDL-{}/Haptic", pid));
 			mapping->emplace_back(GenericInputBinding::LargeMotor, fmt::format("SDL-{}/Haptic", pid));
@@ -1873,6 +1873,10 @@ void SDLInputSource::SendRumbleUpdate(ControllerData* cd)
 		SDL_RumbleGamepad(cd->gamepad, cd->rumble_intensity[0], cd->rumble_intensity[1], DURATION);
 		return;
 	}
+
+	// A saved binding can refer to a different controller after a reconnect.
+	if (!cd->haptic)
+		return;
 
 	if (cd->haptic_left_right_effect >= 0)
 	{

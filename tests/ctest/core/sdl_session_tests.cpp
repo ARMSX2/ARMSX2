@@ -852,6 +852,27 @@ namespace
 
 		bool AnalogModeWasSwitched() const { return Pad::GetPad(0)->IsAnalogLightEnabled() != m_analog; }
 
+		void CheckMotorBindings(const std::vector<std::string>& expected)
+		{
+			std::vector<std::string> available;
+			for (const auto key : InputManager::EnumerateMotors())
+			{
+				auto name = InputManager::ConvertInputBindingKeyToString(InputBindingInfo::Type::Motor, key);
+				if (name.starts_with(m_device + "/"))
+					available.push_back(std::move(name));
+			}
+			EXPECT_EQ(available, expected);
+
+			std::vector<std::string> mapped;
+			for (const auto& [button, name] : InputManager::GetGenericBindingMapping(m_device))
+			{
+				if (button == GenericInputBinding::LargeMotor || button == GenericInputBinding::SmallMotor)
+					mapped.push_back(name);
+			}
+			std::sort(mapped.begin(), mapped.end());
+			EXPECT_EQ(mapped, expected);
+		}
+
 		static void RunCpuThreadTasks()
 		{
 			for (const StubHost::CpuThreadTask& task : StubHost::TakeCpuThreadTasks())
@@ -940,6 +961,16 @@ protected:
 		desc.Rumble = [](void*, Uint16, Uint16) { return true; };
 	}
 };
+
+TEST_F(SDLGamepadWithRumble, ListsAndMapsBothMotors)
+{
+	CheckMotorBindings({m_device + "/LargeMotor", m_device + "/SmallMotor"});
+}
+
+TEST_F(SDLControllerInAGame, DoesNotListOrMapMissingMotors)
+{
+	CheckMotorBindings({});
+}
 
 TEST_F(SDLGamepadWithRumble, NativeRumbleDoesNotStartHapticDiscovery)
 {
