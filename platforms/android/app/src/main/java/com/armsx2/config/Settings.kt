@@ -716,7 +716,8 @@ data class NetworkSettings(
 /** Memory cards, the per-game BIOS and USB devices. Part of [Settings]. */
 data class SystemSettings(
 
-    // ---- Linux save states ----
+    // ---- Linux input and save states ----
+    val inputProfileName: String = "",
     val saveStateOnShutdown: Boolean = false,
     val backupSavestate: Boolean = true,
     val savestateCompressionType: Int = 2,
@@ -1173,6 +1174,7 @@ data class Settings(
         put("DEV9/Hdd", "HddEnable", "bool", network.dev9HddEnable.toString())
         put("DEV9/Hdd", "HddFile", "string", network.dev9HddFile.ifEmpty { "DEV9hdd.raw" })
         if (com.armsx2.BuildConfig.LINUX) {
+            put("EmuCore", "InputProfileName", "string", system.inputProfileName)
             put("EmuCore", "SaveStateOnShutdown", "bool", system.saveStateOnShutdown.toString())
             put("EmuCore", "BackupSavestate", "bool", system.backupSavestate.toString())
             put("EmuCore", "SavestateCompressionType", "int", system.savestateCompressionType.toString())
@@ -1636,6 +1638,7 @@ data class Settings(
             ),
             system = this.system.copy(
                 // ---- MemoryCards ----
+                inputProfileName = strAt("EmuCore/InputProfileName") ?: this.system.inputProfileName,
                 saveStateOnShutdown = boolAt("EmuCore/SaveStateOnShutdown") ?: this.system.saveStateOnShutdown,
                 backupSavestate = boolAt("EmuCore/BackupSavestate") ?: this.system.backupSavestate,
                 savestateCompressionType = intAt("EmuCore/SavestateCompressionType") ?: this.system.savestateCompressionType,
@@ -2221,6 +2224,7 @@ data class Settings(
         put("dev9HddEnable", network.dev9HddEnable)
         put("dev9HddFile", network.dev9HddFile)
         if (com.armsx2.BuildConfig.LINUX) {
+            put("inputProfileName", system.inputProfileName)
             put("saveStateOnShutdown", system.saveStateOnShutdown)
             put("backupSavestate", system.backupSavestate)
             put("savestateCompressionType", system.savestateCompressionType)
@@ -2677,6 +2681,7 @@ data class Settings(
                     dev9HddFile = json.optString("dev9HddFile", def.network.dev9HddFile).ifEmpty { def.network.dev9HddFile },
                 ),
                 system = SystemSettings(
+                    inputProfileName = json.optString("inputProfileName", def.system.inputProfileName),
                     saveStateOnShutdown = json.optBoolean("saveStateOnShutdown", def.system.saveStateOnShutdown),
                     backupSavestate = json.optBoolean("backupSavestate", def.system.backupSavestate),
                     savestateCompressionType = json.optInt("savestateCompressionType", def.system.savestateCompressionType),
@@ -2935,6 +2940,7 @@ data class Settings(
             }
             if (current.network.dev9HddEnable       != base.network.dev9HddEnable)       j.put("dev9HddEnable", current.network.dev9HddEnable)
             if (current.network.dev9HddFile         != base.network.dev9HddFile)         j.put("dev9HddFile", current.network.dev9HddFile)
+            if (current.system.inputProfileName != base.system.inputProfileName) j.put("inputProfileName", current.system.inputProfileName)
             if (current.system.saveStateOnShutdown != base.system.saveStateOnShutdown) j.put("saveStateOnShutdown", current.system.saveStateOnShutdown)
             if (current.system.backupSavestate != base.system.backupSavestate) j.put("backupSavestate", current.system.backupSavestate)
             if (current.system.savestateCompressionType != base.system.savestateCompressionType) j.put("savestateCompressionType", current.system.savestateCompressionType)
@@ -3299,6 +3305,7 @@ data class Settings(
                 dev9HddFile = if (overrides.has("dev9HddFile")) overrides.getString("dev9HddFile").ifEmpty { base.network.dev9HddFile } else base.network.dev9HddFile,
             ),
             system = SystemSettings(
+                inputProfileName = overrides.optString("inputProfileName", base.system.inputProfileName),
                 saveStateOnShutdown = overrides.optBoolean("saveStateOnShutdown", base.system.saveStateOnShutdown),
                 backupSavestate = overrides.optBoolean("backupSavestate", base.system.backupSavestate),
                 savestateCompressionType = overrides.optInt("savestateCompressionType", base.system.savestateCompressionType),

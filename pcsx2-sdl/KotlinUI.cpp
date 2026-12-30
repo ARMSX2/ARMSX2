@@ -15,6 +15,7 @@
 #include "pcsx2/Input/InputManager.h"
 #include "pcsx2/MTGS.h"
 #include "pcsx2/SIO/Pad/Pad.h"
+#include "pcsx2/USB/USB.h"
 #include "pcsx2/VMManager.h"
 
 #include "common/Console.h"
@@ -702,6 +703,69 @@ static jobjectArray StringArray(JNIEnv* env, const std::vector<std::string>& ite
 		env->DeleteLocalRef(str);
 	}
 	return array;
+}
+
+JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getInputProfiles(JNIEnv* env, jclass)
+{
+	return StringArray(env, Pad::GetInputProfileNames());
+}
+
+static bool ValidProfileName(const std::string& name)
+{
+	return !name.empty() && name != "." && name != ".." && name != "Shared" &&
+		name.find_first_of("/\\\r\n") == std::string::npos && name.find('\0') == std::string::npos;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_HostBridge_saveInputProfile(
+	JNIEnv* env, jclass, jstring j_name, jboolean overwrite)
+{
+	const std::string name = FromJava(env, j_name);
+	if (!ValidProfileName(name))
+		return false;
+
+	INISettingsInterface profile(VMManager::GetInputProfilePath(name));
+	const bool exists = !FileSystem::FileIsAbsent(profile.GetFileName().c_str());
+	if (exists != (overwrite == JNI_TRUE) || !profile.LoadForEdit())
+		return false;
+	{
+		auto lock = Host::GetSettingsLock();
+		const auto* base = Host::Internal::GetBaseSettingsLayer();
+		Pad::CopyConfiguration(&profile, *base, true, true, false);
+		USB::CopyConfiguration(&profile, *base, true, true);
+	}
+	if (!profile.Save())
+		return false;
+	Host::RunOnCPUThread([]() {
+		if (VMManager::HasValidVM())
+			VMManager::ReloadGameSettings();
+	});
+	return true;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_HostBridge_loadInputProfile(JNIEnv* env, jclass, jstring j_name)
+{
+	const std::string name = FromJava(env, j_name);
+	if (!ValidProfileName(name))
+		return false;
+
+	INISettingsInterface profile(VMManager::GetInputProfilePath(name));
+	if (!profile.LoadForEdit())
+		return false;
+	const auto sections = profile.GetSectionNames();
+	if (std::none_of(sections.begin(), sections.end(), [](const std::string& section) {
+			return section == "Pad" || section == "InputSources" || section == "USB1" || section == "USB2" ||
+				(section.size() == 4 && section.starts_with("Pad") && section[3] >= '1' && section[3] <= '8');
+		}))
+		return false;
+	{
+		auto lock = Host::GetSettingsLock();
+		auto* base = Host::Internal::GetBaseSettingsLayer();
+		Pad::CopyConfiguration(base, profile, true, true, false);
+		USB::CopyConfiguration(base, profile, true, true);
+	}
+	Host::CommitBaseSettingChanges();
+	Host::RunOnCPUThread([]() { VMManager::ApplySettings(); });
+	return true;
 }
 
 JNIEXPORT jobjectArray JNICALL Java_com_armsx2_linux_HostBridge_getInputOptions(JNIEnv* env, jclass)

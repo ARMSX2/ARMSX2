@@ -11,6 +11,7 @@ import java.util.concurrent.CountDownLatch
 
 /** Answers the native methods of NativeApp and HostBridge (tools/AndroidClasses.java, "fake"). It "runs" a game by waiting. */
 object FakeCore {
+    private val profiles = mutableSetOf<String>()
     var resumePath = ""
     private var frames = 0
     /** PCSX2.ini as the program holds it. */
@@ -35,6 +36,9 @@ object FakeCore {
     fun call(name: String, returnType: String, a: Array<Any?>): Any? {
         calls += name + a.joinToString(",", "(", ")")
         val answer: Any? = when (name) {
+            "getInputProfiles" -> profiles.toTypedArray()
+            "saveInputProfile" -> profiles.add(a[0] as String) || a[1] == true
+            "loadInputProfile" -> a[0] in profiles
             "resumePath" -> resumePath
             "getPresentedFrameCount" -> ++frames
             "loadStateFromSlot" -> true

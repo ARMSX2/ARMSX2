@@ -119,7 +119,7 @@ internal fun SettingsSearchOverlay(scope: BoxScope, gameSpecific: Boolean, gameM
             val entries = if (inputSearch == null) SETTINGS_SEARCH_INDEX + hotkeySearchEntries() else {
                 SETTINGS_SEARCH_INDEX.filterNot {
                     it.category == SettingsCategory.Controls || it.category == SettingsCategory.Hotkeys || it.category == SettingsCategory.Skins
-                } + if (gameSpecific) emptyList() else inputSearch()
+                } + if (gameSpecific) inputSearch().filter { it.gameOnly } else inputSearch()
             }
             val controls = entries.asSequence()
                 .filter { !(gameSpecific && it.category == SettingsCategory.General) }

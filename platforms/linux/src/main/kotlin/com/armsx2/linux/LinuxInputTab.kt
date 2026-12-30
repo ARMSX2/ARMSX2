@@ -12,7 +12,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.armsx2.navigation.SettingsCategory
+import com.armsx2.ui.InGameOverlay
 import com.armsx2.ui.common.PadModal
+import com.armsx2.ui.home.LibraryKeyboard
 import com.armsx2.ui.settings.*
 import kotlinx.coroutines.delay
 import com.armsx2.ui.settingshub.SettingsSearchEntry
@@ -24,6 +26,9 @@ private val inputOptions by lazy {
 
 internal val inputSearchEntries by lazy {
     buildList {
+        add(SettingsSearchEntry("Input profile", false, SettingsCategory.Controls, gameOnly = true, focusId = "profile.game"))
+        add(SettingsSearchEntry("Save new input profile", false, SettingsCategory.Controls, focusId = "profile.new"))
+        add(SettingsSearchEntry("Load input profile", false, SettingsCategory.Controls, focusId = "profile.load"))
         for (label in listOf("Controller port", "Controller type", "Stick dead zone", "Stick sensitivity", "Multitap"))
             add(SettingsSearchEntry(label, false, SettingsCategory.Controls))
         for ((id, label) in inputOptions["Hotkeys"].orEmpty())
@@ -32,8 +37,12 @@ internal val inputSearchEntries by lazy {
 }
 
 private class InputSettings {
-    private val values = mutableStateMapOf<String, List<String>>().apply {
-        putAll(HostBridge.getBaseSettings().asList().chunked(3).groupBy({ it[0] + "/" + it[1] }, { it[2] }))
+    private val values = mutableStateMapOf<String, List<String>>()
+    init { reload() }
+
+    fun reload() {
+        values.clear()
+        values.putAll(HostBridge.getBaseSettings().asList().chunked(3).groupBy({ it[0] + "/" + it[1] }, { it[2] }))
     }
 
     operator fun get(id: String) = values[id].orEmpty()
@@ -48,6 +57,10 @@ private class InputSettings {
 
 @Composable
 internal fun LinuxInputTab(category: SettingsCategory) {
+    if (InGameOverlay.editingGame) {
+        Column(Modifier.fillMaxWidth()) { Profiles(forGame = true) {} }
+        return
+    }
     val settings = remember(category) { InputSettings() }
     var editing by remember(category) { mutableStateOf<Pair<String, String>?>(null) }
     var slot by remember { mutableIntStateOf(1) }
@@ -57,6 +70,7 @@ internal fun LinuxInputTab(category: SettingsCategory) {
     Column(Modifier.fillMaxWidth()) {
         HelpText("Global settings. A game using an input profile can override these bindings.")
         if (!hotkeys) {
+            Profiles(forGame = false) { settings.reload(); slot = 1 }
             val slots = buildList {
                 add(1 to "1")
                 add(2 to "2")
@@ -94,6 +108,79 @@ internal fun LinuxInputTab(category: SettingsCategory) {
         BindDialog(label, settings[id], { editing = null }) { bindings ->
             settings.set(id, "list", bindings.takeIf { it.isNotEmpty() }?.joinToString("\n"))
             editing = null
+        }
+    }
+}
+
+private enum class ProfileAction(val title: String) {
+    Select("Input profile"), Load("Load input profile"), Save("Overwrite input profile")
+}
+
+@Composable
+private fun Profiles(forGame: Boolean, reloaded: () -> Unit) {
+    var action by remember { mutableStateOf<ProfileAction?>(null) }
+    var target by remember { mutableStateOf<String?>(null) }
+    fun dismiss() { action = null; target = null }
+    fun save(name: String, overwrite: Boolean) {
+        val ok = HostBridge.saveInputProfile(name, overwrite)
+        Toasts.show(if (ok) "Saved $name." else "Could not save $name.", 3000)
+        dismiss()
+    }
+    if (forGame) {
+        val name = InGameOverlay.settingsState.value.system.inputProfileName
+        DescribedActionRow("profile.game", "Input profile", name.ifBlank { "Shared" }) { action = ProfileAction.Select }
+        HelpText("Choose a profile just for this game. Manage profiles in global Controls.")
+    } else {
+        DescribedActionRow("profile.new", "Save new input profile", "Copy shared controllers and USB devices. Hotkeys stay separate.") {
+            LibraryKeyboard.open("", placeholder = "Profile name", onDone = { text ->
+                val name = text.trim()
+                when {
+                    name.isBlank() || name in listOf(".", "..", "Shared") || name.any { it == '/' || it == '\\' || it.isISOControl() } ->
+                        Toasts.show("Choose a different profile name.", 3000)
+                    name in HostBridge.getInputProfiles() -> { action = ProfileAction.Save; target = name }
+                    else -> save(name, false)
+                }
+            })
+        }
+        DescribedActionRow("profile.load", ProfileAction.Load.title, "Replace shared controls with a saved profile.") { action = ProfileAction.Load }
+        DescribedActionRow("profile.save", ProfileAction.Save.title, "Update an existing profile with shared controls.") { action = ProfileAction.Save }
+    }
+    val mode = action ?: return
+    val names = remember(mode) { HostBridge.getInputProfiles().filterNot { it == "Shared" } }
+    fun select(name: String) {
+        val current = InGameOverlay.settingsState.value
+        InGameOverlay.saveSettings(current.copy(system = current.system.copy(inputProfileName = name)))
+        dismiss()
+    }
+    val selected = target
+    key(selected) {
+        PadModal("input.profile", onDismiss = ::dismiss, initialFocusId = when {
+            selected != null || (names.isEmpty() && !forGame) -> "profile.cancel"
+            forGame -> "profile.shared"
+            else -> "profile.item.0"
+        }) {
+            Surface(Modifier.padding(24.dp).widthIn(max = 440.dp), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(mode.title, style = MaterialTheme.typography.titleLarge)
+                    if (selected != null) {
+                        val load = mode == ProfileAction.Load
+                        HelpText(if (load) "Replace shared controllers and USB settings with $selected?" else "Replace the saved settings in $selected?")
+                        PickerButton(if (load) "Load" else "Overwrite", "profile.confirm") {
+                            if (load) {
+                                if (HostBridge.loadInputProfile(selected)) reloaded() else Toasts.show("Could not load $selected.", 3000)
+                                dismiss()
+                            } else save(selected, true)
+                        }
+                    } else {
+                        if (forGame) PickerButton("Shared", "profile.shared") { select("") }
+                        if (names.isEmpty()) HelpText("No saved profiles.")
+                        names.forEachIndexed { index, name ->
+                            PickerButton(name, "profile.item.$index") { if (forGame) select(name) else target = name }
+                        }
+                    }
+                    PickerButton("Cancel", "profile.cancel", ::dismiss)
+                }
+            }
         }
     }
 }

@@ -73,6 +73,9 @@ public final class HostBridge {
 	public static native void commitBaseSettings();
 	public static native String[] getBaseSettings();
 	public static native String[] getInputOptions();
+	public static native String[] getInputProfiles();
+	public static native boolean saveInputProfile(String name, boolean overwrite);
+	public static native boolean loadInputProfile(String name);
 	public static native void osdMessage(String text, float seconds);
 	public static native void exitApp();
 	public static native void answerResume(boolean load);

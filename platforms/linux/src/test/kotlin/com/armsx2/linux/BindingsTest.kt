@@ -72,3 +72,52 @@ class BindingsTest {
         host.exit()
     }
 }
+
+class InputProfilesTest {
+    @Test fun sharedAndGameProfiles() {
+        val root = Files.createTempDirectory("armsx2-profiles").toFile()
+        File(root, "bios/scph39001.bin").apply { parentFile.mkdirs(); writeBytes(ByteArray(4 * 1024 * 1024)) }
+        FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
+        FakeCore.base["GameList/Paths"] = listOf(File(root, "games").apply { mkdirs() }.path)
+        val host = FakeHost(root)
+        val game = com.armsx2.GameInfo(android.net.Uri.parse("file:///games/test.iso"), "Test", "SLUS-20312")
+        val keyboard = com.armsx2.ui.home.LibraryKeyboard
+        fun choose(id: String) {
+            assertTrue(host.onUi { SettingsControllerNav.selectById(id) }, "missing $id")
+            host.settle()
+            host.press(host.confirm)
+        }
+        fun enter(name: String) {
+            choose("profile.new")
+            host.onUi { name.forEach { keyboard.pressKey(it.toString()) }; keyboard.submit() }
+            host.settle()
+        }
+        host.onUi { UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Controls)) }
+        host.settle()
+        val before = FakeCore.base.toMap()
+        enter("../escape")
+        assertTrue(FakeCore.calls.none { it.startsWith("saveInputProfile(") })
+        enter("Pad")
+        assertTrue("saveInputProfile(Pad,false)" in FakeCore.calls)
+        choose("profile.save")
+        choose("profile.item.0")
+        host.press(host.back)
+        assertTrue("saveInputProfile(Pad,true)" !in FakeCore.calls)
+        choose("profile.load")
+        choose("profile.item.0")
+        choose("profile.confirm")
+        assertTrue("loadInputProfile(Pad)" in FakeCore.calls)
+        host.onUi { UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Controls, game)) }
+        host.settle()
+        fun active() = host.onUi { com.armsx2.config.ConfigStore.resolveForGame(game.settingsKey!!).emittedKeys()["EmuCore/InputProfileName"] }
+        choose("profile.game")
+        choose("profile.item.0")
+        assertEquals("Pad", active())
+        host.picture("controls-game-profile")
+        choose("profile.game")
+        choose("profile.shared")
+        assertEquals("", active())
+        assertEquals(before, FakeCore.base.toMap())
+        host.exit()
+    }
+}

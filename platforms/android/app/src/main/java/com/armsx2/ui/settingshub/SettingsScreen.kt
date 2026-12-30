@@ -165,6 +165,7 @@ fun SettingsScreen(
             val nextGame = scopeContext?.takeIf { nextSerial != null }
             val next = when {
                 nextSerial == null && displayedCategory == SettingsCategory.Info -> SettingsCategory.General
+                nextSerial != null && displayedCategory == SettingsCategory.Hotkeys && SettingsCategoryNav.hostInputTab != null -> SettingsCategory.Controls
                 nextSerial != null && nextGame?.settingsKey != nextSerial &&
                     displayedCategory in listOf(SettingsCategory.Info, SettingsCategory.Patches) ->
                     SettingsCategory.Performance
@@ -537,7 +538,8 @@ private fun settingsSections(gameSpecific: Boolean, gameMetadataAvailable: Boole
         (gameSpecific && !gameMetadataAvailable && it.category in listOf(SettingsCategory.Info, SettingsCategory.Patches)) ||
         // On Linux the core reads the controllers itself, by the bindings in its own settings.
         (com.armsx2.BuildConfig.LINUX && (it.category == SettingsCategory.Skins ||
-            ((gameSpecific || SettingsCategoryNav.hostInputTab == null) &&
+            (gameSpecific && it.category == SettingsCategory.Hotkeys) ||
+            (SettingsCategoryNav.hostInputTab == null &&
                 it.category in listOf(SettingsCategory.Controls, SettingsCategory.Hotkeys))))
 }
 
