@@ -4,6 +4,7 @@
 package com.armsx2.linux
 
 import android.app.Activity
+import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.result.ActivityResult
@@ -38,6 +39,8 @@ import com.armsx2.ui.settings.controllerFocusable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
 
 /** Stands in for Android's file picker: a list of folders and files in a panel of the app, worked like its other panels. */
 object FilePicker : ActivityResultRegistry(), ActivityResultRegistryOwner {
@@ -68,7 +71,9 @@ object FilePicker : ActivityResultRegistry(), ActivityResultRegistryOwner {
             is ActivityResultContracts.GetContent -> ask(Want.FILE, arrayOf(input.toString()), answer = uri)
             is ActivityResultContracts.OpenMultipleDocuments -> ask(Want.FILE, input as? Array<*>) { listOfNotNull(uri(it)) }
             is ActivityResultContracts.OpenDocumentTree -> ask(Want.FOLDER, answer = uri)
-            is ActivityResultContracts.CreateDocument -> ask(Want.NEW_FILE, name = input as? String ?: "file", answer = uri)
+            is ActivityResultContracts.CreateDocument -> ask(Want.NEW_FILE, name = input as? String ?: "file") {
+                it?.let(ContentResolver::newDocument)
+            }
             is ActivityResultContracts.RequestPermission -> dispatchResult(requestCode, true)
             is ActivityResultContracts.RequestMultiplePermissions -> dispatchResult(requestCode, (input as Array<*>).associate { it.toString() to true })
             is ActivityResultContracts.StartActivityForResult -> if ((input as Intent).action in listOf(Intent.ACTION_OPEN_DOCUMENT, Intent.ACTION_GET_CONTENT))
@@ -92,6 +97,19 @@ object FilePicker : ActivityResultRegistry(), ActivityResultRegistryOwner {
         val ext = f.extension.lowercase()
         val type = when (ext) { "png", "jpg", "jpeg", "webp", "gif", "bmp" -> "image/$ext"; "zip" -> "application/zip"; "json" -> "application/json"; "mp3", "ogg", "wav", "m4a", "flac" -> "audio/$ext"; else -> return true }
         return types.any { it == type || it.endsWith("/*") && type.startsWith(it.dropLast(1)) || it == "image/jpeg" && ext == "jpg" }
+    }
+
+    private fun availableFile(dir: File, name: String): File {
+        val leaf = File(name).name.ifBlank { "file" }
+        val dot = leaf.lastIndexOf('.').takeIf { it > 0 } ?: leaf.length
+        val base = leaf.take(dot)
+        val suffix = leaf.drop(dot)
+        var file = File(dir, leaf)
+        var number = 1
+        while (Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            file = File(dir, "$base (${number++})$suffix")
+        }
+        return file
     }
 
     private const val STEP = 300
@@ -125,7 +143,10 @@ object FilePicker : ActivityResultRegistry(), ActivityResultRegistryOwner {
                             if (dir == null) places().forEachIndexed { i, f -> Line("$layer/$i", "📁", f.path) { path.value += f } }
                             else {
                                 if (r.want == Want.FOLDER) Line("$layer/this", "✓", str("setup.button.selectFolder") + ": " + dir.name) { r.done(dir) }
-                                if (r.want == Want.NEW_FILE) Line("$layer/this", "✓", str("action.save") + ": " + r.name) { r.done(File(dir, r.name)) }
+                                if (r.want == Want.NEW_FILE) {
+                                    val target = remember(r, dir) { availableFile(dir, r.name) }
+                                    Line("$layer/this", "✓", str("action.save") + ": " + target.name) { r.done(target) }
+                                }
                                 if (dir.parentFile != null) Line("$layer/up", "↑", str("renderer.shaderChain.folder.up")) { path.value += dir.parentFile }
                                 val all = entries.orEmpty()
                                 all.take(limit).forEachIndexed { i, f ->
