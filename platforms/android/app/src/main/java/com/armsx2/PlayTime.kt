@@ -131,6 +131,16 @@ object PlayTime {
         bumpRevision()
     }
 
+    /** Commit the account and its progress together. Leave play times and history alone. */
+    internal fun clearAchievements(editor: android.content.SharedPreferences.Editor) {
+        for (key in MainActivityRuntime.prefs.all.keys) {
+            if (key.startsWith(ACH_UNLOCKED_PREFIX) || key.startsWith(ACH_HARDCORE_PREFIX) ||
+                key.startsWith(ACH_TOTAL_PREFIX)) editor.remove(key)
+        }
+        editor.apply()
+        bumpRevision()
+    }
+
     /** Last-known progress, or null if this game has never reported a set. */
     fun achievements(serial: String?): Progress? {
         val s = serial?.takeIf { it.isNotEmpty() } ?: return null

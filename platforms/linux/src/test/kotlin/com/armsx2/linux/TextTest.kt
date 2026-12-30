@@ -27,6 +27,53 @@ private fun openLogin(): FakeHost {
     return host
 }
 
+class LibraryLogoutTest {
+    @Test
+    fun logoutAndAccountChangeForgetThePreviousLibrary() {
+        val host = openLogin()
+        val library = com.armsx2.RaLibrary
+        val prefs = MainActivityRuntime.prefs
+        fun seed() {
+            library.userName = "first"
+            library.webApiKey = "dummy"
+            library.retroPoints.longValue = 321
+            prefs.edit().putLong("ra.retroPoints", 321).putLong("ra.lastLibrarySync", 10)
+                .putLong("playtime.secs.TEST", 42).apply()
+            com.armsx2.PlayTime.recordAchievements("TEST", 1, 0, 3)
+        }
+        fun checkReset() {
+            assertEquals("", library.webApiKey)
+            assertEquals(-1L, library.retroPoints.longValue)
+            assertTrue(!prefs.contains("ra.retroPoints") && !prefs.contains("ra.lastLibrarySync"))
+            assertEquals(null, com.armsx2.PlayTime.achievements("TEST"))
+            assertEquals(42L, prefs.getLong("playtime.secs.TEST", 0))
+        }
+        val model = host.onUi {
+            seed()
+            com.armsx2.ui.achievements.AchievementsViewModel(android.app.Activity.application).apply {
+                state.value = state.value.copy(loggedIn = true)
+                logout()
+            }
+        }
+        host.waitFor("logout") { !model.state.value.loggedIn }
+        assertTrue(FakeCore.calls.contains("logoutAchievements()"))
+        host.onUi {
+            checkReset()
+            assertEquals("", library.userName)
+            seed()
+            val first = library.accountSession
+            library.finishSync(prefs) {
+                library.userName = "second"
+                "late result"
+            }
+            library.ifCurrent(first) { com.armsx2.PlayTime.recordAchievements("TEST", 1, 0, 3) }
+            checkReset()
+            assertEquals("second", library.userName)
+        }
+        host.exit()
+    }
+}
+
 class LibraryKeyTest {
     @Test
     fun enterMaskedKeyByController() {

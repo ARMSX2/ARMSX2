@@ -76,6 +76,7 @@ object RaLibrary {
     @Volatile private var retroPointsAt = 0L
 
     /** Fetches RetroPoints when a Web API key is set; at most once a minute unless [force]. */
+    @Synchronized
     fun refreshRetroPoints(force: Boolean = false) {
         if (retroPoints.longValue < 0) {
             retroPoints.longValue = runCatching { MainActivityRuntime.prefs.getLong(KEY_RETRO_POINTS, -1L) }.getOrDefault(-1L)
@@ -84,14 +85,19 @@ object RaLibrary {
         val now = System.currentTimeMillis()
         if (!force && now - retroPointsAt < 60_000L) return
         retroPointsAt = now
+        val session = accountSession
         val key = webApiKey
         val user = userName
         kotlin.concurrent.thread(isDaemon = true, name = "ra-retro-points") {
             val body = get("$API/API_GetUserProfile.php?u=${enc(user)}&y=${enc(key)}") ?: return@thread
             val points = runCatching { JSONObject(body).optLong("TotalTruePoints", -1L) }.getOrDefault(-1L)
             if (points < 0) return@thread
-            runCatching { MainActivityRuntime.prefs.edit().putLong(KEY_RETRO_POINTS, points).apply() }
-            android.os.Handler(android.os.Looper.getMainLooper()).post { retroPoints.longValue = points }
+            mainHandler.post {
+                ifCurrent(session) {
+                    MainActivityRuntime.prefs.edit().putLong(KEY_RETRO_POINTS, points).apply()
+                    retroPoints.longValue = points
+                }
+            }
         }
     }
     val lastResult = androidx.compose.runtime.mutableStateOf("")
@@ -105,12 +111,38 @@ object RaLibrary {
             }
         }
 
+    // A request started before logout must not restore progress, even after a login by the same user.
+    @Volatile internal var accountSession = 0L
+        private set
+
+    internal inline fun ifCurrent(session: Long, publish: () -> Unit) {
+        synchronized(this) { if (session == accountSession) publish() }
+    }
+
+    @Synchronized
+    fun logout() {
+        accountSession++
+        val prefs = MainActivityRuntime.prefs
+        val editor = prefs.edit().remove(KEY_WEB_API_KEY).remove(KEY_USER)
+            .remove(KEY_LAST_SYNC).remove(KEY_RETRO_POINTS)
+        PlayTime.clearAchievements(editor)
+        retroPoints.longValue = -1L
+        retroPointsAt = 0L
+        lastResult.value = ""
+        syncing.value = false
+        gameSets.clear()
+        fetching.clear()
+        progressMemo = null
+    }
+
+    @set:Synchronized
     var userName: String
         get() = runCatching { MainActivityRuntime.prefs.getString(KEY_USER, "").orEmpty() }
             .getOrDefault("")
         set(value) {
             val v = value.trim()
             if (v.isEmpty() || v == userName) return
+            if (userName.isNotEmpty() && !v.equals(userName, ignoreCase = true)) logout()
             runCatching { MainActivityRuntime.prefs.edit().putString(KEY_USER, v).apply() }
         }
 
@@ -193,30 +225,33 @@ object RaLibrary {
         return true
     }
 
+    @Synchronized
     private fun syncInBackground(useCachedLibrary: Boolean = false) {
         if (syncing.value) return
         val context = MainActivityRuntime.instance?.applicationContext ?: return
+        val session = accountSession
+        val user = userName
+        val key = webApiKey
         syncing.value = true
         kotlin.concurrent.thread(isDaemon = true, name = "ra-library-sync") {
             if (useCachedLibrary && lastKnownGames.isEmpty()) {
                 lastKnownGames = pathsAndSerials(cachedLibrary(context))
             }
             val games = lastKnownGames
-            if (games.isEmpty()) {
-                lastResult.value = com.armsx2.i18n.I18n.get("ra.library.notReady")
+            val result = if (games.isEmpty()) com.armsx2.i18n.I18n.get("ra.library.notReady")
+            else finishSync(MainActivityRuntime.prefs, session) { sync(context, games, user, key, session) }
+            ifCurrent(session) {
+                lastResult.value = result
                 syncing.value = false
-                return@thread
             }
-            lastResult.value = finishSync(MainActivityRuntime.prefs) { sync(context, games, userName) }
-            syncing.value = false
         }
     }
 
     /** Runs [sync], which returns the line to show the player or throws it. One that finished is noted
      *  in [prefs] as the day's; after one that did not, the next library load tries again. */
-    internal fun finishSync(prefs: SharedPreferences, sync: () -> String): String =
+    internal fun finishSync(prefs: SharedPreferences, session: Long = accountSession, sync: () -> String): String =
         runCatching(sync)
-            .onSuccess { runCatching { prefs.edit().putLong(KEY_LAST_SYNC, System.currentTimeMillis()).apply() } }
+            .onSuccess { ifCurrent(session) { prefs.edit().putLong(KEY_LAST_SYNC, System.currentTimeMillis()).apply() } }
             .getOrElse { it.message ?: "sync failed" }
 
     /**
@@ -224,8 +259,7 @@ object RaLibrary {
      * hashing repoints the global CDVD, and the native side refuses while a game is live. Throws, with
      * nothing recorded, when RetroAchievements does not answer in full.
      */
-    private fun sync(context: Context, games: List<Pair<String, String>>, userName: String): String {
-        val key = webApiKey
+    private fun sync(context: Context, games: List<Pair<String, String>>, userName: String, key: String, session: Long): String {
         if (key.isEmpty()) error("No RetroAchievements web API key set")
         if (userName.isEmpty()) error("Not signed in to RetroAchievements")
 
@@ -236,6 +270,7 @@ object RaLibrary {
 
         var matched = 0
         for ((path, serial) in games) {
+            if (session != accountSession) return ""
             if (serial.isEmpty()) continue
             // Hashing reads the disc, so remember it per serial — the image does not change.
             val hash = cachedHash(serial) ?: hashAndCache(serial, path) ?: continue
@@ -245,7 +280,7 @@ object RaLibrary {
             if (total <= 0) continue
             // Absent from the progress list simply means nothing earned yet: 0 of N, not "unknown".
             val earned = progress[gameId]
-            PlayTime.recordAchievements(serial, earned?.first ?: 0, earned?.second ?: 0, total)
+            ifCurrent(session) { PlayTime.recordAchievements(serial, earned?.first ?: 0, earned?.second ?: 0, total) }
             matched++
         }
         return "$matched of ${games.size} games matched"
@@ -385,35 +420,41 @@ object RaLibrary {
         // A refresh keeps the list on screen; only an empty one shows the wait.
         if (loaded == null) gameSets[serial] = GameSet.Loading
         val path = hashPath(game)
+        val session = accountSession
         val key = webApiKey
         val user = userName
         fetching += serial
         kotlin.concurrent.thread(isDaemon = true, name = "ra-game-set") {
-            val fetched = runCatching { fetchGameSet(context, serial, path, user, key) }.getOrNull()
+            val fetched = runCatching { fetchGameSet(context, serial, path, user, key, session) }.getOrNull()
             if (fetched == null || !bonusSets) {
                 mainHandler.post {
+                    if (session != accountSession) return@post
                     fetching -= serial
                     gameSets[serial] = fetched ?: loaded ?: GameSet.Failed
                 }
                 return@thread
             }
             // The game's own set shows while its bonus sets are asked for, beside the ones shown before.
-            mainHandler.post { gameSets[serial] = GameSet.Loaded(fetched.items, fetched.fetchedAt, loaded?.bonus) }
+            mainHandler.post {
+                if (session == accountSession) gameSets[serial] = GameSet.Loaded(fetched.items, fetched.fetchedAt, loaded?.bonus)
+            }
+            if (session != accountSession) return@thread
             val bonus = runCatching { fetchBonus(context, serial, path, fetched.items.size, user, key) }.getOrNull()
             mainHandler.post {
+                if (session != accountSession) return@post
                 fetching -= serial
                 if (bonus != null) gameSets[serial] = GameSet.Loaded(fetched.items, fetched.fetchedAt, bonus)
             }
         }
     }
 
-    private fun fetchGameSet(context: Context, serial: String, path: String?, user: String, key: String): GameSet.Loaded? {
+    private fun fetchGameSet(context: Context, serial: String, path: String?, user: String, key: String, session: Long): GameSet.Loaded? {
         val id = gameIdFor(context, serial, path, user, key) ?: return null
         val (items, fresh) = fetchSet(setsDir(context), user, id, key) ?: return null
         // Offline, the copy kept from last time beats nothing.
         if (!fresh) return GameSet.Loaded(items, 0L)
         // The library's count for this game follows what was just read.
-        if (items.isNotEmpty()) {
+        if (items.isNotEmpty()) ifCurrent(session) {
             PlayTime.recordAchievements(
                 serial,
                 items.count { it.unlockedMask > 0 },

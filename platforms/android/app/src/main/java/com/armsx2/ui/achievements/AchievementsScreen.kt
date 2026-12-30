@@ -689,7 +689,8 @@ private const val RA_SITE_URL = "https://retroachievements.org"
 
 @Composable
 private fun LibraryProgressSection() {
-    var key by remember { mutableStateOf(com.armsx2.RaLibrary.webApiKey) }
+    val session = com.armsx2.RaLibrary.accountSession
+    var key by remember(session) { mutableStateOf(com.armsx2.RaLibrary.webApiKey) }
     val syncing = com.armsx2.RaLibrary.syncing.value
     val result = com.armsx2.RaLibrary.lastResult.value
 
@@ -741,8 +742,10 @@ private fun LibraryProgressSection() {
         Spacer(Modifier.height(8.dp))
         val updateKey: (String) -> Unit = {
             // Text copied from the site can include trailing whitespace.
-            key = it.trim()
-            com.armsx2.RaLibrary.webApiKey = key
+            com.armsx2.RaLibrary.ifCurrent(session) {
+                key = it.trim()
+                com.armsx2.RaLibrary.webApiKey = key
+            }
         }
         OutlinedTextField(
             value = key,
