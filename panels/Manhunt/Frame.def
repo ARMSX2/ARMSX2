@@ -1,0 +1,42 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// Fractions of the two bars, in thousandths.
+s32 health Health
+s32 stamina Stamina
+s32 pose Face
+bool triangle Shown:0
+s32 weapon Scene
+bool firearm Shown:1
+s32 loaded Clip
+s32 spare Reserve
+
+// Only mission objectives, in ten-thousandths of the radar radius.
+bool radar Shown:2
+s32 goals Nearby
+const GOALS 10
+s16 right[GOALS] Points+0:16 2
+s16 down[GOALS] Points+0:0 2
+u3 colour[GOALS] Points+1:0 2
+s8 floor[GOALS] Points+1:8 2
+
+u5 level Points+20:0
+u3 slot Points+20:5
+bool shadow Points+20:8
+bool hurt Points+20:9
+bool sound Points+20:10
+u10 noise Points+20:11
+u8 pulse Points+20:21
+text title Points+21 8
+text weaponName Points+29 8
+
+// Only hunter and body marks admitted by the game's radar.
+const CONTACTS 16
+u5 contacts Points+37:0
+s16 contactX[CONTACTS] Crowd+0:16 2
+s16 contactY[CONTACTS] Crowd+0:0 2
+s16 heading[CONTACTS] Crowd+1:0 2
+u2 alert[CONTACTS] Crowd+1:16 2
+u7 opacity[CONTACTS] Crowd+1:18 2
+s3 above[CONTACTS] Crowd+1:25 2
+bool rim[CONTACTS] Crowd+1:28 2

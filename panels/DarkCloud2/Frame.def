@@ -1,0 +1,56 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 maximum Capacity
+s32 rows BagRows
+s32 cursor Selected
+const COLUMNS 6
+const SLOTS 144
+
+// Zero for an empty place, otherwise one plus the displayed quantity.
+// The medal holder can contain zero medals.
+u8 low[SLOTS] Points+0
+u4 high[SLOTS] Points+36
+// Crowd has one line per occupied place, in bag order.
+s32 nameWords Points+54
+// The medal total shows even when it is one. Slot number from one, or zero when absent.
+u8 holder Points+55
+
+// The panel keeps the game's orientation. Coordinates are in 128ths of a tile.
+s32 scene Scene
+s32 across Points+56
+s32 down Points+57
+s32 playerX Points+58
+s32 playerZ Points+59
+s32 heading Points+60
+s32 marks Points+61
+s32 floorNumber Points+62
+
+// While on a floor, only the first NAME_WORDS of Crowd hold the bag's names.
+const NAME_WORDS 184
+s32 defense Crowd+184
+// Max is 0, Monica is 1, and other forms have no gauges here.
+s32 fighter Crowd+185
+s32 active Crowd+186
+// Three holders, then two weapons. Each sheet has 192 icons, starting at one.
+u16 icon[5] Crowd+187
+u16 quantity[3] Crowd+190
+u16 whp[2] Crowd+192
+u16 whpMax[2] Crowd+193
+// Weapon experience in thousandths of the next level.
+u16 abs[2] Crowd+194
+s32 timeLimit Crowd+195
+s32 challenge Crowd+196
+bool spheda Crowd+197
+u16 medals Crowd+198
+text area Crowd+202 6
+
+const CELLS 400
+const MARKS 52
+u8 tile[CELLS] Crowd+208
+bool revealed[CELLS] Crowd+308
+u12 markX[MARKS] Crowd+321:0 1
+u12 markZ[MARKS] Crowd+321:12 1
+u8 kind[MARKS] Crowd+321:24 1
+text title Crowd+373 10

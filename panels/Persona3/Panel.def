@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Persona3, Persona3Gauges())
+DISC(Persona3, "SLUS-21621", 0x94A82AAA)

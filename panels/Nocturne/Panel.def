@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(Nocturne, NocturneGauges())
+DISC(Nocturne, "SLUS-20911", 0xE8FCF8EC)

@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(MSSaga, MSSagaGauges())
+DISC(MSSaga, "SLUS-21270", 0x9F18CBC5)
