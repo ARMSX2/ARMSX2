@@ -13,10 +13,12 @@ final class TestSDL {
 	static native void key(int scancode, boolean down);
 	static native void text(String text);
 	static native void resize(int w, int h);
-	static native void mouse(int type, float x, float y, float wheel);
+	static native void focus(boolean gained);
+	static native void mouse(int type, float x, float y, float delta);
 
 	static String command(String[] c) {
 		switch (c[1]) {
+			case "focus": focus(c[2].equals("1")); break;
 			case "attach": return Boolean.toString(attachPad());
 			case "button": button(Integer.parseInt(c[2]), c[3].equals("1")); break;
 			case "axis": axis(Integer.parseInt(c[2]), Integer.parseInt(c[3])); break;

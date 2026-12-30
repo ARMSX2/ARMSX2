@@ -672,6 +672,65 @@ def test_game(setup, emu):
 test_game.needs_bios = True
 
 
+def test_pointer_game(setup, emu):
+    """Use a release hotkey to observe mouse routing and focus loss in a running VM."""
+    emu.connect_ui()
+    emu.wait_event("gpuDraw new")
+    emu.boot(setup)
+    emu.tell("visible", 0, 0)
+    emu.events()
+
+    def mouse(event, delta=0):
+        # Keep the absolute position fixed so only relative motion can trigger X+.
+        emu.tell("sdl", "mouse", event, 0, 0, delta)
+
+    motion, down, up, wheel = range(0x400, 0x404)
+    mouse(motion, 100)
+    emu.wait_event("vmSetPaused true", timeout=5)
+    mouse(wheel, -1)
+    emu.wait_event("vmSetPaused false", timeout=5)
+    mouse(down)
+    emu.tell("sdl", "focus", 0)
+    emu.wait_event("vmSetPaused true", timeout=5)
+    emu.tell("sdl", "focus", 1)
+    mouse(up)
+
+    emu.tell("visible", 1, 0)
+    mouse(motion, 100)
+    mouse(wheel, -1)
+    mouse(down)
+    emu.tell("sdl", "key", 40, 1)  # Enter
+    emu.tell("sdl", "focus", 0)
+    seen = []
+    emu.wait_event("onPointer 4 ", seen, timeout=5)
+    emu.wait_event("onKey 1 0x101 66 up", seen, timeout=5)
+    check("menu wheel", sum("onPointer 3 0 0 0 false 0 -1.0" in e for e in seen), 1)
+    emu.tell("sdl", "focus", 1)
+    emu.tell("visible", 0, 0)
+    mouse(up)
+    emu.tell("sdl", "key", 40, 0)
+    time.sleep(0.3)
+    seen.extend(emu.events())
+    check("late releases and menu events", [e for e in seen if "vmSetPaused" in e], [])
+    check("menu key releases", sum("onKey 1 0x101 66 up" in e for e in seen), 1)
+    mouse(wheel, -1)
+    emu.wait_event("vmSetPaused false", timeout=5)
+    emu.tell("sdl", "key", 67, 1)  # F10
+    emu.tell("sdl", "focus", 0)
+    emu.wait_event("vmSetPaused true", timeout=5)
+    emu.tell("sdl", "focus", 1)
+    emu.tell("sdl", "key", 67, 0)
+    time.sleep(0.3)
+    check("late keyboard release", [e for e in emu.events() if "vmSetPaused" in e], [])
+    emu.stop()
+
+
+test_pointer_game.needs_bios = True
+test_pointer_game.settings = [("Hotkeys", "TogglePause",
+                               "Pointer-0/X+\nTogglePause = Pointer-0/WheelY-\nTogglePause = Pointer-0/Button0"
+                               "\nTogglePause = Keyboard/F10")]
+
+
 def test_game_input(setup, emu):
     """Who gets the controller in a game. The game's side is seen by a hotkey on the bottom button."""
     emu.connect_ui()

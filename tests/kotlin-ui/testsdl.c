@@ -62,7 +62,14 @@ JNIEXPORT void JNICALL Java_com_armsx2_linux_TestSDL_text(JNIEnv* env, jclass c,
 	SDL_PushEvent(&ev);
 }
 
-JNIEXPORT void JNICALL Java_com_armsx2_linux_TestSDL_mouse(JNIEnv* env, jclass c, jint type, jfloat x, jfloat y, jfloat wheel)
+JNIEXPORT void JNICALL Java_com_armsx2_linux_TestSDL_focus(JNIEnv* env, jclass c, jboolean gained)
+{
+	SDL_Event ev = {0};
+	ev.type = gained ? SDL_EVENT_WINDOW_FOCUS_GAINED : SDL_EVENT_WINDOW_FOCUS_LOST;
+	SDL_PushEvent(&ev);
+}
+
+JNIEXPORT void JNICALL Java_com_armsx2_linux_TestSDL_mouse(JNIEnv* env, jclass c, jint type, jfloat x, jfloat y, jfloat delta)
 {
 	SDL_Event ev;
 	memset(&ev, 0, sizeof(ev));
@@ -71,12 +78,13 @@ JNIEXPORT void JNICALL Java_com_armsx2_linux_TestSDL_mouse(JNIEnv* env, jclass c
 	{
 		ev.motion.x = x;
 		ev.motion.y = y;
+		ev.motion.xrel = delta;
 	}
 	else if (type == SDL_EVENT_MOUSE_WHEEL)
 	{
 		ev.wheel.mouse_x = x;
 		ev.wheel.mouse_y = y;
-		ev.wheel.y = wheel;
+		ev.wheel.y = delta;
 	}
 	else
 	{
