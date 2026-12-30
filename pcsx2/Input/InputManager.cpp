@@ -72,6 +72,7 @@ struct InputBinding
 	u8 num_keys = 0;
 	u8 full_mask = 0;
 	u8 current_mask = 0;
+	bool cancel_on_clear = false;
 };
 
 struct PadVibrationBinding
@@ -931,6 +932,31 @@ void InputManager::AddHotkeyBindings(SettingsInterface& si, bool is_profile)
 		VMManager::Internal::CancelTurboHold();
 }
 
+// Older profiles use Guide for Analog and Guide + Triangle for Pause. A button
+// handler gets a cancellation instead of a release when the longer chord wins.
+static void DeferSharedAnalogToggle(InputBinding& binding)
+{
+	if (binding.num_keys != 1 || binding.keys[0].source_subtype == InputSubclass::ControllerAxis)
+		return;
+
+	const auto range = s_binding_map.equal_range(binding.keys[0].MaskDirection());
+	const bool shared = std::any_of(range.first, range.second, [](const auto& entry) {
+		return entry.second->num_keys > 1 && !InputManager::IsAxisHandler(entry.second->handler);
+	});
+	if (!shared)
+		return;
+
+	auto toggle = std::get<InputAxisEventHandler>(std::move(binding.handler));
+	binding.cancel_on_clear = true;
+	binding.handler = InputButtonEventHandler{[toggle = std::move(toggle), key = binding.keys[0]](s32 pressed) {
+		if (pressed == 0)
+		{
+			toggle(key, 1.0f);
+			toggle(key, 0.0f);
+		}
+	}};
+}
+
 void InputManager::AddPadBindings(SettingsInterface& si, u32 pad_index, bool is_profile, SettingsInterface* nav_si)
 {
 	const Pad::ControllerType type = EmuConfig.Pad.Ports[pad_index].Type;
@@ -965,7 +991,7 @@ void InputManager::AddPadBindings(SettingsInterface& si, u32 pad_index, bool is_
 					// we use axes for all pad bindings to simplify things, and because they are pressure sensitive
 					const float sensitivity = si.GetFloatValue(section.c_str(), fmt::format("{}Scale", bi.name).c_str(), 1.0f);
 					const float deadzone = si.GetFloatValue(section.c_str(), fmt::format("{}Deadzone", bi.name).c_str(), 0.0f);
-					AddBindings(
+					const auto added = AddBindings(
 						bindings, InputAxisEventHandler{[pad_index, bind_index = bi.bind_index, generic = bi.generic_mapping, sensitivity, deadzone](InputBindingKey key, float value) {
 							// An arcade cabinet has no DualShock: its controls go to the JVS board instead.
 							const float scaled = ApplySingleBindingScale(sensitivity, deadzone, value);
@@ -973,6 +999,15 @@ void InputManager::AddPadBindings(SettingsInterface& si, u32 pad_index, bool is_
 								Pad::SetControllerState(pad_index, bind_index, scaled);
 						}},
 						bi.bind_type, si, section.c_str(), bi.name, is_profile);
+
+					if (type == Pad::ControllerType::DualShock2 && bi.generic_mapping == GenericInputBinding::System)
+					{
+						for (const auto& binding : added)
+						{
+							if (binding)
+								DeferSharedAnalogToggle(*binding);
+						}
+					}
 				}
 
 				// So per-game bindings never affect FullscreenUI navigation.
@@ -1358,7 +1393,7 @@ void InputManager::ClearBindStateFromSource(InputBindingKey key)
 
 				if (current_mask == binding->full_mask)
 				{
-					std::get<InputButtonEventHandler>(binding->handler)(0.0f);
+					std::get<InputButtonEventHandler>(binding->handler)(binding->cancel_on_clear ? -1 : 0);
 					matched = true;
 					break;
 				}
@@ -1535,6 +1570,11 @@ void InputManager::OnInputDeviceConnected(const std::string_view identifier, con
 
 void InputManager::OnInputDeviceDisconnected(const InputBindingKey key, const std::string_view identifier)
 {
+	for (const auto& [part, binding] : s_binding_map)
+	{
+		if (binding->cancel_on_clear && part.source_type == key.source_type && part.source_index == key.source_index)
+			binding->current_mask = 0;
+	}
 	for (const auto& binding : s_turbo_bindings)
 	{
 		for (u32 i = 0; i < binding->num_keys; i++)

@@ -956,6 +956,46 @@ TEST_F(SDLControllerInAGame, PressureSensitiveButtonRequiresTheEntireChord)
 	InputManager::InvokeEvents(first, 0.0f);
 }
 
+TEST_F(SDLControllerInAGame, PauseShortcutLeavesTheAnalogModeOfAnOlderProfileAlone)
+{
+	LayeredSettingsInterface settings;
+	settings.SetLayer(LayeredSettingsInterface::LAYER_BASE, &Base());
+	Base().SetStringList("Pad1", "Analog", {m_device + "/Guide", m_device + "/LeftStick"});
+	InputManager::ReloadBindings(settings, settings, settings, false, false);
+
+	for (const bool guide_first : {true, false})
+	{
+		const auto first = guide_first ? SDL_GAMEPAD_BUTTON_GUIDE : SDL_GAMEPAD_BUTTON_NORTH;
+		const auto second = guide_first ? SDL_GAMEPAD_BUTTON_NORTH : SDL_GAMEPAD_BUTTON_GUIDE;
+		Push(first, true);
+		Push(second, true);
+		EXPECT_FALSE(AnalogModeWasSwitched());
+		Push(first, false);
+		EXPECT_TRUE(MenuIsOpen());
+		CloseMenu();
+		Push(second, false);
+		EXPECT_FALSE(AnalogModeWasSwitched());
+	}
+
+	Push(SDL_GAMEPAD_BUTTON_GUIDE, true);
+	EXPECT_FALSE(AnalogModeWasSwitched());
+	const auto guide = InputManager::ParseInputBindingKey(m_device + "/Guide");
+	ASSERT_TRUE(guide);
+	InputManager::ClearBindStateFromSource(*guide);
+	Push(SDL_GAMEPAD_BUTTON_GUIDE, false);
+	EXPECT_FALSE(AnalogModeWasSwitched()) << "clearing input is not a tap";
+	Push(SDL_GAMEPAD_BUTTON_GUIDE, true);
+	InputManager::OnInputDeviceDisconnected(*guide, m_device);
+	Push(SDL_GAMEPAD_BUTTON_GUIDE, false);
+	EXPECT_FALSE(AnalogModeWasSwitched()) << "ignore a late release after disconnect";
+	Push(SDL_GAMEPAD_BUTTON_GUIDE, true);
+	Push(SDL_GAMEPAD_BUTTON_GUIDE, false);
+	EXPECT_TRUE(AnalogModeWasSwitched());
+	Push(SDL_GAMEPAD_BUTTON_LEFT_STICK, true);
+	EXPECT_FALSE(AnalogModeWasSwitched()) << "an independent binding still toggles immediately";
+	Push(SDL_GAMEPAD_BUTTON_LEFT_STICK, false);
+}
+
 TEST_F(SDLControllerInAGame, GuideOrSelectWithTriangleOpensThePauseMenuOnce)
 {
 	for (const SDL_GamepadButton with : {SDL_GAMEPAD_BUTTON_GUIDE, SDL_GAMEPAD_BUTTON_BACK})
