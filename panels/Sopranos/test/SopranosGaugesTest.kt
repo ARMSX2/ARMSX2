@@ -24,25 +24,25 @@ class SopranosGaugesTest {
 
     @Test fun theNumbersReadAsInTheGame() {
         assertEquals(listOf("x 16", "$ 5066"), page(gym()).texts.map { it.text })
-        assertEquals(listOf("x 0", "$ 5066"), page(gym(SopranosGauges.ROUNDS to 0)).texts.map { it.text })
+        assertEquals(listOf("x 0", "$ 5066"), page(gym(SopranosOffsets.ROUNDS to 0)).texts.map { it.text })
         assertEquals(listOf("$ 50"), page(street()).texts.map { it.text })
     }
 
     @Test fun thePageHasOnlyWhatTheGameShows() {
         val all = shapes().size
-        assertEquals("a star each", all - 2, shapes(SopranosGauges.STARS to 0).size)
-        assertEquals(all + 1, shapes(SopranosGauges.STARS to 3).size)
-        assertEquals("no more than there are", all + 1, shapes(SopranosGauges.STARS to 9).size)
-        assertEquals("the gun", all - 1, shapes(SopranosGauges.HAS_GUN to 0).size)
-        assertEquals("his glass and both parts of the bar", all - 3, shapes(SopranosGauges.FOE to -1).size)
-        assertEquals("he has nothing left", all - 1, shapes(SopranosGauges.FOE to 0).size)
-        for (flashes in listOf(SopranosGauges.HEALTH_FLASHES, SopranosGauges.RESPECT_FLASHES, SopranosGauges.FOE_FLASHES)) {
+        assertEquals("a star each", all - 2, shapes(SopranosOffsets.STARS to 0).size)
+        assertEquals(all + 1, shapes(SopranosOffsets.STARS to 3).size)
+        assertEquals("no more than there are", all + 1, shapes(SopranosOffsets.STARS to 9).size)
+        assertEquals("the gun", all - 1, shapes(SopranosOffsets.HAS_GUN to 0).size)
+        assertEquals("his glass and both parts of the bar", all - 3, shapes(SopranosOffsets.FOE to -1).size)
+        assertEquals("he has nothing left", all - 1, shapes(SopranosOffsets.FOE to 0).size)
+        for (flashes in listOf(SopranosOffsets.HEALTH_FLASHES, SopranosOffsets.RESPECT_FLASHES, SopranosOffsets.FOE_FLASHES)) {
             assertEquals("light on the bar", all + 1, shapes(flashes to 1).size)
         }
     }
 
     @Test fun theBarsAreAsFullAsInTheGame() {
-        val v = shapes(SopranosGauges.HEALTH to 500, SopranosGauges.RESPECT to 250, SopranosGauges.FOE to 750, SopranosGauges.STARS to 0, SopranosGauges.HAS_GUN to 0)
+        val v = shapes(SopranosOffsets.HEALTH to 500, SopranosOffsets.RESPECT to 250, SopranosOffsets.FOE to 750, SopranosOffsets.STARS to 0, SopranosOffsets.HAS_GUN to 0)
         fun share(at: Int) = (v[at + 1].right - v[at + 1].left) / (v[at].right - v[at].left)
         assertEquals(.5f, share(1), .001f)
         assertEquals(.25f, share(3), .001f)
@@ -52,7 +52,7 @@ class SopranosGaugesTest {
     }
 
     @Test fun everythingFitsOnThePage() {
-        val full = arrayOf(SopranosGauges.STARS to 3, SopranosGauges.ROUNDS to 999, SopranosGauges.MONEY to 9999999)
+        val full = arrayOf(SopranosOffsets.STARS to 3, SopranosOffsets.ROUNDS to 999, SopranosOffsets.MONEY to 9999999)
         for (height in listOf(800f, 896f, 1048f)) for (v in listOf(gym(), street(), gym(*full))) {
             val pen = page(v, height)
             assertTrue(pen.shapes.all { it.left >= pen.left && it.right <= pen.right && it.top >= pen.top && it.bottom <= pen.bottom })
@@ -72,4 +72,17 @@ class SopranosGaugesTest {
         /** At the start of the game, with nobody around. */
         internal fun street(vararg other: Pair<Int, Int>) = frame(listOf(1000, 0, 1000, 0, 0, 0, -1, -1, 0, 50), other)
     }
+}
+
+private object SopranosOffsets {
+    const val HEALTH = 0
+    const val HEALTH_FLASHES = 1
+    const val RESPECT = 2
+    const val RESPECT_FLASHES = 3
+    const val STARS = 4
+    const val HAS_GUN = 5
+    const val ROUNDS = 6
+    const val FOE = 7
+    const val FOE_FLASHES = 8
+    const val MONEY = 9
 }

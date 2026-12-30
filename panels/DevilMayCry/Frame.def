@@ -1,0 +1,38 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 money Money
+s32 east East
+s32 north North
+s32 facing Facing
+s32 magic Magic
+s32 magicCap MagicCap
+s32 weapons Weapons
+u8 card Scene:0
+u8 map Scene:8
+u3 stage Scene:8
+s16 mission Scene:16
+s32 foe Foe
+s32 foeHealth FoeHealth
+s32 foeCapacity FoeCapacity
+s32 room Room
+s32 held Held
+s32 timeLeft TimeLeft
+s32 equipped Equipped
+s32 style Style
+s32 triggered Triggered
+s32 powers Powers
+s32 storey Storey
+s32 tally Tally
+s32 inMenu InMenu
+
+s32 itemCount[6] Points+0
+s32 goalX Points+6
+s32 goalY Points+7
+s32 goalFloor Points+8
+// The first door is in the high bit of the first word.
+s32 doorLocks[2] Points+9
+const KEYS 16
+s32 key[KEYS] Points+11

@@ -1,0 +1,36 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 east East
+s32 north North
+s32 facing Facing
+s32 clip Clip
+s32 magic Magic
+s32 magicCap MagicCap
+u8 map Scene:0
+u24 hero Scene:8
+s32 experience Experience
+s32 experienceCap ExperienceCap
+s32 held Held
+s32 level Level
+s32 tension Tension
+s32 tensionCap TensionCap
+s32 orbs Orbs
+s32 orbsCap OrbsCap
+s32 special Special
+s32 timeLeft TimeLeft
+s32 triggered Triggered
+s32 inMenu InMenu
+
+u2 roomState[16] Points+0
+const ARMS 21
+bool owned[ARMS] Points+1:0 1
+u3 armLevel[ARMS] Points+1:1 1
+u28 armMagic[ARMS] Points+1:4 1
+s32 shots[6] Points+22
+// Game item number in the upper half, count in the lower half.
+const ITEMS 36
+u16 item[ITEMS] Points+28:16 1
+u16 itemCount[ITEMS] Points+28:0 1

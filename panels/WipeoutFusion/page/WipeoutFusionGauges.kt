@@ -73,6 +73,7 @@ internal class WipeoutGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = WipeoutFusionFrame(v)
         val first = top + EDGE
         val last = bottom - EDGE
         course(v, EDGE, first, MAP_RIGHT, last)
@@ -82,36 +83,36 @@ internal class WipeoutGauges : GameGauges() {
         val head = grow(158f, 178f)
         val weapon = grow(134f, 156f)
         val gauges = grow(306f, 372f)
-        val zone = v[Field.Event] == ZONE
+        val zone = panel.event == ZONE
         if (zone) {
             val middle = x + (x2 - x) * .34f
-            capsule("level", "${v[Field.Level]}", "", x, first, middle - GAP / 2, first + head)
-            capsule("score", "${v[Field.Score]}", "x${v[Field.Factor]}", middle + GAP / 2, first, x2, first + head)
+            capsule("level", "${panel.level}", "", x, first, middle - GAP / 2, first + head)
+            capsule("score", "${panel.score}", "x${panel.factor}", middle + GAP / 2, first, x2, first + head)
         } else {
             val rank = RaceText.shows(v, RaceText.RANK)
-            val laps = v[Field.Laps]
-            val aim = v[Field.Aim]
+            val laps = panel.laps
+            val aim = panel.aim
             val destroy = aim == AIM_SHIPS
             // Where only a time counts, the game shows neither the place nor the laps.
             val timed = aim == AIM_LAP_TIME || aim == AIM_TIME
-            val trial = v[Field.Event] == TRIAL
+            val trial = panel.event == TRIAL
             val middle = if (rank || destroy) x + (x2 - x) * .62f else if (trial) x + (x2 - x) * .4f else x2 + GAP / 2
-            if (rank) capsule("position", "${v[Field.Rank]}", "${v[Field.Cars]}", x, first, middle - GAP / 2, first + head)
-            if (destroy) capsule("eliminations", "${v[Field.Eliminated]}", "${v[Field.AimCount]}", x, first, middle - GAP / 2, first + head)
+            if (rank) capsule("position", "${panel.rank}", "${panel.cars}", x, first, middle - GAP / 2, first + head)
+            if (destroy) capsule("eliminations", "${panel.eliminated}", "${panel.aimCount}", x, first, middle - GAP / 2, first + head)
             if (!timed) capsule(
-                if (laps > 0) "laps" else "lap", if (v[Field.Lap] > 0) "${v[Field.Lap]}" else "", if (laps > 0) "$laps" else "",
+                if (laps > 0) "laps" else "lap", if (panel.lap > 0) "${panel.lap}" else "", if (laps > 0) "$laps" else "",
                 if (rank || destroy) middle + GAP / 2 else x, first, if (rank || destroy) x2 else middle - GAP / 2, first + head,
             )
             if (timed) target(v, x, first, x2, first + head) else if (trial) target(v, middle + GAP / 2, first, x2, first + head)
         }
         val second = first + head + GAP
         // There are no weapons in the zone, and the game counts the laps that are done.
-        if (zone) capsule("laps", "${max(0, v[Field.Lap] - 1)}", "", x, second, x2, second + weapon) else weapon(v, x, second, x2, second + weapon)
+        if (zone) capsule("laps", "${max(0, panel.lap - 1)}", "", x, second, x2, second + weapon) else weapon(v, x, second, x2, second + weapon)
         val third = second + weapon + GAP
         val foot = last - gauges
         when {
             zone -> level(v, x, third, x2, foot - GAP)
-            v[Field.Lap] == 0 && v[Field.Aim] == 0 -> pilot(v, x, third, x2, foot - GAP)
+            panel.lap == 0 && panel.aim == 0 -> pilot(v, x, third, x2, foot - GAP)
             else -> times(v, x, third, x2, foot - GAP)
         }
         gauges(v, x, foot, x2, last)
@@ -145,22 +146,32 @@ internal class WipeoutGauges : GameGauges() {
 
     /** The time for the next medal. In a time trial it is the best one's when he has them all. */
     private fun Pen.target(v: GamePanelFrame, x: Float, y: Float, x2: Float, y2: Float) {
-        val best = v[Field.BestLap].takeIf { it >= 0 } ?: Int.MAX_VALUE
-        val challenge = v[Field.Aim] != 0
-        val (name, field, color) = if (challenge) medal(v) else MEDALS.firstOrNull { v[it.second] < best } ?: MEDALS.last()
+        val panel = WipeoutFusionFrame(v)
+        val best = panel.bestLap.takeIf { it >= 0 } ?: Int.MAX_VALUE
+        val challenge = panel.aim != 0
+        val medal = when {
+            challenge -> panel.medal.coerceIn(MEDALS.indices)
+            panel.bronzeTime < best -> 0
+            panel.silverTime < best -> 1
+            else -> 2
+        }
+        val (name, color) = MEDALS[medal]
         glass(x, y, x2, y2)
         label("next medal", x2 - 22, y + 37, GameFont.size(19f), GLASS, Paint.Align.RIGHT)
-        val time = v[if (challenge) Field.AimCount else field]
+        val time = if (challenge) panel.aimCount else when (medal) {
+            0 -> panel.bronzeTime
+            1 -> panel.silverTime
+            else -> panel.goldTime
+        }
         label(clock(time, 1), x + 24, y + (y2 - y) * .62f, GameFont.size((y2 - y) * .3f), color, width = x2 - x - 46, font = CLOCK)
         label(name, x2 - 22, y2 - 24, GameFont.size(24f), color, Paint.Align.RIGHT)
     }
 
-    private fun medal(v: GamePanelFrame) = MEDALS[v[Field.Medal].coerceIn(MEDALS.indices)]
-
     /** What it takes to win a challenge, in the game's words, or null where the page has it elsewhere. */
     private fun aim(v: GamePanelFrame): String? {
-        val count = v[Field.AimCount]
-        return when (v[Field.Aim]) {
+        val panel = WipeoutFusionFrame(v)
+        val count = panel.aimCount
+        return when (panel.aim) {
             AIM_PLACE, AIM_WIN -> "finish $count${listOf("st", "nd", "rd").getOrElse(count - 1) { "th" }}"
             AIM_SHIPS -> if (count == 1) "1 ship" else "$count ships"
             AIM_LAPS -> if (count == 1) "1 lap" else "$count laps"
@@ -186,7 +197,7 @@ internal class WipeoutGauges : GameGauges() {
         canvas.restore()
 
         line(x + 24, foot, x2 - 24, foot, EDGE_LINE, 3f)
-        val scene = max(0, v[Field.Scene] - 1) % (COURSES.size * RUNS)
+        val scene = max(0, WipeoutFusionFrame(v).scene - 1) % (COURSES.size * RUNS)
         val wide = label(COURSES[scene / RUNS], x + 28, y2 - 17, GameFont.size(24f), Pen.INK)
         label("course ${scene % RUNS % 3 + 1}", x + 48 + wide, y2 - 17, GameFont.size(24f), GLASS)
         if (tapped) return
@@ -207,21 +218,22 @@ internal class WipeoutGauges : GameGauges() {
 
     /** What is ahead of the ship, which stands low in the picture and points up. */
     private fun Pen.ahead(v: GamePanelFrame, place: FloatArray?, x: Float, y: Float, x2: Float, y2: Float) {
+        val panel = WipeoutFusionFrame(v)
         val cx = (x + x2) / 2
         val cy = y + (y2 - y) * .74f
-        val east = v[Field.East] / 10f
-        val north = v[Field.North] / 10f
-        val turn = Math.toRadians(v[Field.Facing].toDouble())
+        val east = panel.east / 10f
+        val north = panel.north / 10f
+        val turn = Math.toRadians(panel.facing.toDouble())
         val across = cos(turn).toFloat()
         val along = sin(turn).toFloat()
         if (place != null) {
             canvas.save()
-            canvas.rotate(-v[Field.Facing].toFloat(), cx, cy)
+            canvas.rotate(-panel.facing.toFloat(), cx, cy)
             val pixel = place[2] * CLOSE
             picture("course", cx + (place[0] - east) * CLOSE, cy - (place[1] - north) * CLOSE, place[3] * pixel, place[4] * pixel)
             canvas.restore()
         }
-        ships(v, 1.35f, -v[Field.Facing].toFloat()) { e, n ->
+        ships(v, 1.35f, -panel.facing.toFloat()) { e, n ->
             val dx = (e / 10f - east) * CLOSE
             val dy = (n / 10f - north) * CLOSE
             cx + dx * across - dy * along to cy - (dx * along + dy * across)
@@ -230,7 +242,8 @@ internal class WipeoutGauges : GameGauges() {
 
     /** Every ship where [at] puts it: the one that leads has its number, and those behind the player are paler. */
     private inline fun Pen.ships(v: GamePanelFrame, k: Float, turned: Float, at: (Int, Int) -> Pair<Float, Float>) {
-        val ships = List(min(v[Field.Nearby], SHIPS)) { Ship(v, it) }
+        val panel = WipeoutFusionFrame(v)
+        val ships = List(min(panel.nearby, WipeoutFusionFrame.SHIPS)) { Ship(panel, it) }
         val own = ships.firstOrNull() ?: return
         for (ship in ships.drop(1).filterNot { it.out }.sortedByDescending { it.rank }) {
             val (x, y) = at(ship.east, ship.north)
@@ -246,7 +259,7 @@ internal class WipeoutGauges : GameGauges() {
         stroke(YELLOW, 5f)
         canvas.drawCircle(x, y, 44 * k, paint)
         canvas.save()
-        canvas.rotate(v[Field.Facing] + turned, x, y)
+        canvas.rotate(panel.facing + turned, x, y)
         for ((size, color) in OWN) {
             path.rewind()
             path.moveTo(x, y - (33 + size * 1.6f) * k)
@@ -263,7 +276,8 @@ internal class WipeoutGauges : GameGauges() {
     // ---- The weapon -------------------------------------------------------------------------------
 
     private fun Pen.weapon(v: GamePanelFrame, x: Float, y: Float, x2: Float, y2: Float) {
-        val number = v[Field.Held] - 1
+        val panel = WipeoutFusionFrame(v)
+        val number = panel.held - 1
         val weapon = WEAPONS.getOrNull(number)
         val high = y2 - y
         if (weapon == null) {
@@ -276,7 +290,7 @@ internal class WipeoutGauges : GameGauges() {
         val drawn = icon(number, x + 22, y + 13, size, size)
         val from = if (drawn) x + size + 44 else x + 30
         val words = weapon.title.split(' ')
-        val rounds = v[Field.Clip]
+        val rounds = panel.clip
         val until = x2 - 22 - if (rounds > 0) label("$rounds", x2 - 22, y2 - 28, GameFont.size(high - 62), Pen.INK, Paint.Align.RIGHT, font = FIGURES) + 14 else 0f
         val middle = (y + y2) / 2
         val cap = min(34f, high * .24f)
@@ -301,6 +315,7 @@ internal class WipeoutGauges : GameGauges() {
     // ---- The times --------------------------------------------------------------------------------
 
     private fun Pen.times(v: GamePanelFrame, x: Float, y: Float, x2: Float, y2: Float) {
+        val panel = WipeoutFusionFrame(v)
         glass(x, y, x2, y2)
         val high = y2 - y
         val from = x + 26
@@ -308,22 +323,22 @@ internal class WipeoutGauges : GameGauges() {
         val large = min(high * .34f, 82f)
         val emblem = 92f
         val under = y + 24 + large
-        label(clock(v[Field.LapTime], 1), from, under, GameFont.size(large), Pen.INK, width = until - from - emblem - 14, font = CLOCK)
+        label(clock(panel.lapTime, 1), from, under, GameFont.size(large), Pen.INK, width = until - from - emblem - 14, font = CLOCK)
         val aim = aim(v)
         emblem(v, until - emblem, y + 18, emblem, min(emblem, large + if (aim != null) 2 else 14))
         val rows = ArrayList<Pair<String, Int>>()
-        val laps = v[Field.Laps]
+        val laps = panel.laps
         val room = y2 - 14 - under
-        val trial = v[Field.Event] == TRIAL
+        val trial = panel.event == TRIAL
         if (trial || laps <= 1) {
-            if (trial) rows += "record" to v[Field.LapRecord]
-            rows += "best" to v[Field.BestLap]
-            rows += "last" to v[Field.LastLap]
+            if (trial) rows += "record" to panel.lapRecord
+            rows += "best" to panel.bestLap
+            rows += "last" to panel.lastLap
         } else {
-            for (i in 0 until min(laps, LAP_TIMES)) rows += "lap ${i + 1}" to v.values[Field.Points.ordinal + LAPS_AT + i]
+            for (i in 0 until min(laps, WipeoutFusionFrame.LAP_TIMES)) rows += "lap ${i + 1}" to panel.lapTimes(i)
             // The game keeps no list of more laps, but it has the last one.
-            val over = v[Field.Lap] - 1
-            if (over > LAP_TIMES) rows += "lap $over" to v[Field.LastLap]
+            val over = panel.lap - 1
+            if (over > WipeoutFusionFrame.LAP_TIMES) rows += "lap $over" to panel.lastLap
         }
         // As many as there is room for, with those that are done.
         val above = if (aim != null) 1 else 0
@@ -333,14 +348,14 @@ internal class WipeoutGauges : GameGauges() {
         val cap = min(27f, step * .56f)
         val lowest = y2 - 14 - (room - step * (rows.size + above)) / 2 - step * .22f
         if (aim != null) {
-            val (name, _, color) = medal(v)
+            val (name, color) = MEDALS[panel.medal.coerceIn(MEDALS.indices)]
             val base = lowest - step * rows.size
             label(name, from, base, GameFont.size(cap * .9f), color)
             label(aim, until, base, GameFont.size(cap), color, Paint.Align.RIGHT)
         }
         rows.forEachIndexed { i, (name, time) ->
             val base = lowest - step * (rows.lastIndex - i)
-            val color = if (time < 0) FAINT else if (time == v[Field.BestLap] && name.startsWith("lap")) YELLOW else Pen.INK
+            val color = if (time < 0) FAINT else if (time == panel.bestLap && name.startsWith("lap")) YELLOW else Pen.INK
             label(name, from, base, GameFont.size(cap * .9f), GLASS)
             label(if (time < 0) "-:--.--" else clock(time, 2), until, base, GameFont.size(cap), color, Paint.Align.RIGHT, font = TIMES)
         }
@@ -350,7 +365,7 @@ internal class WipeoutGauges : GameGauges() {
     private fun Pen.pilot(v: GamePanelFrame, x: Float, y: Float, x2: Float, y2: Float) {
         glass(x, y, x2, y2)
         val high = y2 - y
-        val pilot = v[Field.Pilot].coerceIn(PILOTS.indices)
+        val pilot = WipeoutFusionFrame(v).pilot.coerceIn(PILOTS.indices)
         // The faces have much room around them.
         val face = min(high - 12, 230f)
         val drawn = pictures.part(canvas, "face", 40, 14, 216, 190, x + 12, y2 - 6 - face, face, face)
@@ -367,7 +382,7 @@ internal class WipeoutGauges : GameGauges() {
 
     /** The emblem of the player's team at the right end of a box. */
     private fun Pen.emblem(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float): Boolean {
-        val wide = if (v[Field.Pilot] / 2 in WIDE_EMBLEMS) 4f else 1f
+        val wide = if (WipeoutFusionFrame(v).pilot / 2 in WIDE_EMBLEMS) 4f else 1f
         val k = min(w / wide, h)
         if (k < 20) return false
         return picture("emblem", x + w - k * wide, y + (h - k) / 2, k * wide, k)
@@ -375,7 +390,7 @@ internal class WipeoutGauges : GameGauges() {
 
     /** What is left of the time for this level of the zone. */
     private fun Pen.level(v: GamePanelFrame, x: Float, y: Float, x2: Float, y2: Float) {
-        val left = v[Field.TimeLeft]
+        val left = WipeoutFusionFrame(v).timeLeft
         val hurry = left < 300
         glass(x, y, x2, y2, if (hurry) ALARM else PANE, if (hurry) RED else EDGE_LINE)
         val cap = min((y2 - y) * .5f, 104f)
@@ -387,7 +402,8 @@ internal class WipeoutGauges : GameGauges() {
     // ---- Speed and shield -------------------------------------------------------------------------
 
     private fun Pen.gauges(v: GamePanelFrame, x: Float, y: Float, x2: Float, y2: Float) {
-        val part = v[Field.Health].toFloat() / max(1, v[Field.Capacity])
+        val panel = WipeoutFusionFrame(v)
+        val part = panel.health.toFloat() / max(1, panel.capacity)
         val critical = part < CRITICAL
         val low = part < LOW
         glass(x, y, x2, y2, if (critical) ALARM else PANE, if (low) RED else EDGE_LINE)
@@ -396,16 +412,16 @@ internal class WipeoutGauges : GameGauges() {
         val from = x + 24
         val until = x2 - 22
         val shapes = shapes(pictures)
-        val speed = v[Field.Speed]
-        val speedLines = (speed.toFloat() / max(1, v[Field.DialEnd]) * GAUGE).toInt().coerceIn(0, GAUGE)
-        val shieldLines = (part * GAUGE).toInt().coerceIn(if (v[Field.Health] > 0) 2 else 0, GAUGE)
+        val speed = panel.speed
+        val speedLines = (speed.toFloat() / max(1, panel.dialEnd) * GAUGE).toInt().coerceIn(0, GAUGE)
+        val shieldLines = (part * GAUGE).toInt().coerceIn(if (panel.health > 0) 2 else 0, GAUGE)
         val high = y2 - y
         val cap = ((high - 160f) / 2).coerceIn(70f, 96f)
         if (shapes == null) {
             // Two bars, where the game's shapes are not there.
             label("$speed", until, y + 26 + cap, GameFont.size(cap), Pen.INK, Paint.Align.RIGHT, font = FIGURES)
             bar(from, y + 40 + cap, until, 40f, speedLines / GAUGE.toFloat(), BLUE)
-            label("${v[Field.Health]}", until, y2 - 78, GameFont.size(cap), written, Paint.Align.RIGHT, font = FIGURES)
+            label("${panel.health}", until, y2 - 78, GameFont.size(cap), written, Paint.Align.RIGHT, font = FIGURES)
             label(if (critical) "critical" else "shield", from, y2 - 80, GameFont.size(26f), if (low) SHINING else GLASS)
             bar(from, y2 - 64, until, 40f, part, color)
             return
@@ -416,8 +432,8 @@ internal class WipeoutGauges : GameGauges() {
         lines(shapes.shield, shieldLines, from, up, k) { color }
         label("$speed", from + shapes.wide * k * .72f, y + 26 + cap, GameFont.size(cap), Pen.INK, Paint.Align.RIGHT, font = FIGURES)
         val base = y + 26 + 2 * cap + 18
-        label("${v[Field.Health]}", from + shapes.wide * k * .58f, base, GameFont.size(cap), written, Paint.Align.RIGHT, font = FIGURES)
-        val room = shapes.wide * k * .58f - 14 - "${v[Field.Health]}".length * cap * .77f
+        label("${panel.health}", from + shapes.wide * k * .58f, base, GameFont.size(cap), written, Paint.Align.RIGHT, font = FIGURES)
+        val room = shapes.wide * k * .58f - 14 - "${panel.health}".length * cap * .77f
         label(if (critical) "critical" else "shield", from, base, GameFont.size(20f), if (low) SHINING else GLASS, width = room)
     }
 
@@ -521,12 +537,11 @@ internal class WipeoutGauges : GameGauges() {
 
     private class Weapon(val title: String, val kind: Kind)
 
-    private class Ship(v: GamePanelFrame, index: Int) {
-        private val at = Field.Points.ordinal + index * SHIP_SIZE
-        val east = v.values[at]
-        val north = v.values[at + 1]
-        val rank = v.values[at + 2] and 0xff
-        val out = v.values[at + 2] and OUT != 0
+    private class Ship(panel: WipeoutFusionFrame, index: Int) {
+        val east = panel.shipEast(index)
+        val north = panel.shipNorth(index)
+        val rank = panel.shipRank(index)
+        val out = panel.shipOut(index)
     }
 
     private companion object {
@@ -548,11 +563,6 @@ internal class WipeoutGauges : GameGauges() {
         // As in Layout.h.
         const val TRIAL = 2
         const val ZONE = 9
-        const val SHIPS = 16
-        const val SHIP_SIZE = 3
-        const val OUT = 1 shl 16
-        const val LAPS_AT = 48
-        const val LAP_TIMES = 3
         const val AIM_PLACE = 1
         const val AIM_LAP_TIME = 2
         const val AIM_SHIPS = 3
@@ -615,8 +625,7 @@ internal class WipeoutGauges : GameGauges() {
         }
 
         private val MEDALS = listOf(
-            Triple("bronze", Field.BronzeTime, 0xffd98a4a.toInt()), Triple("silver", Field.SilverTime, 0xffd3dde8.toInt()),
-            Triple("gold", Field.GoldTime, 0xffffcf3a.toInt()),
+            "bronze" to 0xffd98a4a.toInt(), "silver" to 0xffd3dde8.toInt(), "gold" to 0xffffcf3a.toInt(),
         )
 
         val COURSES = listOf("florion height", "mandrashee", "cubiss float", "alca vexus", "vohl square", "temtesh bay", "katmoda 12", "devilia")

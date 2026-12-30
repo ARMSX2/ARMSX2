@@ -14,7 +14,7 @@ class StuntmanGaugesTest {
 
     private fun frame(vararg values: Pair<Field, Int>, name: String = "", stunts: List<Int> = emptyList()) = GamePanelFrame().also { v ->
         for ((f, value) in values) v.values[f.ordinal] = value
-        name.forEachIndexed { i, c -> v.values[Field.Points.ordinal + StuntmanGauges.NAME_AT + i / 4] += c.code shl i % 4 * 8 }
+        name.forEachIndexed { i, c -> v.values[Field.Points.ordinal + 32 + i / 4] += c.code shl i % 4 * 8 }
         stunts.forEachIndexed { i, stunt -> v.values[Field.Points.ordinal + i] = stunt }
         if (stunts.isNotEmpty()) v.values[Field.StuntmanStunts.ordinal] = stunts.size
     }
@@ -48,13 +48,15 @@ class StuntmanGaugesTest {
             listOf("STUNTMAN_CLOCK = ${StuntmanGauges.CLOCK}", "STUNTMAN_COUNTDOWN = ${StuntmanGauges.COUNTDOWN}", "STUNTMAN_DAMAGE = ${StuntmanGauges.DAMAGE}"),
             names("enum StuntmanDisplay : s32"),
         )
-        assertTrue("STUNTMAN_STUNTS = ${StuntmanGauges.STUNTS}, STUNTMAN_ICONS = 27, STUNTMAN_ICON_SHIFT = 8;" in header)
-        assertEquals(1 shl 16, StuntmanGauges.MIRRORED)
-        assertEquals(1 shl 17, StuntmanGauges.UPRIGHT)
-        assertTrue("STUNTMAN_MIRRORED = 1 << 16, STUNTMAN_UPRIGHT = 1 << 17;" in header)
-        val states = "STUNTMAN_ACTIVE = ${StuntmanGauges.ACTIVE} << 18, STUNTMAN_DONE = ${StuntmanGauges.DONE} << 18, STUNTMAN_MISSED = ${StuntmanGauges.MISSED} << 18;"
-        assertTrue(states in header)
-        assertTrue("STUNTMAN_NAME_AT = ${StuntmanGauges.NAME_AT}, STUNTMAN_NAME_SIZE = ${StuntmanGauges.NAME_SIZE};" in header)
+        assertTrue("STUNTMAN_ICONS = 27;" in header)
+        val panel = StuntmanFrame(frame(stunts = listOf(stunt(43, 2, 5) or (1 shl 16))))
+        assertEquals(24, StuntmanFrame.STUNTS)
+        assertEquals(8, StuntmanFrame.NAME_SIZE)
+        assertEquals(43, panel.share(0))
+        assertEquals(6, panel.icon(0))
+        assertTrue(panel.mirrored(0))
+        assertFalse(panel.upright(0))
+        assertEquals(StuntmanFrame.DONE, panel.state(0))
         assertTrue("STUNTMAN_LETTERS = \"${StuntmanGauges.LETTERS.sheet.characters}\"" in header)
     }
 

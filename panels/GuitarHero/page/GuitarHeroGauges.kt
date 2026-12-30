@@ -23,8 +23,9 @@ internal class GuitarHeroGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val factor = v[Field.Factor]
-        val powered = v[Field.Shown] != 0
+        val panel = GuitarHeroFrame(v)
+        val factor = panel.factor
+        val powered = panel.shown != 0
         val tube = if (powered) "star$factor" else "x$factor"
         val lamps = when {
             powered -> "blue"
@@ -32,7 +33,7 @@ internal class GuitarHeroGauges : GameGauges() {
             factor == 3 -> "green"
             else -> "amber"
         }
-        val halves = v[Field.Progress]
+        val halves = panel.progress
         val width = grow(1024f, 1140f)
         val x = 640f - width / 2
         val k = width / 128f
@@ -57,7 +58,7 @@ internal class GuitarHeroGauges : GameGauges() {
             cabinet(factor, lamps, halves)
         }
 
-        val score = v[Field.Score].toString()
+        val score = panel.score.toString()
         val cell = minOf(16f, 86f / score.length) * k
         val end = x + 112f * k
         if (!pictures.text(canvas, DIGITS, score, end - score.length * cell, at(128f), cell, 122f * tall, 0))

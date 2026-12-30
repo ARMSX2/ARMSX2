@@ -3,6 +3,7 @@
 
 // Black. Only the table of mission numbers moves on the European disc.
 
+#include "GamePanels/BlackFrame.h"
 #include "panels/Black/Layout.h"
 #include "GamePanels/ModelPicture.h"
 
@@ -120,11 +121,6 @@ namespace GamePanels
 				out[i / 4] |= static_cast<s32>(u32(m.Read<u8>(at + i)) << (i % 4 * 8));
 		}
 
-		std::span<s32> Part(Frame& f, u32 at, u32 size)
-		{
-			return std::span(f).subspan(Points + at, size);
-		}
-
 		struct Carried
 		{
 			u32 kind, loaded, magazine, spare, mode;
@@ -163,7 +159,8 @@ namespace GamePanels
 
 		void ReadWeapons(const Memory& m, Frame& f)
 		{
-			f[Selected] = -1;
+			BlackFrame panel{f};
+			panel.selected() = -1;
 			const u32 carried = m.Object(CARRIED), in_hand = m.Read(IN_HAND);
 			for (u32 slot = 0; carried && slot < BLACK_WEAPONS; slot++)
 			{
@@ -171,20 +168,23 @@ namespace GamePanels
 				const u32 gun = m.Object(carried + 4 * slot);
 				if (!gun || !ReadWeapon(m, gun, w))
 					continue;
-				const u32 at = BLACK_WEAPON_SIZE * f[Weapons];
-				f[Points + at] = static_cast<s32>(w.loaded << 16 | w.magazine);
-				f[Points + at + 1] = static_cast<s32>(w.spare << 16 | (w.switches ? BLACK_SWITCHES : 0) |
-													  (w.has_suppressor ? BLACK_HAS_SUPPRESSOR : 0) | (w.suppressed ? BLACK_SUPPRESSED : 0) |
-													  w.kind << BLACK_KIND_SHIFT);
-				PutText(m, w.name, Part(f, at + 2, BLACK_WEAPON_SIZE - 2));
+				const u32 index = panel.weapons();
+				panel.setLoaded(index, w.loaded);
+				panel.setMagazine(index, w.magazine);
+				panel.setSpare(index, w.spare);
+				panel.setSwitches(index, w.switches);
+				panel.setHasSuppressor(index, w.has_suppressor);
+				panel.setSuppressed(index, w.suppressed);
+				panel.setWeaponKind(index, w.kind);
+				PutText(m, w.name, {panel.weaponName(index), 5});
 				if (gun == in_hand)
 				{
-					f[Selected] = f[Weapons];
+					panel.selected() = panel.weapons();
 					if (w.switches)
-						PutText(m, FIRE_MODES[w.mode], Part(f, BLACK_FIRE_MODE, BLACK_ROUNDS - BLACK_FIRE_MODE));
-					PutText(m, ROUNDS_OF[w.kind], Part(f, BLACK_ROUNDS, BLACK_OBJECTIVE - BLACK_ROUNDS));
+						PutText(m, FIRE_MODES[w.mode], {panel.fireMode(), 7});
+					PutText(m, ROUNDS_OF[w.kind], {panel.rounds(), 6});
 				}
-				f[Weapons]++;
+				panel.weapons()++;
 			}
 		}
 
@@ -192,6 +192,7 @@ namespace GamePanels
 		/// kinds of secondary ones, which the easiest difficulty does without. False when the list does not hold together.
 		bool ReadObjectives(const Memory& m, u32 difficulty, u32 levels, Frame& f)
 		{
+			BlackFrame panel{f};
 			const u32 list = m.Object(OBJECTIVES), count = m.Read(OBJECTIVES + 4);
 			const u32 achieved = m.Object(m.Object(ACHIEVED_POINTER));
 			if (!list || !achieved || !count || count > MOST_OBJECTIVES)
@@ -211,18 +212,22 @@ namespace GamePanels
 				if (kind || found || (step != current && step != begun))
 					continue;
 				found = true;
-				PutText(m, m.Read(about + 0x10), Part(f, BLACK_OBJECTIVE, BLACK_LEVEL - BLACK_OBJECTIVE));
+				PutText(m, m.Read(about + 0x10), {panel.objective(), 16});
 				// It says how far he has come only after the first part.
 				const s32 part = m.Read<s32>(entry + 4) - 1;
 				if (parts > 1 && step == begun && part > 0 && part <= parts)
-					f[Points + BLACK_PARTS] = part << 16 | parts;
+				{
+					panel.setPart(part);
+					panel.setParts(parts);
+				}
 			}
 
 			// Between two of them it has a text for that.
 			if (!found)
 			{
-				PutText(m, NO_OBJECTIVE, Part(f, BLACK_OBJECTIVE, BLACK_LEVEL - BLACK_OBJECTIVE));
-				f[Points + BLACK_PARTS] = -1;
+				PutText(m, NO_OBJECTIVE, {panel.objective(), 16});
+				panel.setPart(-1);
+				panel.setParts(-1);
 			}
 
 			constexpr u32 destruction = 0, hardest = std::size(DIFFICULTIES) - 1;
@@ -233,22 +238,24 @@ namespace GamePanels
 					return false;
 				if (!difficulty || (k == destruction && difficulty != hardest))
 					continue;
-				f[Points + BLACK_COUNTS + k] = done << 16 | all[k];
-				f[SecondaryDone] += done;
-				f[SecondaryAll] += all[k];
+				panel.setAchieved(k, done);
+				panel.setTotal(k, all[k]);
+				panel.secondaryDone() += done;
+				panel.secondaryAll() += all[k];
 			}
-			f[PrimaryDone] = m.Read<s8>(achieved + 0x15);
+			panel.primaryDone() = m.Read<s8>(achieved + 0x15);
 			for (u32 i = 0; i < LEVEL_COUNT; i++)
 			{
 				if (m.Read<u8>(levels + i) == m.Read<u8>(LEVEL))
-					f[SecondaryWanted] = std::min<s32>(m.Read<s16>(WANTED + 0x50 * i + 0x14 * difficulty + 4), f[SecondaryAll]);
+					panel.secondaryWanted() = std::min<s32>(m.Read<s16>(WANTED + 0x50 * i + 0x14 * difficulty + 4), panel.secondaryAll());
 			}
-			return f[PrimaryDone] >= 0 && f[SecondaryWanted] >= 0;
+			return panel.primaryDone() >= 0 && panel.secondaryWanted() >= 0;
 		}
 
 		template <u32 Levels>
 		bool ReadBlack(const Memory& m, Frame& f)
 		{
+			BlackFrame panel{f};
 			if (m.Read(GAME_POINTER) != GAME || m.Read(PLAY) != MISSION || m.Read(DISPLAY_POINTER) != DISPLAY ||
 				m.Read(DISPLAY_MODE) != WHOLE_DISPLAY || m.Read(DISPLAY + 0x3c) != OPENING_WORDS || m.Read(OPENING_STEP) ||
 				m.Read(PLAYER_POINTER) != PLAYER || m.Read(PERSON + 0x10) != PERSON_CLASS)
@@ -260,16 +267,16 @@ namespace GamePanels
 			const s32 packs = m.Read<s8>(FIRST_AID), grenades = m.Read<u16>(ROUNDS + 2 * GRENADES);
 			if (!(health > -1e6f && health <= most + 1) || packs < 0 || packs > BLACK_MOST_PACKS || grenades > 99)
 				return false;
-			f[Scene] = static_cast<s32>(level + 1); // each has models of the weapons in it
-			f[Health] = static_cast<s32>(std::ceil(std::clamp(health, 0.0f, most)));
-			f[Capacity] = static_cast<s32>(most);
-			f[FirstAid] = packs;
-			f[Grenades] = grenades;
+			panel.scene() = static_cast<s32>(level + 1); // each has models of the weapons in it
+			panel.health() = static_cast<s32>(std::ceil(std::clamp(health, 0.0f, most)));
+			panel.capacity() = static_cast<s32>(most);
+			panel.firstAid() = packs;
+			panel.grenades() = grenades;
 			ReadWeapons(m, f);
-			if (!f[Weapons] || !ReadObjectives(m, difficulty, Levels, f))
+			if (!panel.weapons() || !ReadObjectives(m, difficulty, Levels, f))
 				return false;
-			PutText(m, LEVEL_NAMES[level], Part(f, BLACK_LEVEL, BLACK_DIFFICULTY - BLACK_LEVEL));
-			PutText(m, DIFFICULTIES[difficulty], Part(f, BLACK_DIFFICULTY, BLACK_COUNTS - BLACK_DIFFICULTY));
+			PutText(m, LEVEL_NAMES[level], {panel.levelName(), 8});
+			PutText(m, DIFFICULTIES[difficulty], {panel.difficulty(), 6});
 			return true;
 		}
 

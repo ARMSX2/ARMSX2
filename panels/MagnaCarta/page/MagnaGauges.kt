@@ -31,32 +31,34 @@ internal class MagnaGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val members = List(v[Field.Members].coerceAtMost(MEMBERS)) { Member(v.values[Field.Points.ordinal + it * MEMBER], v.values[Field.Points.ordinal + it * MEMBER + 1]) }
-        if (v[Field.InFight] != 0) fight(v, members.filter { it.fights }) else walk(v, members)
+        val panel = MagnaCartaFrame(v)
+        val members = List(panel.members.coerceAtMost(MEMBERS)) { Member(panel, it) }
+        if (panel.inFight != 0) fight(v, members.filter { it.fights }) else walk(v, members)
     }
 
     /** One of the party, as the reader packs it. */
-    private class Member(who: Int, health: Int) {
-        val who = who and 0xff
-        val level = who shr 8 and 0xff
-        val gained = who shr 16 and 0xff
-        val fights = who and FIGHTS != 0
-        val health = health and 0xffff
-        val most = (health ushr 16).coerceAtLeast(1)
+    private class Member(panel: MagnaCartaFrame, index: Int) {
+        val who = panel.who(index)
+        val level = panel.level(index)
+        val gained = panel.gained(index)
+        val fights = panel.fights(index)
+        val health = panel.health(index)
+        val most = panel.most(index).coerceAtLeast(1)
     }
 
     // ---- On the way ----------------------------------------------------------------------------------------------------
 
     private fun Pen.walk(v: GamePanelFrame, members: List<Member>) {
+        val panel = MagnaCartaFrame(v)
         val y0 = at(16f)
         val y1 = at(784f)
         val head = grow(84f, 100f)
         val low = grow(128f, 160f)
         val base = y0 + head * .72f
-        val money = write(LETTERS, "${v[Field.Money]} Sid", EDGE, base, 58f * tall, TEXT, RIGHT, 420f)
+        val money = write(LETTERS, "${panel.money} Sid", EDGE, base, 58f * tall, TEXT, RIGHT, 420f)
         sign(COINS, EDGE - money - 74f * tall, y0 + head * .5f - 30f * tall, 63f * tall, 57f * tall)
-        write(LETTERS, v.text(TEXT_AT, TEXT_SIZE), LEFT, base, 74f * tall, GOLD, width = EDGE - LEFT - money - 110f * tall)
-        val chi = v[Field.MagnaChi] != -1
+        write(LETTERS, MagnaCartaFrame(v).place, LEFT, base, 74f * tall, GOLD, width = EDGE - LEFT - money - 110f * tall)
+        val chi = panel.magnaChi != -1
         if (chi) chi(v, y1 - low, low)
 
         val fighters = members.filter { it.fights }
@@ -65,7 +67,7 @@ internal class MagnaGauges : GameGauges() {
         val rows = (others.size + 3) / 4
         val small = grow(96f, 116f)
         val end = y1 - (if (chi) low + GAP else 0f) - rows * (small + GAP)
-        val map = v[Field.Scene] > 0
+        val map = panel.scene > 0
         val wide = if (map) PLATE else EDGE - LEFT
         val slots = fighters.size.coerceIn(2, 3)
         val high = (end - top - (slots - 1) * GAP) / slots
@@ -141,7 +143,7 @@ internal class MagnaGauges : GameGauges() {
         box(LEFT, y, EDGE - LEFT, h, SHADE, 6f)
         val w = (EDGE - LEFT) / ORDER.size
         ORDER.forEachIndexed { i, element ->
-            val there = v[Field.MagnaChi] ushr element * 4 and 15
+            val there = MagnaCartaFrame(v).chi(element)
             val light = when { there >= 6 -> FULL; there >= 4 -> MUCH; there >= 2 -> SOME; else -> NONE }
             val side = min(h, w - 6f)
             element(element, light, LEFT + (i + .5f) * w - side / 2, y + (h - side) / 2, side)
@@ -161,13 +163,14 @@ internal class MagnaGauges : GameGauges() {
 
     /** What the game's small map shows: as much of its picture around the player, turned in the same way. */
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = MagnaCartaFrame(v)
         box(x, y, w, h, SHADE, 6f)
-        val turn = v[Field.MagnaTurn]
+        val turn = panel.magnaTurn
         val lying = turn % 2 == 0
         val across = if (lying) SEEN else SEEN_HIGH
         val down = if (lying) SEEN_HIGH else SEEN
-        val u = v[Field.East] / 16f
-        val t = v[Field.North] / 16f
+        val u = panel.east / 16f
+        val t = panel.north / 16f
         val from = (u - across / 2).coerceIn(0f, SIDE - 1 - across)
         val over = (t - down / 2).coerceIn(0f, SIDE - 1 - down)
         val k = min(w / (SEEN + SIGN), h / (SEEN_HIGH + SIGN))
@@ -180,15 +183,14 @@ internal class MagnaGauges : GameGauges() {
         canvas.clipRect(from, over, from + across, over + down)
         picture("map", 0f, 0f, SIDE, SIDE)
         canvas.restore()
-        for (i in 0 until v[Field.Nearby].coerceAtMost(MARKS)) {
-            val place = v.values[Field.Points.ordinal + MARK_AT + i * 2]
-            val kind = v.values[Field.Points.ordinal + MARK_AT + i * 2 + 1]
-            val mark = KINDS.getOrNull(kind and 0xff) ?: continue
-            val markX = (place shr 16) / 16f
-            val markY = place.toShort() / 16f
-            if (markX in from..from + across && markY in over..over + down) mark(mark, markX, markY, if (kind and 0xff == DOOR) (kind shr 8).toFloat() else -turn * 90f)
+        for (i in 0 until panel.nearby.coerceAtMost(MARKS)) {
+            val kind = panel.markKind(i)
+            val mark = KINDS.getOrNull(kind) ?: continue
+            val markX = panel.markEast(i) / 16f
+            val markY = panel.markNorth(i) / 16f
+            if (markX in from..from + across && markY in over..over + down) mark(mark, markX, markY, if (kind == DOOR) panel.heading(i).toFloat() else -turn * 90f)
         }
-        mark(PLAYER, u, t, v[Field.Facing].toFloat())
+        mark(PLAYER, u, t, panel.facing.toFloat())
         canvas.restore()
     }
 
@@ -212,13 +214,13 @@ internal class MagnaGauges : GameGauges() {
         val top = y0 + lead + GAP
         val slots = fighters.size.coerceIn(2, 3)
         val high = (y1 - low - top - slots * GAP) / slots
-        fighters.forEachIndexed { i, member -> fighter(v, member, Field.Points.ordinal + FIGHTER_AT + i * FIGHTER, top + i * (high + GAP), high) }
+        fighters.forEachIndexed { i, member -> fighter(v, member, i, top + i * (high + GAP), high) }
     }
 
     /** One who fights: health at the left, and at the right the style and the skill that comes next, with its element and its buttons. */
-    private fun Pen.fighter(v: GamePanelFrame, member: Member, at: Int, y: Float, h: Float) {
-        val skill = v.values[at]
-        if (skill and CHOSEN != 0) box(LEFT - 6f, y - 5f, EDGE - LEFT + 12f, h + 10f, GOLD, 6f)
+    private fun Pen.fighter(v: GamePanelFrame, member: Member, index: Int, y: Float, h: Float) {
+        val panel = MagnaCartaFrame(v)
+        if (panel.chosen(index)) box(LEFT - 6f, y - 5f, EDGE - LEFT + 12f, h + 10f, GOLD, 6f)
         back(LEFT, y, EDGE - LEFT, h, 0)
         val face = min(h * FACE_WIDE / FACE_HIGH, 250f)
         face(member.who, EDGE - face, y + h - face * FACE_HIGH / FACE_WIDE, face)
@@ -232,32 +234,33 @@ internal class MagnaGauges : GameGauges() {
 
         val middle = left + 520f
         val room = EDGE - face - middle - 6f
-        write(LETTERS, v.text(at - Field.Points.ordinal + 1 + NAME, NAME), middle, y + h * .32f, min(h * .22f, 46f), GOLD, width = room)
-        val element = (skill and 15) - 1
+        write(LETTERS, panel.style(index), middle, y + h * .32f, min(h * .22f, 46f), GOLD, width = room)
+        val element = panel.element(index) - 1
         if (element !in 0 until ORDER.size) return
         val side = min(h * .34f, 78f)
         element(element, MUCH, middle, y + h * .57f - side / 2, side)
-        write(LETTERS, v.text(at - Field.Points.ordinal + 1, NAME), middle + side + 8f, y + h * .63f, min(h * .24f, 52f), TEXT, width = room - side - 8f)
-        if (skill and KNOWN == 0) return
+        write(LETTERS, panel.skill(index), middle + side + 8f, y + h * .63f, min(h * .24f, 52f), TEXT, width = room - side - 8f)
+        if (!panel.known(index)) return
         val button = min(h * .23f, 56f)
-        for (i in 0..2) sign(if (skill shr 4 + i and 1 != 0) CROSS else CIRCLE, middle + side + 8f + i * (button + 10f), y + h * .71f, button, button)
+        for (i in 0..2) sign(if (panel.buttons(index) ushr i and 1 != 0) CROSS else CIRCLE, middle + side + 8f + i * (button + 10f), y + h * .71f, button, button)
     }
 
     /** The two gauges of the game, the enemy's with its end at the right. The marks show what one turn takes. */
     private fun Pen.leadership(v: GamePanelFrame, y: Float, h: Float) {
         box(LEFT, y, EDGE - LEFT, h, SHADE, 6f)
         val wide = EDGE - LEFT - 84f - 24f
-        for ((i, one) in listOf(Triple(Field.MagnaFoeLead, Field.MagnaFoeLeadCost, THEIRS), Triple(Field.MagnaLead, Field.MagnaLeadCost, OURS)).withIndex()) {
+        val panel = MagnaCartaFrame(v)
+        for ((i, one) in listOf(Triple(panel.magnaFoeLead, panel.magnaFoeLeadCost, THEIRS), Triple(panel.magnaLead, panel.magnaLeadCost, OURS)).withIndex()) {
             val (value, cost, color) = one
             val top = y + h * (.14f + i * .42f)
             val high = h * .24f
             val x = LEFT + 84f
             write(LETTERS, if (i == 0) "E" else "P", LEFT + 24f, top + high * .5f + 20f, 60f, TEXT)
             box(x, top, wide, high, EMPTY, 0f)
-            val long = wide * v[value].coerceIn(0, 1000) / 1000
+            val long = wide * value.coerceIn(0, 1000) / 1000
             box(if (i == 0) x + wide - long else x, top, long, high, color, 0f)
-            if (v[cost] > 20) {
-                for (at in v[cost]..1000 step v[cost]) box((if (i == 0) x + wide - wide * at / 1000 else x + wide * at / 1000) - 3f, top - 6f, 6f, high + 12f, GOLD, 0f)
+            if (cost > 20) {
+                for (at in cost..1000 step cost) box((if (i == 0) x + wide - wide * at / 1000 else x + wide * at / 1000) - 3f, top - 6f, 6f, high + 12f, GOLD, 0f)
             }
         }
     }
@@ -271,18 +274,8 @@ internal class MagnaGauges : GameGauges() {
 
         /** By the number that the game gives everybody. */
         private val NAMES = listOf("Calintz", "Reith", "", "", "Azel", "Raul", "Rianna", "Haren", "Eonis", "Justina", "Maya", "Chris", "Serina")
-        const val MEMBERS = 11
-        const val MEMBER = 2
-        const val FIGHTS = 1 shl 24
-        const val TEXT_AT = 22
-        const val TEXT_SIZE = 6
-        const val MARK_AT = 28
-        const val MARKS = 18
-        const val FIGHTER_AT = MARK_AT
-        const val FIGHTER = 11
-        const val NAME = 5
-        const val KNOWN = 1 shl 7
-        const val CHOSEN = 1 shl 8
+        const val MEMBERS = MagnaCartaFrame.PARTY
+        const val MARKS = MagnaCartaFrame.MARKS
 
         // Faces and plates in dots of the game's pictures.
         const val FACES = 13

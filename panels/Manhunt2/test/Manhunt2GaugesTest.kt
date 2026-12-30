@@ -30,7 +30,7 @@ class Manhunt2GaugesTest {
         assertFalse(gauges.stays("weapon"))
         assertTrue(gauges.stays("mapdir"))
         assertEquals(listOf("weapon"), gauges.needed(ward()))
-        assertEquals(emptyList<String>(), gauges.needed(ward(Manhunt2Gauges.SLOT to 0)))
+        assertEquals(emptyList<String>(), gauges.needed(ward(Manhunt2Offsets.SLOT to 0)))
     }
 
     @Test fun theDigitsStayWithAnotherWeapon() {
@@ -46,14 +46,14 @@ class Manhunt2GaugesTest {
 
     @Test fun roundsAreThereForAGun() {
         assertEquals(listOf("7", "42"), texts(ward()))
-        assertEquals(emptyList<String>(), texts(ward(Manhunt2Gauges.HAS_ROUNDS to 0)))
-        assertEquals(emptyList<String>(), texts(ward(Manhunt2Gauges.SLOT to 0)))
-        val (loaded, spare) = page(ward(Manhunt2Gauges.LOADED to 9999, Manhunt2Gauges.SPARE to 9999)).texts
+        assertEquals(emptyList<String>(), texts(ward(Manhunt2Offsets.HAS_ROUNDS to 0)))
+        assertEquals(emptyList<String>(), texts(ward(Manhunt2Offsets.SLOT to 0)))
+        val (loaded, spare) = page(ward(Manhunt2Offsets.LOADED to 9999, Manhunt2Offsets.SPARE to 9999)).texts
         assertTrue(loaded.right < spare.left)
     }
 
     @Test fun thePageHasOnlyWhatTheGameShows() {
-        val none = arrayOf(Manhunt2Gauges.SHOWS_BAR to 0, Manhunt2Gauges.SHOWS_RADAR to 0)
+        val none = arrayOf(Manhunt2Offsets.SHOWS_BAR to 0, Manhunt2Offsets.SHOWS_RADAR to 0)
         assertEquals(0, page(ward(*none)).shapes.size)
         assertEquals("the bar with its edge", 3, page(ward(none[1])).shapes.size)
         assertEquals("the radar with him", 3, page(ward(none[0])).shapes.size)
@@ -78,7 +78,7 @@ class Manhunt2GaugesTest {
     }
 
     @Test fun healthFillsTheBarFromBelow() {
-        fun bar(health: Int) = page(ward(Manhunt2Gauges.HEALTH to health, Manhunt2Gauges.SLOT to 0)).shapes.takeLast(2)
+        fun bar(health: Int) = page(ward(Manhunt2Offsets.HEALTH to health, Manhunt2Offsets.SLOT to 0)).shapes.takeLast(2)
         val (behind, half) = bar(470)
         assertEquals((behind.bottom - behind.top) / 2, half.bottom - half.top, .1f)
         assertEquals(behind.bottom, half.bottom, .1f)
@@ -105,7 +105,7 @@ class Manhunt2GaugesTest {
     }
 
     @Test fun everythingFitsOnThePage() {
-        val full = arrayOf(Manhunt2Gauges.LOADED to 9999, Manhunt2Gauges.SPARE to 9999)
+        val full = arrayOf(Manhunt2Offsets.LOADED to 9999, Manhunt2Offsets.SPARE to 9999)
         for (height in listOf(800f, 896f, 1048f)) for (v in listOf(ward(), hunted(), ward(*full))) {
             val pen = page(v, height)
             assertTrue(pen.shapes.all { it.left >= pen.left && it.right <= pen.right && it.top >= pen.top && it.bottom <= pen.bottom })
@@ -115,8 +115,8 @@ class Manhunt2GaugesTest {
 
     internal companion object {
         private fun mark(v: GamePanelFrame, at: Int, right: Int, down: Int, shape: Int, turn: Int = 0, colour: Int = 10) {
-            v.values[Manhunt2Gauges.CROWD + at * 2] = right shl 16 or (down and 0xffff)
-            v.values[Manhunt2Gauges.CROWD + at * 2 + 1] = turn shl 17 or (255 shl 9) or (colour shl 4) or shape
+            v.values[Manhunt2Offsets.CROWD + at * 2] = right shl 16 or (down and 0xffff)
+            v.values[Manhunt2Offsets.CROWD + at * 2 + 1] = turn shl 17 or (255 shl 9) or (colour shl 4) or shape
             v.values[Field.Nearby.ordinal] = at + 1
         }
 
@@ -127,9 +127,21 @@ class Manhunt2GaugesTest {
         }
 
         /** With everyone around him. */
-        internal fun hunted() = ward(Manhunt2Gauges.HEALTH to 300, Manhunt2Gauges.LOOK to 1, Manhunt2Gauges.LOADED to 0).also { v ->
+        internal fun hunted() = ward(Manhunt2Offsets.HEALTH to 300, Manhunt2Offsets.LOOK to 1, Manhunt2Offsets.LOADED to 0).also { v ->
             for (i in 0..11) mark(v, i, if (i % 2 == 0) 9000 else -7000, 600 * (i - 6), i % 9, i * 30, 8 + i % 3)
             mark(v, 12, 0, 0, Manhunt2Gauges.NOISE, 150)
         }
     }
+}
+
+private object Manhunt2Offsets {
+    val CROWD = Field.Points.ordinal + GamePanelFrame.POINT_COUNT
+    const val SHOWS_BAR = 0
+    const val SHOWS_RADAR = 1
+    const val HEALTH = 2
+    const val LOOK = 3
+    const val SLOT = 4
+    const val HAS_ROUNDS = 5
+    const val LOADED = 6
+    const val SPARE = 7
 }

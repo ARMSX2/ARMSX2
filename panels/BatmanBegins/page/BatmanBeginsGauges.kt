@@ -33,8 +33,6 @@ internal class BatmanBeginsGauges : GameGauges() {
         bars(v, x, 1280f - MARGIN - x, y, low)
     }
 
-    private fun GamePanelFrame.value(at: Int) = values[Field.Points.ordinal + at]
-
     private fun Pen.plate(x: Float, y: Float, w: Float, h: Float, color: Int = 0xff101217.toInt()) {
         box(x, y, w, h, 0xff3c434f.toInt(), 10f)
         box(x + 3, y + 3, w - 6, h - 6, color, 8f)
@@ -54,10 +52,11 @@ internal class BatmanBeginsGauges : GameGauges() {
     // ---- His health ----
 
     private fun Pen.emblem(v: GamePanelFrame, y: Float, high: Float) {
+        val panel = BatmanBeginsFrame(v)
         val k = min((high - 40) / 48, 1160f / 104)
         val left = 640 - 52 * k
         val above = y + (high - 48 * k) / 2 + 4
-        val hurt = v.value(HURT)
+        val hurt = panel.hurt
         if (hurt > 0) {
             canvas.save()
             canvas.clipRect(MARGIN + 3, y + 3, 1280 - MARGIN - 3, y + high - 3)
@@ -66,7 +65,7 @@ internal class BatmanBeginsGauges : GameGauges() {
         }
         piece("emblem", 3f, 1f, 104f, 46f, left, above, 104 * k, 46 * k)
         for (i in PLACES.indices) {
-            val shade = shadeOf(i, v.value(HEALTH), v.value(PART))
+            val shade = shadeOf(i, panel.health, panel.part)
             if (shade == 0) continue
             val (u, down, right, under) = CELLS[i * 3 + 3 - shade]
             piece("segments", u, down, right - u, under - down, left + PLACES[i].first * k, above + PLACES[i].second * k, (right - u) * k, (under - down) * k)
@@ -76,6 +75,7 @@ internal class BatmanBeginsGauges : GameGauges() {
     // ---- The enemy: laid out in the game's own pixels ----
 
     private fun Pen.card(v: GamePanelFrame, y: Float, high: Float) {
+        val panel = BatmanBeginsFrame(v)
         val k = min((CARD - 40) / 143, (high - 32) / 55)
         val left = MARGIN + (CARD - 143 * k) / 2
         val above = y + (high - 55 * k) / 2
@@ -87,27 +87,27 @@ internal class BatmanBeginsGauges : GameGauges() {
         part(60.5f, 1.5f, 4f, 22f, 139f, 0f)
         part(1.5f, 68.5f, 102f, 17f, 0f, 22f)
         part(1.5f, 49.5f, 102f, 15f, 0f, 39f)
-        if (v.value(FOE) == 0) return
-        val weapon = v.value(WEAPON)
+        if (panel.foe == 0) return
+        val weapon = panel.weapon
         if (weapon in 1..WEAPONS) picture("weapon$weapon", left, above - 8 * k, 32 * k, 32 * k)
-        label(v.text(NAME, NAME_SIZE).uppercase(), left + 38 * k, above + 15.5f * k, 11.5f * k, GOLD, bold = true, width = 98 * k)
-        if (v.value(HEART) >= 0) label("${v.value(HEART)}", left + 80 * k, above + 34.8f * k, 11.5f * k, v.value(HEART_COLOUR), Paint.Align.CENTER, bold = true)
-        val share = v.value(FOE_HEALTH) / 1000f
+        label(panel.foeName.uppercase(), left + 38 * k, above + 15.5f * k, 11.5f * k, GOLD, bold = true, width = 98 * k)
+        if (panel.heart >= 0) label("${panel.heart}", left + 80 * k, above + 34.8f * k, 11.5f * k, panel.heartColour, Paint.Align.CENTER, bold = true)
+        val share = panel.foeHealth / 1000f
         if (share > 0) part(1.5f, 32.5f, 103 * share, 15f, 0f, 38f)
     }
 
     // ---- The bars ----
 
     private fun Pen.bars(v: GamePanelFrame, x: Float, w: Float, y: Float, high: Float) {
-        val shown = listOf(REPUTATION, FEAR, WEAKNESS).filter { v.value(it) >= 0 }
-        val row = (high - 24) / shown.size.coerceAtLeast(1)
+        val panel = BatmanBeginsFrame(v)
+        val shown = listOf(panel.reputation, panel.fear, panel.weakness).count { it >= 0 }
+        val row = (high - 24) / shown.coerceAtLeast(1)
         val k = (w - 56) / 95
-        fun bar(value: Int, name: String, strip: Int) {
-            val place = shown.indexOf(value)
-            if (place < 0) return
-            val share = v.value(value)
+        var place = 0
+        fun bar(share: Int, name: String, strip: Int) {
+            if (share < 0) return
             val left = x + 28
-            val above = y + 12 + place * row + (row - 13 * k - 36) / 2
+            val above = y + 12 + place++ * row + (row - 13 * k - 36) / 2
             piece("bars", 0.5f, 0.5f, 94f, 13f, left, above, 94 * k, 13 * k)
             if (share > 0) {
                 val from = 15.5f + strip * 16
@@ -118,27 +118,12 @@ internal class BatmanBeginsGauges : GameGauges() {
             }
             label(name, x + w / 2, above + 13 * k + 32, 32f, GOLD, Paint.Align.CENTER, bold = true)
         }
-        bar(REPUTATION, "REPUTATION", 1)
-        bar(FEAR, "AREA FEAR", v.value(FEAR_COLOUR).coerceIn(0, 2))
-        bar(WEAKNESS, "VULNERABILITY", 1)
+        bar(panel.reputation, "REPUTATION", 1)
+        bar(panel.fear, "AREA FEAR", panel.fearColour.coerceIn(0, 2))
+        bar(panel.weakness, "VULNERABILITY", 1)
     }
 
     internal companion object {
-        const val HEALTH = 0
-        const val PART = 1
-        const val HURT = 2
-        const val FOE = 3
-        const val WEAPON = 4
-        const val HEART = 5
-        const val HEART_COLOUR = 6
-        const val FOE_HEALTH = 7
-        const val REPUTATION = 8
-        const val FEAR = 9
-        const val FEAR_COLOUR = 10
-        const val WEAKNESS = 11
-        const val NAME = 12
-        const val NAME_SIZE = 8
-
         /** Of segment [i]: 0 is dark, 1 red, 2 orange and 3 yellow. */
         fun shadeOf(i: Int, full: Int, part: Int) = if (i < full) 3 else if (i == full) part.coerceIn(0, 3) else 0
 

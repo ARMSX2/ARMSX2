@@ -18,7 +18,7 @@ import kotlin.math.min
  */
 internal class BeyondGoodAndEvilGauges : GameGauges() {
     override val changing: Int get() = TEXTS_AND_MAP
-    override fun painted(v: GamePanelFrame): Int = v[Field.Words] * 31 + v[Field.Mapped]
+    override fun painted(v: GamePanelFrame): Int = BeyondGoodAndEvilFrame(v).wordCount * 31 + BeyondGoodAndEvilFrame(v).mapped
     override val bar = BarColours(GROUND, WHITE, GOLD)
 
     /** Whether the map is near, with her in the middle. */
@@ -129,6 +129,7 @@ internal class BeyondGoodAndEvilGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = BeyondGoodAndEvilFrame(v)
         read(pictures)
         this@BeyondGoodAndEvilGauges.pictures = pictures
         val from = top + EDGE
@@ -138,18 +139,18 @@ internal class BeyondGoodAndEvilGauges : GameGauges() {
         val x = SPLIT + GAP / 2
         val right = WIDTH - EDGE - x
         val own = grow(176f, 206f)
-        life(v[Field.Points, HILLYS_PLAYED], v[Field.Health], v[Field.Capacity], x, from, right, own)
+        life(panel.played, panel.health, panel.capacity, x, from, right, own)
         var y = from + own + GAP
-        val friend = v[Field.Points, HILLYS_FRIEND]
+        val friend = panel.companion
         if (friend >= 0) {
             val high = grow(112f, 134f)
-            life(friend, v[Field.Points, HILLYS_FRIEND_HEALTH], v[Field.Points, HILLYS_FRIEND_CAPACITY], x, y, right, high)
+            life(friend, panel.companionHealth, panel.companionCapacity, x, y, right, high)
             y += high + GAP
         }
         val purse = grow(80f, 92f)
         purse(v, x, y, right, purse)
         y += purse + GAP
-        if (v[Field.Mapped] != 0) {
+        if (panel.mapped != 0) {
             map(v, EDGE, from, w, low - from - if (goals > 0) goals + GAP else 0f)
             if (goals > 0) goals(EDGE, low - goals, w, goals)
             bag(v, x, y, right, low - y)
@@ -163,10 +164,11 @@ internal class BeyondGoodAndEvilGauges : GameGauges() {
     // ---- The map ----
 
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = BeyondGoodAndEvilFrame(v)
         val layout = pictures.numbers("layout")
-        val there = layout != null && layout.size >= 4 && layout[3].toRawBits() == v[Field.Mapped] && "map" in pictures
-        val floors = v[Field.Points, HILLYS_FLOORS]
-        panel(x, y, w, h, line(0).ifEmpty { "Map" }, if (there && floors > 1) "Floor ${v[Field.Storey] + 1}" else "", there)
+        val there = layout != null && layout.size >= 4 && layout[3].toRawBits() == panel.mapped && "map" in pictures
+        val floors = panel.floors
+        panel(x, y, w, h, line(0).ifEmpty { "Map" }, if (there && floors > 1) "Floor ${panel.storey + 1}" else "", there)
         val inX = x + 3f
         val inY = y + 3f + HEAD
         val inW = w - 6f
@@ -174,8 +176,8 @@ internal class BeyondGoodAndEvilGauges : GameGauges() {
         box(inX, inY, inW, inH, SEA, 8f)
         if (!there) return
         val scale = layout!![2]
-        val px = (v[Field.East] / 16f - layout[0]) * scale
-        val py = (layout[1] - v[Field.North] / 16f) * scale
+        val px = (panel.east / 16f - layout[0]) * scale
+        val py = (layout[1] - panel.north / 16f) * scale
         // All of the map, and herself too when she is a little outside of it.
         val toX = px.coerceIn(-MAP_WIDTH / 2, MAP_WIDTH * 1.5f)
         val toY = py.coerceIn(-MAP_HEIGHT / 2, MAP_HEIGHT * 1.5f)
@@ -203,7 +205,7 @@ internal class BeyondGoodAndEvilGauges : GameGauges() {
         val atX = left + px * k
         val atY = high + py * k
         canvas.save()
-        canvas.rotate(v[Field.Facing].toFloat(), atX, atY)
+        canvas.rotate(panel.facing.toFloat(), atX, atY)
         // Its point is in the middle of the icon.
         if (!icon(CONE, atX - 62f, atY - 108f, 124f, 216f)) {
             path.rewind()
@@ -215,7 +217,7 @@ internal class BeyondGoodAndEvilGauges : GameGauges() {
             canvas.drawPath(path, paint)
         }
         canvas.restore()
-        if (!icon(faceOf(v[Field.Points, HILLYS_PLAYED]), atX - 38f, atY - 38f, 76f, 76f)) disc(atX, atY, 18f, HEART)
+        if (!icon(faceOf(panel.played), atX - 38f, atY - 38f, 76f, 76f)) disc(atX, atY, 18f, HEART)
         canvas.restore()
         onTap(x, y, w, h) { near = !near }
     }
@@ -279,7 +281,8 @@ internal class BeyondGoodAndEvilGauges : GameGauges() {
 
     private fun Pen.purse(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
         val small = (w - 2 * GAP) * .27f
-        val counted = listOf(PEARL to v[Field.Points, HILLYS_PEARLS], PAW to v[Field.Points, HILLYS_ANIMALS], CARD to v[Field.Money])
+        val panel = BeyondGoodAndEvilFrame(v)
+        val counted = listOf(PEARL to panel.pearls, PAW to panel.animals, CARD to panel.money)
         for ((i, one) in counted.withIndex()) {
             val left = x + i * (small + GAP)
             val wide = if (i == 2) x + w - left else small
@@ -294,30 +297,31 @@ internal class BeyondGoodAndEvilGauges : GameGauges() {
     /** All of it with its names, in two columns when it is much. */
     private fun Pen.things(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
         panel(x, y, w, h, line(0).ifEmpty { "Items" })
-        val all = v[Field.BagRows].coerceIn(0, MOST_THINGS)
+        val panel = BeyondGoodAndEvilFrame(v)
+        val all = panel.bagRows.coerceIn(0, BeyondGoodAndEvilFrame.MOST_THINGS)
         if (all == 0) return
         val columns = if (all > 7) 2 else 1
         val rows = (all + columns - 1) / columns
         val wide = (w - 24f) / columns
         val step = min((h - HEAD - 24f) / rows, 104f)
         for (i in 0 until all) {
-            val thing = v[Field.Points, HILLYS_THINGS + i]
             val left = x + 12f + i / rows * wide
             val high = y + HEAD + 12f + i % rows * step
-            val held = thing and 0x200 != 0
+            val held = panel.inHand(i)
             if (held) box(left + 2f, high + 2f, wide - 4f, step - 4f, BAR, 8f)
-            icon(thing and 0x1ff, left + 8f, high + 4f, 84f, step - 8f)
+            icon(panel.itemIcon(i), left + 8f, high + 4f, 84f, step - 8f)
             val base = high + step / 2 + 13f
-            val end = if (thing ushr 16 > 1) write("${thing ushr 16}", left + wide - 14f, base, 25f, if (held) GOLD else WHITE, RIGHT) + 14f else 0f
+            val end = if (panel.quantity(i) > 1) write("${panel.quantity(i)}", left + wide - 14f, base, 25f, if (held) GOLD else WHITE, RIGHT) + 14f else 0f
             write(line(1 + GOALS * 2 + i), left + 104f, base, 25f, if (held) GOLD else WHITE, room = wide - 120f - end)
         }
     }
 
     private fun Pen.bag(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
         panel(x, y, w, h)
-        val all = v[Field.BagRows].coerceIn(0, MOST_THINGS)
+        val panel = BeyondGoodAndEvilFrame(v)
+        val all = panel.bagRows.coerceIn(0, BeyondGoodAndEvilFrame.MOST_THINGS)
         if (all == 0) return
-        val held = (0 until all).firstOrNull { v[Field.Points, HILLYS_THINGS + it] and 0x200 != 0 }
+        val held = (0 until all).firstOrNull { panel.inHand(it) }
         // The name of the thing that she has in her hand is above them.
         val head = if (held != null) 52f else 8f
         if (held != null) write(line(1 + GOALS * 2 + held), x + 20f, y + 40f, 27f, GOLD, room = w - 40f)
@@ -325,7 +329,6 @@ internal class BeyondGoodAndEvilGauges : GameGauges() {
         while ((all + columns - 1) / columns * ((w - 16f) / columns) > h - head - 8f) columns++
         val cell = min((h - head - 8f) / ((all + columns - 1) / columns), 104f)
         for (i in 0 until all) {
-            val thing = v[Field.Points, HILLYS_THINGS + i]
             val left = x + 8f + i % columns * ((w - 16f) / columns)
             val high = y + head + i / columns * cell
             val wide = (w - 16f) / columns
@@ -333,8 +336,8 @@ internal class BeyondGoodAndEvilGauges : GameGauges() {
                 box(left + 1f, high + 1f, wide - 2f, cell - 2f, GOLD, 10f)
                 box(left + 4f, high + 4f, wide - 8f, cell - 8f, PANEL, 8f)
             }
-            icon(thing and 0x1ff, left + 8f, high + 6f, wide - 16f, cell - 12f)
-            val count = thing ushr 16
+            icon(panel.itemIcon(i), left + 8f, high + 6f, wide - 16f, cell - 12f)
+            val count = panel.quantity(i)
             if (count > 1) {
                 val text = "$count"
                 val long = wide(LETTERS, text) * 24f / 56f
@@ -343,8 +346,6 @@ internal class BeyondGoodAndEvilGauges : GameGauges() {
             }
         }
     }
-
-    private operator fun GamePanelFrame.get(field: Field, at: Int) = values[field.ordinal + at]
 
     internal companion object {
         const val GROUND = 0xff18292a.toInt()
@@ -380,18 +381,6 @@ internal class BeyondGoodAndEvilGauges : GameGauges() {
 
         const val LINE = 40
         const val GOALS = 3
-        const val MOST_THINGS = 40
-
-        // What Points has, as in Layout.h.
-        const val HILLYS_PLAYED = 0
-        const val HILLYS_FRIEND = 1
-        const val HILLYS_FRIEND_HEALTH = 2
-        const val HILLYS_FRIEND_CAPACITY = 3
-        const val HILLYS_PEARLS = 4
-        const val HILLYS_FLOORS = 5
-        const val HILLYS_ANIMALS = 6
-        const val HILLYS_THINGS = 7
-
         /** A machine that saves the game, something to do, a pearl, and several. */
         val MARKS = intArrayOf(0x164, 0x161, PEARL, 0x166)
         val MARK_COLOURS = intArrayOf(0xff5fd3b0.toInt(), 0xfff08040.toInt(), PEARL_BLUE, PEARL_BLUE)

@@ -4,6 +4,7 @@
 // Kingdom Hearts, SLUS-20370. What a saved game holds is at a fixed address, and so is the list of the gauges that the game
 // has on its screen. A gauge leads to the one it belongs to, who has his health there, and his portrait.
 
+#include "GamePanels/KingdomHeartsFrame.h"
 #include "panels/KingdomHearts/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -112,7 +113,7 @@ namespace GamePanels
 		}
 
 		/// Fills in one of the party. False, and nothing filled in, when the values cannot be his.
-		bool ReadMember(const Memory& m, u32 place, u32 figure, s32* member)
+		bool ReadMember(const Memory& m, u32 place, u32 figure, KingdomHeartsFrame panel)
 		{
 			const u32 stats = m.Object(figure + FIGURE_STATS), person = stats ? m.Object(stats + 0xc8) : 0;
 			const u32 number = (person - PEOPLE) / PERSON_SIZE;
@@ -123,29 +124,34 @@ namespace GamePanels
 			if (capacity < 1 || capacity > HEARTS_MOST || health < 0 || health > capacity || magic_cap > HEARTS_MOST ||
 				magic < 0 || magic > magic_cap)
 				return false;
-			member[HEARTS_HEALTH] = health << 16 | capacity;
-			member[HEARTS_MAGIC] = magic << 16 | magic_cap;
+			panel.setHealth(place, health);
+			panel.setCapacity(place, capacity);
+			panel.setMagic(place, magic);
+			panel.setMagicCap(place, magic_cap);
 			const u32 gauge = GAUGES + place * GAUGE_SIZE, face = std::min(m.Read(gauge + GAUGE_FACE), 2u);
-			member[HEARTS_WHO] = static_cast<s32>(number | face << 8 | std::min<u32>(m.Read<u8>(person), 100) << 16) |
-								 (m.Read(gauge + GAUGE_DANGER) ? HEARTS_DANGER : 0);
-			member[HEARTS_CHARGE] = std::min<s32>(m.Read<u16>(stats + 0xbe), 360);
-			member[HEARTS_NEXT] = std::clamp(m.Read<s32>(stats + 0x68), 0, 999999);
-			member[HEARTS_POWER] = std::clamp(m.Read<s32>(stats + 0x4c), 0, 999) << 16 | std::clamp(m.Read<s32>(stats + 0x50), 0, 999);
-			member[HEARTS_WEAPON] = m.Read<u8>(person + 0x32);
+			panel.setWho(place, number);
+			panel.setFace(place, face);
+			panel.setLevel(place, std::min<u32>(m.Read<u8>(person), 100));
+			panel.setLow(place, m.Read(gauge + GAUGE_DANGER) != 0);
+			panel.charge(place) = std::min<s32>(m.Read<u16>(stats + 0xbe), 360);
+			panel.next(place) = std::clamp(m.Read<s32>(stats + 0x68), 0, 999999);
+			panel.setStrength(place, std::clamp(m.Read<s32>(stats + 0x4c), 0, 999));
+			panel.setDefence(place, std::clamp(m.Read<s32>(stats + 0x50), 0, 999));
+			panel.setWeapon(place, m.Read<u8>(person + 0x32));
 
-			const auto put = [&](u32 count_at, s32* values) {
-				const u32 count = std::min<u32>(m.Read<u8>(person + count_at), HEARTS_SLOTS);
-				for (u32 i = 0; i < count; i++)
-					values[i / 4] |= static_cast<s32>(m.Read<u8>(person + count_at + 1 + i)) << (i % 4 * 8);
-				return count;
-			};
-			const u32 worn = put(0x18, member + HEARTS_WORN), items = put(0x21, member + HEARTS_ITEMS);
-			member[HEARTS_WEAPON] |= static_cast<s32>(worn << 8 | items << 16);
+			const u32 worn = std::min<u32>(m.Read<u8>(person + 0x18), HEARTS_SLOTS);
+			const u32 items = std::min<u32>(m.Read<u8>(person + 0x21), HEARTS_SLOTS);
+			panel.setWornSlots(place, worn);
+			panel.setItemSlots(place, items);
+			for (u32 i = 0; i < worn; i++)
+				panel.setWorn(place, i, m.Read<u8>(person + 0x19 + i));
+			for (u32 i = 0; i < items; i++)
+				panel.setItem(place, i, m.Read<u8>(person + 0x22 + i));
 			return true;
 		}
 
 		/// What is on the three buttons of the shortcuts, and whether he can cast it now. The test is the game's own.
-		void ReadShortcuts(const Memory& m, u32 figure, s32* values)
+		void ReadShortcuts(const Memory& m, u32 figure, KingdomHeartsFrame panel)
 		{
 			const u32 stats = m.Object(figure + FIGURE_STATS), known = m.Read<u8>(PEOPLE + 0x70);
 			const s32 magic = m.Read<s32>(stats + 0x44);
@@ -157,22 +163,23 @@ namespace GamePanels
 				const u32 spell = SPELLS + kind * SPELL_SIZE, tier = m.Read(spell), data = m.Object(spell + 0xc);
 				if (tier < 1 || tier > SPELL_TIERS)
 					continue;
-				values[i] = static_cast<s32>(6 + kind * 3 + tier);
+				panel.setSpell(i, 6 + kind * 3 + tier);
 				const s32 cost = m.Read<s32>(data + 0x30);
 				// A small cost is one in parts of the gauge: 30 of them make the first point of magic, 60 the second and so on.
 				const bool enough = cost >= 100 ? magic >= cost / 100 : m.Read<u16>(stats + 0xbe) + magic * (magic + 1) / 2 * 30 >= cost;
 				if (data && enough && !(m.Read(BARS) & 1) && !(m.Read(0x2dd5a0) & 4))
-					values[i] |= HEARTS_READY;
+					panel.setReady(i, true);
 			}
 		}
 
 		/// What the journal says about the things to find.
 		void ReadJournal(const Memory& m, Frame& f)
 		{
+			KingdomHeartsFrame panel{f};
 			// The first puppy has the highest bit of the first byte.
 			for (u32 i = 0; i < PUPPIES; i++)
-				f[Secrets] += m.Read<u8>(PUPPIES_FOUND + i / 8) >> (7 - i % 8) & 1;
-			f[SecretsCap] = PUPPIES;
+				panel.secrets() += m.Read<u8>(PUPPIES_FOUND + i / 8) >> (7 - i % 8) & 1;
+			panel.secretsCap() = PUPPIES;
 			constexpr struct
 			{
 				u32 at, size;
@@ -185,12 +192,16 @@ namespace GamePanels
 				const auto& [at, size, total] = trinities[i];
 				const s32 found = size == 2 ? m.Read<u16>(SAVED + at) : m.Read<u8>(SAVED + at);
 				if (learned >> i & 1)
-					f[Points + HEARTS_TRINITIES_AT + i] = std::min(found, total) << 16 | total;
+				{
+					panel.setFound(i, std::min(found, total));
+					panel.setTotal(i, total);
+				}
 			}
 		}
 
 		bool ReadKingdomHearts(const Memory& m, Frame& f)
 		{
+			KingdomHeartsFrame panel{f};
 			if (m.Read(STATE) & STATE_NO_GAUGES)
 				return false;
 			const u32 sora = Figure(m, 0);
@@ -202,32 +213,31 @@ namespace GamePanels
 				const u32 figure = Figure(m, i);
 				if (!figure)
 					continue;
-				s32* member = &f[Points + HEARTS_MEMBERS + i * HEARTS_MEMBER_SIZE];
-				if (!ReadMember(m, i, figure, member))
+				if (!ReadMember(m, i, figure, panel))
 				{
 					if (!i)
 						return false;
 					// He goes on without a companion whose values are being made.
 					continue;
 				}
-				faces = Checksum(m.bytes.subspan(figure + FIGURE_FACE, 4), faces ^ (member[HEARTS_WHO] & 0xff));
-				f[Members] |= 1 << i;
+				faces = Checksum(m.bytes.subspan(figure + FIGURE_FACE, 4), faces ^ panel.who(i));
+				panel.setPresent(i, true);
 			}
-			f[Money] = m.Read<s32>(MUNNY);
-			if (f[Money] < 0 || f[Money] > 9999999)
+			panel.money() = m.Read<s32>(MUNNY);
+			if (panel.money() < 0 || panel.money() > 9999999)
 				return false;
 			const u32 world = m.Read(WORLD), room = m.Read(ROOM);
-			PutPlace(m, world, room, &f[Points + HEARTS_PLACE]);
-			ReadShortcuts(m, sora, &f[Points + HEARTS_SHORTCUTS_AT]);
+			PutPlace(m, world, room, panel.place());
+			ReadShortcuts(m, sora, panel);
 			ReadJournal(m, f);
 			const s32 foe = m.Read<s32>(FOE_BAR + FOE_HEALTH), foe_cap = m.Read<s32>(FOE_BAR + FOE_CAPACITY);
 			if (m.Read(FOE_BAR) && m.Read<float>(FOE_BAR + FOE_SHOWN) > 0 && foe >= 0 && foe <= foe_cap && foe_cap <= FOE_MOST)
 			{
-				f[FoeHealth] = foe;
-				f[FoeCapacity] = foe_cap;
+				panel.foeHealth() = foe;
+				panel.foeCapacity() = foe_cap;
 			}
 			// The portraits and the name of the world are other ones in another world, and with other companions.
-			f[Scene] = static_cast<s32>((faces ^ world << 24) >> 1 | 1);
+			panel.scene() = static_cast<s32>((faces ^ world << 24) >> 1 | 1);
 			return true;
 		}
 

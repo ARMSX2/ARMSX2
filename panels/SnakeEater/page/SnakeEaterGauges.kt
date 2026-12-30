@@ -51,7 +51,8 @@ internal class SnakeEaterGauges(private val background: Int) : GameGauges() {
     // ---- Drawing ---------------------------------------------------------------------------------
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
-        if (v[Field.Camo] >= -100) return history.add(v[Field.Camo], now)
+        val panel = SnakeEaterFrame(v)
+        if (panel.camo >= -100) return history.add(panel.camo, now)
         val shown = history.size > 0
         history.clear()
         return shown
@@ -64,11 +65,12 @@ internal class SnakeEaterGauges(private val background: Int) : GameGauges() {
     override val bar = BarColours(SCREEN, LCD, ACCENT)
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val camouflage = v[Field.Camo]
+        val panel = SnakeEaterFrame(v)
+        val camouflage = panel.camo
         val known = camouflage >= -100
         val tint = if (known && camouflage < 0) Pen.ORANGE else 0xffc4e57a.toInt()
-        gauge("SNAKE", v[Field.Health], v[Field.Capacity], pick(49f, -92f), LCD, 1)
-        gauge("STAMINA", v[Field.Stamina], v[Field.StaminaCap], pick(171f, 56f), 0xffd5b563.toInt(), 4)
+        gauge("SNAKE", panel.health, panel.capacity, pick(49f, -92f), LCD, 1)
+        gauge("STAMINA", panel.stamina, panel.staminaCap, pick(171f, 56f), 0xffd5b563.toInt(), 4)
         radio("CAMO INDEX", 790f, pick(48f, -92f), pick(45f, 52f), LCD, 432f)
         val percent = if (known) "$camouflage%" else "--"
         val cell = min(pick(114f, 150f), 443f * PERCENT.width / pictures.width(PERCENT, percent))
@@ -80,9 +82,9 @@ internal class SnakeEaterGauges(private val background: Int) : GameGauges() {
         val size = pick(31f, 38f)
         radio("CAMOUFLAGE", 56f, captions, pick(35f, 42f), LCD, 361f)
         radio("UNIFORM", 56f, pick(449f, 396f), size, ACCENT, 261f)
-        radio(UNIFORMS.getOrNull(v[Field.Uniform])?.uppercase(Locale.US) ?: "--", 55f, pick(501f, 460f), pick(53f, 66f), INK, 455f)
+        radio(UNIFORMS.getOrNull(panel.uniform)?.uppercase(Locale.US) ?: "--", 55f, pick(501f, 460f), pick(53f, 66f), INK, 455f)
         radio("FACE PAINT", 56f, pick(602f, 648f), size, ACCENT, 320f)
-        radio(FACES.getOrNull(v[Field.Face])?.uppercase(Locale.US) ?: "--", 55f, pick(655f, 712f), pick(53f, 66f), INK, 455f)
+        radio(FACES.getOrNull(panel.face)?.uppercase(Locale.US) ?: "--", 55f, pick(655f, 712f), pick(53f, 66f), INK, 455f)
         radio("INDEX HISTORY", 655f, captions, pick(35f, 42f), LCD, 409f)
         radio("30 S", 1225f, captions, pick(35f, 42f), LCD, 130f, Pen.RIGHT)
 

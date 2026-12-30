@@ -32,14 +32,14 @@ internal class TenkaichiGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = TenkaichiFrame(v)
         for (side in 0..1) {
             val start = side * 400f
             val rightSide = side == 1
-            val health = v[if (rightSide) Field.FoeHealth else Field.Health]
-            val points = Field.Points.ordinal + side
-            val trail = v.values[points]
-            val ki = v.values[points + 2]
-            val stock = v.values[points + 4]
+            val health = if (rightSide) panel.foeHealth else panel.health
+            val trail = panel.trail(side)
+            val ki = panel.ki(side)
+            val stock = panel.stock(side)
             fun x(place: Float) = if (rightSide) 1280f - place else place
             fun y(place: Float) = at(start + place)
             fun slot(place: Float, down: Float, width: Float, height: Float, colour: Int, fraction: Float = 1f) {

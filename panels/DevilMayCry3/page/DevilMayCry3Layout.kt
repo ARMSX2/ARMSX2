@@ -8,23 +8,23 @@ internal enum class DevilControl {
     Melee, Style, Jump, Gun, LockOn, DevilTrigger, OtherGun, OtherMelee;
 
     /** The bit that the button he has for it has in the pad's own word. */
-    fun bit(v: GamePanelFrame): Int = v[Field.Controls] ushr 4 * ordinal and 15
+    fun bit(v: GamePanelFrame): Int = DevilMayCry3Frame(v).button(ordinal)
 }
 
 /** One of the weapons Dante, or Vergil, has with him in Devil May Cry 3, which its reader keeps in place of the positions. */
 internal class DevilArm(v: GamePanelFrame, index: Int) {
-    private val bits = v.values[Field.Points.ordinal + index]
+    private val panel = DevilMayCry3Frame(v)
 
     /** Its number in the game: up to 4 for those for melee, and then the guns. Vergil's come after them. -1 when he has none there. */
-    val number = if (bits < 0) -1 else bits and 0xff
+    val number = if (panel.arm(index) < 0) -1 else panel.armNumber(index)
 
     /** The first is 0. */
-    val level = if (bits < 0) 0 else bits ushr 8 and 0xff
-    val inHand = bits > 0 && bits ushr 16 and 1 != 0
+    val level = if (panel.arm(index) < 0) 0 else panel.armLevel(index)
+    val inHand = panel.arm(index) > 0 && panel.inHand(index)
 
     companion object {
         /** The two for melee come first, and then the two guns. Vergil has three for melee and the swords he throws. */
-        const val COUNT = 4
+        const val COUNT = DevilMayCry3Frame.ARMS
         const val VERGILS = 10
     }
 }
@@ -34,13 +34,13 @@ internal class DevilArm(v: GamePanelFrame, index: Int) {
  * T, O, X, S and L for the buttons of melee, style, jump, gun and lock-on, F, B, l and r for the stick to the front, back, left
  * and right, D for any side, and a - for a pause. a is in the air, w at a wall, h to hold and m to press over and over.
  */
-internal class DevilMove(bits: Int) {
+internal class DevilMove(
     /** The number of its text in the game. In those of Vergil it is 1000 less, as others of Dante have the same. */
-    val number = bits and 0xffff
-
+    val number: Int,
     /** Which of the pictures has its name, and in which row. */
-    val sheet = bits ushr 16 and 0xff
-    val cell = bits ushr 24
+    val sheet: Int = 0,
+    val cell: Int = 0,
+) {
     private val known = MOVES[number]
     val name = known?.first.orEmpty()
     val input = known?.second.orEmpty()
@@ -50,10 +50,10 @@ internal class DevilMove(bits: Int) {
 
     companion object {
         /** Those of the weapon first, and then those of the style. */
-        fun all(v: GamePanelFrame): List<DevilMove> =
-            List(v[Field.Moves] + v[Field.StyleMoves]) { DevilMove(v.values[Field.Points.ordinal + FIRST + it]) }
-
-        const val FIRST = 9
+        fun all(v: GamePanelFrame): List<DevilMove> {
+            val panel = DevilMayCry3Frame(v)
+            return List(panel.moves + panel.styleMoves) { DevilMove(panel.moveNumber(it), panel.sheet(it), panel.cell(it)) }
+        }
 
         private val BETTER = mapOf(
             20165 to setOf(20166), 20184 to setOf(20185), 20205 to setOf(20206, 20207), 20206 to setOf(20207), 20226 to setOf(20227),

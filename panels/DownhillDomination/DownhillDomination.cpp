@@ -3,6 +3,7 @@
 
 // Downhill Domination, the US and European discs.
 
+#include "GamePanels/DownhillDominationFrame.h"
 #include "panels/DownhillDomination/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -116,20 +117,20 @@ namespace GamePanels
 
 		/// In Europe the clock runs at 50 Hz and the speed depends on the language. Read the digits on the computer.
 		/// It prepares the next set while the old one is still showing and switches digits when the countdown reaches its threshold.
-		void ReadDigits(const Memory& m, s32* out)
+		void ReadDigits(const Memory& m, DownhillDominationFrame panel)
 		{
 			constexpr u32 d = EUROPE.display;
 			const bool pending = m.Read<s32>(d + 0x1290) > m.Read<u8>(d + 0x1354);
 			const auto pair = [&](u32 offset) { return m.Read<u8>(d + offset) + 10 * m.Read<u8>(d + offset + 1); };
-			out[DOWNHILL_SPEED] = pair(pending ? 0x1344 : 0x1347);
+			panel.speed() = pair(pending ? 0x1344 : 0x1347);
 			const u32 clock = pending ? 0x134a : 0x134f;
-			out[DOWNHILL_SECONDS] = pair(clock) + 60 * pair(clock + 2);
+			panel.seconds() = pair(clock) + 60 * pair(clock + 2);
 		}
 
 		constexpr u32 LANGUAGE = 0x4e7a2c, TEXT_LANGUAGE = 0x2c7e30, TEXTS = 0x41ee90, FIRST_WEAPON = 0x12f;
 
 		/// The game has five tables of names and uses the first for any missing table.
-		void ReadName(const Memory& m, s32* out, u32 weapon)
+		void ReadName(const Memory& m, DownhillDominationFrame panel, u32 weapon)
 		{
 			const u32 language = m.Read(TEXT_LANGUAGE);
 			const u32 table = language < 5 ? m.Object(TEXTS + language * 4) : 0;
@@ -138,13 +139,14 @@ namespace GamePanels
 			{
 				const auto text = m.bytes.subspan(name, 12);
 				const auto end = std::ranges::find(text, 0);
-				std::memcpy(out + DOWNHILL_NAME, text.data(), end - text.begin());
+				std::memcpy(panel.weaponName(), text.data(), end - text.begin());
 			}
 		}
 
 		template <const Program& P>
 		bool ReadDownhill(const Memory& m, Frame& f)
 		{
+			DownhillDominationFrame panel{f};
 			constexpr u32 PLAYERS = P.players, RIDERS = P.riders, RACE = P.race;
 			const auto shows = [&m](u32 group) {
 				const u32 object = m.Object(P.display + group);
@@ -154,35 +156,34 @@ namespace GamePanels
 			if (m.Read(PLAYERS) != 1 || m.Read(P.display + RIDER) != RIDERS || !shows(METER) || !shows(ATTACK) ||
 				!shows(COURSE) || riders > MOST_RIDERS || place < 1 || place > riders || weapon >= DOWNHILL_WEAPONS)
 				return false;
-			s32* out = &f[Points];
 			if constexpr (P.translated)
 			{
-				ReadDigits(m, out);
+				ReadDigits(m, panel);
 				if (m.Read(RACE) != WITHOUT_WEAPONS)
-					ReadName(m, out, weapon);
-				f[Scene] = m.Read(LANGUAGE);
+					ReadName(m, panel, weapon);
+				panel.scene() = m.Read(LANGUAGE);
 			}
 			else
 			{
-				out[DOWNHILL_SPEED] = SpeedOf(m, RIDERS);
+				panel.speed() = SpeedOf(m, RIDERS);
 				// His own time stands still once he has arrived.
 				const bool finished = m.Read<u8>(RIDERS + FINISHED) != 0;
 				const u32 frames = m.Read(finished ? FINISH_FRAMES + std::min(m.Read(RIDERS + SLOT), MOST_RIDERS - 1) * 4 : FRAMES);
-				out[DOWNHILL_SECONDS] = frames / 60 % 3600;
+				panel.seconds() = frames / 60 % 3600;
 			}
 			const float score = ScoreOf(m, P);
-			out[DOWNHILL_SCORE] = score > 0 ? s32(std::min(score, 999999.0f)) : 0;
-			out[DOWNHILL_HEALTH] = Share(m.Read<float>(RIDERS + P.health), m.Read<float>(RIDERS + P.health + 4));
-			out[DOWNHILL_BOOST] = Share(m.Read<float>(RIDERS + BOOST), float(m.Read(P.full_boost)));
-			out[DOWNHILL_WEAPON] = m.Read(RACE) == WITHOUT_WEAPONS ? -1 : s32(weapon);
-			out[DOWNHILL_BOTTLES] = std::clamp(s32(m.Read(RIDERS + BOTTLES)), 0, 99);
-			out[DOWNHILL_PLACE] = place;
-			out[DOWNHILL_RIDERS] = riders;
+			panel.score() = score > 0 ? s32(std::min(score, 999999.0f)) : 0;
+			panel.health() = Share(m.Read<float>(RIDERS + P.health), m.Read<float>(RIDERS + P.health + 4));
+			panel.boost() = Share(m.Read<float>(RIDERS + BOOST), float(m.Read(P.full_boost)));
+			panel.weapon() = m.Read(RACE) == WITHOUT_WEAPONS ? -1 : s32(weapon);
+			panel.bottles() = std::clamp(s32(m.Read(RIDERS + BOTTLES)), 0, 99);
+			panel.place() = place;
+			panel.riders() = riders;
 			for (u32 i = 0; i < riders; i++)
 			{
 				const u32 rider = RIDERS + i * RIDER_SIZE;
 				const bool there = m.Read(rider + KIND) != 0;
-				out[DOWNHILL_DESCENTS + i] = there ? Share(m.Read<float>(rider + DESCENT), 1) : -1;
+				panel.descent(i) = there ? Share(m.Read<float>(rider + DESCENT), 1) : -1;
 			}
 			return true;
 		}

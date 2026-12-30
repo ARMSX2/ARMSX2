@@ -72,8 +72,9 @@ internal class ScarfaceGauges : GameGauges() {
 
     /** An area that the police look for him in is wider than the map at first, so its edge would be out of sight. */
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        val panel = ScarfaceFrame(v)
         turn.sample(v)
-        val wanted = !isFloor(v[Field.Scene]) && (0 until v[Field.Circles]).any { Circle(v, it).radius > LEAST_AREA }
+        val wanted = !isFloor(panel.scene) && (0 until panel.circles).any { Circle(v, it).radius > LEAST_AREA }
         if (wanted == calm >= 0) return false
         if (wanted) {
             calm = zoom
@@ -114,7 +115,7 @@ internal class ScarfaceGauges : GameGauges() {
             if (!picture("title", EDGE - 278, 18f, 296f, 148f)) label("SCARFACE", EDGE, 118f, 84f, RED, RIGHT, bold = true, width = pick(500f, 290f))
         }
         if (mapped) onTap(left, top, split - left, bottom - top) { zoom = (zoom + 1) % STREET_ZOOMS.size }
-        if (v[Field.Vehicle] != 0) onTap(split, top, right - split, bottom - top) { GamePanel.toggleMiles() }
+        if (ScarfaceFrame(v).vehicle != 0) onTap(split, top, right - split, bottom - top) { GamePanel.toggleMiles() }
 
         // In a high page the map is larger, and two parts that can be as wide as it stand below it.
         val below = high && mapped
@@ -158,33 +159,35 @@ internal class ScarfaceGauges : GameGauges() {
 
     /** His health and balls, where [ink] is the colour of what is written and [off] that of an empty bar. */
     private fun life(v: GamePanelFrame, ink: Int, off: Int): List<Part> = buildList {
+        val panel = ScarfaceFrame(v)
         if (v.shows(HEALTH)) {
             add(Part(72f) { x, y, w ->
-                val most = v[Field.Capacity].coerceAtLeast(1)
-                val low = v[Field.Health] * 4 <= most
-                meter("HEALTH", "${percent(v[Field.Health], most)}%", null, x, y, w, 72f, v[Field.Health].toFloat() / most, if (low) RED else ink, ink, off)
+                val most = panel.capacity.coerceAtLeast(1)
+                val low = panel.health * 4 <= most
+                meter("HEALTH", "${percent(panel.health, most)}%", null, x, y, w, 72f, panel.health.toFloat() / most, if (low) RED else ink, ink, off)
             })
         }
         if (v.shows(BALLS)) {
             add(Part(72f) { x, y, w ->
-                val full = v[Field.Balls] >= 1000
-                val says = if (v[Field.Raging] != 0) "BLIND RAGE" else "${v[Field.Balls] / 10}%"
-                meter("BALLS", says, null, x, y, w, 72f, v[Field.Balls] / 1000f, if (full || v[Field.Raging] != 0) RED else GOLD, ink, off)
+                val full = panel.balls >= 1000
+                val says = if (panel.raging != 0) "BLIND RAGE" else "${panel.balls / 10}%"
+                meter("BALLS", says, null, x, y, w, 72f, panel.balls / 1000f, if (full || panel.raging != 0) RED else GOLD, ink, off)
             })
         }
     }
 
     /** The money, his [life] unless that is below the map, and who is after him. */
     private fun Pen.parts(v: GamePanelFrame, life: List<Part>): List<Part> = buildList {
+        val panel = ScarfaceFrame(v)
         val sums = arrayOf(CASH, BANK, DRUGS).count { v.shows(it) }
         if (sums > 0) add(Part(pick(124f, 12f + 56f * sums)) { x, y, w -> money(v, x, y, w) })
         addAll(life)
         // The game shows a heat only when it is high or somebody is after him.
         if (v.shows(COPS or GANGS)) {
             fun Pen.cops(x: Float, y: Float, w: Float) =
-                meter("COPS", "${v[Field.CopHeat] / 10}%", "cops", x, y, w, 64f, v[Field.CopHeat] / 1000f, BLUE, INK, OFF)
+                meter("COPS", "${panel.copHeat / 10}%", "cops", x, y, w, 64f, panel.copHeat / 1000f, BLUE, INK, OFF)
             fun Pen.gangs(x: Float, y: Float, w: Float) =
-                meter("GANGS", "${v[Field.GangHeat] / 10}%", "gangs", x, y, w, 64f, v[Field.GangHeat] / 1000f, RED, INK, OFF)
+                meter("GANGS", "${panel.gangHeat / 10}%", "gangs", x, y, w, 64f, panel.gangHeat / 1000f, RED, INK, OFF)
             if (!high && v.shows(COPS) && v.shows(GANGS)) {
                 add(Part(64f) { x, y, w ->
                     val each = (w - 28) / 2
@@ -200,10 +203,11 @@ internal class ScarfaceGauges : GameGauges() {
 
     /** What he drives and what he holds. */
     private fun Pen.inHand(v: GamePanelFrame): List<Part> = buildList {
-        val armed = v.shows(WEAPON) && v[Field.Held] != 0
-        if (v[Field.Vehicle] != 0) add(Part(pick(136f, 208f)) { x, y, w -> vehicle(v, x, y, w) })
+        val panel = ScarfaceFrame(v)
+        val armed = v.shows(WEAPON) && panel.held != 0
+        if (panel.vehicle != 0) add(Part(pick(136f, 208f)) { x, y, w -> vehicle(v, x, y, w) })
         if (armed) {
-            if (v[Field.Vehicle] != 0) add(Part(48f) { x, y, w -> weapon(v, x, y, w, 48f) })
+            if (panel.vehicle != 0) add(Part(48f) { x, y, w -> weapon(v, x, y, w, 48f) })
             else add(Part(120f) { x, y, w -> weapon(v, x, y, w, 96f) })
         }
     }
@@ -216,18 +220,19 @@ internal class ScarfaceGauges : GameGauges() {
     }
 
     private fun Pen.money(v: GamePanelFrame, x: Float, y: Float, w: Float) {
-        val drugs = "%,d".format(Locale.US, v[Field.Drugs]) + if ("drugs" in pictures) "" else " g"
+        val panel = ScarfaceFrame(v)
+        val drugs = "%,d".format(Locale.US, panel.drugs) + if ("drugs" in pictures) "" else " g"
         if (high) {
             // Each in a row of its own.
             var row = y + 64
-            if (v.shows(CASH)) sum(dollars(v[Field.Money]), "cash", x, row, 88f, x + w, INK) else row -= 56
-            if (v.shows(BANK)) sum(dollars(v[Field.Bank]), "bank", x, row + 56, 54f, x + w, GOLD) else row -= 56
+            if (v.shows(CASH)) sum(dollars(panel.money), "cash", x, row, 88f, x + w, INK) else row -= 56
+            if (v.shows(BANK)) sum(dollars(panel.bank), "bank", x, row + 56, 54f, x + w, GOLD) else row -= 56
             if (v.shows(DRUGS)) sum(drugs, "drugs", x, row + 112, 54f, x + w, DIM)
             return
         }
-        if (v.shows(CASH)) sum(dollars(v[Field.Money]), "cash", x, y + 64, 88f, x + w, INK)
+        if (v.shows(CASH)) sum(dollars(panel.money), "cash", x, y + 64, 88f, x + w, INK)
         val half = w * .62f
-        if (v.shows(BANK)) sum(dollars(v[Field.Bank]), "bank", x, y + 120, 48f, x + half, GOLD)
+        if (v.shows(BANK)) sum(dollars(panel.bank), "bank", x, y + 120, 48f, x + half, GOLD)
         if (v.shows(DRUGS)) sum(drugs, "drugs", x + half + 20, y + 120, 48f, x + w, DIM)
     }
 
@@ -244,15 +249,16 @@ internal class ScarfaceGauges : GameGauges() {
     }
 
     private fun Pen.vehicle(v: GamePanelFrame, x: Float, y: Float, w: Float) {
-        val kind = v[Field.Vehicle]
-        val condition = v[Field.Condition] / 1000f
+        val panel = ScarfaceFrame(v)
+        val kind = panel.vehicle
+        val condition = panel.condition / 1000f
         val miles = GamePanel.miles
-        val speed = "${if (miles) (v[Field.Speed] * .621371f).roundToInt() else v[Field.Speed]}"
+        val speed = "${if (miles) (panel.speed * .621371f).roundToInt() else panel.speed}"
         val hint = I18n.get("secondScreen.gauges.tapUnits").replace("%s", if (miles) "KM/H" else "MPH")
         // In a high page the vehicle is below its speed and not beside it.
         val row = pick(y, y + 88)
         if (!picture("vehicle$kind", x, row - 8, 112f, 112f, INK)) write(VEHICLES.getOrElse(kind - 1) { "VEHICLE" }, x, row + 66, 30f, DIM, width = 116f)
-        write("${percent(v[Field.Condition], 1000)}%", x + 124, row + 66, 32f, if (condition <= .25f) RED else INK)
+        write("${percent(panel.condition, 1000)}%", x + 124, row + 66, 32f, if (condition <= .25f) RED else INK)
         write(speed, x + w - 118, y + pick(88f, 94f), pick(118f, 130f), INK, RIGHT, width = w - pick(311f, 118f))
         write(if (miles) "MPH" else "KM/H", x + w, y + 46, 40f, RED, RIGHT)
         val room = pick(104f, w - 210)
@@ -271,18 +277,19 @@ internal class ScarfaceGauges : GameGauges() {
 
     /** What he holds, with its rounds and grenades. A low one stands below the vehicle and has no room for the name. */
     private fun Pen.weapon(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = ScarfaceFrame(v)
         val low = h < 60
-        val number = WEAPON_PICTURE[v[Field.Held].coerceIn(WEAPON_PICTURE.indices)]
+        val number = WEAPON_PICTURE[panel.held.coerceIn(WEAPON_PICTURE.indices)]
         val pictured = picture("weapon$number", x, y, h * 2, h, INK)
-        val grenades = v[Field.Magazine] > 0 && !low
+        val grenades = panel.magazine > 0 && !low
         if (!low || !pictured) {
             write(WEAPONS[number].orEmpty(), x, if (low) y + 34 else y + h + 24, pick(26f, 28f), DIM, width = w * if (high && grenades) .46f else .55f)
         }
-        if (v[Field.Clip] >= 0) {
-            write("${v[Field.Clip]} / ${v[Field.Reserve]}", x + w, if (low) y + 38 else y + 72, if (low) 40f else 68f, INK, RIGHT,
+        if (panel.clip >= 0) {
+            write("${panel.clip} / ${panel.reserve}", x + w, if (low) y + 38 else y + 72, if (low) 40f else 68f, INK, RIGHT,
                 width = min(w * .52f, w - h * 2 - 6))
         }
-        if (grenades) write("GRENADES  ${v[Field.Magazine]}", x + w, y + h + 24, pick(26f, 28f), GOLD, RIGHT, width = w * pick(.42f, .54f))
+        if (grenades) write("GRENADES  ${panel.magazine}", x + w, y + h + 24, pick(26f, 28f), GOLD, RIGHT, width = w * pick(.42f, .54f))
     }
 
     // ---- The map -------------------------------------------------------------------------------
@@ -290,8 +297,9 @@ internal class ScarfaceGauges : GameGauges() {
     private val iconNames = Array(64) { "icon$it" }
 
     private fun Pen.map(v: GamePanelFrame) {
+        val panel = ScarfaceFrame(v)
         // Metres from the middle to the rim, units of the drawing to a decimetre, and decimetres to a pixel.
-        val inside = isFloor(v[Field.Scene])
+        val inside = isFloor(panel.scene)
         val radius = (if (inside) FLOOR_ZOOMS else STREET_ZOOMS)[zoom]
         val k = RIM / (radius * 10)
         disc(CX, CY, RIM + 28, BLACK)
@@ -301,22 +309,22 @@ internal class ScarfaceGauges : GameGauges() {
         path.addCircle(CX, CY, RIM, Path.Direction.CW)
         canvas.clipPath(path)
         // Only the ground turns with the map. What lies on it goes to its new place and stays upright.
-        val view = MapView(CX, CY, v[Field.East].toFloat(), v[Field.North].toFloat(), k, turn.degrees)
-        streets(view, RIM + 1, if (inside) 2f else 20f, v[Field.Scene] != 0)
+        val view = MapView(CX, CY, panel.east.toFloat(), panel.north.toFloat(), k, turn.degrees)
+        streets(view, RIM + 1, if (inside) 2f else 20f, panel.scene != 0)
         // Where the police look for him, and what policemen see. Two of them on each other are darker, as in the game.
-        for (i in 0 until v[Field.Circles]) {
+        for (i in 0 until panel.circles) {
             val circle = Circle(v, i)
             disc(view.across(circle.east, circle.north), view.down(circle.east, circle.north), circle.radius * k, ZONE)
         }
         canvas.restore()
         // The game has this on the frame of its map: white for what the police have seen of him, and red over it once they are after him.
-        arc(v[Field.Seen], INK)
-        arc(v[Field.Seen] - 1000, RED)
+        arc(panel.seen, INK)
+        arc(panel.seen - 1000, RED)
         north(view, RIM + 5, 33f)
 
         // The first marks are the nearest and go on top, those that wait on the rim above all others.
-        for (i in min(v[Field.Nearby], MARKS) - 1 downTo 0) mark(Marker(v, i), view)
-        player(v[Field.Facing] + view.turn)
+        for (i in min(panel.nearby, MARKS) - 1 downTo 0) mark(Marker(v, i), view)
+        player(panel.facing + view.turn)
 
         label(I18n.get("secondScreen.gauges.tapZoom"), 58f, 753f, 25f, BLACK, bold = true, width = 425f)
         val end = pick(584f, 566f)
@@ -458,16 +466,16 @@ internal class ScarfaceGauges : GameGauges() {
 
         /** One of the circles on the map, all in decimetres. They are at the end of the frame, the first one last. */
         class Circle(v: GamePanelFrame, index: Int) {
-            private val at = GamePanelFrame.POINT_COUNT - (index + 1) * 2
-            val east = v.pointX(at)
-            val north = v.pointY(at)
-            val radius = v.values[Field.Points.ordinal + at + 1]
+            private val at = ScarfaceFrame.CIRCLES - 1 - index
+            val east = ScarfaceFrame(v).circleEast(at)
+            val north = ScarfaceFrame(v).circleNorth(at)
+            val radius = ScarfaceFrame(v).radius(at)
         }
 
         /** Whether a mark is on a higher level than he is (1), or on a lower one (-1). */
         fun level(mark: Marker): Int = when (mark.color and 3) { 1 -> 1; 2 -> -1; else -> 0 }
 
-        fun GamePanelFrame.shows(bits: Int): Boolean = this[Field.Shown] and bits != 0
+        fun GamePanelFrame.shows(bits: Int): Boolean = ScarfaceFrame(this).shown and bits != 0
 
         fun dollars(value: Int): String = "$%,d".format(Locale.US, value)
 

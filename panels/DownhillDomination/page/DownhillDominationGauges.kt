@@ -21,23 +21,23 @@ internal class DownhillDominationGauges : GameGauges() {
     override fun Pen.ground() = canvas.drawPaint(dusk)
 
     override fun Pen.draw(v: GamePanelFrame) {
-        fun value(at: Int) = v.values[Field.Points.ordinal + at]
+        val panel = DownhillDominationFrame(v)
 
-        val riders = value(RIDERS)
-        course((0 until riders).map { value(DESCENTS + it) })
-        number("${value(PLACE)}", 196f, at(496f), 124f, LIT, CENTER)
+        val riders = panel.riders
+        course((0 until riders).map { panel.descent(it) })
+        number("${panel.place}", 196f, at(496f), 124f, LIT, CENTER)
         box(116f, at(496f) + 138, 160f, 8f, LIT, 4f)
         number("$riders", 196f, at(496f) + 160, 74f, LIT, CENTER)
-        weapon(value(WEAPON), value(BOTTLES), v.text(DESCENTS + 10, 3))
-        computer(value(HEALTH), value(BOOST))
+        weapon(panel.weapon, panel.bottles, panel.weaponName)
+        computer(panel.health, panel.boost)
 
         val top = at(436f) - 212
-        number("${value(SPEED)}", 896f, top, 168f, DARK, RIGHT)
+        number("${panel.speed}", 896f, top, 168f, DARK, RIGHT)
         sign("mph", 916f, top + 122, 46f, DARK)
-        val seconds = value(SECONDS)
+        val seconds = panel.seconds
         number("%02d:%02d".format(Locale.ROOT, seconds / 60, seconds % 60), 871f, top + 200, 96f, DARK, CENTER)
         box(706f, top + 318, 330f, 7f, DARK, 3f)
-        number("${value(SCORE)}", 946f, top + 346, 68f, DARK, RIGHT)
+        number("${panel.score}", 946f, top + 346, 68f, DARK, RIGHT)
         sign("pts", 960f, top + 379, 35f, DARK)
     }
 
@@ -136,17 +136,6 @@ internal class DownhillDominationGauges : GameGauges() {
     }
 
     internal companion object {
-        const val SPEED = 0
-        const val SECONDS = 1
-        const val SCORE = 2
-        const val HEALTH = 3
-        const val BOOST = 4
-        const val WEAPON = 5
-        const val BOTTLES = 6
-        const val PLACE = 7
-        const val RIDERS = 8
-        const val DESCENTS = 9
-
         private const val BOTTLE = 4
         private val NAMES = listOf("Punch", "Kick", "Check", "Stick", "Bottle")
 

@@ -71,8 +71,9 @@ internal class TormentedGauges : GameGauges() {
     private var floor = -1
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
-        if (v[Field.Storey] != floor) {
-            floor = v[Field.Storey]
+        val panel = FatalFrame3Frame(v)
+        if (panel.storey != floor) {
+            floor = panel.storey
             chosen = -1
         }
         return false
@@ -119,11 +120,8 @@ internal class TormentedGauges : GameGauges() {
         for (i in at until at + NAME) for (bit in intArrayOf(0, 8, 16)) append(LETTERS.getOrElse(from[i].toInt() ushr bit and 0xff) { ' ' })
     }.trim()
 
-    private fun bits(v: GamePanelFrame, at: Int, number: Int, size: Int): Int =
-        v.values[Field.Points.ordinal + at + number / (32 / size)] ushr number % (32 / size) * size and (1 shl size) - 1
-
-    private fun isKnown(v: GamePanelFrame, room: Int) = room in 0 until ROOMS && bits(v, ROOMS_AT, room, 2) != 0
-    private fun count(v: GamePanelFrame, thing: Int) = bits(v, THINGS_AT, thing, 8)
+    private fun isKnown(v: GamePanelFrame, room: Int) = room in 0 until ROOMS && FatalFrame3Frame(v).roomState(room) != 0
+    private fun count(v: GamePanelFrame, thing: Int) = FatalFrame3Frame(v).quantity(thing)
 
     // ---- Small helpers ----
 
@@ -171,7 +169,7 @@ internal class TormentedGauges : GameGauges() {
         val upper = top + 10f
         val lower = bottom - 10f
         val h = lower - upper
-        val mapped = v[Field.Storey] >= 0 && pieces.any { isKnown(v, it.room) }
+        val mapped = FatalFrame3Frame(v).storey >= 0 && pieces.any { isKnown(v, it.room) }
         // At the beginning she has no map yet, no film, and hardly anything with her.
         if (!mapped && (0 until FIRST_KEPT).none { count(v, it) > 0 } && owned(v).size < 4) {
             rule(LEFT_EDGE, upper - 4f, RIGHT_EDGE - LEFT_EDGE)
@@ -195,15 +193,17 @@ internal class TormentedGauges : GameGauges() {
 
     /** The name of the place, as the map of the game has it. */
     private fun Pen.place(v: GamePanelFrame, x: Float, y: Float, w: Float) {
-        val room = if (v[Field.Room] >= 0) names.getOrNull(PLACES + v[Field.Room]).orEmpty() else ""
-        val used = say(names.getOrNull(v[Field.Area]).orEmpty(), x + 8f, y, 50f, PALE, most = w * .6f)
+        val panel = FatalFrame3Frame(v)
+        val room = if (panel.room >= 0) names.getOrNull(PLACES + panel.room).orEmpty() else ""
+        val used = say(names.getOrNull(panel.area).orEmpty(), x + 8f, y, 50f, PALE, most = w * .6f)
         say(room, x + used + 30f, y, 50f, GILT, most = w - used - 40f)
         rule(x, y + PLACE - 8f, w)
     }
 
     /** Her picture with the name, health as in the menu, the lenses that are in the camera, and the candle or the flash. */
     private fun Pen.who(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
-        val who = v[Field.Pilot].coerceIn(FACES.indices)
+        val panel = FatalFrame3Frame(v)
+        val who = panel.pilot.coerceIn(FACES.indices)
         val face = FACES[who]
         val wide = h * face.w / face.h
         if (!cut(face, x - 6f, y, wide, h)) box(x, y, wide - 12f, h, SHADE)
@@ -211,33 +211,32 @@ internal class TormentedGauges : GameGauges() {
         val room = x + w - from
         say(NAMES[who], from, y - 2f, 56f, PALE)
 
-        val most = v[Field.Capacity].coerceAtLeast(1)
-        val part = v[Field.Health].coerceIn(0, most).toFloat() / most
+        val most = panel.capacity.coerceAtLeast(1)
+        val part = panel.health.coerceIn(0, most).toFloat() / most
         val top = y + 66f
         val high = 32f
         // A fifth is little for the game too.
         bar(HP, from, top, room, high, part, TEAL, if (part <= .2f) LOW else 0)
-        val stone = v[Field.TormentedStone]
+        val stone = panel.tormentedStone
         if (stone >= 0) bar(STONE, from, top + high + 10f, room, 20f, stone / 1000f, BROWN)
 
-        val candle = v[Field.TormentedCandle].coerceIn(0, CANDLES.size)
+        val candle = panel.tormentedCandle.coerceIn(0, CANDLES.size)
         val space = if (candle > 0) room - 64f else room
         val size = min(84f, space / 3)
         val row = y + h - size - 2f
-        val lenses = v[Field.TormentedLenses]
-        val slots = lenses ushr 12
+        val slots = panel.lensSlots.coerceAtMost(3)
         for (i in 0 until slots) {
-            val lens = lenses ushr i * 4 and 0xf
+            val lens = panel.lens(i)
             if (!cut(LENSES.getOrElse(lens) { BLANK }, from + i * size, row, size - 6f, size - 6f)) {
                 disc(from + (i + .5f) * size, row + size / 2, size * .42f, SHADE)
                 if (lens < LENSES.size) say(LENS_NAMES[lens], from + (i + .5f) * size, row + size * .25f, 40f, GILT, CENTER)
             }
         }
         // What a lens takes, in orbs that fill one after the other.
-        val orbs = v[Field.TormentedOrbs]
+        val orbs = panel.tormentedOrbs
         val orb = min(38f, space / max(orbs, 1))
         for (i in 0 until orbs) {
-            val filled = ((v[Field.TormentedSpirit] - i * 100) / 100f).coerceIn(0f, 1f)
+            val filled = ((panel.tormentedSpirit - i * 100) / 100f).coerceIn(0f, 1f)
             val at = from + i * orb
             val upper = row - orb - 2f
             if (!cut(ORB_EMPTY, at, upper, orb - 4f, orb - 4f)) disc(at + orb / 2 - 2f, upper + orb / 2 - 2f, orb / 2 - 3f, SHADE)
@@ -245,7 +244,7 @@ internal class TormentedGauges : GameGauges() {
             if (part > 0 && !cut(Cut(ORB.from, ORB.x, ORB.y + ORB.h - part, ORB.w, part), at, upper + (orb - 4f) * (ORB.h - part) / ORB.h, orb - 4f, (orb - 4f) * part / ORB.h))
                 disc(at + orb / 2 - 2f, upper + orb / 2 - 2f, (orb / 2 - 3f) * filled, OPEN)
         }
-        val flash = v[Field.TormentedFlash]
+        val flash = panel.tormentedFlash
         if (flash >= 0) {
             val beside = if (cut(FLASH, from + 4f, top + high + 5f, 16f, 36f)) 28f else 0f
             say(if (beside > 0) "$flash" else "Flash $flash", from + beside, top + high + 4f, 40f, PALE, most = space - beside)
@@ -270,11 +269,12 @@ internal class TormentedGauges : GameGauges() {
     }
 
     private fun Pen.films(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = FatalFrame3Frame(v)
         word(CAMERA, "Camera", x, y, 44f)
-        val points = v[Field.Score]
+        val points = panel.score
         if (points >= 0) say("$points", x + w, y, 46f, GILT, RIGHT)
         rule(x, y + 50f, w)
-        val held = v[Field.Held]
+        val held = panel.held
         val cell = w / FILMS
         val top = y + 60f
         val high = h - 64f
@@ -359,15 +359,16 @@ internal class TormentedGauges : GameGauges() {
     // ---- The map ----
 
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = FatalFrame3Frame(v)
         onTap(x, y, w, h, holds = false) { near = !near }
-        val here = v[Field.Storey]
+        val here = panel.storey
         val shown = if (chosen >= 0) chosen else here
         val floors = pieces.filter { isKnown(v, it.room) && it.floor < HOUSE == here < HOUSE }.map { it.floor }.plus(here).distinct().sorted()
         val tabs = if (floors.size > 1) TAB else 0f
         val room = w - tabs
         val parts = pieces.filter { it.floor == shown && isKnown(v, it.room) }
-        val px = v[Field.East] / 10f
-        val py = v[Field.North] / 10f
+        val px = panel.east / 10f
+        val py = panel.north / 10f
 
         canvas.save()
         canvas.clipRect(x, y, x + room, y + h)
@@ -383,7 +384,7 @@ internal class TormentedGauges : GameGauges() {
             val toX = x + room / 2 - (if (follow) px else (left + right) / 2) * k
             val toY = y + h / 2 - (if (follow) py else (top + low) / 2) * k
             for (it in parts) {
-                val state = if (it.room == v[Field.Room]) HERE else if (bits(v, ROOMS_AT, it.room, 2) == 2) BEEN else KNOWN
+                val state = if (it.room == panel.room) HERE else if (panel.roomState(it.room) == 2) BEEN else KNOWN
                 val cx = toX + it.x * k
                 val cy = toY + it.y * k
                 val to = it.left + it.w.toInt()
@@ -394,7 +395,7 @@ internal class TormentedGauges : GameGauges() {
                 if (k < BROAD) pictures.part(canvas, "walls", it.left, it.top, to, until, cx + 1f, cy + 1f, it.w * k, it.h * k, state)
             }
             for (it in signs) if (it.floor == shown && it.rooms.any { room -> isKnown(v, room) }) sign(v, it, toX, toY, k)
-            if (shown == here) player(toX + px * k, toY + py * k, v[Field.Facing].toFloat())
+            if (shown == here) player(toX + px * k, toY + py * k, panel.facing.toFloat())
         }
         canvas.restore()
 
@@ -426,7 +427,7 @@ internal class TormentedGauges : GameGauges() {
         when (it.kind) {
             DOOR -> {
                 val number = if (it.number >= 300) it.number - 220 else it.number
-                val state = if (number in 0 until DOORS) bits(v, DOORS_AT, number, 2) else 0
+                val state = if (number in 0 until DOORS) FatalFrame3Frame(v).doorState(number) else 0
                 val color = when (state) { 1 -> OPEN; 2 -> CLOSED; else -> UNTRIED }
                 box(x, y, it.w * k, it.h * k, BLACK, 2f)
                 box(x + k * .4f, y + k * .4f, it.w * k - k * .8f, it.h * k - k * .8f, color, 1f)
@@ -468,11 +469,8 @@ internal class TormentedGauges : GameGauges() {
 
         // The numbers of Layout.h for this game.
         private const val ROOMS = 125
-        private const val ROOMS_AT = 0
         private const val DOORS = 96
-        private const val DOORS_AT = 8
         private const val THINGS = 69
-        private const val THINGS_AT = 14
         private const val SIGN_ROOMS = 4
         private const val PIECE = 8
         private const val SIGN = 8 + SIGN_ROOMS

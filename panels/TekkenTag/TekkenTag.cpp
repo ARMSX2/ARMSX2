@@ -3,6 +3,7 @@
 
 // Tekken Tag Tournament, the US, European and Japanese discs.
 
+#include "GamePanels/TekkenTagFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -64,6 +65,7 @@ namespace GamePanels
 		template <const Program& P>
 		bool ReadTekkenTag(const Memory& m, Frame& f)
 		{
+			TekkenTagFrame panel{f};
 			if (!ShowingGauges<P>(m))
 				return false;
 
@@ -72,40 +74,40 @@ namespace GamePanels
 			const bool unlimited = m.Read<u8>(P.mode + 0xb) == 5 && m.Read<u16>(P.gp - 0x74d0) != 5;
 			if (ticks > 100 * P.hz * 7 / 6)
 				return false;
-			f[TimeLeft] = unlimited ? -1 : (static_cast<s32>(ticks * 6 / 7) - 1) / static_cast<s32>(P.hz);
+			panel.timeLeft() = unlimited ? -1 : (static_cast<s32>(ticks * 6 / 7) - 1) / static_cast<s32>(P.hz);
 
 			const u32 rounds = m.Read<u16>(P.gp - 0x7480);
 			if (rounds < 1 || rounds > 5)
 				return false;
-			f[Points + 12] = rounds;
+			panel.rounds() = rounds;
 			for (u32 side = 0; side < 2; side++)
 			{
 				const u32 player = P.fighters + side * 0xb8a0;
 				const u32 active = m.Read<u16>(player), wins = m.Read<u16>(player + 0x5a);
 				if (active > 1 || wins > rounds)
 					return false;
-				f[Points + 13 + side] = wins;
+				panel.wins(side) = wins;
 
 				for (u32 reserve = 0; reserve < 2; reserve++)
 				{
 					const u32 fighter = P.teams + (side * 2 + (active ^ reserve)) * 0x30;
-					const u32 at = Points + (side * 2 + reserve) * 3;
+					const u32 member = side * 2 + reserve;
 					const u32 present = m.Read(fighter + 8);
 					if (!present && reserve)
 					{
 						// In a solo fight the rest of the reserve record can still belong to an earlier team.
-						f[at] = -1;
+						panel.portrait(member) = -1;
 						continue;
 					}
 
-					const s32 name = Name<P>(m, fighter, &f[at + 15]);
+					const s32 name = Name<P>(m, fighter, panel.name(member));
 					const u32 life = m.Read(fighter + 0xc), limit = m.Read(fighter + 0x10), full = m.Read(fighter + 0x14);
 					if (present != 1 || name < 0 || full < 100 || full > 0x400000 || life > limit || limit > full)
 						return false;
 					// The bar divides both values by 100 first. Red is how far a resting fighter can recover.
-					f[at] = name;
-					f[at + 1] = (life / 100) * 1000 / (full / 100);
-					f[at + 2] = life ? (limit / 100) * 1000 / (full / 100) : 0;
+					panel.portrait(member) = name;
+					panel.life(member) = (life / 100) * 1000 / (full / 100);
+					panel.limit(member) = life ? (limit / 100) * 1000 / (full / 100) : 0;
 				}
 			}
 			return true;

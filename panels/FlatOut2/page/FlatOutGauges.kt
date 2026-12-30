@@ -13,36 +13,31 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** One of the drivers of a race, as FlatOut2.cpp packs them into the values from [Field.Points] on. */
-internal class FlatOutDriver(v: GamePanelFrame, index: Int) {
-    private val at = index * SIZE
-    val name = v.text(at, 4)
-    private val place = v.values[Field.Points.ordinal + at + 4]
-    private val look = v.values[Field.Points.ordinal + at + 5]
-    private val state = v.values[Field.Points.ordinal + at + 6]
+/** One of the drivers of a race. */
+internal class FlatOutDriver(panel: FlatOut2Frame, index: Int) {
+    val name = panel.driverName(index)
 
     /** On the game's map, from its upper left corner, 1 is all of it. */
-    val east = (place ushr 16) / PLACE
-    val south = (place and 0xffff) / PLACE
-    val color = look ushr 8 or (0xff shl 24)
+    val east = panel.east(index) / PLACE
+    val south = panel.south(index) / PLACE
+    val color = panel.colour(index) or (0xff shl 24)
 
     /** In a stunt: what the two rounds before this one have brought, or -1. */
-    val before = place
-    val last = look
+    val before = panel.before(index)
+    val last = panel.last(index)
 
     /** What is left of the car, from 0 to 100. */
-    val left = look and 0xff
-    val own = state and 1 != 0
-    val wrecked = state and 2 != 0
-    val finished = state and 4 != 0
+    val left = panel.left(index)
+    val own = panel.own(index)
+    val wrecked = panel.wrecked(index)
+    val finished = panel.finished(index)
 
     /** Whether the game shows how the car is now. */
-    val seen = state and 8 != 0
-    val number = state shr 8 and 0xf
-    val face = state shr 12 and 0xf
+    val seen = panel.seen(index)
+    val number = panel.number(index)
+    val face = panel.face(index)
 
     companion object {
-        const val SIZE = 7
         private const val PLACE = 65535f
     }
 }
@@ -75,16 +70,20 @@ internal class FlatOutGauges : GameGauges() {
     }
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        val panel = FlatOut2Frame(v)
         turn.sample(v)
         // Another course, or the same race from the start.
-        if (v[Field.Scene] != scene || v[Field.LapTime] < clock) reset()
-        scene = v[Field.Scene]
-        clock = v[Field.LapTime]
+        if (panel.scene != scene || panel.lapTime < clock) reset()
+        scene = panel.scene
+        clock = panel.lapTime
         for (driver in drivers(v)) if (driver.seen && driver.number < DRIVERS) known[driver.number] = driver.left
         return false
     }
 
-    private fun drivers(v: GamePanelFrame) = List(v[Field.Cars].coerceIn(0, DRIVERS)) { FlatOutDriver(v, it) }
+    private fun drivers(v: GamePanelFrame): List<FlatOutDriver> {
+        val panel = FlatOut2Frame(v)
+        return List(panel.cars.coerceIn(0, DRIVERS)) { FlatOutDriver(panel, it) }
+    }
 
     override fun Pen.ground() {
         canvas.drawColor(GROUND)
@@ -107,7 +106,7 @@ internal class FlatOutGauges : GameGauges() {
     override fun Pen.draw(v: GamePanelFrame) {
         val top = at(EDGE)
         val bottom = at(800f - EDGE)
-        if (v[Field.Event] == STUNT) {
+        if (FlatOut2Frame(v).event == STUNT) {
             stunt(v, top, bottom)
             return
         }
@@ -175,9 +174,10 @@ internal class FlatOutGauges : GameGauges() {
     // ---- The map -----------------------------------------------------------------------------------------------------
 
     private fun Pen.map(v: GamePanelFrame, y: Float, h: Float) {
+        val panel = FlatOut2Frame(v)
         plate(LEFT, y, MAP_WIDTH, h)
         val drivers = drivers(v)
-        if (v[Field.Scene] == 0) {
+        if (panel.scene == 0) {
             write(TEXTS, "NO MAP", LEFT + MAP_WIDTH / 2, y + h / 2 + 16f, 44f, DIM, CENTER)
             return
         }
@@ -202,7 +202,7 @@ internal class FlatOutGauges : GameGauges() {
         rotated(view.turn, middleX, middleY) {
             picture(
                 "course", middleX + (frame[0] - view.east) * k, middleY + (frame[1] + view.north) * k, wide * k, high * k,
-                if (v[Field.Event] == DERBY) ARENA else 0,
+                if (panel.event == DERBY) ARENA else 0,
             )
         }
         val size = if (near) 1.35f else 1f
@@ -218,7 +218,7 @@ internal class FlatOutGauges : GameGauges() {
         if (me != null) {
             val x = view.across(me.east, -me.south)
             val down = view.down(me.east, -me.south)
-            enlarged(size, x, down) { arrow(x, down, v[Field.Facing] + view.turn) }
+            enlarged(size, x, down) { arrow(x, down, panel.facing + view.turn) }
         }
         canvas.restore()
         if (near) box(LEFT + 4f, y + h - 56f, 258f, 52f, PLATE, 0f) // the road can be there
@@ -253,17 +253,18 @@ internal class FlatOutGauges : GameGauges() {
     }
 
     private fun Pen.counts(v: GamePanelFrame, y: Float, h: Float) {
-        if (v[Field.Event] == DERBY) {
+        val panel = FlatOut2Frame(v)
+        if (panel.event == DERBY) {
             val w = 212f
-            count(COLUMN, y, w, h, "REMAINING", "${drivers(v).count { !it.wrecked }}", v[Field.Cars])
-            val left = v[Field.TimeLeft]
+            count(COLUMN, y, w, h, "REMAINING", "${drivers(v).count { !it.wrecked }}", panel.cars)
+            val left = panel.timeLeft
             // The game turns it red for the last ten seconds.
             count(COLUMN + w + GAP, y, WIDTH - w - GAP, h, "CONTACT TIMER", "${left / 1000}", color = if (left < 10000) RED else TEXT)
         } else {
             val w = (WIDTH - GAP) / 2
             val other = COLUMN + w + GAP
-            count(COLUMN, y, w, h, "POSITION", "${v[Field.Rank]}", v[Field.Cars])
-            count(other, y, w, h, "LAP", "${v[Field.Lap]}", v[Field.Laps])
+            count(COLUMN, y, w, h, "POSITION", "${panel.rank}", panel.cars)
+            count(other, y, w, h, "LAP", "${panel.lap}", panel.laps)
         }
     }
 
@@ -329,19 +330,20 @@ internal class FlatOutGauges : GameGauges() {
 
     /** The scale from 0 to 10, with the nitro as a ring around it, the gear and the speed. */
     private fun Pen.dial(v: GamePanelFrame, left: Float, y: Float, w: Float, h: Float) {
+        val panel = FlatOut2Frame(v)
         plate(left, y, w, h)
-        val derby = v[Field.Event] == DERBY
+        val derby = panel.event == DERBY
         val radius = min(h * .46f, w * if (derby) .28f else .34f) - 22f
         val x = left + radius + 44f
         val middle = y + h * .54f
-        val revs = v[Field.Revs] / 10000f
+        val revs = panel.revs / 10000f
         val right = left + w - 22f
         arc(x, middle, radius + 16f, 0f, 1f, EMPTY, 18f)
-        arc(x, middle, radius + 16f, 0f, v[Field.Nitrous] / 1000f, NEEDLE, 18f)
+        arc(x, middle, radius + 16f, 0f, panel.nitrous / 1000f, NEEDLE, 18f)
         if (derby) {
             // There the game has no revs and no gear, but shows how his own car is.
-            gold("${v[Field.Speed]}", x, middle + radius * .3f, radius * .9f, CENTER, width = radius * 1.5f)
-            write(TEXTS, if (v[Field.Miles] != 0) "MPH" else "KPH", x, middle + radius * .75f, 34f, GOLD, CENTER)
+            gold("${panel.speed}", x, middle + radius * .3f, radius * .9f, CENTER, width = radius * 1.5f)
+            write(TEXTS, if (panel.miles != 0) "MPH" else "KPH", x, middle + radius * .75f, 34f, GOLD, CENTER)
             val bar = x + radius + 44f
             write(TEXTS, "DAMAGE", right, middle - 34f, 34f, TEXT, RIGHT, width = right - bar)
             damage(bar, middle - 14f, right - bar, 36f, drivers(v).firstOrNull { it.own }?.left ?: 0)
@@ -365,14 +367,15 @@ internal class FlatOutGauges : GameGauges() {
         stroke(SCALE, 4f)
         canvas.drawCircle(x, middle, 22f, paint)
 
-        write(TEXTS, NeedForSpeedGauges.gear(v[Field.Gear]), right, y + h * .3f, 72f * tall, TEXT, RIGHT)
-        write(TEXTS, if (v[Field.Miles] != 0) "MPH" else "KPH", right, y + h * .3f + 44f, 34f, GOLD, RIGHT)
-        gold("${v[Field.Speed]}", right, y + h - 24f, min(h * .42f, 170f), RIGHT, width = right - x - 10f)
+        write(TEXTS, NeedForSpeedGauges.gear(panel.gear), right, y + h * .3f, 72f * tall, TEXT, RIGHT)
+        write(TEXTS, if (panel.miles != 0) "MPH" else "KPH", right, y + h * .3f + 44f, 34f, GOLD, RIGHT)
+        gold("${panel.speed}", right, y + h - 24f, min(h * .42f, 170f), RIGHT, width = right - x - 10f)
     }
 
     // ---- A stunt -----------------------------------------------------------------------------------------------------
 
     private fun Pen.stunt(v: GamePanelFrame, top: Float, bottom: Float) {
+        val panel = FlatOut2Frame(v)
         val whole = 1280f - 2 * LEFT
         val half = (whole - GAP) / 2
         val right = LEFT + half + GAP
@@ -380,18 +383,18 @@ internal class FlatOutGauges : GameGauges() {
         // The game lists what they have reached only after the first round.
         val drivers = drivers(v).filter { it.last >= 0 }
         val dials = if (drivers.isEmpty()) bottom - top - counts - GAP else grow(312f, 400f)
-        val hundredths = v[Field.Aim] in listOf(HIGH_JUMP, FAR_JUMP, TIMED)
+        val hundredths = panel.aim in listOf(HIGH_JUMP, FAR_JUMP, TIMED)
         fun number(value: Int) = if (hundredths) "%d.%02d".format(Locale.ROOT, value / 100, value % 100) else "$value"
-        val name = when (v[Field.Aim]) {
+        val name = when (panel.aim) {
             HIGH_JUMP -> "HEIGHT"
             FAR_JUMP -> "DISTANCE"
             TIMED -> "TIME"
             else -> "SCORE"
         }
-        count(LEFT, top, half, counts, "ROUND", "${v[Field.Lap]}", v[Field.Laps])
+        count(LEFT, top, half, counts, "ROUND", "${panel.lap}", panel.laps)
         plate(right, top, half, counts)
         write(TEXTS, name, right + 22f, top + 38f, 34f, TEXT)
-        reached(number(v[Field.Score]), right + 28f, top + counts - 18f, counts * .72f - 12f, GOLD, Paint.Align.LEFT)
+        reached(number(panel.score), right + 28f, top + counts - 18f, counts * .72f - 12f, GOLD, Paint.Align.LEFT)
 
         // Everybody in the order after the last round, as the game lists them then.
         val y = top + counts + GAP
@@ -404,13 +407,13 @@ internal class FlatOutGauges : GameGauges() {
             gold("${i + 1}", LEFT + 50f, base, 34f, RIGHT, width = 36f)
             write(TEXTS, driver.name, LEFT + 76f, base, 34f, color, width = half - 90f)
             for ((back, value, x) in listOf(Triple(2, driver.before, right + half * .42f), Triple(1, driver.last, right + half - 20f))) {
-                val round = v[Field.Lap] - back
+                val round = panel.lap - back
                 if (round < 1 || value < 0) continue
                 reached(number(value), x, base, 34f, color, RIGHT)
                 write(TEXTS, "R$round", x - 160f, base, 32f, DIM, RIGHT)
             }
         }
-        angle(v[Field.Dial], LEFT, bottom - dials, half, dials)
+        angle(panel.dial, LEFT, bottom - dials, half, dials)
         dial(v, right, bottom - dials, half, dials)
     }
 
@@ -446,7 +449,7 @@ internal class FlatOutGauges : GameGauges() {
         val TEXTS = RoadLettering("capitals", CAPITALS, 11, 80, 102, top = 22, base = 74, gap = -2, space = 24, loose = true)
         val DIGITS = RoadLettering("gold", CAPITALS, 11, 120, 153, top = 33, base = 111, gap = -8, space = 36, loose = true)
 
-        const val DRIVERS = 8
+        const val DRIVERS = FlatOut2Frame.DRIVERS
 
         // FlatOutEvent, and the stunts that the game measures.
         private const val STUNT = 2

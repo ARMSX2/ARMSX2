@@ -33,21 +33,21 @@ class BatmanBeginsGaugesTest {
 
     @Test fun showsOnlyTheBarsThatTheGameShows() {
         assertEquals(listOf("CRANE THUG", "102", "REPUTATION"), texts())
-        assertEquals(listOf("CRANE THUG", "102", "REPUTATION", "AREA FEAR"), texts(BatmanBeginsGauges.FEAR to 0))
-        assertEquals(listOf("CRANE THUG", "102", "REPUTATION", "VULNERABILITY"), texts(BatmanBeginsGauges.WEAKNESS to 500))
+        assertEquals(listOf("CRANE THUG", "102", "REPUTATION", "AREA FEAR"), texts(BatmanBeginsOffsets.FEAR to 0))
+        assertEquals(listOf("CRANE THUG", "102", "REPUTATION", "VULNERABILITY"), texts(BatmanBeginsOffsets.WEAKNESS to 500))
     }
 
     @Test fun aDoorHasNoHeart() {
-        assertEquals(listOf("CRANE THUG", "REPUTATION"), texts(BatmanBeginsGauges.HEART to -1, BatmanBeginsGauges.WEAPON to 0, BatmanBeginsGauges.FOE_HEALTH to -1))
+        assertEquals(listOf("CRANE THUG", "REPUTATION"), texts(BatmanBeginsOffsets.HEART to -1, BatmanBeginsOffsets.WEAPON to 0, BatmanBeginsOffsets.FOE_HEALTH to -1))
     }
 
     @Test fun hasAnEmptyCardWithoutAnEnemy() {
-        assertEquals(listOf("REPUTATION"), texts(BatmanBeginsGauges.FOE to 0))
+        assertEquals(listOf("REPUTATION"), texts(BatmanBeginsOffsets.FOE to 0))
     }
 
     @Test fun everythingFitsOnThePage() {
         for (height in listOf(800f, 896f, 1048f)) {
-            for (v in listOf(frame(), frame(BatmanBeginsGauges.FEAR to 1000, BatmanBeginsGauges.WEAKNESS to 1000, BatmanBeginsGauges.FOE_HEALTH to 1000))) {
+            for (v in listOf(frame(), frame(BatmanBeginsOffsets.FEAR to 1000, BatmanBeginsOffsets.WEAKNESS to 1000, BatmanBeginsOffsets.FOE_HEALTH to 1000))) {
                 val pen = page(v, height)
                 assertTrue(pen.shapes.all { it.left >= pen.left && it.right <= pen.right && it.top >= pen.top && it.bottom <= pen.bottom })
             }
@@ -61,10 +61,20 @@ class BatmanBeginsGaugesTest {
             val values = listOf(6, 1, 667, 1, 1, 102, 0xff00ff00.toInt(), 667, 300, -1, 2, -1)
             for ((i, value) in values.withIndex()) v.values[points + i] = value
             for ((i, letter) in "Crane Thug".withIndex()) {
-                val at = points + BatmanBeginsGauges.NAME + i / 4
+                val at = points + BatmanBeginsOffsets.NAME + i / 4
                 v.values[at] = v.values[at] or (letter.code shl i % 4 * 8)
             }
             for ((at, value) in other) v.values[points + at] = value
         }
     }
+}
+
+private object BatmanBeginsOffsets {
+    const val FOE = 3
+    const val WEAPON = 4
+    const val HEART = 5
+    const val FOE_HEALTH = 7
+    const val FEAR = 9
+    const val WEAKNESS = 11
+    const val NAME = 12
 }

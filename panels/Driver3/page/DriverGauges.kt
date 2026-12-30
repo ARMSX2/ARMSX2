@@ -30,7 +30,7 @@ internal class DriverGauges : GameGauges() {
     private val turn = MapTurn()
 
     /** How many marks the last reading had, and the marks. */
-    private val marks = IntArray(1 + MARKS * 2)
+    private val marks = IntArray(1 + MARKS * Driver3Frame.MARK_SIZE)
     private var kept = false
 
     /**
@@ -38,14 +38,15 @@ internal class DriverGauges : GameGauges() {
      * there are fewer than before, those from before are shown for this one reading.
      */
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        val panel = Driver3Frame(v)
         turn.sample(v)
-        kept = !kept && v[Field.Nearby] < marks[0]
+        kept = !kept && panel.nearby < marks[0]
         if (kept) {
             v.values[Field.Nearby.ordinal] = marks[0]
             marks.copyInto(v.values, Field.Points.ordinal, 1)
         } else {
-            marks[0] = v[Field.Nearby]
-            v.values.copyInto(marks, 1, Field.Points.ordinal, Field.Points.ordinal + MARKS * 2)
+            marks[0] = panel.nearby
+            v.values.copyInto(marks, 1, Field.Points.ordinal, Field.Points.ordinal + MARKS * Driver3Frame.MARK_SIZE)
         }
         return false
     }
@@ -68,6 +69,7 @@ internal class DriverGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = Driver3Frame(v)
         map(v)
         // The line that the menu has between the two.
         box(split, top, 5f, bottom - top, INK, 0f)
@@ -75,18 +77,18 @@ internal class DriverGauges : GameGauges() {
         val x = split + 30f
         val w = right - 30f - x
         // With two gauges of the mission below there is no room for the title.
-        val up = if (v[Field.DriverMeters] > 1) 170f else 0f
+        val up = if (panel.driverMeters > 1) 170f else 0f
         if (up == 0f && !picture("title", x + (w - 330f) / 2, at(0f), 330f, 165f)) write("DRIV3R", x + w / 2, at(110f), 96f, YELLOW, CENTER, w)
         var y = at(190f - up)
         val step = 74f * tall
-        if (v.shows(HEALTH)) meter("health", "HEALTH", v[Field.Health], 1000 - v[Field.Health], x, y, w)
-        val hunted = v[Field.Chase] != 0 && v[Field.Heat] >= FELONY_MARK * 1000
-        if (v.shows(FELONY)) meter("felony", "FELONY", v[Field.Heat], if (hunted) ALARM else 999, x, y + step, w, FELONY_MARK)
-        val damage = 1000 - v[Field.Condition]
+        if (v.shows(HEALTH)) meter("health", "HEALTH", panel.health, 1000 - panel.health, x, y, w)
+        val hunted = panel.chase != 0 && panel.heat >= FELONY_MARK * 1000
+        if (v.shows(FELONY)) meter("felony", "FELONY", panel.heat, if (hunted) ALARM else 999, x, y + step, w, FELONY_MARK)
+        val damage = 1000 - panel.condition
         if (v.shows(DAMAGE)) meter("damage", "DAMAGE", damage, damage, x, y + step * 2, w)
         y += step * 3 + 6f * tall
         // Below: what he drives or, on foot, what he holds, and under it the clock or what the mission watches.
-        if (v[Field.Vehicle] != 0) speed(v, x, y, w) else weapon(v, x, y, w)
+        if (panel.vehicle != 0) speed(v, x, y, w) else weapon(v, x, y, w)
         extra(v, x, at(660f - up), w)
     }
 
@@ -123,45 +125,47 @@ internal class DriverGauges : GameGauges() {
     }
 
     private fun Pen.speed(v: GamePanelFrame, x: Float, y: Float, w: Float) {
-        write("${v[Field.Speed]}", x + w - 128f, y + 124f * tall, 150f * tall, INK, RIGHT, w - 128f)
-        write(if (v[Field.Miles] != 0) "MPH" else "KPH", x + w, y + 124f * tall, 44f, YELLOW, RIGHT, 118f)
-        if (v[Field.Held] == 0) return
+        val panel = Driver3Frame(v)
+        write("${panel.speed}", x + w - 128f, y + 124f * tall, 150f * tall, INK, RIGHT, w - 128f)
+        write(if (panel.miles != 0) "MPH" else "KPH", x + w, y + 124f * tall, 44f, YELLOW, RIGHT, 118f)
+        if (panel.held == 0) return
         val low = y + 138f * tall
         gun(v, x, low, 150f, 70f, named = false)
         write(rounds(v), x + w, low + 50f, 48f, INK, RIGHT, w - 170f)
     }
 
     private fun Pen.weapon(v: GamePanelFrame, x: Float, y: Float, w: Float) {
-        if (v[Field.Held] == 0) return
+        if (Driver3Frame(v).held == 0) return
         gun(v, x, y, w * .7f, 170f * tall)
         write(rounds(v), x + w, y + 230f * tall, 96f, INK, RIGHT, w)
     }
 
     /** The game's picture of the weapon, as large as it fits, at the left. Without it there is the weapon's name, where that has the room. */
     private fun Pen.gun(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float, named: Boolean = true) {
-        val number = WEAPON_PICTURE[v[Field.Held].coerceIn(WEAPON_PICTURE.indices)]
+        val number = WEAPON_PICTURE[Driver3Frame(v).held.coerceIn(WEAPON_PICTURE.indices)]
         val name = "weapon$number"
         val wide = (pictures.widthOf(name) ?: 0) / WEAPON_HEIGHT[number - FIRST_WEAPON]
         val k = min(w / max(wide, 1f), h)
         if ((wide <= 0 || !picture(name, x, y + (h - k) / 2, k * wide, k)) && named) write(WEAPONS[number - FIRST_WEAPON], x, y + h * .6f, 34f, INK, width = w)
     }
 
-    private fun rounds(v: GamePanelFrame) = "${v[Field.Clip]}/${if (v[Field.Reserve] < 0) "-" else v[Field.Reserve]}"
+    private fun rounds(v: GamePanelFrame) = "${Driver3Frame(v).clip}/${if (Driver3Frame(v).reserve < 0) "-" else Driver3Frame(v).reserve}"
 
     /** The clock of a mission or a driving game, and the gauge that the game has below it. */
     private fun Pen.extra(v: GamePanelFrame, x: Float, y: Float, w: Float) {
-        val meters = v[Field.DriverMeters].coerceIn(0, METERS)
+        val panel = Driver3Frame(v)
+        val meters = panel.driverMeters.coerceIn(0, METERS)
         val clocked = v.shows(CLOCK)
-        if (clocked) write(time(v[Field.TimeLeft]), x + w / 2, y + if (meters == 0) 92f else 44f, if (meters == 0) 84f else 62f, INK, CENTER, w)
+        if (clocked) write(time(panel.timeLeft), x + w / 2, y + if (meters == 0) 92f else 44f, if (meters == 0) 84f else 62f, INK, CENTER, w)
         val high = if (meters == 1) 42f else 28f
         val step = high + if (meters == 1) 0f else 36f
         for (i in 0 until meters) {
-            val meter = v.values[Field.DriverFirst.ordinal + i]
+            val meter = if (i == 0) panel.firstMeter else panel.secondMeter
             val level = meter and 0xffff
             val danger = when (meter ushr 16) { 1 -> 1000 - level; 4 -> abs(level - 500) * 2; else -> level }
             val row = y + (if (clocked) 58f else 24f) + i * step
             bar(x, row, w, level, danger.coerceAtMost(999), high = high)
-            val name = v.text(NAMES_AT + i * NAME_SIZE, NAME_SIZE)
+            val name = panel.meterName(i)
             if (name.isNotEmpty()) write(name, x + w / 2, row + high + 32f, 36f, INK, CENTER, w)
         }
     }
@@ -169,11 +173,12 @@ internal class DriverGauges : GameGauges() {
     // ---- The map -------------------------------------------------------------------------------
 
     private fun Pen.map(v: GamePanelFrame) {
+        val panel = Driver3Frame(v)
         val x0 = left
         val y0 = top
         val w = split - left
         val h = bottom - top
-        val city = CITIES.getOrNull(v[Field.Scene] - 1)
+        val city = CITIES.getOrNull(panel.scene - 1)
         val there = v.shows(MAP) && city != null
         // Units of the drawing to a decimetre.
         val whole = if (city == null) 1f else min(w / 2 / (city.wide + MARGIN), h / 2 / (city.high + MARGIN))
@@ -181,7 +186,7 @@ internal class DriverGauges : GameGauges() {
         // The whole city stands still. What is near him turns like the game's small map.
         val cx = x0 + w / 2
         val cy = y0 + h / 2
-        val view = if (near) MapView(cx, cy, v[Field.East].toFloat(), v[Field.North].toFloat(), k, turn.degrees) else MapView(cx, cy, 0f, 0f, k, 0f)
+        val view = if (near) MapView(cx, cy, panel.east.toFloat(), panel.north.toFloat(), k, turn.degrees) else MapView(cx, cy, 0f, 0f, k, 0f)
         canvas.save()
         canvas.clipRect(x0, y0, x0 + w, y0 + h)
         box(x0, y0, w, h, NOWHERE, 0f)
@@ -196,21 +201,21 @@ internal class DriverGauges : GameGauges() {
         }
         if (there) {
             signs(view, x0, w, h)
-            val px = view.across(v[Field.East], v[Field.North])
-            val py = view.down(v[Field.East], v[Field.North])
-            for (i in v[Field.Nearby].coerceIn(0, MARKS) - 1 downTo 0) {
-                val kind = v.values[Field.Points.ordinal + i * 2 + 1] ushr 16
-                val turned = v.values[Field.Points.ordinal + i * 2 + 1] and 0xffff
-                val mx = view.across(v.pointX(i * 2), v.pointY(i * 2))
-                val my = view.down(v.pointX(i * 2), v.pointY(i * 2))
+            val px = view.across(panel.east, panel.north)
+            val py = view.down(panel.east, panel.north)
+            for (i in panel.nearby.coerceIn(0, MARKS) - 1 downTo 0) {
+                val kind = panel.markKind(i)
+                val turned = panel.markTurn(i)
+                val mx = view.across(panel.markEast(i), panel.markNorth(i))
+                val my = view.down(panel.markEast(i), panel.markNorth(i))
                 if (kind == GOAL) goal(px, py, mx, my, k) else police(mx, my, turned + view.turn, kind == CHASING)
             }
             if (near) northAtEdge(view, w, h, below = 40f)
-            player(px, py, v[Field.Facing] + view.turn)
+            player(px, py, panel.facing + view.turn)
         }
         canvas.restore()
         // The frame of the game's small map is red and blue in turns while the police are after him.
-        if (v[Field.Chase] != 0) {
+        if (panel.chase != 0) {
             for ((i, color) in intArrayOf(SIREN_RED, SIREN_BLUE).withIndex()) {
                 val side = x0 + w / 2 * i
                 box(side, y0, w / 2, 12f, color, 0f)
@@ -363,10 +368,8 @@ internal class DriverGauges : GameGauges() {
         /** GamePanels::DriverMark. */
         const val GOAL = 0
         const val CHASING = 2
-        const val MARKS = 16
-        const val NAME_SIZE = 6
+        const val MARKS = Driver3Frame.MARKS
         const val METERS = 2
-        const val NAMES_AT = GamePanelFrame.POINT_COUNT - METERS * NAME_SIZE
 
         /** The numbers of a row of the picture "signs". */
         const val SIGN = 9
@@ -401,7 +404,7 @@ internal class DriverGauges : GameGauges() {
             return taken
         }
 
-        fun GamePanelFrame.shows(bit: Int): Boolean = this[Field.Shown] and bit != 0
+        fun GamePanelFrame.shows(bit: Int): Boolean = Driver3Frame(this).shown and bit != 0
 
         fun time(hundredths: Int): String {
             val t = abs(hundredths)

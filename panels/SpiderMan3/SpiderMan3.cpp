@@ -3,6 +3,8 @@
 
 // Spider-Man 3, the US and European discs.
 
+#include "GamePanels/MarkerFrame.h"
+#include "GamePanels/SpiderMan3Frame.h"
 #include "panels/SpiderMan3/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -150,6 +152,7 @@ namespace GamePanels
 		/// Fills in the markers of the game's own small map, the ones that wait on its rim first and then the nearest first.
 		void ReadMarkers(const Memory& m, u32 map, u32 player, const Vector& at, const Vector& eye, Frame& f)
 		{
+			SpiderMan3Frame panel{f};
 			struct Mark
 			{
 				float order;
@@ -198,11 +201,11 @@ namespace GamePanels
 			}
 			for (u32 i = 0; i < used; i++)
 			{
-				f[Points + i * MARKER_SIZE] = marks[i].place;
-				f[Points + i * MARKER_SIZE + 1] = marks[i].look;
-				f[Points + WAYMARK_DISTANCES + i] = marks[i].distance;
+				MarkerFrame{f}.place(i) = marks[i].place;
+				MarkerFrame{f}.look(i) = marks[i].look;
+				panel.distance(i) = marks[i].distance;
 			}
-			f[Nearby] = used;
+			panel.nearby() = used;
 		}
 
 		// ---- The mission ----
@@ -210,6 +213,7 @@ namespace GamePanels
 		/// Fills in what the player has to do now, as the page of the pause menu about the mission has it.
 		void ReadGoal(const Memory& m, Frame& f)
 		{
+			SpiderMan3Frame panel{f};
 			const u32 tasks = FindSystem(m, System::Tasks, Class::TaskSystem);
 			if (!tasks)
 				return;
@@ -235,7 +239,7 @@ namespace GamePanels
 					const u8 letter = m.Read<u8>(text + at);
 					if (!letter)
 						break;
-					f[Points + WAYMARK_TEXT + at / 4] |= (letter >= ' ' && letter <= '~' ? letter : ' ') << (at % 4 * 8);
+					panel.goal()[at / 4] |= (letter >= ' ' && letter <= '~' ? letter : ' ') << (at % 4 * 8);
 				}
 				return;
 			}
@@ -245,6 +249,7 @@ namespace GamePanels
 
 		bool ReadSpiderMan3(const Memory& m, Frame& f)
 		{
+			SpiderMan3Frame panel{f};
 			const u32 player = FindPlayer(m);
 			const u32 map = FindSystem(m, System::Map, Class::MapSystem), flow = FindSystem(m, System::Flow, Class::FlowSystem);
 			const u32 movie = FindSystem(m, System::Movie, Class::MovieSystem);
@@ -276,10 +281,10 @@ namespace GamePanels
 			const float adrenaline = power ? m.Read<float>(power + 0xc) / m.Read<float>(power + 0x10) : -1;
 			if (!Within(length, 0.01f, 1.01f) || !Within(health, 0, 1.01f) || !Within(healing, 0, 1.01f) || !Within(adrenaline, 0, 1.01f))
 				return false;
-			f[Capacity] = std::lround(length * 1000);
-			f[Health] = std::lround(health * 1000);
-			f[Healing] = std::lround(healing * 1000);
-			f[Adrenaline] = std::lround(adrenaline * 1000);
+			panel.capacity() = std::lround(length * 1000);
+			panel.health() = std::lround(health * 1000);
+			panel.healing() = std::lround(healing * 1000);
+			panel.adrenaline() = std::lround(adrenaline * 1000);
 
 			// The player's points are among the numbers kept with him. The upgrades have the key of each.
 			float points = -1, experience = -1, next = -1;
@@ -297,8 +302,8 @@ namespace GamePanels
 			}
 			if (!Within(points, 0, 99999) || !Within(experience, 0, 1e9f) || !Within(next, 1, 1e9f))
 				return false;
-			f[HeroPoints] = std::lround(points);
-			f[Progress] = std::lround(std::min(experience / next, 1.0f) * 1000);
+			panel.heroPoints() = std::lround(points);
+			panel.progress() = std::lround(std::min(experience / next, 1.0f) * 1000);
 
 			// The camera, of which there are two.
 			const u32 cameras = FindSystem(m, System::Camera, Class::CameraSystem);
@@ -315,7 +320,7 @@ namespace GamePanels
 			// The small map has at its top what the camera looks at. The game goes by what is to the right of the picture, which is
 			// level even when the camera looks straight down.
 			const Vector right = ReadVector(m, view + 0x18), looks = {-right.y, right.x, 0};
-			f[Turned] = TurnToward(-looks.y, looks.x);
+			panel.turned() = TurnToward(-looks.y, looks.x);
 			// On a wall he looks up or down it, and then the camera's direction has to do.
 			Vector ahead = ReadVector(m, position + 0x24);
 			if (!(std::hypot(ahead.x, ahead.y) > 0.2f))
@@ -323,10 +328,10 @@ namespace GamePanels
 			const float facing = std::atan2(-ahead.y, ahead.x) * 180 / std::numbers::pi_v<float>;
 			if (!Within(facing, -180, 180))
 				return false;
-			f[East] = std::lround(EastOf(at));
-			f[North] = std::lround(NorthOf(at));
-			f[Facing] = std::lround(facing);
-			f[Indoors] = !m.Read<u8>(map + 0x28);
+			panel.east() = std::lround(EastOf(at));
+			panel.north() = std::lround(NorthOf(at));
+			panel.facing() = std::lround(facing);
+			panel.indoors() = !m.Read<u8>(map + 0x28);
 			ReadMarkers(m, map, player, at, eye, f);
 			ReadGoal(m, f);
 			return true;

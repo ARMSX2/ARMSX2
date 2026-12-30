@@ -3,6 +3,7 @@
 
 // Drakengard, the US disc: the missions on foot. While he rides the dragon the game keeps its own display.
 
+#include "GamePanels/DrakengardFrame.h"
 #include "panels/Drakengard/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -83,13 +84,17 @@ namespace GamePanels
 		{
 			float west, south, east, north;
 
-			/// A place on the map in 32767ths from its upper left corner, or -1 beside it.
-			s32 Pack(float x, float z, bool target) const
+			struct Position
+			{
+				s32 right, down;
+			};
+
+			std::optional<Position> Project(float x, float z) const
 			{
 				const float right = (x - west) / (east - west), down = (north - z) / (north - south);
 				if (!(right >= 0 && right <= 1 && down >= 0 && down <= 1))
-					return -1;
-				return std::lround(right * 32767) << 16 | std::lround(down * 32767) << 1 | s32(target);
+					return std::nullopt;
+				return Position{s32(std::lround(right * 32767)), s32(std::lround(down * 32767))};
 			}
 		};
 
@@ -100,23 +105,25 @@ namespace GamePanels
 
 		void ReadSoldiers(const Memory& m, const Extent2& map, Frame& f)
 		{
+			DrakengardFrame panel{f};
 			// The targets are first, so that others are left out when there is no room for all.
 			u32 targets = 0;
 			const auto add = [&](u32 at, bool target) {
-				const s32 place = map.Pack(m.Read<float>(at), m.Read<float>(at + SOLDIER_Z - SOLDIER_X), target);
-				if (place < 0)
+				const auto place = map.Project(m.Read<float>(at), m.Read<float>(at + SOLDIER_Z - SOLDIER_X));
+				if (!place)
 					return;
-				s32* to = target && targets < CROWD_COUNT ? &f[Crowd + targets++] : nullptr;
-				if (f[Nearby] < s32(CROWD_COUNT))
+				const u32 to = target ? targets++ : u32(panel.nearby());
+				if (to >= DrakengardFrame::SOLDIERS)
+					return;
+				if (panel.nearby() < DrakengardFrame::SOLDIERS)
 				{
-					s32& last = f[Crowd + f[Nearby]++];
-					if (to)
-						last = *to;
-					else
-						to = &last;
+					if (target)
+						panel.soldier(panel.nearby()) = panel.soldier(to);
+					panel.nearby()++;
 				}
-				if (to)
-					*to = place;
+				panel.setRight(to, place->right);
+				panel.setDown(to, place->down);
+				panel.setTarget(to, target);
 			};
 			for (u32 i = 0, count = std::min(m.Read(RUNNER_COUNT), MOST_RUNNERS); i < count; i++)
 				add(RUNNERS + i * RUNNER_SIZE, m.Read(RUNNERS + i * RUNNER_SIZE + 12) != 0);
@@ -192,17 +199,17 @@ namespace GamePanels
 
 		// ---- One reading ----
 
-		void ReadWeapon(const Memory& m, s32* out)
+		void ReadWeapon(const Memory& m, DrakengardFrame panel)
 		{
 			const u32 hand = m.Read<u16>(IN_HAND), weapon = hand < MOST_CARRIED ? m.Read<u16>(CARRIED + hand * 2) : 0;
 			if (!weapon || weapon > WEAPONS)
 				return;
-			out[DRAKENGARD_WEAPON_LEVEL] = (weapon - 1) % WEAPON_LEVELS + 1;
-			out[DRAKENGARD_WEAPON_KILLS] = m.Read<u16>(WEAPON_KILLS + weapon * 2);
-			out[DRAKENGARD_WEAPON_NEEDS] = m.Read<u16>(WEAPON_NEEDS + (weapon - 1) * 2);
+			panel.weaponLevel() = (weapon - 1) % WEAPON_LEVELS + 1;
+			panel.weaponKills() = m.Read<u16>(WEAPON_KILLS + weapon * 2);
+			panel.weaponNeeds() = m.Read<u16>(WEAPON_NEEDS + (weapon - 1) * 2);
 			const u32 words = m.Object(WORDS);
 			const u32 name = words + LETTERS + m.Read(words + NAMES + (weapon - 1) * 4) + BEFORE_NAME;
-			char* letters = reinterpret_cast<char*>(&out[DRAKENGARD_WEAPON_NAME]);
+			char* letters = reinterpret_cast<char*>(panel.weaponName());
 			for (u32 i = 0; words && i < DRAKENGARD_NAME_SIZE * 4 - 1; i++)
 			{
 				const u8 letter = m.Read<u8>(name + i);
@@ -212,7 +219,7 @@ namespace GamePanels
 					break;
 				letters[i] = char(letter);
 			}
-			std::fill_n(&out[DRAKENGARD_WEAPON_NAME], DRAKENGARD_NAME_SIZE, 0);
+			std::fill_n(panel.weaponName(), DRAKENGARD_NAME_SIZE, 0);
 		}
 
 		Extent2 MapOf(const Memory& m) { return {m.Read<float>(WEST), m.Read<float>(SOUTH), m.Read<float>(EAST), m.Read<float>(NORTH)}; }
@@ -229,26 +236,32 @@ namespace GamePanels
 
 		bool ReadDrakengard(const Memory& m, Frame& f)
 		{
+			DrakengardFrame panel{f};
 			if (!OnFoot(m))
 				return false;
 			const Extent2 map = MapOf(m);
 			const u32 most_health = m.Read(MOST_HEALTH), most_magic = m.Read(MOST_MAGIC), level = m.Read(LEVEL);
-			f[Scene] = Stamp(m, *FindField(m));
-			s32* out = &f[Points];
-			out[DRAKENGARD_HERO] = map.Pack(m.Read<float>(HERO_X), m.Read<float>(HERO_Z), false);
+			panel.scene() = Stamp(m, *FindField(m));
+			if (const auto hero = map.Project(m.Read<float>(HERO_X), m.Read<float>(HERO_Z)))
+			{
+				panel.setHeroRight(hero->right);
+				panel.setHeroDown(hero->down);
+			}
+			else
+				panel.hero() = -1;
 			const float seconds = m.Read<float>(SECONDS);
-			out[DRAKENGARD_SECONDS] = m.Read(HAS_TIME) && seconds >= 0 && seconds < 6000 ? s32(seconds) : -1;
-			out[DRAKENGARD_HEALTH] = std::clamp<s32>(m.Read<s32>(HEALTH), 0, most_health);
-			out[DRAKENGARD_MOST_HEALTH] = most_health;
-			out[DRAKENGARD_MAGIC] = std::clamp<s32>(m.Read<s32>(MAGIC), 0, most_magic);
-			out[DRAKENGARD_MOST_MAGIC] = most_magic;
-			out[DRAKENGARD_CHAIN] = m.Read<u8>(CHAIN_SHOWS) ? m.Read<u16>(CHAIN) : 0;
-			out[DRAKENGARD_KILLS] = std::min(m.Read(KILLS), 99999u);
-			out[DRAKENGARD_LEVEL] = level;
+			panel.seconds() = m.Read(HAS_TIME) && seconds >= 0 && seconds < 6000 ? s32(seconds) : -1;
+			panel.health() = std::clamp<s32>(m.Read<s32>(HEALTH), 0, most_health);
+			panel.mostHealth() = most_health;
+			panel.magic() = std::clamp<s32>(m.Read<s32>(MAGIC), 0, most_magic);
+			panel.mostMagic() = most_magic;
+			panel.chain() = m.Read<u8>(CHAIN_SHOWS) ? m.Read<u16>(CHAIN) : 0;
+			panel.kills() = std::min(m.Read(KILLS), 99999u);
+			panel.level() = level;
 			const u32 from = m.Read(LEVELS + (level - 1) * LEVEL_SIZE), to = level < MOST_LEVEL ? m.Read(LEVELS + level * LEVEL_SIZE) : 0;
 			const u32 has = std::clamp(m.Read(EXPERIENCE), from, std::max(from, to));
-			out[DRAKENGARD_EXPERIENCE] = to > from ? s32(u64(has - from) * 1000 / (to - from)) : 1000;
-			ReadWeapon(m, out);
+			panel.experience() = to > from ? s32(u64(has - from) * 1000 / (to - from)) : 1000;
+			ReadWeapon(m, panel);
 			ReadSoldiers(m, map, f);
 			return true;
 		}

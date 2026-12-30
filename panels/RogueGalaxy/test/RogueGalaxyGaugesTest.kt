@@ -4,7 +4,6 @@
 package com.armsx2.gamepanel
 
 import com.armsx2.gamepanel.RogueGalaxyGauges.Mark
-import com.armsx2.gamepanel.RogueGalaxyGauges.Member
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -12,6 +11,13 @@ import org.junit.Test
 import java.io.File
 
 class RogueGalaxyGaugesTest {
+    private companion object {
+        const val NAME_SIZE = 10
+    }
+
+    /** The values of each of the party: GamePanels::RogueMember. */
+    private enum class Member { WHO, LEVEL, HEALTH, HEALTH_CAP, ABILITY, ABILITY_CAP, EXPERIENCE, NEEDED, ACTION }
+
     private val gauges = PanelGame.RogueGalaxy.gauges!!()
 
     private fun frame(vararg values: Pair<Field, Int>) = GamePanelFrame().also { for ((f, v) in values) it.values[f.ordinal] = v }
@@ -27,7 +33,7 @@ class RogueGalaxyGaugesTest {
         assertEquals(Mark.entries.map { it.name }, names("enum class RogueMark"))
         assertEquals("${RogueGalaxyGauges.PARTY}", value("ROGUE_PARTY"))
         assertEquals("${RogueGalaxyGauges.FULL_ACTION}", value("ROGUE_FULL_ACTION"))
-        assertEquals("${RogueGalaxyGauges.NAME_SIZE}", value("ROGUE_NAME_SIZE"))
+        assertEquals("${NAME_SIZE}", value("ROGUE_NAME_SIZE"))
         assertEquals("${RogueGalaxyGauges.CELL.toInt()}", value("ROGUE_CELL"))
         assertEquals("ROGUE_PARTY * ROGUE_MEMBER_SIZE", value("ROGUE_NAME"))
         assertEquals("ROGUE_NAME + ROGUE_NAME_SIZE", value("ROGUE_MARKS"))

@@ -18,10 +18,6 @@ internal class GamePanelFrame {
 
     operator fun get(field: Field): Int = values[field.ordinal]
 
-    /** The offset of one of the [Field.Nearby] positions around the player. */
-    fun pointX(index: Int): Int = values[Field.Points.ordinal + index] shr 16
-    fun pointY(index: Int): Int = values[Field.Points.ordinal + index].toShort().toInt()
-
     /** The text in [size] of the values from [index] on, four characters to a value with the first lowest, up to a 0. */
     fun text(index: Int, size: Int): String = String(
         CharArray(size * 4) { (values[Field.Points.ordinal + index + it / 4] ushr it % 4 * 8 and 0xff).toChar() },

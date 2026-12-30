@@ -84,7 +84,7 @@ class UndercoverGaugesTest {
             pen.page(gauges, frame(*driving, Field.Turned to turned, Field.Facing to facing, Field.Nearby to 1).also {
                 it.values[Field.Points.ordinal] = (1000 shl 16) or 2000
                 it.values[Field.Points.ordinal + 1] = RoadMark.Rival.ordinal
-                it.values[Field.Points.ordinal + RoadSign.HEADING_AT] = 100
+                it.values[Field.Points.ordinal + 14] = 100
             })
         }
         assertEquals("all of the course", listOf(0f, 32f, 45f, 100f), page(-300, 32).turns.sorted())

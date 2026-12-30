@@ -56,7 +56,7 @@ class MidnightClubGaugesTest {
             frame(*driving, Field.Turned to turned, Field.Facing to 40, Field.Nearby to 1).also {
                 it.values[Field.Points.ordinal] = (300 shl 16) or 500
                 it.values[Field.Points.ordinal + 1] = RoadMark.Police.ordinal
-                it.values[Field.Points.ordinal + RoadSign.HEADING_AT] = 270
+                it.values[Field.Points.ordinal + 14] = 270
             }, "places" to places, "course" to course(500 to 500, 800 to -300), gauges = gauges,
         )
         assertEquals("the city, he and the policeman", listOf(0f, 40f, 270f), page(-300).turns.sorted())

@@ -28,10 +28,9 @@ internal class SmackDownGauges : GameGauges() {
         }
     }
 
-    private fun GamePanelFrame.value(i: Int) = values[Field.Points.ordinal + i]
-
     override fun Pen.draw(v: GamePanelFrame) {
-        val rows = (0..2).filter { v.value(20 * it) != 0 || v.value(20 * it + 10) != 0 }
+        val panel = SmackDownFrame(v)
+        val rows = (0..2).filter { panel.firstLetters(2 * it) != 0 || panel.firstLetters(2 * it + 1) != 0 }
         if (rows.isEmpty()) return
         val height = 800f * tall / rows.size
         val first = at(0f)
@@ -40,27 +39,28 @@ internal class SmackDownGauges : GameGauges() {
             val y = first + row * height
             if (row != 0) line(0f, y, 1280f, y, 0xff51647d.toInt(), 2f)
             for (side in 0..1) {
-                val start = 10 * (2 * pair + side)
-                if (v.value(start) == 0) continue
+                val slot = 2 * pair + side
+                if (panel.firstLetters(slot) == 0) continue
                 val middle = 320f + side * 640f
                 val direction = if (side == 0) 1f else -1f
-                val colours = v.value(start + 9)
-                val pad = v.value(start + 6)
-                val stock = v.value(start + 8)
-                val charge = v.value(start + 7)
+                val meterColour = COLOURS[panel.colour(slot, 4)]
+                val pad = panel.pad(slot)
+                val count = panel.capacity(slot)
+                val available = panel.ready(slot)
+                val charge = panel.charge(slot)
                 if (rows.size == 1) {
-                    plate(v.text(start, 6), middle, y + 66f * tall, 98f * tall, 64f * tall)
+                    plate(panel.name(slot), middle, y + 66f * tall, 98f * tall, 64f * tall)
                     controller(pad, middle - direction * 214f, y + 181f * tall, 34f)
-                    body(colours, middle, y + 358f * tall, 438f * tall)
-                    icons(stock, middle, y + 652f * tall, 106f, direction)
-                    meter(charge, colours, middle, y + 750f * tall, 528f, 40f * tall, direction)
+                    body(panel, slot, middle, y + 358f * tall, 438f * tall)
+                    icons(count, available, middle, y + 652f * tall, 106f, direction)
+                    meter(charge, meterColour, middle, y + 750f * tall, 528f, 40f * tall, direction)
                 } else {
                     val x = middle + direction * 78f
-                    plate(v.text(start, 6), middle, y + height * .15f, height * .23f, 42f * tall)
-                    body(colours, middle - direction * 214f, y + height * .63f, height * .62f)
+                    plate(panel.name(slot), middle, y + height * .15f, height * .23f, 42f * tall)
+                    body(panel, slot, middle - direction * 214f, y + height * .63f, height * .62f)
                     controller(pad, x, y + height * .405f, 25f * tall)
-                    icons(stock, x, y + height * .64f, 72f, direction)
-                    meter(charge, colours, x, y + height * .875f, 384f, 22f * tall, direction)
+                    icons(count, available, x, y + height * .64f, 72f, direction)
+                    meter(charge, meterColour, x, y + height * .875f, 384f, 22f * tall, direction)
                 }
             }
         }
@@ -93,12 +93,12 @@ internal class SmackDownGauges : GameGauges() {
         }
     }
 
-    private fun Pen.body(colours: Int, x: Float, y: Float, h: Float) {
+    private fun Pen.body(panel: SmackDownFrame, slot: Int, x: Float, y: Float, h: Float) {
         if ("body" !in pictures) {
             for (i in 0..3) {
                 val cy = y + (i - 1.5f) * h / 4
                 val size = minOf(48f * tall, h / 6)
-                label(PARTS[i], x, cy + size * .35f, size, colour(colours, i), Pen.CENTER, true)
+                label(PARTS[i], x, cy + size * .35f, size, COLOURS[panel.colour(slot, i)], Pen.CENTER, true)
             }
             return
         }
@@ -106,7 +106,7 @@ internal class SmackDownGauges : GameGauges() {
         fun part(index: Int, l: Int, t: Int, r: Int, b: Int) {
             pictures.part(
                 canvas, "body", l, t, r, b,
-                x + (l - 16) * scale, y + (t - 31.5f) * scale, (r - l) * scale, (b - t) * scale, colour(colours, index),
+                x + (l - 16) * scale, y + (t - 31.5f) * scale, (r - l) * scale, (b - t) * scale, COLOURS[panel.colour(slot, index)],
             )
         }
         part(0, 12, 6, 20, 14)
@@ -116,18 +116,17 @@ internal class SmackDownGauges : GameGauges() {
         part(3, 9, 34, 23, 57)
     }
 
-    private fun Pen.icons(stock: Int, x: Float, y: Float, size: Float, direction: Float) {
-        val count = stock ushr 4
+    private fun Pen.icons(count: Int, available: Int, x: Float, y: Float, size: Float, direction: Float) {
         for (i in 0 until count) {
             val cx = x + direction * (i - (count - 1) * .5f) * size
-            val ready = i < (stock and 15)
+            val ready = i < available
             if (!picture(if (ready) "ready" else "empty", cx - size / 2, y - size / 2, size, size)) {
                 label("S", cx, y + size * .27f, size * .78f, if (ready) GOLD else DIM, Pen.CENTER, true)
             }
         }
     }
 
-    private fun Pen.meter(charge: Int, colours: Int, x: Float, y: Float, width: Float, height: Float, direction: Float) {
+    private fun Pen.meter(charge: Int, colour: Int, x: Float, y: Float, width: Float, height: Float, direction: Float) {
         val start = x - width / 2
         val edge = y - height / 2
         box(start - 5, edge - 5, width + 10, height + 10, BLACK, 0f)
@@ -135,7 +134,7 @@ internal class SmackDownGauges : GameGauges() {
         // The game's moving texture has 68 pixels of fill beyond its transparent end.
         val fill = (charge * 68 / 100) * width / 68
         val from = if (direction > 0) start else start + width - fill
-        box(from, edge, fill, height, colour(colours, 4), 0f)
+        box(from, edge, fill, height, colour, 0f)
         box(from, edge, fill, height * .28f, 0x50ffffff, 0f)
         box(from, y + height * .18f, fill, height * .32f, 0x50000000, 0f)
     }
@@ -153,6 +152,5 @@ internal class SmackDownGauges : GameGauges() {
         val PAD_TOP = intArrayOf(78, 58, 58, 58, 68, 68, 78)
         val PAD_WIDTH = intArrayOf(30, 16, 21, 22, 21, 22, 21)
 
-        fun colour(colours: Int, index: Int) = COLOURS[(colours ushr (index * 4)) and 15]
     }
 }

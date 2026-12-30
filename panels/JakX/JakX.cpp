@@ -8,6 +8,7 @@
 // the program's symbols, whose values lead to everything here. What the game has on its display is a list of items for each
 // kind of event, so this goes by the list that is up.
 
+#include "GamePanels/JakXFrame.h"
 #include "panels/JakX/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -182,12 +183,17 @@ namespace GamePanels
 		};
 
 		/// A place on the picture of the course, in JAKX_PIXEL of its pixels, or -1 beside it.
-		s32 PlaceOn(const Course& course, const Body& body)
+		struct Place
+		{
+			s32 right, down;
+		};
+
+		Place PlaceOn(const Course& course, const Body& body)
 		{
 			const float right = (body.x - course.left) / course.unit, down = (body.z - course.top) / course.unit;
 			if (!course.number || !(right >= 0 && right < course.width && down >= 0 && down < course.height))
-				return -1;
-			return static_cast<s32>(right * JAKX_PIXEL) << 16 | static_cast<s32>(down * JAKX_PIXEL);
+				return {-1, -1};
+			return {static_cast<s32>(right * JAKX_PIXEL), static_cast<s32>(down * JAKX_PIXEL)};
 		}
 
 		/// A name in ASCII, four characters to a value with the first lowest. After a '~' come orders of the game: a number and
@@ -251,6 +257,7 @@ namespace GamePanels
 		/// The marks that the game has on its map now: the cars with their colours, and whatever else there is.
 		void ReadMarks(const Heap& m, const Course& course, Frame& f, const u32 (&vehicles)[JAKX_CARS])
 		{
+			JakXFrame panel{f};
 			const u32 small = m.Object(SMALL_MAP), marks = small ? m.Object(small + 0x110) : 0, kinds = m.Object(MARK_KINDS);
 			u32 mark = marks && kinds ? m.Object(marks + 0x14) : 0;
 			for (int i = 0; mark && i < 100; i++, mark = m.Object(mark))
@@ -259,20 +266,23 @@ namespace GamePanels
 				Body body;
 				if (kind < 1 || kind >= KIND_COUNT || !body.Read(m, process))
 					continue;
-				const s32 place = PlaceOn(course, body);
+				const Place place = PlaceOn(course, body);
 				const auto car = std::find(std::begin(vehicles), std::end(vehicles), process);
 				if (car != std::end(vehicles) && kind <= RACER_KINDS)
 				{
-					s32* values = &f[Points + (car - std::begin(vehicles)) * JAKX_CAR_SIZE];
-					values[JAKX_PLACE] = place;
-					values[JAKX_WHO] = (values[JAKX_WHO] & 0xfff) | body.Heading() << 16 | static_cast<s32>(kind) << 12;
+					const auto index = car - std::begin(vehicles);
+					panel.setCarRight(index, place.right);
+					panel.setCarDown(index, place.down);
+					panel.setHeading(index, body.Heading());
+					panel.setColour(index, kind);
 				}
-				else if (place >= 0 && f[Others] < s32(JAKX_MARK_COUNT))
+				else if (place.right >= 0 && panel.others() < JakXFrame::MARKS)
 				{
-					// These need no more than whole pixels, and a car sixteen directions.
-					const u32 heading = kind <= RACER_KINDS ? (body.Heading() * 2 + 22) / 45 : 0;
-					f[Points + JAKX_MARKS + f[Others]++] =
-						static_cast<s32>((place & 0xffff) / JAKX_PIXEL | (place >> 16) / JAKX_PIXEL << 12 | kind << 24 | heading << 28);
+					const u32 index = panel.others()++;
+					panel.setMarkRight(index, place.right / JAKX_PIXEL);
+					panel.setMarkDown(index, place.down / JAKX_PIXEL);
+					panel.setMarkKind(index, kind);
+					panel.setMarkHeading(index, kind <= RACER_KINDS ? (body.Heading() * 2 + 22) / 45 : 0);
 				}
 			}
 		}
@@ -319,19 +329,20 @@ namespace GamePanels
 		/// The next medal, as the display names it: 0 is bronze, 2 is gold. The points or the seconds for it are in AimCount.
 		void ReadMedal(const Heap& m, u32 item, u32 node, u32 player, Frame& f)
 		{
+			JakXFrame panel{f};
 			const u32 info = m.Object(INFO);
 			const bool hero = m.Read(HERO_MODE) == ADVENTURE && info && (m.Read(info + 0x43c) & 1);
 			const bool timed = m.Read(item + 0x28) != NIL, less = m.Read(node + 0x14) & 0x80000;
-			s32 score = m.Read<s32>(player + (f[Event] == s32(JakXEvent::Freeze) ? 0xe8 : 0x154));
+			s32 score = m.Read<s32>(player + (panel.event() == s32(JakXEvent::Freeze) ? 0xe8 : 0x154));
 			if (timed)
 				score /= s32(TICKS);
 			const auto wanted = [&](int medal) { return static_cast<s32>(m.Read<float>(node + 0x4c - medal * 8 + hero * 4)); };
 			if (less)
-				f[Medal] = score < wanted(2) ? 2 : score < wanted(1) ? 1 : 0;
+				panel.medal() = score < wanted(2) ? 2 : score < wanted(1) ? 1 : 0;
 			else
-				f[Medal] = score < wanted(0) ? 0 : score < wanted(1) ? 1 : 2;
-			f[AimCount] = std::clamp(wanted(f[Medal]), 0, 99999);
-			f[Aim] = timed ? JAKX_SECONDS : JAKX_POINTS;
+				panel.medal() = score < wanted(0) ? 0 : score < wanted(1) ? 1 : 2;
+			panel.aimCount() = std::clamp(wanted(panel.medal()), 0, 99999);
+			panel.aim() = timed ? JAKX_SECONDS : JAKX_POINTS;
 		}
 
 		constexpr u32 EVENT_DISPLAY = 0xfc; // the handle in an event
@@ -346,6 +357,7 @@ namespace GamePanels
 
 		bool ReadJakX(const Memory& memory, Frame& f)
 		{
+			JakXFrame panel{f};
 			const Heap m(memory);
 			// A second player has the other half of the screen. That display is another one.
 			if (m.Read(NIL - 1) != NIL || m.Read(VIEWS) != 1)
@@ -367,7 +379,7 @@ namespace GamePanels
 				if (m.Read(results) != NIL)
 					return false;
 			}
-			f[Event] = m.Read<u8>(node + 5) + 1;
+			panel.event() = m.Read<u8>(node + 5) + 1;
 
 			const Teams teams = ReadTeams(m, event, players);
 			bool listed = false;
@@ -381,9 +393,9 @@ namespace GamePanels
 			if (count < 1 || count > s32(PLAYER_COUNT))
 				return false;
 			u32 vehicles[JAKX_CARS]{};
-			f[Cars] = count;
+			panel.cars() = count;
 			const u32 names = m.Object(NAMES);
-			for (s32 i = 0; i < count && f[Nearby] < s32(JAKX_CARS); i++)
+			for (s32 i = 0; i < count && panel.nearby() < s32(JAKX_CARS); i++)
 			{
 				const u32 number = m.Read<u8>(event + 0xc2 + i), who = PlayerOf(m, players, number);
 				if (!who || m.Read(who + 0xd0) != event || (!listed && who != player))
@@ -391,26 +403,30 @@ namespace GamePanels
 				const s32 rank = m.Read<s8>(who + 0x11e) + 1, driver = m.Read<s8>(world + 0x3bc + number);
 				if (rank < 1 || rank > s32(PLAYER_COUNT))
 					return false;
-				s32* car = &f[Points + f[Nearby] * JAKX_CAR_SIZE];
 				const u32 vehicle = m.Process(who + VEHICLE_OF);
-				vehicles[f[Nearby]++] = vehicle;
-				car[JAKX_PLACE] = -1;
-				car[JAKX_WHO] = rank | (driver >= 0 && driver < s32(DRIVER_COUNT) ? driver + 1 : 0) << 5 | (who == player ? JAKX_OWN : 0) |
-								 (vehicle ? 0 : JAKX_OUT) | ColorOf(number) << 12;
-				car[JAKX_SCORE] = std::clamp(m.Read<s32>(who + 0xe8), -99999, 9999999);
+				const u32 index = panel.nearby()++;
+				vehicles[index] = vehicle;
+				panel.setCarRight(index, -1);
+				panel.setCarDown(index, -1);
+				panel.setCarRank(index, rank);
+				panel.setDriver(index, driver >= 0 && driver < s32(DRIVER_COUNT) ? driver + 1 : 0);
+				panel.setOwn(index, who == player);
+				panel.setWrecked(index, !vehicle);
+				panel.setColour(index, ColorOf(number));
+				panel.carScore(index) = std::clamp(m.Read<s32>(who + 0xe8), -99999, 9999999);
 				if (names)
-					ReadName(m, names + number * 0x60, car + JAKX_NAME_AT);
+					ReadName(m, names + number * 0x60, panel.driverName(index));
 			}
 
 			const u32 vehicle = m.Process(player + VEHICLE_OF);
 			if (vehicle)
 			{
-				f[Health] = Share(m.Read<float>(vehicle + 0x2ac));
-				f[Boost] = Share(m.Read<float>(vehicle + 0x2bc));
-				f[DarkEco] = Share(m.Read<float>(vehicle + 0x2c0));
+				panel.health() = Share(m.Read<float>(vehicle + 0x2ac));
+				panel.boost() = Share(m.Read<float>(vehicle + 0x2bc));
+				panel.darkEco() = Share(m.Read<float>(vehicle + 0x2c0));
 			}
-			ReadWeapon(m, m.Entry(sides, 0), vehicle, 0, f[Held], f[Clip]);
-			ReadWeapon(m, m.Entry(sides, 1), vehicle, 1, f[Equipped], f[Reserve]);
+			ReadWeapon(m, m.Entry(sides, 0), vehicle, 0, panel.held(), panel.clip());
+			ReadWeapon(m, m.Entry(sides, 1), vehicle, 1, panel.equipped(), panel.reserve());
 
 			// The clock of an event stands still in its menu.
 			const s32 ticks = m.Read<s32>(network + 0xa8) - m.Read<s32>(world + 0x3dc) - m.Read<s32>(world + 0x3e0) - m.Read<s32>(event + 0xdc);
@@ -421,49 +437,49 @@ namespace GamePanels
 					continue;
 				if (m.Is(item, RANK_TYPE))
 				{
-					f[Shown] |= SHOWS_RANK;
-					f[Rank] = m.Read<s8>(player + 0x11e) + 1;
+					panel.shown() |= SHOWS_RANK;
+					panel.rank() = m.Read<s8>(player + 0x11e) + 1;
 				}
 				else if (m.Is(item, LAP_TYPE))
 				{
-					f[Shown] |= SHOWS_LAP;
+					panel.shown() |= SHOWS_LAP;
 					// It says only for some events how many there are.
-					f[Laps] = m.Read(item + 0x28) == NIL ? 0 : std::min<u32>(m.Read<u8>(world + 0x411), MOST_LAPS);
-					f[Lap] = std::clamp<s32>(m.Read<s8>(player + 0x1d8) + 1, 1, f[Laps] ? f[Laps] : MOST_LAPS);
+					panel.laps() = m.Read(item + 0x28) == NIL ? 0 : std::min<u32>(m.Read<u8>(world + 0x411), MOST_LAPS);
+					panel.lap() = std::clamp<s32>(m.Read<s8>(player + 0x1d8) + 1, 1, panel.laps() ? panel.laps() : MOST_LAPS);
 				}
 				else if (m.Is(item, CLOCK_TYPE))
 				{
-					f[Shown] |= SHOWS_CLOCK;
+					panel.shown() |= SHOWS_CLOCK;
 					// In a freeze rally it is told the time without the seconds that it stood still. Otherwise it goes by the event's clock
 					// itself, up from nothing or down from the minutes that were chosen.
 					const bool told = m.Read(item + 0x30) != NIL, down = !told && m.Read(item + 0x2c) == NIL;
 					const s32 passed = told ? m.Read<s32>(item + 0x40) : std::max(ticks, 0);
 					const s32 shown = std::clamp(down ? m.Read<u8>(world + 0x411) * 60 * s32(TICKS) - passed : passed, 0, s32(TICKS) * 35999);
-					f[LapTime] = Milliseconds(shown);
-					f[Shown] |= shown < m.Read<s32>(item + 0x38) ? JAKX_LAST_SECONDS : 0;
+					panel.lapTime() = Milliseconds(shown);
+					panel.shown() |= shown < m.Read<s32>(item + 0x38) ? JAKX_LAST_SECONDS : 0;
 				}
 				else if (m.Is(item, SCORE_TYPE))
 				{
-					f[Shown] |= SHOWS_POINTS;
-					f[Score] = m.Read<s32>(player + 0xe8);
+					panel.shown() |= SHOWS_POINTS;
+					panel.score() = m.Read<s32>(player + 0xe8);
 				}
 				else if (m.Is(item, SCORES_TYPE) && !teams.shared)
-					f[Shown] |= JAKX_SHOWS_SCORES;
+					panel.shown() |= JAKX_SHOWS_SCORES;
 				else if (m.Is(item, SCORES_TYPE) && teams.known)
 				{
 					const u32 own = m.Read<u8>(player + 0xed) != 0;
-					f[Aim] = JAKX_TEAMS;
-					f[Score] = teams.points[own];
-					f[AimCount] = teams.points[1 - own];
-					f[Medal] = own + 1;
+					panel.aim() = JAKX_TEAMS;
+					panel.score() = teams.points[own];
+					panel.aimCount() = teams.points[1 - own];
+					panel.medal() = own + 1;
 				}
 				else if (m.Is(item, RACERS_TYPE))
-					f[Shown] |= JAKX_SHOWS_RACERS;
+					panel.shown() |= JAKX_SHOWS_RACERS;
 				else if (m.Is(item, BONUS_TYPE))
 				{
 					// What a hit counts more with each lap.
-					f[Shown] |= JAKX_SHOWS_BONUS;
-					f[Lap] = std::clamp((m.Read<s8>(player + 0x1d8) + 1) * m.Read<s8>(player + 0xf5), 0, 999);
+					panel.shown() |= JAKX_SHOWS_BONUS;
+					panel.lap() = std::clamp((m.Read<s8>(player + 0x1d8) + 1) * m.Read<s8>(player + 0xf5), 0, 999);
 				}
 				else if (m.Is(item, LEADER_TYPE))
 				{
@@ -471,9 +487,9 @@ namespace GamePanels
 					const u32 first = m.Read<u8>(event + 0xc2), number = first < PLAYER_COUNT && m.Entry(players, first) != player ? first : m.Read<u8>(event + 0xc3);
 					if (const u32 who = count > 1 ? PlayerOf(m, players, number) : 0)
 					{
-						f[Aim] = number == first ? JAKX_LEADER : JAKX_SECOND;
-						f[AimCount] = std::clamp(m.Read<s32>(who + 0xe8), -99999, 99999);
-						f[Medal] = ColorOf(number);
+						panel.aim() = number == first ? JAKX_LEADER : JAKX_SECOND;
+						panel.aimCount() = std::clamp(m.Read<s32>(who + 0xe8), -99999, 99999);
+						panel.medal() = ColorOf(number);
 					}
 				}
 				else if (m.Is(item, MEDAL_TYPE))
@@ -491,8 +507,8 @@ namespace GamePanels
 					if (const u32 who = PlayerOf(m, players, number); who && m.Read(who + 0xd0) == event)
 						drivers = drivers * 31 + m.Read<u8>(world + 0x3bc + number);
 				}
-				f[Scene] = course.number | (drivers & 0x3ffff) << 8 | (course.mesh ? 0x80 : 0);
-				f[MapSide] = static_cast<s32>(std::lround(course.unit * COURSE_SIDE / METRE));
+				panel.scene() = course.number | (drivers & 0x3ffff) << 8 | (course.mesh ? 0x80 : 0);
+				panel.mapSide() = static_cast<s32>(std::lround(course.unit * COURSE_SIDE / METRE));
 				ReadMarks(m, course, f, vehicles);
 			}
 			return true;

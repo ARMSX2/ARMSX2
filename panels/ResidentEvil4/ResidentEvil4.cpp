@@ -3,6 +3,7 @@
 
 // Resident Evil 4, the US disc and the European one. The European program has all its own values 0x280 bytes farther on.
 
+#include "GamePanels/ResidentEvil4Frame.h"
 #include "panels/ResidentEvil4/Layout.h"
 #include "GamePanels/ModelPicture.h"
 
@@ -252,9 +253,10 @@ namespace GamePanels
 
 		void ReadMap(const Program& m, Frame& f, float z)
 		{
+			ResidentEvil4Frame panel{f};
 			u32 here = m.Own<u16>(ROOM);
-			const s32 last_scene = std::exchange(f[Scene], 0);
-			f[Room] = f[Destination] = -1;
+			const s32 last_scene = std::exchange(panel.scene(), 0);
+			panel.room() = panel.destination() = -1;
 			// These are earlier rooms at another time.
 			if ((here >= 0x111 && here <= 0x113) || (here >= 0x118 && here <= 0x11b))
 				here -= 0x10;
@@ -277,40 +279,41 @@ namespace GamePanels
 				const auto room = std::ranges::find(area.rooms, here);
 				if (room == area.rooms.end())
 					continue;
-				f[Scene] = number;
-				f[Room] = static_cast<s32>(room - area.rooms.begin());
+				panel.scene() = number;
+				panel.room() = static_cast<s32>(room - area.rooms.begin());
 				for (u32 i = 0; i < area.rooms.size(); i++)
 				{
-					const Look look = static_cast<s32>(i) == f[Room] ? Look::Entered : LookOf(m, area, area.rooms[i], here);
-					f[RoomsShown] |= static_cast<s32>((look != Look::Hidden) << i);
-					f[RoomsEntered] |= static_cast<s32>((look == Look::Entered) << i);
-					f[RoomsSealed] |= static_cast<s32>((look == Look::Sealed) << i);
+					const Look look = static_cast<s32>(i) == panel.room() ? Look::Entered : LookOf(m, area, area.rooms[i], here);
+					panel.roomsShown() |= static_cast<s32>((look != Look::Hidden) << i);
+					panel.roomsEntered() |= static_cast<s32>((look == Look::Entered) << i);
+					panel.roomsSealed() |= static_cast<s32>((look == Look::Sealed) << i);
 				}
 				if (area.marks & GOAL)
 				{
-					f[Destination] = 0;
+					panel.destination() = 0;
 					for (u32 i = 0; i < area.goals.size(); i++)
 					{
 						if (Flag(m, area.goals[i]))
-							f[Destination] = static_cast<s32>(i + 1);
+							panel.destination() = static_cast<s32>(i + 1);
 					}
 				}
 				if (area.marks & MERCHANTS)
-					f[Merchants] = static_cast<s32>(MerchantsOf(m, number));
+					panel.merchants() = static_cast<s32>(MerchantsOf(m, number));
 				return;
 			}
 		}
 
 		bool ReadItems(const Program& m, Frame& f)
 		{
+			ResidentEvil4Frame panel{f};
 			const u32 items = m.OwnObject(ITEMS), in_hand = m.Own(ITEM_IN_HAND);
 			const u8 size = m.Own<u8>(CASE_SIZE);
 			if (!items || items & 1 || size >= std::size(CASES))
 				return false;
 			const auto [columns, rows] = CASES[size];
-			f[CaseColumns] = columns;
-			f[CaseRows] = rows;
-			f[Selected] = -1;
+			panel.caseColumns() = columns;
+			panel.caseRows() = rows;
+			panel.selected() = -1;
 
 			std::vector<Carried> owned;
 			Carried hand{};
@@ -331,20 +334,24 @@ namespace GamePanels
 				const s32 left = item.x + 1 - box.columns, top = item.y + 1 - box.rows;
 				if (left < 0 || top < 0 || left & 1 || top & 1 || left / 2 + box.columns > columns || top / 2 + box.rows > rows)
 					continue;
-				if (f[Weapons] == static_cast<s32>(POINT_COUNT))
+				if (panel.weapons() == ResidentEvil4Frame::ITEMS)
 					break;
 				const s32 most = LoadOf(m, item).most;
 				const u32 count = most < 0 ? CASE_COUNT_MAX : std::min<u32>(most ? item.rounds >> 3 : item.count, CASE_COUNT_MAX - 1);
 				if (items + i * sizeof(Carried) == in_hand)
 				{
-					f[Selected] = f[Weapons];
+					panel.selected() = panel.weapons();
 					hand = item;
 				}
-				f[Points + f[Weapons]++] = static_cast<s32>(item.number | count << CASE_COUNT |
-															static_cast<u32>(left / 2) << CASE_LEFT | static_cast<u32>(top / 2) << CASE_TOP |
-															static_cast<u32>(item.turn) << CASE_TURN);
+				const u32 index = panel.weapons()++;
+				panel.setItemNumber(index, item.number);
+				panel.setCount(index, count);
+				panel.setColumn(index, left / 2);
+				panel.setRow(index, top / 2);
+				panel.setQuarters(index, item.turn & 3);
+				panel.setMirrored(index, item.turn & 4);
 			}
-			if (f[Selected] < 0)
+			if (panel.selected() < 0)
 				return true;
 
 			const auto carried = [&owned](u16 number) {
@@ -354,20 +361,21 @@ namespace GamePanels
 				return static_cast<s32>(std::min(sum, 9999u));
 			};
 			const Load load = LoadOf(m, hand);
-			f[Magazine] = load.most;
+			panel.magazine() = load.most;
 			if (load.most > 0)
 			{
-				f[Clip] = hand.rounds >> 3;
-				f[Reserve] = carried(load.kind);
+				panel.clip() = hand.rounds >> 3;
+				panel.reserve() = carried(load.kind);
 			}
 			else if (!load.most)
-				f[Clip] = carried(hand.number);
+				panel.clip() = carried(hand.number);
 			return true;
 		}
 
 		template <u32 MOVED>
 		bool ReadResidentEvil4(const Memory& memory, Frame& f)
 		{
+			ResidentEvil4Frame panel{f};
 			const Program m{memory, MOVED};
 			// The game's own display of his health is there, and no film, menu or door hides it.
 			if (m.Own(GLOBALS_POINTER) != GLOBALS + MOVED || !(m.Own(DISPLAY_MADE) & HEALTH_GROUP) || m.Own(DISPLAY_HIDDEN) & HEALTH_GROUP)
@@ -383,20 +391,20 @@ namespace GamePanels
 				return false;
 			if (!(std::abs(ahead_x) <= 2 && std::abs(ahead_z) <= 2))
 				return false;
-			f[Capacity] = health[1];
-			f[Health] = std::min(health[0], health[1]);
+			panel.capacity() = health[1];
+			panel.health() = std::min(health[0], health[1]);
 			// She is with him, and not carried off or left behind.
 			if (partner && m.Read<u8>(partner + 0x11c) == 3 && health[3] > 0)
 			{
-				f[PartnerCapacity] = health[3];
-				f[PartnerHealth] = std::clamp<s32>(health[2], 0, health[3]);
+				panel.partnerCapacity() = health[3];
+				panel.partnerHealth() = std::clamp<s32>(health[2], 0, health[3]);
 			}
-			f[Money] = money;
-			f[East] = static_cast<s32>(std::lround(x));
-			f[North] = static_cast<s32>(std::lround(-z));
-			f[Height] = static_cast<s32>(std::lround(y));
+			panel.money() = money;
+			panel.east() = static_cast<s32>(std::lround(x));
+			panel.north() = static_cast<s32>(std::lround(-z));
+			panel.height() = static_cast<s32>(std::lround(y));
 			const float facing = std::atan2(ahead_x, -ahead_z) * 180.0f / std::numbers::pi_v<float>;
-			f[Facing] = (static_cast<s32>(std::lround(facing)) + 360) % 360;
+			panel.facing() = (static_cast<s32>(std::lround(facing)) + 360) % 360;
 			ReadMap(m, f, z);
 			return ReadItems(m, f);
 		}

@@ -3,6 +3,7 @@
 
 // Devil May Cry 3: Dante's Awakening, the original and Special Edition discs in the US and Europe.
 
+#include "GamePanels/DevilMayCry3Frame.h"
 #include "panels/DevilMayCry3/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -78,7 +79,7 @@ namespace GamePanels
 		constexpr Program SPECIAL_EUROPE = {0x6045b0, 0x6044b0, 0x604c80, 0x608610, 0x6051b0, 0x1d1000c, 0x1d10030, 0x5967e0, 0x6c609a,
 			{0x5cc790, 0x5cc760, 14}, {0x5ccec0, 0x5cce90, 25}, SPECIAL.cockpit, SPECIAL.hands, SPECIAL.weapon_sheets, SPECIAL.style_sheets,
 			0x6184d0, {0x5ccbf0, 0x5cc774, 8}, {0x5cce40, 0x5ccd84, 5}};
-		static_assert(FIRST.weapon_moves.room + FIRST.style_moves.room <= POINT_COUNT - DEVIL_MOVES);
+		static_assert(FIRST.weapon_moves.room + FIRST.style_moves.room <= DevilMayCry3Frame::MOVE_COUNT);
 		/// Where the style of this number comes in the menu.
 		constexpr u32 STYLE_LIST[STYLES] = {1, 2, 0, 3, 4, 5};
 
@@ -98,7 +99,7 @@ namespace GamePanels
 		}
 
 		/// Adds the moves of a list that the player has. Returns how many, or -1 when it is not the game's list.
-		s32 AddMoves(const Memory& m, s32* to, const List& list, u32 index, u32 sheets, const auto& has, u32 numbers = 0)
+		s32 AddMoves(const Memory& m, DevilMayCry3Frame panel, u32 first, const List& list, u32 index, u32 sheets, const auto& has, u32 numbers = 0)
 		{
 			const u32 count = m.Read(list.counts + index * 4);
 			if (count < 2 || count > list.room)
@@ -111,7 +112,12 @@ namespace GamePanels
 				if (line.number < 20000 || line.number >= 21000 || sheet >= 64)
 					return -1;
 				if (has(line.condition))
-					to[moves++] = (line.number + numbers) | sheet << DEVIL_SHEET | (line.cell & 7) << DEVIL_CELL;
+				{
+					panel.setMoveNumber(first + moves, line.number + numbers);
+					panel.setSheet(first + moves, sheet);
+					panel.setCell(first + moves, line.cell & 7);
+					moves++;
+				}
 			}
 			return moves;
 		}
@@ -119,6 +125,7 @@ namespace GamePanels
 		template <const Program& PROGRAM>
 		bool ReadDevilMayCry3(const Memory& m, Frame& f)
 		{
+			DevilMayCry3Frame panel{f};
 			// 1 is play. The menus, the results and loading have other numbers.
 			const u32 scene = m.Object(PROGRAM.scene), play = scene - SCENE_IN_PLAY;
 			if (!scene || m.Read(play) != PROGRAM.play_class || m.Read<u8>(play + 0x18) != 1)
@@ -160,9 +167,11 @@ namespace GamePanels
 				{
 					if (m.Read<u8>(dante + PROGRAM.hands + 2 + i) != VERGILS_FIRST + i)
 						return false;
-					f[Points + i] = (DEVIL_VERGILS_ARMS + i) | (i == melee ? DEVIL_IN_HAND : 0);
+					panel.setArmNumber(i, DEVIL_VERGILS_ARMS + i);
+					panel.setInHand(i, i == melee);
 				}
-				f[Points + VERGILS] = (DEVIL_VERGILS_ARMS + VERGILS) | DEVIL_IN_HAND;
+				panel.setArmNumber(VERGILS, DEVIL_VERGILS_ARMS + VERGILS);
+				panel.setInHand(VERGILS, true);
 			}
 			else
 			{
@@ -178,8 +187,14 @@ namespace GamePanels
 					if (arm < -1 || (arm >= 0 && (static_cast<u32>(arm) >= MELEE) != shoots) || arm >= s32(ARMS))
 						return false;
 					arms[i] = arm;
-					f[Points + i] =
-						arm < 0 ? -1 : arm | std::clamp(arm_level, 0, 15) << DEVIL_ARM_LEVEL | (i == melee || i == gun ? DEVIL_IN_HAND : 0);
+					if (arm < 0)
+						panel.arm(i) = -1;
+					else
+					{
+						panel.setArmNumber(i, arm);
+						panel.setArmLevel(i, std::clamp(arm_level, 0, 15));
+						panel.setInHand(i, i == melee || i == gun);
+					}
 				}
 				if (arms[melee] < 0 || arms[gun] < 0)
 					return false;
@@ -188,18 +203,17 @@ namespace GamePanels
 			// How many he has of the large and the small vital star, the devil star, holy water and the yellow orb.
 			constexpr u32 items[DEVIL_ITEMS] = {0x10, 0x11, 0x12, 0x13, 0x06};
 			for (u32 i = 0; i < DEVIL_ITEMS; i++)
-				f[Points + DEVIL_ARMS + i] = m.Read<u8>(record + 0x20 + items[i]);
+				panel.itemCount(i) = m.Read<u8>(record + 0x20 + items[i]);
 
 			for (u32 i = 0; i < std::size(CONTROLS); i++)
 			{
 				const u32 button = m.Read<u16>(PROGRAM.buttons + CONTROLS[i] * 2);
 				if (!std::has_single_bit(button))
 					return false;
-				f[Controls] |= std::countr_zero(button) << (4 * i);
+				panel.setButton(i, std::countr_zero(button));
 			}
 
 			// A weapon's moves by what he has bought, and a style's by its level and by the weapon.
-			s32* const moves = &f[Points + DEVIL_MOVES];
 			const auto bought = [&](u32 condition) {
 				const u32 bit = condition & 0xff;
 				return !(condition & 0x4000) || (m.Read(dante + 0x29f8 + bit / 32 * 4) >> bit % 32 & 1);
@@ -208,17 +222,17 @@ namespace GamePanels
 				const s32 weapon = vergil ? -1 : WeaponOf(condition, style);
 				return (!(condition & 0x1000) || level >= (condition >> 4 & 15)) && (weapon < 0 || weapon == arms[melee] || weapon == arms[gun]);
 			};
-			const s32 of_weapon = vergil ? AddMoves(m, moves, PROGRAM.vergil_moves, melee, VERGILS_SHEETS, bought, DEVIL_VERGILS_NUMBERS) :
-										   AddMoves(m, moves, PROGRAM.weapon_moves, arms[melee], PROGRAM.weapon_sheets[arms[melee]], bought);
+			const s32 of_weapon = vergil ? AddMoves(m, panel, 0, PROGRAM.vergil_moves, melee, VERGILS_SHEETS, bought, DEVIL_VERGILS_NUMBERS) :
+										   AddMoves(m, panel, 0, PROGRAM.weapon_moves, arms[melee], PROGRAM.weapon_sheets[arms[melee]], bought);
 			if (of_weapon < 0)
 				return false;
 			s32 of_style;
 			if (vergil)
 			{
 				// His flying swords are no style, but the page has room for them there.
-				of_style = AddMoves(m, moves + of_weapon, PROGRAM.style_moves, DARK_SLAYER, DARK_SLAYER_SHEET, learned, DEVIL_VERGILS_NUMBERS);
+				of_style = AddMoves(m, panel, of_weapon, PROGRAM.style_moves, DARK_SLAYER, DARK_SLAYER_SHEET, learned, DEVIL_VERGILS_NUMBERS);
 				const s32 of_swords =
-					of_style < 0 ? -1 : AddMoves(m, moves + of_weapon + of_style, PROGRAM.sword_moves, 0, SWORDS_SHEET, bought, DEVIL_VERGILS_NUMBERS);
+					of_style < 0 ? -1 : AddMoves(m, panel, of_weapon + of_style, PROGRAM.sword_moves, 0, SWORDS_SHEET, bought, DEVIL_VERGILS_NUMBERS);
 				if (of_swords < 0)
 					return false;
 				of_style += of_swords;
@@ -226,25 +240,25 @@ namespace GamePanels
 			else
 			{
 				const u32 list = STYLE_LIST[style];
-				of_style = AddMoves(m, moves + of_weapon, PROGRAM.style_moves, list, PROGRAM.style_sheets[list], learned);
+				of_style = AddMoves(m, panel, of_weapon, PROGRAM.style_moves, list, PROGRAM.style_sheets[list], learned);
 				if (of_style < 0)
 					return false;
 			}
 
 			// Without any he falls, and the game keeps its own bar until the menu after that.
-			f[Health] = static_cast<s32>(std::ceil(health));
-			f[Capacity] = std::lround(capacity);
-			f[Magic] = std::lround(trigger);
-			f[MagicCap] = std::lround(trigger_cap);
-			f[Triggered] = m.Read<u8>(dante + 0x28a7) == 1;
-			f[Style] = vergil ? DARK_SLAYER : style;
-			f[StyleLevel] = level;
-			f[Experience] = std::lround(experience);
-			f[ExperienceCap] = level < 2 ? std::lround(needed) : 0;
-			f[Money] = orbs;
-			f[Scene] = mission;
-			f[Moves] = of_weapon;
-			f[StyleMoves] = of_style;
+			panel.health() = static_cast<s32>(std::ceil(health));
+			panel.capacity() = std::lround(capacity);
+			panel.magic() = std::lround(trigger);
+			panel.magicCap() = std::lround(trigger_cap);
+			panel.triggered() = m.Read<u8>(dante + 0x28a7) == 1;
+			panel.style() = vergil ? DARK_SLAYER : style;
+			panel.styleLevel() = level;
+			panel.experience() = std::lround(experience);
+			panel.experienceCap() = level < 2 ? std::lround(needed) : 0;
+			panel.money() = orbs;
+			panel.scene() = mission;
+			panel.moves() = of_weapon;
+			panel.styleMoves() = of_style;
 			return true;
 		}
 

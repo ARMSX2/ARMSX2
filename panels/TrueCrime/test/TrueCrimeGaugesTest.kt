@@ -12,6 +12,12 @@ import kotlin.math.abs
 import kotlin.math.tan
 
 class TrueCrimeGaugesTest {
+    private companion object {
+        const val TASK = 20 * 2
+        const val WEAPON = TASK + 16
+        const val WEAPON_SIZE = 5
+    }
+
     private val gauges = PanelGame.TrueCrime.gauges!!()
 
     private fun frame(vararg values: Pair<Field, Int>) = GamePanelFrame().also {
@@ -98,9 +104,9 @@ class TrueCrimeGaugesTest {
     }
 
     @Test fun itHasTheTaskAndTheWeaponsName() {
-        val v = frame(Field.Held to 8, Field.Clip to 9, Field.Magazine to 10).put(TrueCrimeGauges.WEAPON, ".38 Auto")
+        val v = frame(Field.Held to 8, Field.Clip to 9, Field.Magazine to 10).put(WEAPON, ".38 Auto")
         assertTrue(texts(v).let { ".38 Auto" in it && "OBJECTIVE" !in it })
-        v.put(TrueCrimeGauges.TASK, "FOLLOW THE SUSPECT TO THE HIDEOUT")
+        v.put(TASK, "FOLLOW THE SUSPECT TO THE HIDEOUT")
         val now = texts(v)
         assertTrue("$now", "OBJECTIVE" in now && now.joinToString(" ").contains("FOLLOW THE SUSPECT TO THE HIDEOUT"))
     }
@@ -119,7 +125,7 @@ class TrueCrimeGaugesTest {
     }
 
     @Test fun thePartsOfPointsDoNotMeet() {
-        assertTrue(TrueCrimeGauges.WEAPON + TrueCrimeGauges.WEAPON_SIZE <= GamePanelFrame.POINT_COUNT)
+        assertTrue(WEAPON + WEAPON_SIZE <= GamePanelFrame.POINT_COUNT)
         assertEquals(19 * 5, TrueCrimeGauges.PRINTED.length)
         assertEquals(' ', TrueCrimeGauges.PRINTED.first())
         assertEquals('~', TrueCrimeGauges.PRINTED.last())

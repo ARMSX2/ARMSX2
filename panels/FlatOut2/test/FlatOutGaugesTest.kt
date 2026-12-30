@@ -25,8 +25,8 @@ class FlatOutGaugesTest {
     private fun GamePanelFrame.driver(
         row: Int, name: String, number: Int, own: Boolean = false, left: Int = 100, seen: Boolean = false, wrecked: Boolean = false,
     ) {
-        val at = Field.Points.ordinal + row * FlatOutDriver.SIZE
-        for (i in 0 until FlatOutDriver.SIZE) values[at + i] = 0
+        val at = Field.Points.ordinal + row * FlatOut2Offsets.SIZE
+        for (i in 0 until FlatOut2Offsets.SIZE) values[at + i] = 0
         name.forEachIndexed { i, c -> values[at + i / 4] += c.code shl i % 4 * 8 }
         values[at + 4] = (row * 8000 shl 16) or 30000
         values[at + 5] = (0xf01020 shl 8) or left
@@ -70,7 +70,7 @@ class FlatOutGaugesTest {
 
     @Test fun aDriverIsReadAsItWasPacked() {
         val v = frame().also { it.driver(2, "SOFIA MARTINEZ", 3, left = 42, seen = true, wrecked = true) }
-        val driver = FlatOutDriver(v, 2)
+        val driver = FlatOutDriver(FlatOut2Frame(v), 2)
         assertEquals("SOFIA MARTINEZ", driver.name)
         assertEquals(16000 / 65535f, driver.east, 1e-6f)
         assertEquals(30000 / 65535f, driver.south, 1e-6f)
@@ -79,7 +79,7 @@ class FlatOutGaugesTest {
         assertEquals(3, driver.number)
         assertEquals(3, driver.face)
         assertTrue(driver.seen && driver.wrecked && !driver.own && !driver.finished)
-        assertTrue(FlatOutDriver(v, 7).own)
+        assertTrue(FlatOutDriver(FlatOut2Frame(v), 7).own)
     }
 
     @Test fun aRaceHasPositionLapAndEverybodyInOrder() {
@@ -157,8 +157,8 @@ class FlatOutGaugesTest {
     }
 
     private fun GamePanelFrame.reached(row: Int, before: Int, last: Int) {
-        values[Field.Points.ordinal + row * FlatOutDriver.SIZE + 4] = before
-        values[Field.Points.ordinal + row * FlatOutDriver.SIZE + 5] = last
+        values[Field.Points.ordinal + row * FlatOut2Offsets.SIZE + 4] = before
+        values[Field.Points.ordinal + row * FlatOut2Offsets.SIZE + 5] = last
     }
 
     @Test fun whatThePageDrawsLeavesTheGamesScreen() {
@@ -167,4 +167,8 @@ class FlatOutGaugesTest {
         assertEquals("the map stays while the page has none", all - Item.Map, gauges.draws(Pictures(emptyMap())))
         assertEquals(all, gauges.draws(Pictures(emptyMap(), known = mapOf("course" to FloatArray(4)))))
     }
+}
+
+private object FlatOut2Offsets {
+    const val SIZE = 7
 }

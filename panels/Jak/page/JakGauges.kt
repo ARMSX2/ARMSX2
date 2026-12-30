@@ -41,7 +41,7 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
     override val changing get() = if (third) 0 else GamePanelNative.DISC_PART shl 1
 
     /** The city is there as a whole, and the game has no such picture of it. */
-    override fun painted(v: GamePanelFrame): Int = if (third || v[Field.Scene] > CITY_2) 0 else v[Field.Unexplored] + 1
+    override fun painted(v: GamePanelFrame): Int = if (third || JakFrame(v).scene > CITY_2) 0 else JakFrame(v).unexplored + 1
 
     override val ofScene get() = GamePanelNative.DISC_PART or changing
 
@@ -83,15 +83,16 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = JakFrame(v)
         val above = top + EDGE
         val below = bottom - EDGE
         map(v, above, below)
-        if (v[Field.Scene] != 0) onTap(left, top, MAP_RIGHT - left, bottom - top, holds = false) {
+        if (panel.scene != 0) onTap(left, top, MAP_RIGHT - left, bottom - top, holds = false) {
             zoom = Zoom.entries[(zoom.ordinal + 1) % Zoom.entries.size]
         }
 
         // The guns share the height that the others need not have, and what those leave goes to health and eco, then to the counts.
-        val guns = KINDS.filter { v[Field.Guns] ushr it.first and 7 != 0 }
+        val guns = KINDS.filter { panel.guns ushr it.first and 7 != 0 }
         val room = below - above - COUNTS - GAP
         val least = LEAST + powers(v).size * WORDS
         val each = if (guns.isEmpty()) 0f else min((room - least) / guns.size - GAP, 190f)
@@ -104,7 +105,8 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
     // ---- The map ----
 
     private fun Pen.map(v: GamePanelFrame, above: Float, below: Float) {
-        val wanted = v[Field.Wanted] != 0
+        val panel = JakFrame(v)
+        val wanted = panel.wanted != 0
         val h = below - above - missions(v, below, if (below - above > 900f) 3 else 2)
         box(MAP_LEFT, above, MAP_RIGHT - MAP_LEFT, h, if (wanted) ALARM else look.rim, 18f)
         val x = MAP_LEFT + RIM
@@ -119,7 +121,7 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
         path.close()
         canvas.clipPath(path)
         canvas.drawColor(look.sea)
-        if (v[Field.Scene] == 0) label("NO MAP OF THIS AREA", x + w / 2, y + h / 2, 36f, INK, CENTER, bold = true)
+        if (panel.scene == 0) label("NO MAP OF THIS AREA", x + w / 2, y + h / 2, 36f, INK, CENTER, bold = true)
         else place(v, x, y, w, h - 2 * RIM)
         if (wanted) {
             box(x + w / 2 - 120f, y - 20f, 240f, 76f, ALARM, 18f)
@@ -130,11 +132,12 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
     }
 
     private fun Pen.place(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
-        val size = size(v[Field.Scene] - 1)
+        val panel = JakFrame(v)
+        val size = size(panel.scene - 1)
         val whole = min(w / size.width, h / size.height)
         val k = max(whole, when (zoom) { Zoom.Around -> size.around; Zoom.Close -> size.close; Zoom.Whole -> 0f })
-        val east = v[Field.East] / 100f
-        val north = v[Field.North] / 100f
+        val east = panel.east / 100f
+        val north = panel.north / 100f
         // What is around him turns as on the game's small map, with him in the middle. All of the map stands still, and he moves on it.
         val near = k > whole
         val view = if (near) MapView(x + w / 2, y + h / 2, east, north, k, turn.degrees)
@@ -147,10 +150,10 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
 
         if (near) northAtEdge(view, w, h)
 
-        val marks = List(v[Field.Nearby]) { JakMark(v, it) }
+        val marks = List(panel.nearby) { JakMark(v, it) }
         val playerX = view.across(east, north)
         val playerY = view.down(east, north)
-        val reach = v[Field.Radar] * k / 100
+        val reach = panel.radar * k / 100
         if (marks.any { it.beyond }) {
             stroke(look.rim and 0x90ffffff.toInt(), 4f)
             canvas.drawCircle(playerX, playerY, reach, paint)
@@ -158,7 +161,7 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
         for (mark in marks) if (mark.cone) cone(view.across(mark.x, -mark.y), view.down(mark.x, -mark.y), mark, mark.facing + view.turn, k, playerX, playerY, reach)
         // What waits for him is drawn last, over the others.
         for (mark in marks.asReversed()) mark(mark, view.across(mark.x, -mark.y), view.down(mark.x, -mark.y), x, y, w, h)
-        arrow(playerX.coerceIn(x + 36f, x + w - 36f), playerY.coerceIn(y + 36f, y + h - 36f), v[Field.Facing] + view.turn)
+        arrow(playerX.coerceIn(x + 36f, x + w - 36f), playerY.coerceIn(y + 36f, y + h - 36f), panel.facing + view.turn)
     }
 
     /** What a guard sees, who looks to [facing]. Like on the small map it gets weaker with the distance, and ends where that does: [reach] around the player. */
@@ -253,11 +256,11 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
      * Returns how much height that takes.
      */
     private fun Pen.missions(v: GamePanelFrame, below: Float, most: Int): Float {
-        val all = v.text(JakMark.TEXT, JakMark.TEXT_SIZE).split('\n').filter { it.isNotEmpty() }
+        val all = JakFrame(v).missions.split('\n').filter { it.isNotEmpty() }
         val lines = all.take(most)
         val h = max(lines.size, 1) * 46f + 6f
         var right = MAP_RIGHT - 6f
-        if (v[Field.Scene] != 0) {
+        if (JakFrame(v).scene != 0) {
             label(I18n.get("secondScreen.gauges.tapZoom"), right, below - 10f, 26f, look.dim, RIGHT, bold = true, width = 230f)
             right -= 250f
         }
@@ -272,8 +275,9 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
 
     /** The bar and the turbos of the vehicle, which the game shows with some of them only. */
     private fun Pen.vehicle(v: GamePanelFrame, x: Float, y: Float) {
-        val left = v[Field.Condition]
-        val turbos = v[Field.Boost]
+        val panel = JakFrame(v)
+        val left = panel.condition
+        val turbos = panel.boost
         if (left < 0 && turbos < 0) return
         val h = (if (left >= 0) 72f else 0f) + (if (turbos >= 0) 52f else 0f) + 12f
         box(x, y, 256f, h, SHADE, 14f)
@@ -285,7 +289,7 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
             at += 72f
         }
         if (turbos >= 0) {
-            val ready = v[Field.Charging] == 0
+            val ready = panel.charging == 0
             label("TURBO", x + 16f, at + 42f, 28f, if (ready) INK else look.dim, bold = true)
             for (i in 0..2) disc(x + 142f + i * 42f, at + 32f, 14f, if (i >= turbos) look.off else if (ready) look.accent else look.dim)
         }
@@ -296,58 +300,60 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
     /** What he has learnt to do with eco, a line for each kind of it. */
     private fun powers(v: GamePanelFrame) =
         listOf((if (third) DARK_3 else DARK_2) to true, (if (third) LIGHT_3 else emptyList()) to false)
-            .map { (all, dark) -> all.filter { v[Field.Powers] ushr it.bit and 1 != 0 } to dark }.filter { it.first.isNotEmpty() }
+            .map { (all, dark) -> all.filter { JakFrame(v).powers ushr it.bit and 1 != 0 } to dark }.filter { it.first.isNotEmpty() }
 
     /** Health and eco, in this much height at most: beside each other, or with a larger ring above. Returns how high it is. */
     private fun Pen.vital(v: GamePanelFrame, y: Float, room: Float): Float {
+        val panel = JakFrame(v)
         val lines = powers(v)
         val words = lines.size * WORDS
         val eco = if (third) 2 else 1
         val r = min((room - 50f - eco * 74f - words) / 2, 165f)
-        val dark = v[Field.Changed] and 1 != 0
-        val light = v[Field.Changed] and 2 != 0
+        val dark = panel.changed and 1 != 0
+        val light = panel.changed and 2 != 0
         val h: Float
         if (r >= 100f) {
             h = 2 * r + 50f + eco * 74f + words
             box(SIDE, y, SIDE_WIDTH, h, look.panel, 18f)
             ring(v, SIDE + SIDE_WIDTH / 2, y + 20f + r, r)
             val x = SIDE + 24f
-            ecoLine(if (third) "DARK" else "DARK ECO", v[Field.DarkEco], x, y + 2 * r + 72f, 34f, DARK, dark)
-            if (third) ecoLine("LIGHT", v[Field.LightEco], x, y + 2 * r + 146f, 34f, LIGHT, light)
+            ecoLine(if (third) "DARK" else "DARK ECO", panel.darkEco, x, y + 2 * r + 72f, 34f, DARK, dark)
+            if (third) ecoLine("LIGHT", panel.lightEco, x, y + 2 * r + 146f, 34f, LIGHT, light)
         } else {
             h = room
             box(SIDE, y, SIDE_WIDTH, h, look.panel, 18f)
             val up = y + (h - LEAST - words) / 2
             ring(v, SIDE + 104f, up + 106f, 86f)
             if (third) {
-                ecoLine("DARK", v[Field.DarkEco], NUMBERS, up + 78f, 26f, DARK, dark)
-                ecoLine("LIGHT", v[Field.LightEco], NUMBERS, up + 160f, 26f, LIGHT, light)
+                ecoLine("DARK", panel.darkEco, NUMBERS, up + 78f, 26f, DARK, dark)
+                ecoLine("LIGHT", panel.lightEco, NUMBERS, up + 160f, 26f, LIGHT, light)
             } else {
-                percent("DARK ECO", v[Field.DarkEco], up + 34f, 98f, DARK, dark)
-                meter(NUMBERS, up + 148f, SIDE + SIDE_WIDTH - 20f - NUMBERS, 24f, v[Field.DarkEco], 100, DARK)
+                percent("DARK ECO", panel.darkEco, up + 34f, 98f, DARK, dark)
+                meter(NUMBERS, up + 148f, SIDE + SIDE_WIDTH - 20f - NUMBERS, 24f, panel.darkEco, 100, DARK)
             }
         }
         lines.forEachIndexed { i, (known, isDark) ->
-            words(known, v[if (isDark) Field.DarkEco else Field.LightEco], y + h - 24f - (lines.lastIndex - i) * WORDS, if (isDark) DARK else LIGHT)
+            words(known, if (isDark) panel.darkEco else panel.lightEco, y + h - 24f - (lines.lastIndex - i) * WORDS, if (isDark) DARK else LIGHT)
         }
         return h
     }
 
     /** His health around his face, or in Jak 3 around the two halves of the eco. */
     private fun Pen.ring(v: GamePanelFrame, x: Float, y: Float, r: Float) {
-        val most = v[Field.Capacity].coerceIn(1, 16)
-        val health = v[Field.Health]
+        val panel = JakFrame(v)
+        val most = panel.capacity.coerceIn(1, 16)
+        val health = panel.health
         val color = if (health * 4 <= most) RED else GREEN
         for (i in 0 until most) segment(x, y, r * 0.86f, r * 0.25f, 360f * i / most, 360f / most, if (i < health) color else look.off)
         val within = r * 0.73f
         if (third) {
-            half(x, y, within, v[Field.DarkEco], DARK, dark = true)
-            half(x, y, within, v[Field.LightEco], LIGHT, dark = false)
+            half(x, y, within, panel.darkEco, DARK, dark = true)
+            half(x, y, within, panel.lightEco, LIGHT, dark = false)
             disc(x, y, r * 0.41f, look.ground)
             label("$health", x, y + r * 0.19f, r * 0.55f, INK, CENTER, bold = true)
         } else {
             disc(x, y, within, look.ground)
-            val head = if (v[Field.Changed] and 1 != 0) "darkhead" else "head"
+            val head = if (panel.changed and 1 != 0) "darkhead" else "head"
             val side = r * 1.64f
             if (!picture(head, x - side / 2, y - side / 2 - r * 0.02f, side, side)) label("$health", x, y + r * 0.25f, r * 0.7f, INK, CENTER, bold = true)
         }
@@ -427,13 +433,14 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
     // ---- The guns ----
 
     private fun Pen.gun(v: GamePanelFrame, kind: Kind, y: Float, h: Float) {
-        val left = v.values[Field.Points.ordinal + kind.first / 3] ushr 16
-        val most = v.values[Field.Points.ordinal + kind.first / 3] and 0xffff
-        val selected = v[Field.Selected]
+        val panel = JakFrame(v)
+        val left = panel.rounds(kind.first / 3)
+        val most = panel.limit(kind.first / 3)
+        val selected = panel.selected
         val inHand = selected >= 0 && selected / 3 == kind.first / 3
-        val last = v[Field.Held] - 1
+        val last = panel.held - 1
         // Of the three of a kind the one he used last, or the first that he has.
-        val owned = (0..2).filter { v[Field.Guns] ushr kind.first + it and 1 != 0 }
+        val owned = (0..2).filter { panel.guns ushr kind.first + it and 1 != 0 }
         val number = if (last >= 0 && last / 3 == kind.first / 3) last else kind.first + owned.first()
         if (inHand) box(SIDE - 5f, y - 5f, SIDE_WIDTH + 10f, h + 10f, kind.color, 20f)
         box(SIDE, y, SIDE_WIDTH, h, if (inHand) look.held else look.panel, 16f)
@@ -458,6 +465,7 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
 
     /** Skull gems and orbs beside each other, or with much height below each other. */
     private fun Pen.counts(v: GamePanelFrame, y: Float, room: Float) {
+        val panel = JakFrame(v)
         val stacked = room >= 2 * COUNTS + GAP
         val w = if (stacked) SIDE_WIDTH else (SIDE_WIDTH - GAP) / 2
         val h = min(if (stacked) (room - GAP) / 2 else room, 170f)
@@ -469,8 +477,8 @@ internal class JakGauges(private val third: Boolean) : GameGauges() {
             label(caption, x + w / 2, up + 34f, 26f, look.dim, CENTER, bold = true, width = w - 20f)
             label("%,d".format(Locale.US, value), x + w / 2, up + (h + 34f + size * 0.72f) / 2, size, color, CENTER, bold = true, width = w - 24f)
         }
-        count("SKULL GEMS", v[Field.Gems], 0, GEM)
-        count("ORBS", v[Field.Orbs], 1, ORB)
+        count("SKULL GEMS", panel.gems, 0, GEM)
+        count("ORBS", panel.orbs, 1, ORB)
     }
 
     private fun bright(color: Int) = if (color == DARK) VIOLET else color

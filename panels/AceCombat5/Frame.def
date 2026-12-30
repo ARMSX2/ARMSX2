@@ -1,0 +1,50 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 speed Speed
+s32 east East
+s32 north North
+s32 facing Facing
+s32 clip Clip
+s32 reserve Reserve
+s32 selected Selected
+s32 nearby Nearby
+s32 scene Scene
+s32 miles Miles
+s32 special Special
+s32 altitude Altitude
+s32 score Score
+s32 timeLeft TimeLeft
+s32 arcade Arcade
+s32 downed Downed
+s32 targets Targets
+u2 order Order:0
+bool specialWeapons Order:2
+s32 warnings Warnings
+s32 reach Reach
+s32 mapSide MapSide
+s32 mapEast MapEast
+s32 mapNorth MapNorth
+s32 jammed Jammed
+s32 rings Rings
+
+text weapon Points+0 2
+u8 pylon[4] Points+2
+s16 west Points+3:16
+s16 eastEdge Points+3:0
+s16 south Points+4:16
+s16 northEdge Points+4:0
+
+// Rings follow the marks. The radius replaces the mark type and flags.
+// A frame or an off-screen mark has another mark type in place of a turn.
+const CONTACTS 59
+s11 right[CONTACTS] Points+5:21 1
+s11 up[CONTACTS] Points+5:10 1
+u3 kind[CONTACTS] Points+5:7 1
+u4 turn[CONTACTS] Points+5:3 1
+bool onGround[CONTACTS] Points+5:2 1
+bool chosen[CONTACTS] Points+5:1 1
+bool goal[CONTACTS] Points+5:0 1
+u10 radius[CONTACTS] Points+5:0 1

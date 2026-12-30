@@ -49,10 +49,9 @@ internal class SpiderMan2002Gauges : GameGauges() {
         }
     }
 
-    private fun GamePanelFrame.value(at: Int) = values[Field.Points.ordinal + at]
-
     override fun Pen.draw(v: GamePanelFrame) {
-        val parts = v.value(PARTS)
+        val panel = SpiderMan2002Frame(v)
+        val parts = panel.parts
         val finds = parts and (HAS_COMPASS or HAS_ALTIMETER) != 0
         box(0f, top + 16, 1280f, 4f, RED, 0f)
         box(0f, bottom - 20, 1280f, 4f, RED, 0f)
@@ -60,11 +59,11 @@ internal class SpiderMan2002Gauges : GameGauges() {
         if (parts and HAS_COMPASS != 0) compass(v, parts)
         if (parts and HAS_ALTIMETER != 0) altimeter(v)
         foes(v, finds)
-        if (v.value(CHASE) >= 0) chase(v.value(CHASE), finds)
+        if (panel.chase >= 0) chase(panel.chase, finds)
         if (parts and HAS_CLOCK != 0) clock(v)
-        val counts = v.value(COUNT) >= 0 || parts and HAS_COUNT != 0
-        if (counts) count(v, parts, if (v.value(KEYS) != 0) 76f else 0f)
-        if (v.value(KEYS) != 0) keys(v.value(KEYS), counts)
+        val counts = panel.count >= 0 || parts and HAS_COUNT != 0
+        if (counts) count(v, parts, if (panel.keys != 0) 76f else 0f)
+        if (panel.keys != 0) keys(panel.keys, counts)
     }
 
     // ---- The bars ----
@@ -83,6 +82,7 @@ internal class SpiderMan2002Gauges : GameGauges() {
     }
 
     private fun Pen.hero(v: GamePanelFrame, parts: Int, finds: Boolean) {
+        val panel = SpiderMan2002Frame(v)
         val k = if (finds) 3.7f else 6f
         val x = if (finds) 34f else 205f
         val y = if (finds) top + 40 else 252f
@@ -91,8 +91,8 @@ internal class SpiderMan2002Gauges : GameGauges() {
         canvas.scale(k, k)
         canvas.translate(-LEFT, -TOP)
         pictures.draw(canvas, "frame", 0f, 0f, 256f, 64f)
-        fill(71f, 31f, 76f, 10f, 9f, v.value(HEALTH) / 1000f, healthOf(v.value(FLASH)))
-        fill(67f, 45f, 67f, 4f, 4f, v.value(WEB_LEFT) / 1000f, BLUE)
+        fill(71f, 31f, 76f, 10f, 9f, panel.health / 1000f, healthOf(panel.flash))
+        fill(67f, 45f, 67f, 4f, 4f, panel.web / 1000f, BLUE)
         pictures.draw(canvas, if (parts and IS_DARK != 0) "hero dark" else "hero", FACE_X - 32, FACE_Y - 32, 64f, 64f)
         canvas.restore()
         label("HEALTH", x + (74 - LEFT) * k, y + 17f * k, 5.4f * k + 10, PALE, bold = true)
@@ -103,8 +103,7 @@ internal class SpiderMan2002Gauges : GameGauges() {
         var left = 0
         var right = 0
         for (i in 0 until FOES) {
-            val at = FOES_FIRST + i * FOE_VALUES
-            val look = v.value(at)
+            val look = SpiderMan2002Frame(v).foeLook(i)
             if (look == 0) continue
             val mirrored = look and FOE_LEFT == 0
             val slot = if (mirrored) right++ else left++
@@ -115,12 +114,13 @@ internal class SpiderMan2002Gauges : GameGauges() {
                 finds -> at(312f) + (if (mirrored) slot - 1 else slot) * 165
                 else -> top + 40 + slot * 165
             }
-            foe(v, at, if (mirrored) 1246f - WIDE * k else 34f, y, k, mirrored, i)
+            foe(v, if (mirrored) 1246f - WIDE * k else 34f, y, k, mirrored, i)
         }
     }
 
-    private fun Pen.foe(v: GamePanelFrame, at: Int, x: Float, y: Float, k: Float, mirrored: Boolean, i: Int) {
-        val health = v.value(at + 1) / 1000f
+    private fun Pen.foe(v: GamePanelFrame, x: Float, y: Float, k: Float, mirrored: Boolean, i: Int) {
+        val panel = SpiderMan2002Frame(v)
+        val health = panel.foeHealth(i) / 1000f
         canvas.save()
         canvas.translate(x, y)
         canvas.scale(k, k)
@@ -131,9 +131,9 @@ internal class SpiderMan2002Gauges : GameGauges() {
         canvas.translate(-LEFT, -TOP)
         if ("foe frame" in pictures) pictures.draw(canvas, "foe frame", 0f, 0f, 256f, 64f)
         else box(69f, 29f, 82f, 14f, BLACK, 0f)
-        if (v.value(at) and FOE_SHIELD != 0) {
+        if (panel.foeLook(i) and FOE_SHIELD != 0) {
             // The glider goes first, and it is the farther half.
-            fill(71f, 31f, 76f, 10f, 9f, (health + v.value(at + 2) / 1000f) / 2, BLUE)
+            fill(71f, 31f, 76f, 10f, 9f, (health + panel.foeExtra(i) / 1000f) / 2, BLUE)
             fill(71f, 31f, 76f, 10f, 9f, health / 2, RED)
         } else fill(71f, 31f, 76f, 10f, 9f, health, RED)
         canvas.restore()
@@ -146,7 +146,7 @@ internal class SpiderMan2002Gauges : GameGauges() {
 
     private fun Pen.compass(v: GamePanelFrame, parts: Int) {
         val y = bottom - 44 - RADIUS
-        val angle = v.value(ANGLE)
+        val angle = SpiderMan2002Frame(v).angle
         fun dial(name: String, reach: Float) = pictures.draw(canvas, name, CENTRE - reach, y - reach, reach * 2, reach * 2)
         disc(CENTRE, y, RADIUS, BLACK)
         canvas.save()
@@ -164,14 +164,15 @@ internal class SpiderMan2002Gauges : GameGauges() {
 
     /** The cells from the top to the ground, his own in red and the goal's in blue. */
     private fun Pen.altimeter(v: GamePanelFrame) {
+        val panel = SpiderMan2002Frame(v)
         val k = 2.95f
         val x = 930f
         val y = bottom - 40 - 154 * k
         // The upper picture has its bar at its right side, and the lower one has the same below it.
         pictures.draw(canvas, "altimeter", x - 47 * k, y, 64 * k, 128 * k)
         pictures.draw(canvas, "altimeter low", x - 47 * k, y + 128 * k, 64 * k, 32 * k)
-        cell(x, y, k, v.value(GOAL_CELL), BLUE)
-        cell(x, y, k, v.value(CELL), RED)
+        cell(x, y, k, panel.goalCell, BLUE)
+        cell(x, y, k, panel.cell, RED)
     }
 
     private fun Pen.cell(x: Float, y: Float, k: Float, cell: Int, color: Int) {
@@ -206,9 +207,10 @@ internal class SpiderMan2002Gauges : GameGauges() {
     }
 
     private fun Pen.clock(v: GamePanelFrame) {
+        val panel = SpiderMan2002Frame(v)
         val k = 2.1f
-        val time = v.value(TIME)
-        val color = if (v.value(TIME_COLOUR) == 0) 0 else BLACK or v.value(TIME_COLOUR)
+        val time = panel.time
+        val color = if (panel.timeColour == 0) 0 else BLACK or panel.timeColour
         val y = bottom - 44 - 58 * k
         var x = 34f
         box(x, y - 10, 370f, 58 * k + 20, BLACK, 8f)
@@ -233,12 +235,13 @@ internal class SpiderMan2002Gauges : GameGauges() {
 
     /** The sign of what is counted and the number, [above] the letters if there are any. */
     private fun Pen.count(v: GamePanelFrame, parts: Int, above: Float) {
+        val panel = SpiderMan2002Frame(v)
         val y = bottom - 44 - 196 - above
         if (parts and HAS_COUNT != 0) {
             disc(1148f, y + 98, 94f, BLACK)
             if ("count" in pictures) pictures.draw(canvas, "count", 1050f, y, 196f, 196f)
         }
-        if (v.value(COUNT) >= 0) label("${v.value(COUNT)}", 1148f, y - 24, 104f, 0xffffffff.toInt(), Paint.Align.CENTER, bold = true)
+        if (panel.count >= 0) label("${panel.count}", 1148f, y - 24, 104f, 0xffffffff.toInt(), Paint.Align.CENTER, bold = true)
     }
 
     /** The letters for the doors, as they lie on the game's screen, or [small] and in a row below a sign. The ones that he has are lit. */
@@ -256,20 +259,6 @@ internal class SpiderMan2002Gauges : GameGauges() {
     }
 
     internal companion object {
-        const val PARTS = 0
-        const val HEALTH = 1
-        const val FLASH = 2
-        const val WEB_LEFT = 3
-        const val ANGLE = 4
-        const val CELL = 5
-        const val GOAL_CELL = 6
-        const val TIME = 7
-        const val TIME_COLOUR = 8
-        const val COUNT = 9
-        const val CHASE = 10
-        const val KEYS = 11
-        const val FOES_FIRST = 12
-        const val FOE_VALUES = 3
         const val FOES = 3
 
         const val HAS_HERO = 1

@@ -69,46 +69,48 @@ internal class SonsOfLibertyGauges(val radarDepth: Float) : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val phase = AlertPhase.entries.getOrElse(v[Field.Phase]) { AlertPhase.None }
-        val others = List(v[Field.Others]) { OtherGauge(v, it) }
+        val panel = SonsOfLibertyFrame(v)
+        val phase = AlertPhase.entries.getOrElse(panel.phase) { AlertPhase.None }
+        val others = List(panel.others) { OtherGauge(v, it) }
         val weapon = InUse(v, 0)
         val item = InUse(v, 1)
-        if (v[Field.Radar] == 0) {
+        if (panel.radar == 0) {
             // The game shows no radar now, so the rest has the room.
             life(v, MAP_LEFT, sideLeft - 24f - MAP_LEFT)
             others(others)
             val width = (sideLeft + sideWidth - MAP_LEFT - 24f) / 2
-            slot("WEAPON", weapon, v[Field.Held], MAP_LEFT, mapTop, width, mapHeight, v[Field.Clip], v[Field.Magazine])
-            slot("ITEM", item, v[Field.Equipped], MAP_LEFT + width + 24f, mapTop, width, mapHeight)
+            slot("WEAPON", weapon, panel.held, MAP_LEFT, mapTop, width, mapHeight, panel.clip, panel.magazine)
+            slot("ITEM", item, panel.equipped, MAP_LEFT + width + 24f, mapTop, width, mapHeight)
             return
         }
         life(v, MAP_LEFT, phaseLeft - 24f - MAP_LEFT)
         others(others)
-        if (v[Field.Radar] and WITH_WALLS_OR_MARKS != 0) {
+        if (panel.radar and WITH_WALLS_OR_MARKS != 0) {
             frame(MAP_LEFT, mapTop, mapWidth, mapHeight)
             map(v, phase)
-            if (phase != AlertPhase.None) phase(phase, v[Field.Alarm], phaseLeft, band, MAP_LEFT + mapWidth - phaseLeft, bandHeight)
+            if (phase != AlertPhase.None) phase(phase, panel.alarm, phaseLeft, band, MAP_LEFT + mapWidth - phaseLeft, bandHeight)
         } else {
             noMap(v, phase)
         }
         val first = pick(350f, 456f)
-        slot("WEAPON", weapon, v[Field.Held], sideLeft, mapTop, sideWidth, first, v[Field.Clip], v[Field.Magazine])
-        slot("ITEM", item, v[Field.Equipped], sideLeft, mapTop + first + 16f, sideWidth, mapHeight - first - 16f)
+        slot("WEAPON", weapon, panel.held, sideLeft, mapTop, sideWidth, first, panel.clip, panel.magazine)
+        slot("ITEM", item, panel.equipped, sideLeft, mapTop + first + 16f, sideWidth, mapHeight - first - 16f)
     }
 
     /** His life, with his breath below it while the game shows that. */
     private fun Pen.life(v: GamePanelFrame, x: Float, width: Float) {
-        val weak = v[Field.Weak] != 0
+        val panel = SonsOfLibertyFrame(v)
+        val weak = panel.weak != 0
         val size = pick(34f, 54f)
         write("LIFE", x, band, size, TEXT, pick(150f, 220f))
-        write("${v[Field.Health]}", x + width, band, size, if (weak) ORANGE else TEXT, pick(150f, 220f), RIGHT)
-        val full = v[Field.Capacity].coerceAtLeast(1)
-        val height = if (v[Field.BreathCap] > 0) pick(20f, 36f) else pick(38f, 72f)
-        level(x, band + pick(38f, 62f), width, height, v[Field.Health] * 1000 / full, if (weak) ORANGE else 0xff007896.toInt(),
+        write("${panel.health}", x + width, band, size, if (weak) ORANGE else TEXT, pick(150f, 220f), RIGHT)
+        val full = panel.capacity.coerceAtLeast(1)
+        val height = if (panel.breathCap > 0) pick(20f, 36f) else pick(38f, 72f)
+        level(x, band + pick(38f, 62f), width, height, panel.health * 1000 / full, if (weak) ORANGE else 0xff007896.toInt(),
             if (weak) ORANGE else 0xff80c882.toInt())
-        if (v[Field.BreathCap] == 0) return
+        if (panel.breathCap == 0) return
         write("O2", x, band + pick(60f, 108f), pick(26f, 42f), TEXT, pick(60f, 90f))
-        level(x + pick(60f, 96f), band + pick(62f, 110f), width - pick(60f, 96f), pick(20f, 36f), v[Field.Breath], 0xff48448a.toInt(), 0xffb2a5a6.toInt())
+        level(x + pick(60f, 96f), band + pick(62f, 110f), width - pick(60f, 96f), pick(20f, 36f), panel.breath, 0xff48448a.toInt(), 0xffb2a5a6.toInt())
     }
 
     /** The game's other gauges share the corner beside the phase. */
@@ -154,7 +156,7 @@ internal class SonsOfLibertyGauges(val radarDepth: Float) : GameGauges() {
         val soliton = SolitonReading(v)
         val near = if (phase == AlertPhase.Caution) 0xff82960a.toInt() else 0xff00a048.toInt()
         val far = if (phase == AlertPhase.Caution) 0xff1f260a.toInt() else 0xff0a3228.toInt()
-        if (v[Field.Radar] and WITH_WALLS != 0) {
+        if (SonsOfLibertyFrame(v).radar and WITH_WALLS != 0) {
             walls(v, far, elsewhere = true)
             for (door in soliton.doors) if (door.elsewhere && !door.locked) door(door, far)
             walls(v, near, elsewhere = false)
@@ -170,18 +172,19 @@ internal class SonsOfLibertyGauges(val radarDepth: Float) : GameGauges() {
     private fun Pen.along(y: Float) = mapY + y * (mapHeight / radarDepth)
 
     private fun Pen.walls(v: GamePanelFrame, color: Int, elsewhere: Boolean) {
+        val panel = SonsOfLibertyFrame(v)
         val walls = pictures.numbers("walls") ?: return
-        val turn = v[Field.Facing] * Math.PI / 2048
+        val turn = panel.facing * Math.PI / 2048
         val sine = sin(turn).toFloat()
         val cosine = cos(turn).toFloat()
-        val x = v[Field.East].toFloat()
-        val z = -v[Field.North].toFloat()
-        val y = v[Field.Height].toFloat()
+        val x = panel.east.toFloat()
+        val z = -panel.north.toFloat()
+        val y = panel.height.toFloat()
         val top = mapTop
         val right = MAP_LEFT + mapWidth
         val bottom = top + mapHeight
         for (i in walls.indices step WALL_NUMBERS) {
-            if (v[Field.RoomsShown] ushr walls[i + 8].toInt() and 1 == 0) continue
+            if (panel.roomsShown ushr walls[i + 8].toInt() and 1 == 0) continue
             val dx = walls[i] - x
             val dz = walls[i + 1] - z
             val dx2 = walls[i + 4] - x
@@ -284,10 +287,11 @@ internal class SonsOfLibertyGauges(val radarDepth: Float) : GameGauges() {
 
     /** Where the game has only the word for the phase, that has the radar's place. */
     private fun Pen.noMap(v: GamePanelFrame, phase: AlertPhase) {
+        val panel = SonsOfLibertyFrame(v)
         frame(MAP_LEFT, mapTop, mapWidth, mapHeight, blend(look(phase).ground, WINDOW, .3f))
-        if (phase == AlertPhase.Jammed) pictures.cell(canvas, "noise", v[Field.Alarm] % NOISES, NOISES, 120, 104, MAP_LEFT, mapTop, mapWidth, mapHeight)
+        if (phase == AlertPhase.Jammed) pictures.cell(canvas, "noise", panel.alarm % NOISES, NOISES, 120, 104, MAP_LEFT, mapTop, mapWidth, mapHeight)
         val height = pick(300f, 360f)
-        phase(phase, v[Field.Alarm], MAP_LEFT + 60f, mapY - height / 2, mapWidth - 120f, height)
+        phase(phase, panel.alarm, MAP_LEFT + 60f, mapY - height / 2, mapWidth - 120f, height)
     }
 
     // ---- Weapon and item -------------------------------------------------------------------------

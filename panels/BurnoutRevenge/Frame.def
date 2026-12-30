@@ -1,0 +1,10 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 speed Speed
+s32 miles Miles
+s32 lapTime LapTime
+s32 boost Boost
+s32 factor Factor
+s32 medal Medal
+s32 aimCount AimCount

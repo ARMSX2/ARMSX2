@@ -6,6 +6,9 @@ package com.armsx2.gamepanel
 import android.graphics.Paint
 import com.armsx2.gamepanel.Pen.Companion.CENTER
 import com.armsx2.gamepanel.Pen.Companion.RIGHT
+import com.armsx2.gamepanel.StuntmanFrame.Companion.ACTIVE
+import com.armsx2.gamepanel.StuntmanFrame.Companion.DONE
+import com.armsx2.gamepanel.StuntmanFrame.Companion.MISSED
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.min
@@ -31,21 +34,22 @@ internal class StuntmanGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = StuntmanFrame(v)
         val y0 = at(18f)
         val y1 = at(782f)
         val head = grow(196f, 262f)
         // In an arena that the player has built the game counts nothing, and the car has all of the room.
-        val plain = v[Field.StuntmanStunts] == 0 && v[Field.Event] == 0
+        val plain = panel.stuntmanStunts == 0 && panel.event == 0
         val foot = if (plain) y1 - y0 - head - GAP else grow(262f, 350f)
         title(v, y0, head)
         val y = y0 + head + GAP
         val h = y1 - foot - GAP - y
-        if (v[Field.StuntmanStunts] > 0) stunts(v, y, h) else if (!plain) counts(v, y, h)
+        if (panel.stuntmanStunts > 0) stunts(v, y, h) else if (!plain) counts(v, y, h)
         val low = y1 - foot
-        val damage = v[Field.Shown] and DAMAGE != 0
+        val damage = panel.shown and DAMAGE != 0
         val car = if (damage) CAR + GAP else 0f
         // Only a film has signs.
-        val signs = if (v[Field.StuntmanStunts] > 0) EDGE - LEFT - DIAL - GAP - car else 0f
+        val signs = if (panel.stuntmanStunts > 0) EDGE - LEFT - DIAL - GAP - car else 0f
         dial(v, LEFT, low, if (signs > 0) DIAL else EDGE - LEFT - car, foot)
         if (signs > 0) sign(v, LEFT + DIAL + GAP, low, signs, foot)
         if (damage) car(v, EDGE - CAR, low, CAR, foot)
@@ -56,14 +60,15 @@ internal class StuntmanGauges : GameGauges() {
     // ---- The scene -----------------------------------------------------------------------------------------------------
 
     private fun Pen.title(v: GamePanelFrame, y: Float, h: Float) {
+        val panel = StuntmanFrame(v)
         plate(LEFT, y, EDGE - LEFT, h)
         val wide = h * 4 / 3
         val there = picture("poster", LEFT, y, wide, h)
         val x = if (there) LEFT + wide + 28f else LEFT + 28f
         val room = EDGE - 24f - x
-        val name = v.text(NAME_AT, NAME_SIZE).uppercase()
-        val poster = v[Field.Scene]
-        val number = v[Field.Level]
+        val name = panel.title.uppercase()
+        val poster = panel.scene
+        val number = panel.level
         val above = when {
             poster in FILMS.indices && !there -> "${FILMS[poster]}  -  SCENE $number"
             poster in FILMS.indices -> "SCENE $number"
@@ -73,7 +78,7 @@ internal class StuntmanGauges : GameGauges() {
         }
         val below = when {
             name.isNotEmpty() -> name
-            poster == GAMES -> listOf("STUNT TEST", "PRECISION TEST", "SPEED TEST").getOrElse(v[Field.Event] - 1) { "TEST" } + " $number"
+            poster == GAMES -> listOf("STUNT TEST", "PRECISION TEST", "SPEED TEST").getOrElse(panel.event - 1) { "TEST" } + " $number"
             else -> "STUNT CONSTRUCTOR"
         }
         write(LETTERS, above, x, y + h * .22f, 46f * tall, GOLD, width = room)
@@ -81,13 +86,13 @@ internal class StuntmanGauges : GameGauges() {
         val base = y + h - 22f
         val size = h * .36f
         var at = x
-        if (v[Field.Shown] and CLOCK != 0) {
+        if (panel.shown and CLOCK != 0) {
             at += write(LETTERS, "TC", x, base, size, DIM) + 18f
-            at += write(CLOCKS, time(v[Field.LapTime] / 10), at, base, size, TEXT) + 50f
+            at += write(CLOCKS, time(panel.lapTime / 10), at, base, size, TEXT) + 50f
         }
         // What counts down has the game's colours: white, yellow below ten seconds and red below four.
-        if (v[Field.Shown] and COUNTDOWN != 0) {
-            val left = v[Field.TimeLeft]
+        if (panel.shown and COUNTDOWN != 0) {
+            val left = panel.timeLeft
             val color = if (left < 400) RED else if (left < 1000) YELLOW else TEXT
             write(CLOCKS, "%02d:%02d".format(Locale.ROOT, left / 100 % 100, left % 100), EDGE - 24f, base, size, color, RIGHT, EDGE - 24f - at)
         }
@@ -96,12 +101,15 @@ internal class StuntmanGauges : GameGauges() {
     // ---- The stunts ----------------------------------------------------------------------------------------------------
 
     private fun Pen.stunts(v: GamePanelFrame, y: Float, h: Float) {
+        val panel = StuntmanFrame(v)
         plate(LEFT, y, EDGE - LEFT, h)
-        val stunts = List(v[Field.StuntmanStunts].coerceAtMost(STUNTS)) { Stunt(v.values[Field.Points.ordinal + it]) }
+        val stunts = List(panel.stuntmanStunts.coerceAtMost(StuntmanFrame.STUNTS)) {
+            Stunt(panel.share(it), panel.icon(it) - 1, panel.mirrored(it), panel.upright(it), panel.state(it))
+        }
         val x = LEFT + 20f
         val room = EDGE - 20f - x
-        val score = v[Field.Score]
-        val needed = v[Field.StuntmanNeeded]
+        val score = panel.score
+        val needed = panel.stuntmanNeeded
         val line = grow(66f, 84f)
         val base = y + line
         val large = line * 1.1f
@@ -154,12 +162,7 @@ internal class StuntmanGauges : GameGauges() {
     }
 
     /** What the game says about one stunt, or about the sign in its corner. */
-    private class Stunt(value: Int) {
-        val share = value and 0x7f
-        val icon = (value shr 8 and 0xff) - 1
-        val mirrored = value and MIRRORED != 0
-        val upright = value and UPRIGHT != 0
-        val state = value shr 18 and 3
+    private class Stunt(val share: Int, val icon: Int, val mirrored: Boolean, val upright: Boolean, val state: Int) {
         val color get() = when (state) { ACTIVE -> YELLOW; MISSED -> RED; else -> GREEN }
         val dark get() = when (state) { ACTIVE -> DARK_YELLOW; MISSED -> DARK_RED; else -> DARK_GREEN }
     }
@@ -177,20 +180,21 @@ internal class StuntmanGauges : GameGauges() {
     // ---- The driving games ---------------------------------------------------------------------------------------------
 
     private fun Pen.counts(v: GamePanelFrame, y: Float, h: Float) {
+        val panel = StuntmanFrame(v)
         val all = ArrayList<Triple<String, String, String>>()
-        fun of(value: Field, most: Field) = "/${v[most]}".takeIf { v[most] > 0 } ?: ""
-        when (v[Field.Event]) {
-            TOKENS -> all += Triple("TOKENS", "${v[Field.Gate]}", of(Field.Gate, Field.Gates))
+        fun of(most: Int) = if (most > 0) "/$most" else ""
+        when (panel.event) {
+            TOKENS -> all += Triple("TOKENS", "${panel.gate}", of(panel.gates))
             GATES -> {
-                all += Triple("GATE", "${v[Field.Gate]}", of(Field.Gate, Field.Gates))
-                all += Triple("PENALTY", "${if (v[Field.StuntmanPenalty] > 0) "-" else ""}${v[Field.StuntmanPenalty]}''", "")
+                all += Triple("GATE", "${panel.gate}", of(panel.gates))
+                all += Triple("PENALTY", "${if (panel.stuntmanPenalty > 0) "-" else ""}${panel.stuntmanPenalty}''", "")
             }
             LAPS -> {
-                all += Triple("LAP", "${v[Field.Lap]}", of(Field.Lap, Field.Laps))
-                all += Triple("GATE", "${v[Field.Gate]}", of(Field.Gate, Field.Gates))
+                all += Triple("LAP", "${panel.lap}", of(panel.laps))
+                all += Triple("GATE", "${panel.gate}", of(panel.gates))
             }
         }
-        val lap = v[Field.Event] == LAPS
+        val lap = panel.event == LAPS
         val high = if (lap) (h - GAP) / 2 else h
         val w = (EDGE - LEFT - GAP * (all.size - 1)) / all.size
         all.forEachIndexed { i, (name, value, of) ->
@@ -209,7 +213,7 @@ internal class StuntmanGauges : GameGauges() {
             val x = LEFT + i * (half + GAP)
             plate(x, low, half, high)
             write(LETTERS, name, x + 24f, low + 54f, 44f, if (i == 0) GOLD else LIME)
-            val value = v[if (i == 0) Field.StuntmanLap else Field.BestLap] / 10
+            val value = (if (i == 0) panel.stuntmanLap else panel.bestLap) / 10
             if (i == 0 || value > 0) write(CLOCKS, time(value), x + half - 24f, low + high - 24f, high * .5f, TEXT, RIGHT, half - 48f)
             else write(LETTERS, "--", x + half - 24f, low + high - 24f, high * .5f, DIM, RIGHT)
         }
@@ -219,6 +223,7 @@ internal class StuntmanGauges : GameGauges() {
 
     /** The dial of the game: the needle goes by the speed up to 90, and the two bows inside are the gas and the brake. */
     private fun Pen.dial(v: GamePanelFrame, left: Float, y: Float, w: Float, h: Float) {
+        val panel = StuntmanFrame(v)
         plate(left, y, w, h)
         val outer = min(h - 40f, w * .52f)
         val x = left + outer + 26f
@@ -231,17 +236,17 @@ internal class StuntmanGauges : GameGauges() {
             val inner = outer * if (long) .87f else if (i % 5 == 0) .91f else .95f
             line(across(degrees, outer), up(degrees, outer), across(degrees, inner), up(degrees, inner), TEXT, if (long) 9f else if (i % 5 == 0) 6f else 3f)
         }
-        for ((r, pedal) in listOf(.72f to Field.Throttle, .63f to Field.Brake)) {
+        for ((r, pedal) in listOf(.72f to panel.throttle, .63f to panel.brake)) {
             for (i in 0 until PIECES) {
                 val start = BOW_END * i / PIECES
                 val end = BOW_END * (i + 1) / PIECES - 1.5f
                 bow(x, base, outer * r, start, end, FAINT, outer * .06f)
-                bow(x, base, outer * r, start, min(end, BOW_END * v[pedal] / 1000), YELLOW, outer * .06f)
+                bow(x, base, outer * r, start, min(end, BOW_END * pedal / 1000), YELLOW, outer * .06f)
             }
         }
-        val at = v[Field.Speed].coerceIn(0, 90).toFloat()
+        val at = panel.speed.coerceIn(0, 90).toFloat()
         line(across(at, outer * .66f), up(at, outer * .66f), across(at, outer * 1.02f), up(at, outer * 1.02f), NEEDLE, 11f)
-        val number = "%03d".format(Locale.ROOT, v[Field.Speed].coerceIn(0, 999))
+        val number = "%03d".format(Locale.ROOT, panel.speed.coerceIn(0, 999))
         val size = outer * .56f
         val end = left + w - 26f
         write(DIGITS, number, end, base, size, TEXT, RIGHT, w * .62f)
@@ -264,7 +269,8 @@ internal class StuntmanGauges : GameGauges() {
     /** The sign that the game has in its corner, which stays there too. */
     private fun Pen.sign(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
         plate(x, y, w, h)
-        val sign = Stunt(v[Field.StuntmanSign])
+        val panel = StuntmanFrame(v)
+        val sign = Stunt(0, panel.signIcon - 1, panel.signMirrored, panel.signUpright, panel.signState)
         write(LETTERS, "STUNT", x + 22f, y + 50f, 40f, DIM)
         if (sign.icon < 0) return
         val side = min(w - 40f, h - 76f)
@@ -275,7 +281,7 @@ internal class StuntmanGauges : GameGauges() {
     private fun Pen.car(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
         plate(x, y, w, h)
         write(LETTERS, "DAMAGE", x + 22f, y + 50f, 40f, DIM)
-        val damage = (1000 - v[Field.Condition]).coerceIn(0, 1000) / 1000f
+        val damage = (1000 - StuntmanFrame(v).condition).coerceIn(0, 1000) / 1000f
         // The car is in the middle of its picture.
         val k = min((w - 44f) / CAR_LONG, (h - 80f) / CAR_WIDE)
         val high = CAR_WIDE * k
@@ -304,16 +310,6 @@ internal class StuntmanGauges : GameGauges() {
         const val TOKENS = 1
         const val GATES = 2
         const val LAPS = 3
-
-        // The bits of a stunt.
-        const val MIRRORED = 1 shl 16
-        const val UPRIGHT = 1 shl 17
-        const val ACTIVE = 1
-        const val DONE = 2
-        const val MISSED = 3
-        const val STUNTS = 24
-        const val NAME_AT = 32
-        const val NAME_SIZE = 8
 
         /** StuntmanPoster: the films by their number, then the arena shows, the driving games and what a player has built. */
         private val FILMS = listOf(

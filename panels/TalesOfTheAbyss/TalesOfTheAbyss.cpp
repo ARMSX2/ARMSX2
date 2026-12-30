@@ -5,6 +5,7 @@
 // recipes and places is in tables that it keeps in memory all the time. The world map and the fights are programs of their own
 // that are loaded to the same place, so what belongs to them counts only while the right one is there.
 
+#include "GamePanels/TalesOfTheAbyssFrame.h"
 #include "panels/TalesOfTheAbyss/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -69,7 +70,7 @@ namespace GamePanels
 		};
 
 		/// False when what is there cannot be somebody of the party.
-		bool PutPerson(const Memory& m, u32 game, u32 person, const Shape& shape, s32* out)
+		bool PutPerson(const Memory& m, u32 game, u32 person, const Shape& shape, TalesOfTheAbyssFrame panel, u32 index)
 		{
 			const u32 who = m.Read<u8>(person + PERSON_NUMBER), level = m.Read<u8>(person + PERSON_LEVEL);
 			const auto [health, most, tech, most_tech, limit, game_states] = shape;
@@ -81,16 +82,21 @@ namespace GamePanels
 			for (u32 i = 0; i < std::size(STATE_BITS); i++)
 				states |= game_states & STATE_BITS[i] ? 1u << i : 0;
 			const u32 shown = who == 1 && Flag(m, game, SHORT_HAIR) ? ABYSS_SHORT_HAIR : who;
-			out[ABYSS_HEALTH] = static_cast<s32>(static_cast<u32>(health) << 16 | static_cast<u32>(most));
-			out[ABYSS_TECH] = static_cast<s32>(static_cast<u32>(tech) << 16 | static_cast<u32>(most_tech));
-			out[ABYSS_NEXT] = std::max(next, 0);
-			out[ABYSS_STATES] = static_cast<s32>(states | shown << ABYSS_WHO_SHIFT | level << ABYSS_LEVEL_SHIFT |
-												 static_cast<u32>(std::clamp(limit, 0, MOST_LIMIT) / 10) << ABYSS_LIMIT_SHIFT);
+			panel.setHealth(index, health);
+			panel.setHealthCap(index, most);
+			panel.setTech(index, tech);
+			panel.setTechCap(index, most_tech);
+			panel.next(index) = std::max(next, 0);
+			panel.setStates(index, states);
+			panel.setWho(index, shown);
+			panel.setLevel(index, level);
+			panel.setLimit(index, std::clamp(limit, 0, MOST_LIMIT) / 10);
 			return true;
 		}
 
 		bool ReadParty(const Memory& m, u32 game, Frame& f)
 		{
+			TalesOfTheAbyssFrame panel{f};
 			for (u32 i = 0; i < ABYSS_PARTY; i++)
 			{
 				const u32 who = m.Read<u8>(game + PARTY + i);
@@ -99,30 +105,31 @@ namespace GamePanels
 				const u32 person = game + PEOPLE + (who - 1) * PERSON_SIZE;
 				const Shape shape{m.Read<s32>(person + HEALTH), m.Read<s32>(person + MOST_HEALTH), m.Read<s32>(person + TECH),
 					m.Read<s32>(person + MOST_TECH), m.Read<u16>(person + LIMIT), m.Read(person + STATES) & IN_MENUS};
-				if (who > PERSON_COUNT || !PutPerson(m, game, person, shape, &f[Points + i * ABYSS_MEMBER_SIZE]))
+				if (who > PERSON_COUNT || !PutPerson(m, game, person, shape, panel, i))
 					return false;
-				f[Members]++;
+				panel.members()++;
 			}
-			return f[Members] > 0;
+			return panel.members() > 0;
 		}
 
 		void ReadItems(const Memory& m, u32 game, Frame& f)
 		{
+			TalesOfTheAbyssFrame panel{f};
 			for (u32 i = 0; i < ABYSS_ITEMS; i++)
 			{
 				const u32 item = i < ABYSS_FIRST_ITEMS ? 1 + i : ABYSS_SECOND_ITEM + i - ABYSS_FIRST_ITEMS;
-				f[Points + ABYSS_ITEMS_AT + i / 4] |= static_cast<s32>(static_cast<u32>(m.Read<u8>(game + ITEM_COUNTS + item)) << (i % 4 * 8));
+				panel.setItemCount(i, m.Read<u8>(game + ITEM_COUNTS + item));
 			}
 		}
 
-		void PutText(const Memory& m, u32 text, u32 at, u32 size, Frame& f)
+		void PutText(const Memory& m, u32 text, s32* to, u32 size)
 		{
 			for (u32 i = 0; text && i < size * 4; i++)
 			{
 				const u8 letter = m.Read<u8>(text + i);
 				if (letter < ' ' || letter > '~')
 					break;
-				f[Points + at + i / 4] |= static_cast<s32>(static_cast<u32>(letter) << (i % 4 * 8));
+				to[i / 4] |= static_cast<s32>(static_cast<u32>(letter) << (i % 4 * 8));
 			}
 		}
 
@@ -146,6 +153,7 @@ namespace GamePanels
 		/// ingredient that comes twice takes two.
 		void ReadCooking(const Memory& m, u32 game, Frame& f)
 		{
+			TalesOfTheAbyssFrame panel{f};
 			const u32 book = m.Object(COOKBOOK), number = m.Read<u8>(game + RECIPE), cook = m.Read<u8>(game + COOK);
 			const u32 rows = m.Object(book + RECIPE_ROWS), kinds = m.Object(book + KIND_ROWS);
 			if (!book || !rows || !kinds || !number || number > std::min(m.Read(book + RECIPE_COUNT), RECIPE_MOST) || cook > PERSON_COUNT ||
@@ -171,8 +179,10 @@ namespace GamePanels
 				const auto same = std::count(needs.begin(), needs.begin() + i + 1, needs[i]);
 				larder |= there >= same ? 1u << i : 0;
 			}
-			f[Points + ABYSS_COOK_AT] = static_cast<s32>(number | cook << ABYSS_COOK_SHIFT | larder << ABYSS_LARDER_SHIFT) |
-			                            (m.Read<u8>(game + SATED) ? ABYSS_SATED : 0);
+			panel.setRecipe(number);
+			panel.setCook(cook);
+			panel.setLarder(larder);
+			panel.setSated(m.Read<u8>(game + SATED) != 0);
 		}
 
 		// ---- The world map ----
@@ -215,6 +225,7 @@ namespace GamePanels
 
 		void ReadMap(const Memory& m, u32 game, u32 field, u32 era, u32 below, Frame& f)
 		{
+			TalesOfTheAbyssFrame panel{f};
 			const auto on_map = [](float world) { return world / WORLD_SIZE * MAP_SIZE + MAP_SIZE / 2; };
 			const auto is_there = [](float x, float y) { return x > 0 && x < MAP_SIZE && y > 0 && y < MAP_SIZE; };
 			float x = -1, y = -1;
@@ -225,9 +236,9 @@ namespace GamePanels
 				// The game counts from the south to the east, and has the direction from the party to the camera. Both turn into the
 				// degrees from the north to the east.
 				const auto degrees = [](float turned) { return static_cast<s32>(std::lround(std::fmod(turned, 360.0f) + 720)) % 360; };
-				f[Facing] = degrees(180 - m.Read<float>(field + FIELD_TURNED));
+				panel.facing() = degrees(180 - m.Read<float>(field + FIELD_TURNED));
 				const float back_x = m.Read<float>(field + FIELD_CAMERA), back_y = m.Read<float>(field + FIELD_CAMERA + 8);
-				f[View] = degrees(std::atan2(-back_x, back_y) * 180 / 3.14159265f);
+				panel.view() = degrees(std::atan2(-back_x, back_y) * 180 / 3.14159265f);
 			}
 			const s32 where = Number(m, WHERE);
 			u32 row = 0;
@@ -240,7 +251,7 @@ namespace GamePanels
 					if (!rows || m.Read<s32>(place + PLACE_FLAG) < 0)
 						continue;
 					if (Flag(m, game, m.Read(place + PLACE_FLAG)) && m.Read(place + PLACE_SHOWN + (below * ABOVE + era) * 4) == 1)
-						f[Points + ABYSS_MARKS_AT + row / 32] |= static_cast<s32>(1u << row % 32);
+						panel.setMarked(row, true);
 					for (u32 spot = 0; !field && spot < SPOT_COUNT; spot++)
 					{
 						const u32 at = place + PLACE_SPOTS + spot * SPOT_SIZE;
@@ -256,12 +267,15 @@ namespace GamePanels
 			}
 			// Outside of the map, as aboard a ship that the game keeps apart, there is no place.
 			const bool there = is_there(x, y);
-			f[East] = there ? static_cast<s32>(x * 100) : -1;
-			f[North] = there ? static_cast<s32>(y * 100) : -1;
+			panel.east() = there ? static_cast<s32>(x * 100) : -1;
+			panel.north() = there ? static_cast<s32>(y * 100) : -1;
 			const float ship_x = on_map(field ? m.Read<float>(field + FIELD_SHIP) : std::bit_cast<float>(Number(m, SHIP_EAST)));
 			const float ship_y = on_map(field ? m.Read<float>(field + FIELD_SHIP + 8) : std::bit_cast<float>(Number(m, SHIP_SOUTH)));
 			if (is_there(ship_x, ship_y))
-				f[Points + ABYSS_SHIP_AT] = static_cast<s32>(static_cast<u32>(ship_x * 100) << 16 | static_cast<u32>(ship_y * 100));
+			{
+				panel.setShipX(static_cast<u32>(ship_x * 100));
+				panel.setShipY(static_cast<u32>(ship_y * 100));
+			}
 		}
 
 		/// The names of the places by their numbers, and those of the world's regions, which are in the world map's program.
@@ -320,6 +334,7 @@ namespace GamePanels
 
 		void ReadArtes(const Memory& m, u32 game, u32 person, Frame& f)
 		{
+			TalesOfTheAbyssFrame panel{f};
 			const u32 table = m.Object(ARTE_ROWS), self = m.Read<u8>(person + PERSON_NUMBER);
 			for (u32 i = 0; table && i < ABYSS_ARTES; i++)
 			{
@@ -335,36 +350,39 @@ namespace GamePanels
 					if (m.Read(list + 4 + k * 4) == arte && m.Read(by + CHANGES_SEEN) >> k & 1)
 						changed = m.Read(row + ARTE_CHANGED);
 				}
-				f[Points + ABYSS_ARTES_AT + i] = static_cast<s32>(arte | (changed < ARTE_COUNT ? changed : 0) << ABYSS_CHANGED_SHIFT |
-																  static_cast<u32>(m.Read<u8>(row + ARTE_COST)) << ABYSS_COST_SHIFT | who << ABYSS_BY_SHIFT);
+				panel.setArte(i, arte);
+				panel.setChanged(i, changed < ARTE_COUNT ? changed : 0);
+				panel.setCost(i, m.Read<u8>(row + ARTE_COST));
+				panel.setCaster(i, who);
 			}
 		}
 
 		void ReadFoe(const Memory& m, u32 game, u32 unit, Frame& f)
 		{
+			TalesOfTheAbyssFrame panel{f};
 			const u32 kind = m.Object(unit + UNIT_KIND), values = m.Object(unit + UNIT_VALUES), number = m.Read<u16>(unit + UNIT_NUMBER);
 			if ((m.Read<u8>(unit + UNIT_SIDE) & SIDE_BITS) != SIDE_FOE || !kind || !values || number >= FOE_KINDS)
 				return;
-			PutText(m, kind, ABYSS_FOE_NAME_AT, ABYSS_FOE_NAME_SIZE, f);
-			s32* foe = &f[Points + ABYSS_FOE_AT];
+			PutText(m, kind, panel.foeName(), ABYSS_FOE_NAME_SIZE);
 			const u8 known = m.Read<u8>(game + FOES_KNOWN + number);
 			if (known & KNOWS_HEALTH)
 			{
-				foe[ABYSS_FOE_LEFT] = std::max(m.Read<s32>(values + VALUES_HEALTH), 0);
-				foe[ABYSS_FOE_MOST] = std::max(m.Read<s32>(values + VALUES_MOST), 0);
+				panel.foeHealth() = std::max(m.Read<s32>(values + VALUES_HEALTH), 0);
+				panel.foeCapacity() = std::max(m.Read<s32>(values + VALUES_MOST), 0);
 			}
 			for (u32 e = 0; e < ABYSS_ELEMENTS; e++)
 			{
 				const s32 resists = m.Read<s32>(kind + KIND_WEAK + e * 4);
 				const u32 says = resists < 0 && known & KNOWS_WEAK ? 1 : resists > 0 && known & KNOWS_STRONG ? 2 :
 				                                                                                               0;
-				foe[ABYSS_FOE_KNOWN] |= static_cast<s32>(says << (e * 2));
+				panel.setAffinity(e, says);
 			}
 		}
 
 		bool ReadFight(const Memory& m, u32 game, u32 fight, Frame& f)
 		{
-			f[Selected] = -1;
+			TalesOfTheAbyssFrame panel{f};
+			panel.selected() = -1;
 			const u32 count = m.Read<u8>(fight + FIGHTER_COUNT);
 			if (count < 1 || count > FIGHTERS)
 				return false;
@@ -380,15 +398,15 @@ namespace GamePanels
 					m.Read<s32>(values + VALUES_MOST_TECH), m.Read<s16>(unit + UNIT_LIMIT), 0};
 				for (const u32 states : KIND_STATES)
 					shape.states |= m.Read(kind + states);
-				if (!PutPerson(m, game, person, shape, &f[Points + i * ABYSS_MEMBER_SIZE]))
+				if (!PutPerson(m, game, person, shape, panel, i))
 					return false;
-				if (f[Selected] < 0 && (m.Read<u8>(unit + UNIT_CONTROL) & CONTROL_BITS) < CONTROL_AUTO)
+				if (panel.selected() < 0 && (m.Read<u8>(unit + UNIT_CONTROL) & CONTROL_BITS) < CONTROL_AUTO)
 				{
-					f[Selected] = static_cast<s32>(i);
+					panel.selected() = static_cast<s32>(i);
 					ReadArtes(m, game, person, f);
 					aims = m.Object(unit + UNIT_AIM);
 				}
-				f[Members]++;
+				panel.members()++;
 			}
 			if (aims >= fight + UNITS && aims < fight + UNITS + UNIT_COUNT * UNIT_SIZE)
 				ReadFoe(m, game, aims, f);
@@ -399,6 +417,7 @@ namespace GamePanels
 
 		bool ReadAbyss(const Memory& m, Frame& f)
 		{
+			TalesOfTheAbyssFrame panel{f};
 			const u32 game = m.Object(GAME), program = m.Read(PROGRAM);
 			if (!game || m.Read(FILM))
 				return false;
@@ -410,7 +429,7 @@ namespace GamePanels
 				if (program != FIGHT_PROGRAM || m.Read(fight + FIGHT_OVER) || m.Read(fight + FIGHT_STATE) == FIGHT_WON ||
 					(m.Read(fight + FIGHT_BITS) & GAUGES_AWAY) || !ReadFight(m, game, fight, f))
 					return false;
-				f[AbyssPlace] = ABYSS_FIGHT;
+				panel.abyssPlace() = ABYSS_FIGHT;
 			}
 			else
 			{
@@ -418,23 +437,23 @@ namespace GamePanels
 				const bool shown = world ? field && m.Read<u8>(field + FIELD_MODE) : place && place < PLACES;
 				if (place != m.Read(PLACE_LOADED) || !shown || !ReadParty(m, game, f))
 					return false;
-				f[AbyssPlace] = world ? ABYSS_WORLD : ABYSS_TOWN;
+				panel.abyssPlace() = world ? ABYSS_WORLD : ABYSS_TOWN;
 				u32 name = 0;
 				if (!world)
 					name = m.Object(PLACE_TABLE) ? m.Read(m.Object(PLACE_TABLE) + place * PLACE_ROW + PLACE_ROW_NAME) : 0;
 				else if (const u32 region = m.Read(field + FIELD_REGION); region < REGIONS)
 					name = m.Read(REGION_NAMES + region * 4);
-				PutText(m, name, ABYSS_NAME_AT, ABYSS_NAME_SIZE, f);
+				PutText(m, name, panel.place(), ABYSS_NAME_SIZE);
 				ReadCooking(m, game, f);
 				ReadMap(m, game, world ? field : 0, era, below, f);
 			}
 			// Also in a fight, so that the map is still there after it.
-			f[Scene] = static_cast<s32>(1 + (below ? ABOVE + (era ? std::min(era - 1, 2u) : 0) : era));
+			panel.scene() = static_cast<s32>(1 + (below ? ABOVE + (era ? std::min(era - 1, 2u) : 0) : era));
 			ReadItems(m, game, f);
-			f[Money] = std::clamp(m.Read<s32>(game + MONEY), 0, 99999999);
-			f[Played] = m.Read<s32>(game + PLAYED) / 60;
+			panel.money() = std::clamp(m.Read<s32>(game + MONEY), 0, 99999999);
+			panel.played() = m.Read<s32>(game + PLAYED) / 60;
 			const Diary diary = ReadDiary(m, game);
-			f[AbyssDiary] = static_cast<s32>(diary.chapter << 8 | diary.page);
+			panel.abyssDiary() = static_cast<s32>(diary.chapter << 8 | diary.page);
 			return true;
 		}
 

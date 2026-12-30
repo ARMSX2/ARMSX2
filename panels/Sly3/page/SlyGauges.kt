@@ -28,7 +28,7 @@ internal class SlyGauges : GameGauges() {
     /** The reader has the sign of the one who is played. */
     override val changing: Int get() = SIGN_PART
 
-    override fun painted(v: GamePanelFrame): Int = v[Field.Thief] + 1
+    override fun painted(v: GamePanelFrame): Int = Sly3Frame(v).thief + 1
 
     private var zoom = 1
 
@@ -50,7 +50,7 @@ internal class SlyGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val thief = Thief.entries[v[Field.Thief].coerceIn(Thief.entries.indices)]
+        val thief = Thief.entries[Sly3Frame(v).thief.coerceIn(Thief.entries.indices)]
         val high = bottom - top
         val slots = SLOTS.indices.any { Gadget(v, it).number != 0 }
         val foot = bottom - EDGE - if (slots) (high * .2f).coerceIn(160f, 206f) + GAP else 0f
@@ -60,7 +60,7 @@ internal class SlyGauges : GameGauges() {
         val each = (WIDE - 2 * EDGE - 2 * GAP) / SLOTS.size
         val icon = min(bottom - EDGE - foot - GAP - 22, 140f)
         // The names all have one size, the one at which the longest fits.
-        val names = SLOTS.indices.map { split(v.text(GADGETS + it * GADGET_SIZE, GADGET_SIZE)) }
+        val names = SLOTS.indices.map { split(Sly3Frame(v).gadgetName(it)) }
         val size = if (high > 960) 44f else 40f
         val widest = names.flatten().maxOf { length(it, size) }
         val fit = size * min(1f, (each - icon - 42) / max(1f, widest))
@@ -155,9 +155,10 @@ internal class SlyGauges : GameGauges() {
     // ---- Where he is and what he has to do --------------------------------------------------------
 
     private fun Pen.scene(v: GamePanelFrame, thief: Thief, x: Float, y: Float, x2: Float, y2: Float) {
-        val job = v.text(JOB, JOB_SIZE)
-        val lines = List(min(v[Field.Goals], LINE_COUNT)) { v.text(LINES + it * LINE_SIZE, LINE_SIZE) }.filter { it.isNotBlank() }
-        if (v[Field.Scene] == 0) {
+        val panel = Sly3Frame(v)
+        val job = panel.job
+        val lines = List(min(panel.goals, LINE_COUNT)) { panel.goal(it) }.filter { it.isNotBlank() }
+        if (panel.scene == 0) {
             panel(x, y, x2, y2, 10f, PANEL, thief.color) { indoors(thief, job, lines, x, y, x2, y2) }
             return
         }
@@ -246,11 +247,12 @@ internal class SlyGauges : GameGauges() {
 
     /** The map around the player, who is in the middle of what is above [y2]. It goes on behind the caption, down to [end]. */
     private fun Pen.map(v: GamePanelFrame, thief: Thief, x: Float, y: Float, x2: Float, y2: Float, end: Float) {
+        val panel = Sly3Frame(v)
         val cx = (x + x2) / 2
         val cy = (y + y2) / 2
         val k = ZOOMS[zoom]
-        val east = v[Field.East]
-        val north = v[Field.North]
+        val east = panel.east
+        val north = panel.north
         val place = pictures.numbers("place")
         // A net behind the map, which is all there is until the map comes.
         var i = Math.floorDiv((east - (cx - x) / k).toInt(), NET.toInt()) + 1
@@ -262,7 +264,7 @@ internal class SlyGauges : GameGauges() {
             picture("map", cx + (place[0] - east) * k, cy - (place[1] - north) * k, place[3] * pixel, place[4] * pixel)
         }
 
-        val marks = List(min(v[Field.Nearby], MARK_COUNT)) { Mark(v, it) }
+        val marks = List(min(panel.nearby, MARK_COUNT)) { Mark(v, it) }
         // The first ones go on top.
         var job = marks.count { it.kind == SlyMark.Job }
         for (mark in marks.asReversed()) {
@@ -280,7 +282,7 @@ internal class SlyGauges : GameGauges() {
             val fit = min(1f, min(((x2 - x) / 2 - RIM) / max(1f, abs(dx)), room / max(1f, abs(dy))))
             mark(mark.kind, job, cx + dx * fit, cy + dy * fit, fit < 1, dx, dy)
         }
-        player(thief, v[Field.Facing], cx, cy)
+        player(thief, panel.facing, cx, cy)
     }
 
     private fun Pen.mark(kind: SlyMark, job: Int, x: Float, y: Float, away: Boolean, dx: Float, dy: Float) {
@@ -346,6 +348,7 @@ internal class SlyGauges : GameGauges() {
     // ---- Who is played ----------------------------------------------------------------------------
 
     private fun Pen.person(v: GamePanelFrame, thief: Thief, x: Float, y: Float, x2: Float, y2: Float) {
+        val panel = Sly3Frame(v)
         val bars = y2 - 2 * BAR_ROOM - 6
         val cx = (x + x2) / 2
         val foot = bars - 16
@@ -366,14 +369,14 @@ internal class SlyGauges : GameGauges() {
         canvas.drawPath(path, paint)
         say(thief.title, cx, foot - 16, 54f, YELLOW, Pen.CENTER, x2 - x - 70, title = true)
         // The coins, where the game has them.
-        say("${v[Field.Money]}", x2 - 84, y + 66, 56f, YELLOW, Pen.RIGHT, x2 - x - 130, title = true, shadow = true)
+        say("${panel.money}", x2 - 84, y + 66, 56f, YELLOW, Pen.RIGHT, x2 - x - 130, title = true, shadow = true)
         if (!picture("coin", x2 - 78, y + 16, 60f, 60f)) {
             disc(x2 - 48, y + 46, 28f, INK)
             disc(x2 - 48, y + 46, 23f, YELLOW)
         }
-        val hurt = v[Field.Health] * 4 <= v[Field.Capacity]
-        bar("Health", v[Field.Health], v[Field.Capacity], x, bars, x2, if (hurt) RED else LIFE)
-        bar("Gadget power", v[Field.Magic], v[Field.MagicCap], x, bars + BAR_ROOM, x2, POWER)
+        val hurt = panel.health * 4 <= panel.capacity
+        bar("Health", panel.health, panel.capacity, x, bars, x2, if (hurt) RED else LIFE)
+        bar("Gadget power", panel.magic, panel.magicCap, x, bars + BAR_ROOM, x2, POWER)
     }
 
     private fun Pen.bar(name: String, now: Int, most: Int, x: Float, y: Float, x2: Float, color: Int) {
@@ -400,7 +403,7 @@ internal class SlyGauges : GameGauges() {
     ) {
         val gadget = Gadget(v, slot)
         val high = y2 - y
-        val power = v[Field.Magic]
+        val power = Sly3Frame(v).magic
         val ready = gadget.number != 0 && power >= gadget.cost
         panel(x, y, x2, y2, 8f, PANEL, if (ready) thief.color else FAINT) {
             // An empty place has the sign of its owner, in the dark.
@@ -474,14 +477,18 @@ internal class SlyGauges : GameGauges() {
     internal enum class SlyMark { Safehouse, Job, Goal }
 
     internal class Mark(v: GamePanelFrame, index: Int) {
-        val east = v.pointX(2 * index)
-        val north = v.pointY(2 * index)
-        val kind = SlyMark.entries[v.values[Field.Points.ordinal + 2 * index + 1].coerceIn(SlyMark.entries.indices)]
+        val east = Sly3Frame(v).markEast(index)
+        val north = Sly3Frame(v).markNorth(index)
+        val kind = SlyMark.entries[Sly3Frame(v).markKind(index).coerceIn(SlyMark.entries.indices)]
     }
 
     /** What is on one of [SLOTS]. */
     internal class Gadget(v: GamePanelFrame, slot: Int) {
-        private val bits = v.values[Field.GadgetL1.ordinal + slot]
+        private val bits = when (slot) {
+            0 -> Sly3Frame(v).gadgetL1
+            1 -> Sly3Frame(v).gadgetL2
+            else -> Sly3Frame(v).gadgetR2
+        }
 
         /** Its number in the game, or 0 for a button without one. */
         val number = bits and 0xff
@@ -571,15 +578,9 @@ internal class SlyGauges : GameGauges() {
         )
         val BOLT = arrayOf(.1f to -.5f, -.3f to .08f, -.02f to .08f, -.12f to .5f, .3f to -.1f, .02f to -.1f)
 
-        /** How the reader fills [Field.Points]: SLY_JOB and the others in panels/Sly3/Layout.h. */
+        /** How the reader fills [Field.Points]: SLY_MARK_COUNT and SLY_LINE_COUNT in panels/Sly3/Layout.h. */
         const val MARK_COUNT = 6
-        const val JOB = 12
-        const val JOB_SIZE = 6
-        const val LINES = 18
-        const val LINE_SIZE = 9
         const val LINE_COUNT = 3
-        const val GADGETS = 45
-        const val GADGET_SIZE = 6
 
         /** A name of more than one word in two lines, as even as they can be. */
         fun split(name: String): List<String> {

@@ -42,14 +42,13 @@ internal class SamuraiChamplooGauges : GameGauges() {
         map(v, 902f, y, 368f, high)
     }
 
-    private fun GamePanelFrame.value(at: Int) = values[Field.Points.ordinal + at]
-
     // ---- The desk: both plates are laid out in pixels of their pictures, [k] units high each ----
 
     private fun Pen.hero(v: GamePanelFrame, k: Float) {
-        picture(HEROES[v.value(HERO).coerceIn(HEROES.indices)], 0f, 0f, 640f, PLATE_HEIGHT * k)
-        lamps(v.value(HEALTH), 46f * k, 13f * k)
-        lamps(v.value(WEAPON), 66f * k, 7f * k)
+        val panel = SamuraiChamplooFrame(v)
+        picture(HEROES[panel.hero.coerceIn(HEROES.indices)], 0f, 0f, 640f, PLATE_HEIGHT * k)
+        lamps(panel.health, 46f * k, 13f * k)
+        lamps(panel.weapon, 66f * k, 7f * k)
     }
 
     /** Ten pairs of lamps: three red, four yellow, three green. */
@@ -64,12 +63,13 @@ internal class SamuraiChamplooGauges : GameGauges() {
     }
 
     private fun Pen.money(v: GamePanelFrame, k: Float) {
+        val panel = SamuraiChamplooFrame(v)
         picture("money", 640f, 0f, 640f, PLATE_HEIGHT * k)
-        digits(RED, padded(v.value(GOLD), 6), 18f, 26.5f, k)
-        digits(RED, padded(v.value(COINS), 6), 81f, 26.5f, k)
-        digits(YELLOW, padded(v.value(TRICK), 6), 18f, 62.5f, k)
+        digits(RED, padded(panel.gold, 6), 18f, 26.5f, k)
+        digits(RED, padded(panel.coins, 6), 81f, 26.5f, k)
+        digits(YELLOW, padded(panel.trick, 6), 18f, 62.5f, k)
         // The game shows its seconds like this, with a space after the hundreds.
-        val seconds = v.value(SECONDS)
+        val seconds = panel.seconds
         digits(PINK, "${seconds / 100}", 101f, 62.5f, k)
         digits(PINK, padded(seconds % 100, 2), 114f, 62.5f, k)
     }
@@ -88,7 +88,7 @@ internal class SamuraiChamplooGauges : GameGauges() {
         canvas.clipRect(x - inner, y - inner, x + inner, y + inner - 6)
         picture("record", x - inner, y - inner, inner * 80 / 39, inner * 80 / 39)
         canvas.restore()
-        val share = v.value(TENSION) / 1000f
+        val share = SamuraiChamplooFrame(v).tension / 1000f
         ring(x, y, radius - 12, 1f, 0xff2b3a42.toInt())
         if (share > 0) ring(x, y, radius - 12, share, 0xff6fd6f5.toInt())
     }
@@ -116,7 +116,8 @@ internal class SamuraiChamplooGauges : GameGauges() {
 
     private fun Pen.combo(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
         window("COMBO", x, y, w, h)
-        val steps = (0 until v.value(STEPS).coerceIn(0, MOST_STEPS)).map { Step(v.value(STEP + it)) }
+        val panel = SamuraiChamplooFrame(v)
+        val steps = (0 until panel.steps.coerceIn(0, SamuraiChamplooFrame.MAX_STEPS)).map { Step(panel, it) }
         val area = h - TITLE
         // As large as it is in the game's own window, unless the moves would not fit then.
         val across = ((w - 90) / (steps.maxOfOrNull { it.right } ?: 1).coerceAtLeast(1)).coerceAtMost(STEP_SIZE)
@@ -143,25 +144,25 @@ internal class SamuraiChamplooGauges : GameGauges() {
     }
 
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = SamuraiChamplooFrame(v)
         window("MAP", x, y, w, h)
-        if (v.value(MAP) != 1) return
+        if (panel.map != 1) return
         val cx = x + w / 2
         val cy = y + TITLE + (h - TITLE - 4) / 2
         canvas.save()
         canvas.clipRect(x + 4, y + TITLE, x + w - 4, y + h - 4)
         pictures.draw(
-            canvas, "area", cx - v.value(ACROSS) / 16f * MAP_ACROSS, cy - v.value(DOWN) / 16f * MAP_DOWN,
+            canvas, "area", cx - panel.across / 16f * MAP_ACROSS, cy - panel.down / 16f * MAP_DOWN,
             AREA * MAP_ACROSS, AREA * MAP_DOWN,
         )
         canvas.restore()
-        for (i in 0 until v[Field.Nearby].coerceIn(0, MOST_FOES)) {
-            val foe = v.value(FOES + i)
-            val fx = cx + (foe shr 16) / 16f * MAP_ACROSS
-            val fy = cy + foe.toShort() / 16f * MAP_DOWN
+        for (i in 0 until panel.nearby.coerceIn(0, SamuraiChamplooFrame.MAX_FOES)) {
+            val fx = cx + panel.foeRight(i) / 16f * MAP_ACROSS
+            val fy = cy + panel.foeDown(i) / 16f * MAP_DOWN
             if (fx > x + 14 && fx < x + w - 14 && fy > y + TITLE + 10 && fy < y + h - 14) box(fx - 9, fy - 9, 18f, 18f, 0xff8a2f2f.toInt(), 2f)
         }
         // He faces the way that the red end points.
-        val angle = Math.toRadians(v.value(ANGLE).toDouble())
+        val angle = Math.toRadians(panel.angle.toDouble())
         val ahead = sin(angle).toFloat()
         val below = cos(angle).toFloat()
         fun wedge(back: Float, front: Float, half: Float, color: Int) {
@@ -178,34 +179,16 @@ internal class SamuraiChamplooGauges : GameGauges() {
     }
 
     /** One value of the combo window: GamePanels::CHAMPLOO_STEP. */
-    internal class Step(packed: Int) {
+    internal class Step(panel: SamuraiChamplooFrame, i: Int) {
         /** The place in [BUTTONS], or -1 for the start. */
-        val button = (packed and 7) - 1
-        val before = (packed ushr 3 and 63) - 1
-        val right = packed ushr 9 and 511
-        val down = packed ushr 18 and 511
-        val now = packed ushr 27 and 1 != 0
+        val button = panel.button(i) - 1
+        val before = panel.before(i) - 1
+        val right = panel.stepRight(i)
+        val down = panel.stepDown(i)
+        val now = panel.current(i)
     }
 
     internal companion object {
-        const val HERO = 0
-        const val HEALTH = 1
-        const val WEAPON = 2
-        const val TENSION = 3
-        const val GOLD = 4
-        const val COINS = 5
-        const val TRICK = 6
-        const val SECONDS = 7
-        const val MAP = 8
-        const val ACROSS = 9
-        const val DOWN = 10
-        const val ANGLE = 11
-        const val STEPS = 12
-        const val STEP = 13
-        const val MOST_STEPS = 32
-        const val FOES = STEP + MOST_STEPS
-        const val MOST_FOES = 12
-
         /** How many of ten lamps the game lights for so many thousandths. */
         fun lampsLit(share: Int) = ((share * 10 + 500) / 1000).coerceIn(0, 10)
 

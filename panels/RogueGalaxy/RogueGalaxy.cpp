@@ -4,6 +4,7 @@
 // Rogue Galaxy, SCUS-97490. The program and everything it keeps for good are at fixed addresses. Maps and their pictures
 // belong to the planet and are found through pointers.
 
+#include "GamePanels/RogueGalaxyFrame.h"
 #include "panels/RogueGalaxy/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -52,7 +53,7 @@ namespace GamePanels
 		}
 
 		/// Reads the values of one of the party. False when they cannot be those of a character.
-		bool ReadCharacter(const Memory& m, s16 number, s32* values)
+		bool ReadCharacter(const Memory& m, s16 number, RogueGalaxyFrame panel, u32 index)
 		{
 			const u32 character = 0x5c7d80 + number * 0x4c8;
 			const u32 kind = m.Read(character);
@@ -67,15 +68,15 @@ namespace GamePanels
 			if (level < 1 || level > ROGUE_MOST_LEVEL || most_health < 1 || most_health > 99999 || health < 0 || health > most_health ||
 				most_ability < 0 || ability < 0 || ability > most_ability || !(action >= 0 && action <= ROGUE_FULL_ACTION) || experience < 0)
 				return false;
-			values[ROGUE_WHO] = number + 1;
-			values[ROGUE_LEVEL] = level;
-			values[ROGUE_HEALTH] = health;
-			values[ROGUE_HEALTH_CAP] = most_health;
-			values[ROGUE_ABILITY] = ability;
-			values[ROGUE_ABILITY_CAP] = most_ability;
-			values[ROGUE_EXPERIENCE] = experience;
-			values[ROGUE_NEEDED] = ExperienceNeeded(m, character, level);
-			values[ROGUE_ACTION] = static_cast<s32>(action);
+			panel.who(index) = number + 1;
+			panel.level(index) = level;
+			panel.health(index) = health;
+			panel.healthCap(index) = most_health;
+			panel.ability(index) = ability;
+			panel.abilityCap(index) = most_ability;
+			panel.experience(index) = experience;
+			panel.needed(index) = ExperienceNeeded(m, character, level);
+			panel.action(index) = static_cast<s32>(action);
 			return true;
 		}
 
@@ -157,14 +158,17 @@ namespace GamePanels
 		/// The marks the game puts on its map. The first ones have priority when there are too many.
 		void ReadMarks(const Memory& m, const Map& map, Frame& f)
 		{
+			RogueGalaxyFrame panel{f};
 			const auto add = [&](const Spot& spot, RogueMark mark) {
-				const u32 at = Points + ROGUE_MARKS + f[Nearby];
+				const s32 index = panel.nearby();
 				const s32 east = ToEast(map, spot), north = ToNorth(map, spot);
 				constexpr s32 most = (1 << 13) - 1;
-				if (at >= Crowd || std::abs(east) > most || std::abs(north) > most)
+				if (index >= RogueGalaxyFrame::MARKS || std::abs(east) > most || std::abs(north) > most)
 					return;
-				f[at] = static_cast<s32>(static_cast<u32>(mark) << 28 | (east & 0x3fff) << 14 | (north & 0x3fff));
-				f[Nearby]++;
+				panel.setMarkKind(index, static_cast<s32>(mark));
+				panel.setMarkEast(index, east);
+				panel.setMarkNorth(index, north);
+				panel.nearby()++;
 			};
 			const s16 planet = m.Read<s16>(GAME + 4);
 
@@ -236,11 +240,12 @@ namespace GamePanels
 					return;
 				name[i / 4] |= character << (i % 4 * 8);
 			}
-			std::copy(name.begin(), name.end(), f.begin() + Points + ROGUE_NAME);
+			std::copy(name.begin(), name.end(), RogueGalaxyFrame{f}.place());
 		}
 
 		bool ReadRogueGalaxy(const Memory& m, Frame& f)
 		{
+			RogueGalaxyFrame panel{f};
 			if (!IsInPlay(m))
 				return false;
 
@@ -252,34 +257,34 @@ namespace GamePanels
 				const s16 number = m.Read<s16>(GAME + 0x190 + i * 2);
 				if (number == NOBODY)
 					continue;
-				if (number < 0 || number >= characters || !ReadCharacter(m, number, &f[Points + members * ROGUE_MEMBER_SIZE]))
+				if (number < 0 || number >= characters || !ReadCharacter(m, number, panel, members))
 					return false;
 				members++;
 			}
 			if (!members)
 				return false;
-			f[Selected] = m.Read<s16>(GAME + 0x18e) + 1;
-			f[InFight] = m.Read<u8>(0x4821b8) == 1;
-			f[Money] = m.Read<s32>(GAME + 0x160);
+			panel.selected() = m.Read<s16>(GAME + 0x18e) + 1;
+			panel.inFight() = m.Read<u8>(0x4821b8) == 1;
+			panel.money() = m.Read<s32>(GAME + 0x160);
 			ReadPlaceName(m, f);
 
-			f[Unexplored] = -1;
+			panel.unexplored() = -1;
 			const std::optional<Map> map = CurrentMap(m);
 			const std::optional<Spot> spot = map ? OnMap(m, *map, GAME + 0xa0) : std::nullopt;
 			if (!spot)
 				return true;
-			f[Scene] = map->number;
-			f[East] = ToEast(*map, *spot);
-			f[North] = ToNorth(*map, *spot);
+			panel.scene() = map->number;
+			panel.east() = ToEast(*map, *spot);
+			panel.north() = ToNorth(*map, *spot);
 			// The game counts from the south to the east.
 			const float angle = m.Read<float>(GAME + 0xd0);
 			if (std::abs(angle) < 100)
-				f[Facing] = std::lround(180 - angle * 180 / std::numbers::pi_v<float>) % 360;
-			f[Unexplored] = 0;
+				panel.facing() = std::lround(180 - angle * 180 / std::numbers::pi_v<float>) % 360;
+			panel.unexplored() = 0;
 			for (u32 y = 0; y < map->height; y++)
 			{
 				for (u32 x = 0; x < map->width; x++)
-					f[Unexplored] += HasTile(m, *map, x, y) && !IsExplored(m, *map, x, y);
+					panel.unexplored() += HasTile(m, *map, x, y) && !IsExplored(m, *map, x, y);
 			}
 			ReadMarks(m, *map, f);
 			return true;

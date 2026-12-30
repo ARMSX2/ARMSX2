@@ -43,12 +43,12 @@ class SonicUnleashedGaugesTest {
     @Test fun hasOnlyWhatTheGameShowsNow() {
         assertEquals(listOf("RING ENERGY"), page(day()).texts.map { it.text })
         assertEquals(listOf("LIFE", "TIME"), page(night()).texts.map { it.text })
-        assertEquals(listOf("LIFE"), page(night(SonicUnleashedGauges.PARTS to SonicUnleashedGauges.HEALTH)).texts.map { it.text })
-        assertEquals(emptyList<String>(), page(night(SonicUnleashedGauges.PARTS to SonicUnleashedGauges.MAP)).texts.map { it.text })
+        assertEquals(listOf("LIFE"), page(night(SonicUnleashedOffsets.PARTS to SonicUnleashedGauges.HEALTH)).texts.map { it.text })
+        assertEquals(emptyList<String>(), page(night(SonicUnleashedOffsets.PARTS to SonicUnleashedGauges.MAP)).texts.map { it.text })
     }
 
     @Test fun theClockOfTheNightIsThereWithoutTheOtherGauges() {
-        val clock = night(SonicUnleashedGauges.PARTS to (SonicUnleashedGauges.CLOCK or SonicUnleashedGauges.MAP))
+        val clock = night(SonicUnleashedOffsets.PARTS to (SonicUnleashedGauges.CLOCK or SonicUnleashedGauges.MAP))
         assertEquals("the digits of the day are not there", listOf("TIME"), page(clock, names = NIGHT).texts.map { it.text })
         assertEquals("a stage by day", emptyList<String>(), page(clock, names = DAY).texts.map { it.text })
     }
@@ -58,14 +58,14 @@ class SonicUnleashedGaugesTest {
         assertTrue(gauges.beside(0x12340001, 0x12345678))
         assertFalse(gauges.beside(0x12340001, 0x12360001))
         // Until the new floor is there, the page has the old one with his place on that.
-        val before = night(SonicUnleashedGauges.RING_TURN to 1)
-        val next = temple(SonicUnleashedGauges.RING_TURN to 2)
+        val before = night(SonicUnleashedOffsets.RING_TURN to 1)
+        val next = temple(SonicUnleashedOffsets.RING_TURN to 2)
         val change = MapChange<String>()
         change.begin(beside = true)
         change.next(before, next, gauges.ofMap)
         val floor = listOf(Field.East, Field.North, Field.MapSide, Field.Turned)
         assertEquals(floor.map { before[it] }, floor.map { next[it] })
-        assertEquals("the rest goes on", 2, next.values[Field.Points.ordinal + SonicUnleashedGauges.RING_TURN])
+        assertEquals("the rest goes on", 2, next.values[Field.Points.ordinal + SonicUnleashedOffsets.RING_TURN])
     }
 
     @Test fun theGroundGoesOnFromTheBarToThePage() {
@@ -74,19 +74,19 @@ class SonicUnleashedGaugesTest {
     }
 
     @Test fun theLastSecondsAreMarked() {
-        val parts = SonicUnleashedGauges.PARTS
+        val parts = SonicUnleashedOffsets.PARTS
         assertEquals(page(night()).shapes.size + 1, page(night(parts to (0xa1 or SonicUnleashedGauges.HURRY))).shapes.size)
-        assertEquals(page(night()).shapes.size, page(night(SonicUnleashedGauges.TIME to 5000)).shapes.size)
+        assertEquals(page(night()).shapes.size, page(night(SonicUnleashedOffsets.TIME to 5000)).shapes.size)
     }
 
     @Test fun theGaugesOfTheNightGoByTheirValues() {
         val whole = page(night()).shapes.size
-        assertEquals("nothing left", whole - 2, page(night(SonicUnleashedGauges.VITAL to 0)).shapes.size)
-        assertEquals("the lower one", whole + 2, page(night(SonicUnleashedGauges.RAGE to 500)).shapes.size)
+        assertEquals("nothing left", whole - 2, page(night(SonicUnleashedOffsets.VITAL to 0)).shapes.size)
+        assertEquals("the lower one", whole + 2, page(night(SonicUnleashedOffsets.RAGE to 500)).shapes.size)
     }
 
     @Test fun everythingFitsOnThePage() {
-        for (height in listOf(800f, 896f, 1048f)) for (v in listOf(day(), night(), temple(), night(SonicUnleashedGauges.RAGE to 1000))) {
+        for (height in listOf(800f, 896f, 1048f)) for (v in listOf(day(), night(), temple(), night(SonicUnleashedOffsets.RAGE to 1000))) {
             val pen = page(v, height)
             assertTrue(pen.shapes.all { it.left >= pen.left && it.right <= pen.right && it.top >= pen.top && it.bottom <= pen.bottom })
             assertTrue(pen.texts.all { it.left >= pen.left && it.right <= pen.right && it.top >= pen.top && it.bottom <= pen.bottom })
@@ -119,4 +119,12 @@ class SonicUnleashedGaugesTest {
         internal fun temple(vararg other: Pair<Int, Int>) =
             frame(listOf(0xd0, 147060, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 6), other, listOf(-1515, -2506, 12832, 0))
     }
+}
+
+private object SonicUnleashedOffsets {
+    const val PARTS = 0
+    const val TIME = 1
+    const val VITAL = 10
+    const val RAGE = 11
+    const val RING_TURN = 14
 }

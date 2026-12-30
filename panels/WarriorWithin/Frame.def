@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 magic Magic
+s32 magicCap MagicCap
+s32 shown Shown
+s32 timeLeft TimeLeft

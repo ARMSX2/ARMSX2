@@ -3,6 +3,8 @@
 
 // Spider-Man 2, the US and European discs.
 
+#include "GamePanels/MarkerFrame.h"
+#include "GamePanels/SpiderMan2Frame.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
@@ -101,6 +103,7 @@ namespace GamePanels
 		/// Fills in the marks on the game's small map, the nearest first.
 		void ReadMarks(const Memory& m, u32 map, const Vector& at, float reach, Frame& f)
 		{
+			SpiderMan2Frame panel{f};
 			const float highest = m.Read<float>(map + 0xc0);
 			struct Mark
 			{
@@ -146,10 +149,10 @@ namespace GamePanels
 			const u32 used = std::min<u32>(marks.size(), MARKER_COUNT);
 			for (u32 i = 0; i < used; i++)
 			{
-				f[Points + i * MARKER_SIZE] = marks[i].place;
-				f[Points + i * MARKER_SIZE + 1] = marks[i].look;
+				MarkerFrame{f}.place(i) = marks[i].place;
+				MarkerFrame{f}.look(i) = marks[i].look;
 			}
-			f[Nearby] = used;
+			panel.nearby() = used;
 		}
 
 		/// The gauge of the slow motion, which is one of the things that the hero has with him. In thousandths.
@@ -171,6 +174,7 @@ namespace GamePanels
 		template <const Program& P>
 		bool ReadSpiderMan2(const Memory& m, Frame& f)
 		{
+			SpiderMan2Frame panel{f};
 			const u32 display = m.Object(P.display), menus = m.Object(P.menus), world = m.Object(P.world), game = m.Object(P.game);
 			const u32 map = Part(m, display, MAP, P.map), banner = display ? m.Object(display + BANNER) : 0;
 			if (!map || !Part(m, display, GAUGES, P.gauges) || !menus || !world || !game || !banner)
@@ -188,15 +192,15 @@ namespace GamePanels
 			const s32 health = m.Read<s32>(life + 0x178), least = m.Read<s32>(life + 0x17c), most = m.Read<s32>(life + 0x180);
 			if (least < 0 || most <= least || most > 100000 || health > most)
 				return false;
-			f[Capacity] = 1000;
-			f[Health] = static_cast<s32>(std::max<s64>(s64{health} - least, 0) * 1000 / (most - least));
+			panel.capacity() = 1000;
+			panel.health() = static_cast<s32>(std::max<s64>(s64{health} - least, 0) * 1000 / (most - least));
 
 			// How far he is into winding up for a jump, between the least and the most that count.
 			const float low = m.Read<float>(legs + 0x754), high = m.Read<float>(legs + 0x758);
 			const float held = m.Read<u16>(legs + 0x15c6) & 0x10 ? 0 : m.Read<float>(legs + 0x15b8);
 			const float wound = high > low ? (held - low) / (high - low) : 0;
-			f[Charging] = Within(wound, 0, 1000) ? std::lround(std::min(wound, 1.0f) * 1000) : 0;
-			f[SlowMotion] = Reflexes(m, m.Object(actor + 0x48));
+			panel.charging() = Within(wound, 0, 1000) ? std::lround(std::min(wound, 1.0f) * 1000) : 0;
+			panel.slowMotion() = Reflexes(m, m.Object(actor + 0x48));
 
 			const Vector ahead = ReadVector(m, body + 0x20), at = ReadVector(m, body + 0x30);
 			if (!Within(at.x, -30000, 30000) || !Within(at.y, -30000, 30000) || !Within(at.z, -30000, 30000))
@@ -204,15 +208,15 @@ namespace GamePanels
 			const float facing = std::atan2(ahead.z, -ahead.x) * 180 / std::numbers::pi_v<float>;
 			if (!Within(facing, -180, 180))
 				return false;
-			f[East] = std::lround(EastOf(at));
-			f[North] = std::lround(NorthOf(at));
-			f[Facing] = std::lround(facing);
+			panel.east() = std::lround(EastOf(at));
+			panel.north() = std::lround(NorthOf(at));
+			panel.facing() = std::lround(facing);
 			// The small map has at its top what the camera looks at, and the top of the picture when that is straight down.
 			const u32 camera = m.Object(world + 0x1d8), view = camera ? m.Object(camera + 0x30) : 0;
 			const Vector up = ReadVector(m, view + 0x10), looks = ReadVector(m, view + 0x20);
-			f[Turned] = view ? TurnToward(looks.z - up.z * looks.y, up.x * looks.y - looks.x) : KEEPS_TURN;
-			f[Indoors] = !HasMap(P, m, game, world, at);
-			if (!f[Indoors])
+			panel.turned() = view ? TurnToward(looks.z - up.z * looks.y, up.x * looks.y - looks.x) : KEEPS_TURN;
+			panel.indoors() = !HasMap(P, m, game, world, at);
+			if (!panel.indoors())
 				ReadMarks(m, map, at, ReachOf(m, hero, at.y), f);
 			return true;
 		}

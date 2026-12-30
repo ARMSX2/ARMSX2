@@ -3,6 +3,7 @@
 
 // God Hand, the US and European discs. Its program keeps the names of its functions and variables; the ones here are its own.
 
+#include "GamePanels/GodHandFrame.h"
 #include "panels/GodHand/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -56,7 +57,7 @@ namespace GamePanels
 
 		/// The place on the wheel of the move that is up for choice, or -1 while the wheel is closed.
 		template <const Program& P>
-		s32 ChoiceOnWheel(const Memory& m, const s32* wheel)
+		s32 ChoiceOnWheel(const Memory& m, GodHandFrame panel)
 		{
 			// The game makes a list of the moves that he can do now, by their pictures, and shows it from the one after the first.
 			const s32 count = m.Read<s16>(P.wheel + 0x3b2), first = m.Read<s16>(P.wheel + 0x422);
@@ -65,7 +66,7 @@ namespace GamePanels
 			const u32 place = (m.Read(P.wheel + 0x2a8 + (first + 1) % count * 4) - P.labels) / LABEL_SIZE;
 			for (u32 i = 0; i < HAND_WHEEL_SIZE; i++)
 			{
-				if (wheel[i] >= 0 && LABEL_PLACES[wheel[i] & 0xff] == place)
+				if (panel.cost(i) >= 0 && LABEL_PLACES[panel.wheelMove(i)] == place)
 					return i;
 			}
 			return -1;
@@ -75,6 +76,7 @@ namespace GamePanels
 		template <const Program& P>
 		void ReadRadar(const Memory& m, Frame& f)
 		{
+			GodHandFrame panel{f};
 			constexpr float radius = 38, east = 455, north = 65; // of the radar on the game's screen
 			constexpr u32 blinking = 4; // the drawing turns it into the kind before
 			const u32 count = m.Read(P.radar + 0x49c);
@@ -104,14 +106,18 @@ namespace GamePanels
 					kind--;
 				if (kind > HAND_GOAL_RIM || !(std::abs(right) <= 1.02f && std::abs(ahead) <= 1.02f))
 					continue;
-				f[Points + HAND_MARKS + f[Nearby]++] = static_cast<u32>(std::lround(right * 1000)) << 21 |
-					(static_cast<u32>(std::lround(ahead * 1000)) & 0x7ff) << 10 | strength << 4 | kind;
+				const u32 index = panel.nearby()++;
+				panel.setRight(index, std::lround(right * 1000));
+				panel.setAhead(index, std::lround(ahead * 1000));
+				panel.setStrength(index, strength);
+				panel.setKind(index, kind);
 			}
 		}
 
 		template <const Program& P>
 		bool ReadGodHand(const Memory& m, Frame& f)
 		{
+			GodHandFrame panel{f};
 			const u32 player = m.Object(P.player), save = m.Object(P.save);
 			if (m.Read(player + 0x214) != P.player_methods)
 				return false;
@@ -138,24 +144,24 @@ namespace GamePanels
 			if (room > MOST_ORBS)
 				return false;
 
-			f[Health] = health;
-			f[Capacity] = capacity;
-			f[Tension] = std::lround(tension);
-			f[TensionCap] = std::lround(most);
-			f[TensionNeeded] = std::lround(needed);
-			f[Unleashed] = m.Read<u8>(P.tension + 0x10) != 0;
-			f[Money] = gold;
-			f[OrbsCap] = room;
+			panel.health() = health;
+			panel.capacity() = capacity;
+			panel.tension() = std::lround(tension);
+			panel.tensionCap() = std::lround(most);
+			panel.tensionNeeded() = std::lround(needed);
+			panel.unleashed() = m.Read<u8>(P.tension + 0x10) != 0;
+			panel.money() = gold;
+			panel.orbsCap() = room;
 			for (u32 i = 0; i < room; i++)
-				f[Orbs] += m.Read<u8>(save + 0xa8 + i) != 0;
+				panel.orbs() += m.Read<u8>(save + 0xa8 + i) != 0;
 
 			const u32 level = std::min<u32>(std::upper_bound(LEVELS, LEVELS + HAND_LEVELS, points) - LEVELS, HAND_LEVELS - 1);
 			const s32 from = level ? LEVELS[level - 1] : 0;
-			f[Level] = level + 1;
-			f[Progress] = std::min((points - from) * 1000 / (LEVELS[level] - from), 1000);
+			panel.level() = level + 1;
+			panel.progress() = std::min((points - from) * 1000 / (LEVELS[level] - from), 1000);
 
-			s32* const values = &f[Points];
-			std::fill_n(values, HAND_MARKS, -1);
+			std::fill_n(&panel.chain(0), HAND_CHAIN, -1);
+			std::fill_n(&panel.button(0), HAND_LISTS - 1, -1);
 			// The first list is the chain on one button; the others hold one move each.
 			for (u32 list = 0; list < HAND_LISTS; list++)
 			{
@@ -167,7 +173,7 @@ namespace GamePanels
 					const u32 move = m.Read(at + i * 4);
 					if (move >= MOVES)
 						return false;
-					values[list ? HAND_CHAIN + list - 1 : i] = move;
+					(list ? panel.button(list - 1) : panel.chain(i)) = move;
 				}
 			}
 			for (u32 i = 0; i < HAND_WHEEL_SIZE; i++)
@@ -175,10 +181,10 @@ namespace GamePanels
 				const u32 move = m.Read<u8>(save + 0x98 + i);
 				if (move > NOTHING)
 					return false;
-				if (move != NOTHING)
-					values[HAND_WHEEL + i] = COSTS[move] << 8 | move;
+				panel.setWheelMove(i, move == NOTHING ? 0xff : move);
+				panel.setCost(i, move == NOTHING ? -1 : COSTS[move]);
 			}
-			f[Selected] = ChoiceOnWheel<P>(m, values + HAND_WHEEL);
+			panel.selected() = ChoiceOnWheel<P>(m, panel);
 			ReadRadar<P>(m, f);
 			return true;
 		}

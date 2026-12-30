@@ -25,7 +25,7 @@ internal class AbyssGauges : GameGauges() {
     /** The pictures go by the map, which changes with the story, and the synopsis by its newest page. */
     override val ofScene: Int get() = GamePanelNative.DISC_PART
     override val changing: Int get() = GamePanelNative.DISC_PART shl 1
-    override fun painted(v: GamePanelFrame): Int = v[Field.AbyssDiary]
+    override fun painted(v: GamePanelFrame): Int = TalesOfTheAbyssFrame(v).abyssDiary
     override fun stays(name: String): Boolean = name != "map" && name != "diary"
 
     override fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> = buildMap {
@@ -49,7 +49,7 @@ internal class AbyssGauges : GameGauges() {
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
         val before = place
-        place = v[Field.AbyssPlace]
+        place = TalesOfTheAbyssFrame(v).abyssPlace
         // What was open in a fight is of no use after it.
         if (before != place && (before == FIGHT || place == FIGHT)) open = 0
         return before != place
@@ -90,7 +90,7 @@ internal class AbyssGauges : GameGauges() {
 
     /** The title and the text of the newest page of the synopsis, or null as long as they are those of another one. */
     private fun diary(v: GamePanelFrame, pictures: Pictures): Pair<String, String>? {
-        val from = pictures.numbers("diary")?.takeIf { it.size > 1 && it[0].toInt() == v[Field.AbyssDiary] } ?: return null
+        val from = pictures.numbers("diary")?.takeIf { it.size > 1 && it[0].toInt() == TalesOfTheAbyssFrame(v).abyssDiary } ?: return null
         if (written?.first !== from) written = from to letters(from, 1, from.size - 1)
         val all = written!!.second
         return all.substringBefore('\t') to all.substringAfter('\t', "")
@@ -98,24 +98,21 @@ internal class AbyssGauges : GameGauges() {
 
     private var written: Pair<FloatArray, String>? = null
 
-    private fun GamePanelFrame.word(at: Int): Int = values[Field.Points.ordinal + at]
-
     private class Member(
         val who: Int, val level: Int, val health: Int, val healthCap: Int, val tech: Int, val techCap: Int, val next: Int, val limit: Int, val states: Int,
     )
 
-    private fun members(v: GamePanelFrame): List<Member> = List(v[Field.Members].coerceIn(0, PARTY)) {
-        val at = it * 4
-        val states = v.word(at + 3)
-        Member(
-            states ushr 12 and 15, states ushr 16 and 0xff, v.word(at) ushr 16, v.word(at) and 0xffff, v.word(at + 1) ushr 16, v.word(at + 1) and 0xffff,
-            v.word(at + 2), states ushr 24 and 0xff, states and 0xfff,
-        )
+    private fun members(v: GamePanelFrame): List<Member> {
+        val panel = TalesOfTheAbyssFrame(v)
+        return List(panel.members.coerceIn(0, PARTY)) {
+            Member(panel.who(it), panel.level(it), panel.health(it), panel.healthCap(it), panel.tech(it), panel.techCap(it),
+                panel.next(it), panel.limit(it), panel.states(it))
+        }
     }
 
     /** How many there are of each item that is of use in a fight, by its number in the game. */
     private fun items(v: GamePanelFrame): List<Pair<Int, Int>> = List(ITEMS) {
-        (if (it < FIRST_ITEMS) 1 + it else SECOND_ITEM + it - FIRST_ITEMS) to (v.word(BAG + it / 4) ushr it % 4 * 8 and 0xff)
+        (if (it < FIRST_ITEMS) 1 + it else SECOND_ITEM + it - FIRST_ITEMS) to TalesOfTheAbyssFrame(v).itemCount(it)
     }
 
     // ---- Shapes ----
@@ -196,7 +193,7 @@ internal class AbyssGauges : GameGauges() {
     // ---- The page ----
 
     override fun Pen.draw(v: GamePanelFrame) {
-        if (v[Field.AbyssPlace] == FIGHT) fight(v) else journey(v)
+        if (TalesOfTheAbyssFrame(v).abyssPlace == FIGHT) fight(v) else journey(v)
     }
 
     private fun Pen.journey(v: GamePanelFrame) {
@@ -215,31 +212,32 @@ internal class AbyssGauges : GameGauges() {
         val w = WIDTH - EDGE - x
         place(v, x, from, w)
         val party = members(v)
-        val cook = v.word(COOK)
+        val panel = TalesOfTheAbyssFrame(v)
         val first = from + HEAD + GAP
         // With everybody there the kitchen is in the bag, which a tap opens.
-        val kitchen = if (cook != 0 && party.size < PARTY) COOK_HEIGHT + GAP else 0f
+        val kitchen = if (panel.meal != 0 && party.size < PARTY) COOK_HEIGHT + GAP else 0f
         val each = min((until - kitchen - first + 8f) / max(1, party.size), 170f)
         for ((i, member) in party.withIndex()) row(member, x, first + i * each, w, each - 8f)
-        if (kitchen > 0f) cooking(cook, x, until - COOK_HEIGHT, w, COOK_HEIGHT)
+        if (kitchen > 0f) cooking(panel, x, until - COOK_HEIGHT, w, COOK_HEIGHT)
         onTap(x, first, w, until - first, holds = false) { open = if (open == BAG_OPEN) 0 else BAG_OPEN }
     }
 
     /** Where the party is, its money and the time, as at the foot of the menu. */
     private fun Pen.place(v: GamePanelFrame, x: Float, y: Float, w: Float) {
+        val panel = TalesOfTheAbyssFrame(v)
         sheet(x, y, w, HEAD)
         gold(x, y, 14f, HEAD)
-        val name = v.text(REST, 12)
+        val name = panel.place
         val lines = lines(name, w - 40f) { wide(it, 27f) }
         if (lines.size < 2) write(name.ifEmpty { "-" }, x + 28f, y + 31f, 27f, room = w - 40f)
         else for (i in 0..1) write(if (i == 0) lines[0] else name.substring(lines[0].length).trim(), x + 28f, y + 17f + i * 27f, 20f, room = w - 40f)
         gold(x + 14f, y + 58f, w - 14f, 4f)
         val middle = y + 84f
-        val time = v[Field.Played]
+        val time = panel.played
         val clock = caption("Time", x + 28f, middle, 24f)
         write("%d:%02d".format(Locale.US, time / 3600, time / 60 % 60), x + 38f + clock, middle, 25f)
         val gald = caption("Gald", x + w - 14f, middle, 24f, RIGHT)
-        write("%,d".format(Locale.US, v[Field.Money]), x + w - 24f - gald, middle, 25f, align = RIGHT, room = 190f)
+        write("%,d".format(Locale.US, panel.money), x + w - 24f - gald, middle, 25f, align = RIGHT, room = 190f)
     }
 
     private fun Pen.face(member: Member, x: Float, y: Float, w: Float) {
@@ -296,11 +294,12 @@ internal class AbyssGauges : GameGauges() {
     private class Mark(val row: Int, val name: String, val x: Float, val y: Float)
 
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, side: Float) {
+        val panel = TalesOfTheAbyssFrame(v)
         box(x + 4f, y + 5f, side, side, SHADE, 5f)
         box(x, y, side, side, SEA, 0f)
-        val there = v[Field.East] >= 0
-        val px = v[Field.East] / 100f
-        val py = v[Field.North] / 100f
+        val there = panel.east >= 0
+        val px = panel.east / 100f
+        val py = panel.north / 100f
         val shown = if (near && there) NEAR else MAP
         val left = if (near && there) (px - shown / 2).coerceIn(0f, MAP - shown) else 0f
         val upper = if (near && there) (py - shown / 2).coerceIn(0f, MAP - shown) else 0f
@@ -308,7 +307,7 @@ internal class AbyssGauges : GameGauges() {
         canvas.save()
         canvas.clipRect(x, y, x + side, y + side)
         picture("map", x - left * k, y - upper * k, MAP * k, MAP * k)
-        val marks = table(pictures, "places").withIndex().filter { (i, _) -> v.word(MARKS + i / 32) ushr i % 32 and 1 != 0 }.map { (i, spot) ->
+        val marks = table(pictures, "places").withIndex().filter { (i, _) -> panel.marked(i) }.map { (i, spot) ->
             Mark(i, spot.name, x + (spot.numbers[0] - left) * k, y + (spot.numbers[1] - upper) * k)
         }.filter { it.x in x..x + side && it.y in y..y + side }
         val size = if (near) 13f else 9f
@@ -332,8 +331,7 @@ internal class AbyssGauges : GameGauges() {
             disc(mark.x, mark.y, size, INK)
             disc(mark.x, mark.y, size * .68f, if (mark.row < TOWNS) TOWN else if (mark.row < TOWNS + CAVES) CAVE else SEARCH)
         }
-        val ship = v.word(SHIP)
-        if (ship != 0) ship(x + ((ship ushr 16) / 100f - left) * k, y + ((ship and 0xffff) / 100f - upper) * k)
+        if (panel.shipX != 0 || panel.shipY != 0) ship(x + (panel.shipX / 100f - left) * k, y + (panel.shipY / 100f - upper) * k)
         if (there) party(v, x + (px - left) * k, y + (py - upper) * k)
         canvas.restore()
         onTap(x, y, side, side, holds = false) { near = !near }
@@ -355,21 +353,22 @@ internal class AbyssGauges : GameGauges() {
 
     /** The party on the map: a red needle in its direction, or a point in a place, where the map knows no direction. */
     private fun Pen.party(v: GamePanelFrame, x: Float, y: Float) {
-        if (v[Field.AbyssPlace] != WORLD) {
+        val panel = TalesOfTheAbyssFrame(v)
+        if (panel.abyssPlace != WORLD) {
             disc(x, y, 17f, INK)
             disc(x, y, 13f, CREAM)
             disc(x, y, 9f, RED)
             return
         }
         // Where the camera looks, as on the game's round map.
-        val view = Math.toRadians(v[Field.View].toDouble())
+        val view = Math.toRadians(panel.view.toDouble())
         path.rewind()
         path.moveTo(x, y)
         for (side in listOf(-.45, -.15, .15, .45)) path.lineTo(x + (sin(view + side) * 96).toFloat(), y - (cos(view + side) * 96).toFloat())
         path.close()
         fill(SIGHT)
         canvas.drawPath(path, paint)
-        val turned = Math.toRadians(v[Field.Facing].toDouble())
+        val turned = Math.toRadians(panel.facing.toDouble())
         val sine = sin(turned).toFloat()
         val cosine = cos(turned).toFloat()
         for ((size, color) in listOf(34f to INK, 27f to CREAM, 21f to RED)) {
@@ -427,18 +426,18 @@ internal class AbyssGauges : GameGauges() {
     // ---- Cooking and items ----
 
     /** The recipe that the menu of the kitchen has chosen, and which of its ingredients there are. */
-    private fun Pen.cooking(cook: Int, x: Float, y: Float, w: Float, h: Float) {
+    private fun Pen.cooking(panel: TalesOfTheAbyssFrame, x: Float, y: Float, w: Float, h: Float) {
         sheet(x, y, w, h, light = true)
         gold(x, y, 8f, h)
-        val recipe = entry(pictures, "recipes", (cook and 0xff) - 1) ?: return
-        val sated = cook and SATED != 0
-        val by = NAMES.getOrElse(cook ushr 8 and 7) { "" }
+        val recipe = entry(pictures, "recipes", panel.recipe - 1) ?: return
+        val sated = panel.sated
+        val by = NAMES.getOrElse(panel.cook) { "" }
         write(recipe.name, x + 24f, y + 26f, 24f, if (sated) DIM else INK, room = w * .56f)
         write(by, x + w - 14f, y + 26f, 21f, DIM, RIGHT, w * .3f)
         val needs = recipe.numbers.filter { it > 0 }
         val room = (w - 34f) / max(1, needs.size)
         for ((i, item) in needs.withIndex()) {
-            val there = cook ushr 16 + i and 1 != 0
+            val there = panel.larder ushr i and 1 != 0
             val name = (if (item >= KIND) entry(pictures, "kinds", item - KIND) else entry(pictures, "items", item))?.name ?: ""
             val at = x + 24f + i * room
             write(name, at, y + 64f, 21f, if (there) GREEN else RED, room = room - 12f)
@@ -450,7 +449,8 @@ internal class AbyssGauges : GameGauges() {
         sheet(x, y, w, h, light = true)
         gold(x, y, w, 14f)
         items(v, x + 20f, y + 26f, w - 40f, h - COOK_HEIGHT - 40f, 12)
-        if (v.word(COOK) != 0) cooking(v.word(COOK), x, y + h - COOK_HEIGHT, w, COOK_HEIGHT)
+        val panel = TalesOfTheAbyssFrame(v)
+        if (panel.meal != 0) cooking(panel, x, y + h - COOK_HEIGHT, w, COOK_HEIGHT)
         onTap(x, y, w, h, holds = false) { open = 0 }
     }
 
@@ -477,10 +477,10 @@ internal class AbyssGauges : GameGauges() {
         val from = top + EDGE
         val until = bottom - EDGE
         val party = members(v)
-        val foe = v.text(FOE_NAME, 9)
+        val foe = TalesOfTheAbyssFrame(v).foeName
         val low = if (foe.isEmpty()) until else until - FOE_HEIGHT - GAP
         val each = min((low - from + GAP) / max(1, party.size), 236f)
-        for ((i, member) in party.withIndex()) card(member, EDGE, from + i * each, CARDS, each - GAP, v[Field.Selected] == i)
+        for ((i, member) in party.withIndex()) card(member, EDGE, from + i * each, CARDS, each - GAP, TalesOfTheAbyssFrame(v).selected == i)
         if (foe.isNotEmpty()) foe(v, foe, EDGE, until - FOE_HEIGHT, CARDS, FOE_HEIGHT)
 
         val x = EDGE + CARDS + GAP
@@ -516,8 +516,9 @@ internal class AbyssGauges : GameGauges() {
     private fun Pen.foe(v: GamePanelFrame, name: String, x: Float, y: Float, w: Float, h: Float) {
         sheet(x, y, w, h)
         box(x, y, 16f, h, RED, 0f)
-        val most = v.word(FOE_VALUES + 1)
-        val left = v.word(FOE_VALUES)
+        val panel = TalesOfTheAbyssFrame(v)
+        val most = panel.foeCapacity
+        val left = panel.foeHealth
         val until = x + w - 16f
         var room = w - 52f
         if (most > 0) {
@@ -528,7 +529,7 @@ internal class AbyssGauges : GameGauges() {
         write(name, x + 32f, y + 31f, 26f, room = room)
         var at = x + 32f
         for ((wanted, color) in listOf(1 to RED, 2 to DIM)) {
-            val known = (0 until 6).filter { v.word(FOE_VALUES + 2) ushr it * 2 and 3 == wanted }
+            val known = (0 until 6).filter { panel.affinity(it) == wanted }
             if (known.isEmpty()) continue
             // An arrow up for what hurts it, down for what does not.
             path.rewind()
@@ -556,25 +557,25 @@ internal class AbyssGauges : GameGauges() {
         sheet(x, y, w, h)
         gold(x, y, w, 10f)
         // The ones on the right stick only as far as there are any.
-        val shown = (0 until 8).filter { it < 4 || v.word(REST + it) != 0 }
+        val panel = TalesOfTheAbyssFrame(v)
+        val shown = (0 until TalesOfTheAbyssFrame.ARTES).filter { it < 4 || panel.shortcut(it) != 0 }
         val each = (h - 22f) / shown.size
         val tight = each < 80f
-        val self = members(v).getOrNull(v[Field.Selected])
+        val self = members(v).getOrNull(TalesOfTheAbyssFrame(v).selected)
         for ((row, i) in shown.withIndex()) {
             val middle = y + 16f + (row + .5f) * each
             val size = min(each, 60f)
             picture((if (i < 4) "way" else "stick") + i % 4, x + 12f, middle - size / 2, size, size)
             if (row > 0) line(x + 12f, middle - each / 2, x + w - 12f, middle - each / 2, RULE, 2f)
-            val packed = v.word(REST + i)
-            val arte = entry(pictures, "artes", packed and 0x3ff)
-            if (packed == 0 || arte == null) continue
-            val cost = packed ushr 20 and 0xff
-            val who = packed ushr 28 and 7
+            val arte = entry(pictures, "artes", panel.arte(i))
+            if (panel.shortcut(i) == 0 || arte == null) continue
+            val cost = panel.cost(i)
+            val who = panel.caster(i)
             val payable = self == null || i >= 4 || self.tech >= cost
             val tp = write("$cost", x + w - 14f, middle, 25f, if (payable) INK else RED, RIGHT)
             caption("TP", x + w - 60f, middle, 24f, RIGHT)
             val until = x + w - 100f - max(0f, tp - 46f)
-            val changed = entry(pictures, "artes", packed ushr 10 and 0x3ff)?.takeIf { packed ushr 10 and 0x3ff != 0 }
+            val changed = entry(pictures, "artes", panel.changed(i))?.takeIf { panel.changed(i) != 0 }
             val start = x + 24f + size
             val color = if (payable) INK else DIM
             if (tight || changed == null) {
@@ -630,23 +631,14 @@ internal class AbyssGauges : GameGauges() {
         private const val DIARY = 1
         private const val BAG_OPEN = 2
 
-        // Where the values are in Points.
-        private const val PARTY = 7
-        private const val BAG = 28
+        private const val PARTY = TalesOfTheAbyssFrame.PARTY
         private const val ITEMS = 24
         private const val FIRST_ITEMS = 20
         private const val SECOND_ITEM = 40
-        private const val REST = 34
-        private const val MARKS = 46
-        private const val COOK = 48
-        private const val SATED = 1 shl 12
         private const val KIND = 0x800
-        private const val FOE_NAME = 42
-        private const val FOE_VALUES = 51
 
         private const val NUMBERS = 4
         private const val ENTRY = 14
-        private const val SHIP = 49
         private const val TOWNS = 19
         private const val CAVES = 22
 

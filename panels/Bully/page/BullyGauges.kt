@@ -21,8 +21,9 @@ internal class BullyGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val hour = v[Field.Hour]
-        val minute = v[Field.Minute]
+        val panel = BullyFrame(v)
+        val hour = panel.hour
+        val minute = panel.minute
         val x = 322f
         val y = at(333f)
         val r = grow(267f, 286f)
@@ -49,18 +50,18 @@ internal class BullyGauges : GameGauges() {
         val time = String.format(Locale.US, "%d:%02d %s", (hour + 11) % 12 + 1, minute, if (hour < 12) "AM" else "PM")
         label(time, x, at(728f), grow(91f, 114f), PAPER, Pen.CENTER, true, 538f)
 
-        val cents = v[Field.Money]
+        val cents = panel.money
         val cash = String.format(Locale.US, "$%,d.%02d", cents / 100, cents % 100)
         plaque(43f, "CASH", "coin_penny")
         label(cash, 939f, at(223f), 87f * tall, BLUE, Pen.CENTER, true, 516f)
-        val hp = v[Field.Health]
-        val max = v[Field.Capacity]
+        val hp = panel.health
+        val max = panel.capacity
         plaque(296f, "HEALTH", "Icon_Health")
         label("$hp / $max", 1190f, at(432f), 75f * tall, BLUE, Pen.RIGHT, true, 510f)
         meter(460f, hp * 1000 / max, GREEN)
         plaque(549f, "TROUBLE", "Icon_Punish")
-        label("${(v[Field.Heat] + 5) / 10}%", 1190f, at(685f), 75f * tall, BLUE, Pen.RIGHT, true, 510f)
-        meter(713f, v[Field.Heat], RED)
+        label("${(panel.heat + 5) / 10}%", 1190f, at(685f), 75f * tall, BLUE, Pen.RIGHT, true, 510f)
+        meter(713f, panel.heat, RED)
     }
 
     private fun Pen.plaque(y: Float, title: String, icon: String) {

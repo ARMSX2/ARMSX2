@@ -31,23 +31,21 @@ internal class TekkenFourGauges : GameGauges() {
         }
     }
 
-    private fun GamePanelFrame.value(i: Int) = values[Field.Points.ordinal + i]
-
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = TekkenFourFrame(v)
         box(0f, at(0f), 1280f, 212f * tall, 0x83050c18.toInt(), 0f)
         line(0f, at(212f), 1280f, at(212f), STEEL, 4f)
         line(640f, at(258f), 640f, at(764f), 0x6076a2c6, 3f)
-        timer(v[Field.TimeLeft])
+        timer(panel.timeLeft)
         for (side in 0..1) {
             val x = 320f + side * 640f
-            val index = 1 + side * 3
-            val row = 20 * v.value(index)
-            val life = v.value(index + 1)
-            rounds(side, v.value(0), v.value(index + 2))
+            val row = 20 * panel.portrait(side)
+            val life = panel.life(side)
+            rounds(side, panel.rounds, panel.wins(side))
 
             val w = grow(490f, 568f)
             if (!pictures.part(canvas, "names", 0, row, 124, row + 18, x - w / 2, at(270f), w, 80f * tall)) {
-                val name = v.text(index + 6, 3).ifEmpty { if (side == 0) "1P" else "2P" }
+                val name = panel.name(side).ifEmpty { if (side == 0) "1P" else "2P" }
                 label(name, x, at(342f), 96f * tall, Pen.INK, Pen.CENTER, true, 552f)
             }
             lifeBar(v, x, side, life)
@@ -104,6 +102,7 @@ internal class TekkenFourGauges : GameGauges() {
     }
 
     private fun Pen.lifeBar(v: GamePanelFrame, x: Float, side: Int, life: Int) {
+        val panel = TekkenFourFrame(v)
         canvas.save()
         canvas.translate(x - 270f, at(401f))
         if (side == 1) canvas.scale(-1f, 1f, 270f, 0f)
@@ -122,11 +121,10 @@ internal class TekkenFourGauges : GameGauges() {
         fill(NIGHT)
         canvas.drawPath(path, paint)
         canvas.clipPath(path)
-        for (i in 0 until v.value(13).coerceIn(0, 128)) {
-            val hit = GamePanelFrame.POINT_COUNT + 3 * i
-            if (v.value(hit) != side) continue
-            val alpha = v.value(hit + 2)
-            strip("damage", v.value(hit + 1), h, if (alpha == 255) 0 else (alpha shl 24) or 0xd3f3ff)
+        for (i in 0 until panel.hits.coerceIn(0, TekkenFourFrame.HITS)) {
+            if (panel.hitSide(i) != side) continue
+            val alpha = panel.hitAlpha(i)
+            strip("damage", panel.hitWidth(i), h, if (alpha == 255) 0 else (alpha shl 24) or 0xd3f3ff)
         }
         if (life > 0) strip("life", life, h, 0)
         canvas.restore()

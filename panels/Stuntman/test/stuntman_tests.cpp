@@ -15,6 +15,11 @@ namespace
 {
 	constexpr Game GAME = Game::Stuntman;
 
+	constexpr u32 STUNTMAN_STUNTS = 24, STUNTMAN_ICON_SHIFT = 8;
+	constexpr u32 STUNTMAN_MIRRORED = 1 << 16, STUNTMAN_UPRIGHT = 1 << 17;
+	constexpr u32 STUNTMAN_ACTIVE = 1 << 18, STUNTMAN_DONE = 2 << 18, STUNTMAN_MISSED = 3 << 18;
+	constexpr u32 STUNTMAN_NAME_AT = 32, STUNTMAN_NAME_SIZE = 8;
+
 	// The objects the game keeps, at places made up here, and the words of the program that lead to them.
 	constexpr u32 STATE = 0x00300000, SCENE = 0x00310000, DRIVEN = 0x00d00000, HANDLE = 0x00320000, OTHER = 0x00d80000, CLOCK_AT = 0x00330000;
 	constexpr u32 LEFT = 0x00340000, STUNT_AT = 0x00350000, PARTS = 0x00360000, PART = 0x00370000, SCORES = 0x00380000, TASKS = 0x00390000, NAME = 0x003a0000, SCREEN = 0x01fe7010;

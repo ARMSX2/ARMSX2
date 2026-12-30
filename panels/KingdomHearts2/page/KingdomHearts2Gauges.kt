@@ -22,9 +22,9 @@ internal class KingdomHearts2Gauges : GameGauges() {
 
     /** Where the player is on the map. */
     private class Spot(v: GamePanelFrame) {
-        val east = v[Field.East]
-        val north = v[Field.North]
-        val facing = v[Field.Facing].toFloat()
+        val east = KingdomHearts2Frame(v).east
+        val north = KingdomHearts2Frame(v).north
+        val facing = KingdomHearts2Frame(v).facing.toFloat()
     }
 
     /**
@@ -41,7 +41,7 @@ internal class KingdomHearts2Gauges : GameGauges() {
     override val ofScene get() = changing
     override fun stays(name: String): Boolean = name != "area" && name != "land" && name != "extent"
 
-    override fun painted(v: GamePanelFrame): Int = v[Field.Room] * 31 + v[Field.Face]
+    override fun painted(v: GamePanelFrame): Int = KingdomHearts2Frame(v).room * 31 + KingdomHearts2Frame(v).face
 
     override val bar = BarColours(GROUND, INK, GOLD)
 
@@ -58,13 +58,14 @@ internal class KingdomHearts2Gauges : GameGauges() {
 
     /** His face shows it for a moment when he is hit. */
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        val panel = KingdomHearts2Frame(v)
         val mapped = last != null
-        if (v[Field.Radar] != 0) {
+        if (panel.radar != 0) {
             last = Spot(v)
             lastAt = now
         } else if (now - lastAt >= KEEPS_MAP_MS) last = null
-        if (health >= 0 && v[Field.Health] < health) hurtUntil = now + 700
-        health = v[Field.Health]
+        if (health >= 0 && panel.health < health) hurtUntil = now + 700
+        health = panel.health
         val before = hurt
         hurt = now < hurtUntil
         return hurt != before || (mapped && last == null)
@@ -82,13 +83,14 @@ internal class KingdomHearts2Gauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val spot = if (v[Field.Radar] != 0) Spot(v) else last
+        val panel = KingdomHearts2Frame(v)
+        val spot = if (panel.radar != 0) Spot(v) else last
         val exploring = spot != null
         if (spot != null) map(spot)
         val x = if (exploring) pick(960f, 990f) else 640f
-        val name = WORLDS.getOrElse(v[Field.Scene] shr 8) { "" }
+        val name = WORLDS.getOrElse(panel.world) { "" }
         label(name, x, pick(76f, -44f), if (exploring) pick(50f, 54f) else 60f, INK, CENTER, bold = true, width = if (exploring) pick(560f, 500f) else 1100f)
-        val friends = v[Field.Members].coerceIn(0, 2)
+        val friends = panel.members.coerceIn(0, 2)
         val size = if (exploring) pick(4.3f, 4.8f) else pick(5f, 6.4f)
         for (i in 0 until friends) {
             val apart = if (exploring) pick(280f, 250f) else pick(270f, 320f)
@@ -159,20 +161,22 @@ internal class KingdomHearts2Gauges : GameGauges() {
     }
 
     private fun Pen.sora(v: GamePanelFrame, x: Float, y: Float, k: Float) {
-        val low = v[Field.Health] * 4 <= v[Field.Capacity]
-        val shown = v[Field.Shown]
+        val panel = KingdomHearts2Frame(v)
+        val low = panel.health * 4 <= panel.capacity
+        val shown = panel.shown
         disc(x, y, 31f * k, DARK)
         if (shown and HEALTH != 0) health(v, x, y, k, low)
         if (shown and MAGIC != 0) magic(v, x, y, k)
-        if (v[Field.Changed] != 0) drive(v, x, y, k)
+        if (panel.changed != 0) drive(v, x, y, k)
         val face = if (hurt) "sora1" else if (low) "sora2" else "sora0"
         picture(face, x - 34f * k, y - 56f * k, 66f * k, 89f * k)
     }
 
     /** Three quarters of the ring are 60 points. What is more goes on to the left along the bottom. */
     private fun Pen.health(v: GamePanelFrame, x: Float, y: Float, k: Float, low: Boolean) {
-        val most = v[Field.Capacity]
-        val left = v[Field.Health]
+        val panel = KingdomHearts2Frame(v)
+        val most = panel.capacity
+        val left = panel.health
         ring("arcBack", x, y, k, 44f, 0f, min(most, 60) * 4.5f, BACK, if (low) DANGER else 0)
         ring("arc", x, y, k, 42f, 0f, min(left, 60) * 4.5f, GREEN)
         if (most <= 60) return
@@ -184,16 +188,17 @@ internal class KingdomHearts2Gauges : GameGauges() {
     }
 
     private fun Pen.magic(v: GamePanelFrame, x: Float, y: Float, k: Float) {
+        val panel = KingdomHearts2Frame(v)
         val right = x - 40f * k
         val length = 82f * k
         val top = y + 22f * k
         box(right - length - k, top, length + 2 * k, 9f * k, BLACK, k)
-        val charging = v[Field.Charging]
+        val charging = panel.charging
         if (charging > 0) {
             box(right - length, top + k, length, 7f * k, SPENT, 0f)
             box(right - length * charging / 1000, top + k, length * charging / 1000, 7f * k, PINK, 0f)
         } else {
-            val part = length * v[Field.Magic] / v[Field.MagicCap].coerceAtLeast(1)
+            val part = length * panel.magic / panel.magicCap.coerceAtLeast(1)
             if (part > 0 && !picture("mpFill", right - part, top + k, part, 7f * k)) box(right - part, top + k, part, 7f * k, BLUE, 0f)
         }
         picture(if (charging > 0) "mpLow" else "mp", x - 40f * k, y + 20f * k, 24f * k, 12f * k)
@@ -201,33 +206,33 @@ internal class KingdomHearts2Gauges : GameGauges() {
 
     /** The drive he has gathered, or the time that is left of a form or of a friend he has called. */
     private fun Pen.drive(v: GamePanelFrame, x: Float, y: Float, k: Float) {
-        val normal = v[Field.Changed] == 1
+        val panel = KingdomHearts2Frame(v)
+        val normal = panel.changed == 1
         val top = y - 3f * k
         val left = x - 83f * k
-        when (v[Field.Changed]) {
+        when (panel.changed) {
             1 -> picture("drive", left - 38f * k, top, 38f * k, 23f * k)
             2 -> picture("form", left - 38f * k, top + 10f * k, 38f * k, 12f * k)
             else -> picture("summon", left - 38f * k, top + 10f * k, 38f * k, 12f * k)
         }
-        val full = v[Field.Condition] != 0
-        val part = if (full) 1f else v[Field.Energy] / 1000f
+        val full = panel.condition != 0
+        val part = if (full) 1f else panel.energy / 1000f
         if (!picture(if (normal) "drivePlate" else "formPlate", left, top, 65f * k, 23f * k)) box(left, top + 9f * k, 48f * k, 10f * k, BACK, 0f)
         canvas.save()
         canvas.clipRect(left, top, left + 48f * k * part, top + 23f * k)
         if (!picture(if (normal) "driveFill" else "formFill", left, top + k, 48f * k, 18f * k)) box(left, top + 10f * k, 48f * k, 8f * k, GOLD, 0f)
         canvas.restore()
-        val number = v[Field.Level].coerceIn(0, 9)
+        val number = panel.level.coerceIn(0, 9)
         picture((if (normal) "n" else "f") + number, left + 45f * k, top + k, DIGITS[number] * k, 19f * k)
         if (normal && full) picture("max", left + 7f * k, top + 5f * k, 33f * k, 13f * k)
     }
 
     /** A friend's ring: health on the left and magic on the right, both from the bottom up. */
     private fun Pen.friend(v: GamePanelFrame, index: Int, x: Float, y: Float, k: Float) {
-        val at = Field.Points.ordinal + index * 3
-        fun part(value: Int) = (value ushr 16).toFloat() / (value and 0xffff).coerceAtLeast(1)
-        val health = part(v.values[at])
-        val magic = part(v.values[at + 1])
-        val number = v.values[at + 2]
+        val panel = KingdomHearts2Frame(v)
+        val health = panel.friendHealth(index).toFloat() / panel.friendCapacity(index).coerceAtLeast(1)
+        val magic = panel.friendMagic(index).toFloat() / panel.friendMagicCap(index).coerceAtLeast(1)
+        val number = panel.friendNumber(index)
         disc(x, y, 16f * k, DARK)
         ring("ringBack", x, y, k, 22f, 0f, 360f, BACK)
         ring("ringHealth", x, y, k, 21f, 270f, 270f + 180f * health, GREEN)

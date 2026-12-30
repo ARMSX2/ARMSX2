@@ -69,7 +69,7 @@ internal class UndercoverGauges : GameGauges() {
 
     override val changing get() = 3 * GamePanelNative.DISC_PART shl 1
 
-    override fun painted(v: GamePanelFrame) = v[Field.Painted]
+    override fun painted(v: GamePanelFrame) = NeedForSpeedUndercoverFrame(v).painted
 
     override fun stays(name: String) = name == "signs" || name == "letters" || name == "titles"
 
@@ -82,14 +82,15 @@ internal class UndercoverGauges : GameGauges() {
     override fun Pen.ground() = canvas.drawColor(GROUND)
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = NeedForSpeedUndercoverFrame(v)
         map(v)
         praise(v)
         var y = at(EDGE)
-        val time = if (RaceText.shows(v, RaceText.CLOCK)) v[Field.LapTime] else if (v[Field.Chase] != 0) v[Field.ChaseTime] else -1
+        val time = if (RaceText.shows(v, RaceText.CLOCK)) panel.lapTime else if (panel.chase != 0) panel.chaseTime else -1
         if (time >= 0) y = clock(NeedForSpeedGauges.time(time), y)
         y = race(v, y)
-        if (v[Field.Chase] != 0) y = chase(v, y)
-        if (v[Field.Heat] > 0) y = heat(v, y)
+        if (panel.chase != 0) y = chase(v, y)
+        if (panel.heat > 0) y = heat(v, y)
         // The dial gets the room that is left.
         val lower = at(800f - EDGE)
         val size = (lower - y - 8f).coerceAtMost(WIDTH - 16f)
@@ -126,13 +127,14 @@ internal class UndercoverGauges : GameGauges() {
     // ---- The map -----------------------------------------------------------------------------------------------------
 
     private fun Pen.map(v: GamePanelFrame) {
+        val panel = NeedForSpeedUndercoverFrame(v)
         val y = at(EDGE)
         val h = at(800f - EDGE) - y
-        if (v[Field.Scene] == 0) {
+        if (panel.scene == 0) {
             write(TEXTS, "No map", LEFT + MAP_WIDTH / 2, y + h / 2 + 16f, 44f, DIM, CENTER)
             return
         }
-        val signs = List(v[Field.Nearby]) { RoadSign(v, it) }
+        val signs = List(panel.nearby) { RoadSign(v, it) }
         with(roads) { views(v, signs, LEFT, y, MAP_WIDTH, h, MAP_WIDTH * 3.6f) }
         onTap(LEFT, y, MAP_WIDTH, h) { roads.turn() }
         write(TEXTS, I18n.get("secondScreen.gauges.tapZoom"), LEFT + 14f, y + h - 18f, 34f, DIM)
@@ -140,7 +142,8 @@ internal class UndercoverGauges : GameGauges() {
 
     /** What he has just done well and the points for it. The game writes it beside its dial, for a second or two. */
     private fun Pen.praise(v: GamePanelFrame) {
-        val text = (0 until v[Field.Board]).joinToString("") { v.text(RoadRacer.AT + it * RoadRacer.SIZE, 4) }
+        val panel = NeedForSpeedUndercoverFrame(v)
+        val text = (0 until panel.board).joinToString("") { panel.driver(it) }
         if (text.isBlank()) return
         val y = at(EDGE)
         band(LEFT, y, MAP_WIDTH, 68f, GREY, 40f, 40f)
@@ -158,21 +161,22 @@ internal class UndercoverGauges : GameGauges() {
 
     /** His place, and below it the laps, the gates or how far he has come, or what the police would get for him. */
     private fun Pen.race(v: GamePanelFrame, from: Float): Float {
+        val panel = NeedForSpeedUndercoverFrame(v)
         var y = from
         if (RaceText.shows(v, RaceText.RANK)) {
             band(COLUMN + 60f, y, WIDTH - 60f, 96f, GREY, -60f, 0f)
-            write(TITLES, "${v[Field.Rank]}/${v[Field.Cars]}", COLUMN + WIDTH - 16f, y + 77f, 96f, ORANGE, RIGHT)
+            write(TITLES, "${panel.rank}/${panel.cars}", COLUMN + WIDTH - 16f, y + 77f, 96f, ORANGE, RIGHT)
             y += 108f
         }
         val way = when {
-            v[Field.Gates] > 0 && v[Field.Gate] <= v[Field.Gates] -> "CHECKPOINT ${v[Field.Gate]}/${v[Field.Gates]}"
-            RaceText.shows(v, RaceText.LAP) && v[Field.Laps] == 0 -> "LAP ${v[Field.Lap]}"
-            RaceText.shows(v, RaceText.LAP) -> "LAP ${v[Field.Lap]}/${v[Field.Laps]}"
-            v[Field.Covered] >= 0 -> "COMPLETE ${v[Field.Covered]}%"
+            panel.gates > 0 && panel.gate <= panel.gates -> "CHECKPOINT ${panel.gate}/${panel.gates}"
+            RaceText.shows(v, RaceText.LAP) && panel.laps == 0 -> "LAP ${panel.lap}"
+            RaceText.shows(v, RaceText.LAP) -> "LAP ${panel.lap}/${panel.laps}"
+            panel.covered >= 0 -> "COMPLETE ${panel.covered}%"
             else -> ""
         }
-        val bounty = if (v[Field.Money] >= 0) "Bounty ${String.format(Locale.ROOT, "%,d", v[Field.Money])}" else ""
-        val driven = if (v[Field.Driven] > 0) String.format(Locale.ROOT, if (v[Field.Miles] != 0) "%,dft" else "%,dm", v[Field.Driven]) else ""
+        val bounty = if (panel.money >= 0) "Bounty ${String.format(Locale.ROOT, "%,d", panel.money)}" else ""
+        val driven = if (panel.driven > 0) String.format(Locale.ROOT, if (panel.miles != 0) "%,dft" else "%,dm", panel.driven) else ""
         for (line in listOf(way, driven, bounty)) {
             if (line.isEmpty()) continue
             band(COLUMN, y, WIDTH, 60f, GREY, -36f, 0f)
@@ -184,23 +188,24 @@ internal class UndercoverGauges : GameGauges() {
 
     /** What the police are doing: how many of them there are, and whether they are about to have him or to lose him. */
     private fun Pen.chase(v: GamePanelFrame, from: Float): Float {
+        val panel = NeedForSpeedUndercoverFrame(v)
         var y = from + 4f
         sign(COPS, COLUMN + 40f, y + 32f, 76f, TEXT)
-        write(TEXTS, "${v[Field.Police]}", COLUMN + 92f, y + 56f, 64f, TEXT)
+        write(TEXTS, "${panel.police}", COLUMN + 92f, y + 56f, 64f, TEXT)
         sign(WRECKED, COLUMN + WIDTH - 40f, y + 32f, 76f, TEXT)
-        write(TEXTS, "${v[Field.Wrecked]}", COLUMN + WIDTH - 92f, y + 56f, 64f, TEXT, RIGHT)
+        write(TEXTS, "${panel.wrecked}", COLUMN + WIDTH - 92f, y + 56f, 64f, TEXT, RIGHT)
         y += 76f
         val h = 58f
-        if (v[Field.Chase] == RoadChase.Cooldown.ordinal) {
+        if (panel.chase == RoadChase.Cooldown.ordinal) {
             band(COLUMN, y, WIDTH, h, GREY, 30f, 30f)
             canvas.save()
-            canvas.clipRect(COLUMN, y, COLUMN + WIDTH * v[Field.Hidden] / 1000f, y + h)
+            canvas.clipRect(COLUMN, y, COLUMN + WIDTH * panel.hidden / 1000f, y + h)
             band(COLUMN, y, WIDTH, h, DARK_BLUE, 30f, 30f)
             canvas.restore()
             write(TEXTS, "Cooldown", COLUMN + WIDTH / 2, y + 46f, 50f, TEXT, CENTER)
         } else {
             // From the middle to the left as they get him, first yellow and then red, and to the right as he gets away.
-            val caught = v[Field.Caught] / 1000f
+            val caught = panel.caught / 1000f
             val middle = COLUMN + WIDTH / 2
             val end = middle - WIDTH / 2 * caught
             band(COLUMN, y, WIDTH, h, GREY, 30f, 30f)
@@ -212,9 +217,9 @@ internal class UndercoverGauges : GameGauges() {
             write(TEXTS, "Evade", COLUMN + WIDTH - 42f, y + 46f, 50f, TEXT, RIGHT)
         }
         y += h + 12f
-        if (v[Field.Backup] > 0) {
+        if (panel.backup > 0) {
             write(TEXTS, "Backup", COLUMN + 6f, y + 42f, 48f, ORANGE)
-            write(TEXTS, NeedForSpeedGauges.time(v[Field.Backup]), COLUMN + WIDTH - 6f, y + 42f, 52f, ORANGE, RIGHT)
+            write(TEXTS, NeedForSpeedGauges.time(panel.backup), COLUMN + WIDTH - 6f, y + 42f, 52f, ORANGE, RIGHT)
             y += 56f
         }
         return y
@@ -224,12 +229,13 @@ internal class UndercoverGauges : GameGauges() {
 
     /** How much the police want him: the whole steps beside the flame, and how much of the next one there is. */
     private fun Pen.heat(v: GamePanelFrame, y: Float): Float {
+        val panel = NeedForSpeedUndercoverFrame(v)
         sign(FLAME, COLUMN + 36f, y + 34f, 76f, RED)
-        val w = if (v[Field.Heat] < 1000) 0f else write(TITLES, "x${v[Field.Heat] / 1000}", COLUMN + 76f, y + 54f, 60f, RED)
+        val w = if (panel.heat < 1000) 0f else write(TITLES, "x${panel.heat / 1000}", COLUMN + 76f, y + 54f, 60f, RED)
         val left = COLUMN + 96f + w
         band(left, y + 14f, COLUMN + WIDTH - left, 38f, DARK_RED, 14f, 14f)
         canvas.save()
-        canvas.clipRect(left, y, left + (COLUMN + WIDTH - left) * (v[Field.Heat] % 1000) / 1000f, y + 60f)
+        canvas.clipRect(left, y, left + (COLUMN + WIDTH - left) * (panel.heat % 1000) / 1000f, y + 60f)
         band(left, y + 14f, COLUMN + WIDTH - left, 38f, RED, 14f, 14f)
         canvas.restore()
         return y + 72f
@@ -255,6 +261,7 @@ internal class UndercoverGauges : GameGauges() {
      * speedbreaker, both full from below. Above them is how far he is to the next factor for good driving.
      */
     private fun Pen.dial(v: GamePanelFrame, x: Float, y: Float, radius: Float) {
+        val panel = NeedForSpeedUndercoverFrame(v)
         disc(x, y, radius * .87f, PLATE)
         disc(x, y, radius * .62f, INNER)
         for (i in 0..20) {
@@ -265,19 +272,19 @@ internal class UndercoverGauges : GameGauges() {
                 if (i > 15) RED_TICK else TEXT, if (i % 2 == 0) 6f else 4f,
             )
         }
-        for ((from, to, value) in listOf(Triple(118f, 196f, v[Field.Nitrous]), Triple(62f, -16f, v[Field.SlowMotion]))) {
+        for ((from, to, value) in listOf(Triple(118f, 196f, panel.nitrous), Triple(62f, -16f, panel.slowMotion))) {
             arc(x, y, radius * .93f, from, to, if (value < 0) GREY else DARK_BLUE, radius * .1f)
             if (value > 0) arc(x, y, radius * .93f, from, from + (to - from) * value / 1000f, BLUE, radius * .1f)
         }
-        if (v[Field.Factor] > 0) {
+        if (panel.factor > 0) {
             arc(x, y, radius * .93f, SKILL, SKILL + SKILL_WIDTH, GREY, radius * .1f)
-            val skill = SKILL_WIDTH * v[Field.Experience] / v[Field.ExperienceCap].coerceAtLeast(1)
+            val skill = SKILL_WIDTH * panel.experience / panel.experienceCap.coerceAtLeast(1)
             if (skill > 0) arc(x, y, radius * .93f, SKILL, SKILL + skill, ORANGE, radius * .1f)
-            val factor = String.format(Locale.ROOT, "x%.1f", v[Field.Factor] / 2f)
+            val factor = String.format(Locale.ROOT, "x%.1f", panel.factor / 2f)
             write(TITLES, factor, x + (radius * 1.25f).coerceAtMost(WIDTH / 2), y - radius * .84f, (radius * .2f).coerceAtLeast(40f), ORANGE, RIGHT)
         }
 
-        val revs = (v[Field.Revs].toFloat() / v[Field.DialEnd].coerceAtLeast(1)).coerceIn(0f, 1f)
+        val revs = (panel.revs.toFloat() / panel.dialEnd.coerceAtLeast(1)).coerceIn(0f, 1f)
         val a = (START + STEP * 10 * revs) * RADIANS
         val dx = cos(a)
         val dy = sin(a)
@@ -287,9 +294,9 @@ internal class UndercoverGauges : GameGauges() {
         disc(x, y, radius * .07f, HUB)
 
         // Over the needle, so that it hides none of them.
-        write(TEXTS, NeedForSpeedGauges.gear(v[Field.Gear]), x, y - radius * .24f, radius * .34f, TEXT, CENTER)
-        write(TEXTS, "${v[Field.Speed]}", x, y + radius * .44f, radius * .5f, TEXT, CENTER)
-        write(TEXTS, if (v[Field.Miles] != 0) "mph" else "km/h", x, y + radius * .76f, radius * .27f, TEXT, CENTER)
+        write(TEXTS, NeedForSpeedGauges.gear(panel.gear), x, y - radius * .24f, radius * .34f, TEXT, CENTER)
+        write(TEXTS, "${panel.speed}", x, y + radius * .44f, radius * .5f, TEXT, CENTER)
+        write(TEXTS, if (panel.miles != 0) "mph" else "km/h", x, y + radius * .76f, radius * .27f, TEXT, CENTER)
     }
 
     companion object {

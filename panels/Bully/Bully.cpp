@@ -3,6 +3,7 @@
 
 // Bully, US disc.
 
+#include "GamePanels/BullyFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -34,6 +35,7 @@ namespace GamePanels
 
 		bool ReadBully(const Memory& m, Frame& f)
 		{
+			BullyFrame panel{f};
 			const u32 player = m.Object(0x6c8520), clock = ClockOf(m);
 			if (!player || m.Read(player) != 0x5d35f0 || !clock || m.Read<u8>(0x5e4c4c) || m.Read<u8>(0x5e6fd4) ||
 				m.Read<u8>(0x5e4eb0) || m.Read<u8>(clock + 0x15) || !EventAllowsClock(m))
@@ -48,17 +50,17 @@ namespace GamePanels
 			const float health = m.Read<float>(player + 0x1a08), capacity = m.Read<float>(player + 0x19f4);
 			if (!(health > 0 && capacity >= 1 && capacity <= 1000 && health <= 2 * capacity))
 				return false;
-			f[Health] = static_cast<s32>(std::ceil(health));
-			f[Capacity] = static_cast<s32>(std::ceil(capacity));
-			f[Money] = m.Read<s32>(player + 0x19f0); // cents
-			f[Hour] = m.Read<u8>(0x5e4eb8);
-			f[Minute] = m.Read<u8>(0x5e4ebc);
+			panel.health() = static_cast<s32>(std::ceil(health));
+			panel.capacity() = static_cast<s32>(std::ceil(capacity));
+			panel.money() = m.Read<s32>(player + 0x19f0); // cents
+			panel.hour() = m.Read<u8>(0x5e4eb8);
+			panel.minute() = m.Read<u8>(0x5e4ebc);
 			const u32 rules = m.Object(0x5e63b0);
 			const u32 trouble = m.Read(player + 0x1a90), limit = m.Read(rules + 0x38);
 			if (!rules || !limit || limit > 10000 || trouble > limit)
 				return false;
-			f[Heat] = 1000 * trouble / limit;
-			return f[Money] >= 0 && f[Hour] < 24 && f[Minute] < 60;
+			panel.heat() = 1000 * trouble / limit;
+			return panel.money() >= 0 && panel.hour() < 24 && panel.minute() < 60;
 		}
 
 		std::vector<Switch> BullySwitches(const Memory& m)

@@ -37,16 +37,16 @@ class SonicRidersGaugesTest {
     }
 
     @Test fun theGaugeGoesByItsValues() {
-        val parts = SonicRidersGauges.PARTS
+        val parts = SonicRidersZeroGravityOffsets.PARTS
         val whole = page(race()).shapes.size
-        val none = page(race(SonicRidersGauges.GRAVITY to 0, SonicRidersGauges.GRAVITY_BEFORE to 0)).shapes.size
+        val none = page(race(SonicRidersZeroGravityOffsets.GRAVITY to 0, SonicRidersZeroGravityOffsets.GRAVITY_BEFORE to 0)).shapes.size
         assertEquals("what is left, and the light in the lamp", none + 2, whole)
-        assertEquals("what has just gone", whole + 1, page(race(SonicRidersGauges.GRAVITY to 400)).shapes.size)
+        assertEquals("what has just gone", whole + 1, page(race(SonicRidersZeroGravityOffsets.GRAVITY to 400)).shapes.size)
         assertEquals("the game shows no speed", emptyList<String>(), page(race(parts to 2)).texts.map { it.text })
     }
 
     @Test fun thePartsOfTheGearShowWhetherTheyCanBeHad() {
-        val gear = SonicRidersGauges.GEAR
+        val gear = SonicRidersZeroGravityOffsets.GEAR
         val whole = page(race()).shapes.size
         // In race() the second is ready and the others are used up.
         assertEquals("one shade for one that is too dear", whole + 1, page(race(gear to 10)).shapes.size)
@@ -55,11 +55,11 @@ class SonicRidersGaugesTest {
     }
 
     @Test fun thereIsNoMapBeforeTheStart() {
-        assertEquals("the round one with its rim", page(race(SonicRidersGauges.PARTS to 1)).shapes.size + 2, page(race()).shapes.size)
+        assertEquals("the round one with its rim", page(race(SonicRidersZeroGravityOffsets.PARTS to 1)).shapes.size + 2, page(race()).shapes.size)
     }
 
     @Test fun everythingFitsOnThePage() {
-        for (height in listOf(800f, 896f, 1048f)) for (v in listOf(race(), lesson(), race(SonicRidersGauges.LAPS to 99, SonicRidersGauges.LAP to 88, SonicRidersGauges.GEAR to 0x118))) {
+        for (height in listOf(800f, 896f, 1048f)) for (v in listOf(race(), lesson(), race(SonicRidersZeroGravityOffsets.LAPS to 99, SonicRidersZeroGravityOffsets.LAP to 88, SonicRidersZeroGravityOffsets.GEAR to 0x118))) {
             val pen = page(v, height)
             assertTrue(pen.shapes.all { it.left >= pen.left && it.right <= pen.right && it.top >= pen.top && it.bottom <= pen.bottom })
             assertTrue(pen.texts.all { it.left >= pen.left && it.right <= pen.right && it.top >= pen.top && it.bottom <= pen.bottom })
@@ -83,4 +83,13 @@ class SonicRidersGaugesTest {
         /** Alone on the course, still on foot. */
         internal fun lesson(vararg other: Pair<Int, Int>) = frame(listOf(3, 301, 0, 0, 0, 0, 100, 0, 0, 0, 10, 7, 9, 22758956), other)
     }
+}
+
+private object SonicRidersZeroGravityOffsets {
+    const val PARTS = 0
+    const val GRAVITY = 3
+    const val GRAVITY_BEFORE = 4
+    const val LAP = 8
+    const val LAPS = 9
+    const val GEAR = 10
 }

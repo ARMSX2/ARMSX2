@@ -51,7 +51,7 @@ internal class SpiderMan2Gauges : GameGauges() {
 
     override fun Pen.draw(v: GamePanelFrame) {
         // Where the game has no map, the gauge has the page for itself.
-        if (v[Field.Indoors] != 0) return gauge(v, 640f, 400f, pick(6.6f, 8.6f))
+        if (SpiderMan2Frame(v).indoors != 0) return gauge(v, 640f, 400f, pick(6.6f, 8.6f))
         enlarged(pick(1f, 1.17f), CX, CY, pick(CX, 390f), pick(CY, 262f)) { map(v) }
         onTap(left, top, pick(706f, 780f) - left, pick(bottom, 700f) - top) { zoom = (zoom + 1) % METRES.size }
         gauge(v, pick(978f, 1012f), pick(CY, 676f), pick(4.7f, 4.3f))
@@ -61,15 +61,16 @@ internal class SpiderMan2Gauges : GameGauges() {
 
     /** The game's gauge around a point, with [k] units to one of the pixels it has in the game's own picture. */
     private fun Pen.gauge(v: GamePanelFrame, x: Float, y: Float, k: Float) {
+        val panel = SpiderMan2Frame(v)
         // The left upper corner of the frame, and the middle that the levels turn around.
         val x0 = x - Part.Frame.w * k / 2
         val y0 = y - Part.Frame.h * k / 2
         val cx = x0 + HUB_X * k
         val cy = y0 + HUB_Y * k
         disc(x0 + 60.5f * k, cy, 48f * k, GLASS)
-        level(Part.Life, x0 + 15 * k, y0 + 7 * k, cx, cy, k, 180f, 180f * v[Field.Health] / 1000, RED)
-        level(Part.Reflexes, x0 + 15 * k, y0 + 53.5f * k, cx, cy, k, 180f, -180f * v[Field.SlowMotion] / 1000, BLUE)
-        level(Part.Jump, x0 + 3 * k, y0 + 14 * k, cx, cy, k, 180f - JUMP, 2 * JUMP * v[Field.Charging] / 1000, YELLOW)
+        level(Part.Life, x0 + 15 * k, y0 + 7 * k, cx, cy, k, 180f, 180f * panel.health / 1000, RED)
+        level(Part.Reflexes, x0 + 15 * k, y0 + 53.5f * k, cx, cy, k, 180f, -180f * panel.slowMotion / 1000, BLUE)
+        level(Part.Jump, x0 + 3 * k, y0 + 14 * k, cx, cy, k, 180f - JUMP, 2 * JUMP * panel.charging / 1000, YELLOW)
         if (!picture(Part.Frame.name, x0, y0, Part.Frame.w * k, Part.Frame.h * k)) {
             disc(cx, cy, 30f * k, STEEL)
             disc(cx, cy, 27f * k, Pen.BLACK)
@@ -107,10 +108,11 @@ internal class SpiderMan2Gauges : GameGauges() {
     // ---- The city ----------------------------------------------------------------------------------
 
     private fun Pen.map(v: GamePanelFrame) {
+        val panel = SpiderMan2Frame(v)
         // Metres from the middle to the rim, and units of the drawing to a decimetre.
         val radius = METRES[zoom]
         val k = 28.9f / radius
-        val view = MapView(CX, CY, v[Field.East].toFloat(), v[Field.North].toFloat(), k, turn.degrees)
+        val view = MapView(CX, CY, panel.east.toFloat(), panel.north.toFloat(), k, turn.degrees)
         disc(CX, CY, RIM + 15, Pen.BLACK)
         disc(CX, CY, RIM + 11, FRAME)
         disc(CX, CY, RIM, Pen.BLACK)
@@ -118,9 +120,9 @@ internal class SpiderMan2Gauges : GameGauges() {
         streets(view, RIM, DECIMETRES_TO_PIXEL)
         north(view.further(NORTH), RIM + 5, 30f, ink = FRAME)
 
-        player(v[Field.Facing] + view.turn)
+        player(panel.facing + view.turn)
         // The first markers go on top.
-        for (i in min(v[Field.Nearby], MARKERS) - 1 downTo 0) {
+        for (i in min(panel.nearby, MARKERS) - 1 downTo 0) {
             val marker = Marker(v, i)
             val dx = view.right(marker.east, marker.north)
             val dy = view.below(marker.east, marker.north)
@@ -205,6 +207,6 @@ internal class SpiderMan2Gauges : GameGauges() {
         val METRES = intArrayOf(40, 120, 360)
 
         const val DECIMETRES_TO_PIXEL = 22.5f
-        const val MARKERS = GamePanelFrame.POINT_COUNT / Marker.SIZE
+        const val MARKERS = MarkerFrame.COUNT
     }
 }

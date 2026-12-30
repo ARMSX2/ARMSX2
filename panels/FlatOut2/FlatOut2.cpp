@@ -4,6 +4,7 @@
 // FlatOut 2, the US disc. The race, its drivers and the display are found through a few fixed pointers. The game loads all
 // of its pictures by the names of their files, and keeps a list of them.
 
+#include "GamePanels/FlatOut2Frame.h"
 #include "panels/FlatOut2/Layout.h"
 #include "GamePanels/Enlarge.h"
 #include "GamePanels/Panel.h"
@@ -93,16 +94,17 @@ namespace GamePanels
 		/// The dial, as the display has it: it stands still from the moment the driver flies out of his car.
 		bool ReadDial(const Memory& m, const Race& r, Frame& f)
 		{
+			FlatOut2Frame panel{f};
 			const u32 car = m.Object(r.player + CAR);
 			const s32 speed = m.Read<s32>(r.display + SPEED_SHOWN), gear = m.Read<s32>(r.display + GEAR_SHOWN) - 1;
 			const float revs = m.Read<float>(r.display + REVS_SHOWN), nitro = m.Read<float>(car + NITRO), all_nitro = m.Read<float>(car + ALL_NITRO);
 			if (speed < 0 || speed > 999 || gear < -1 || gear > 8 || !(revs >= 0 && revs <= 1) || !(nitro >= 0 && all_nitro > 0))
 				return false;
-			f[Miles] = m.Read(MILES) == 1;
-			f[Speed] = speed;
-			f[Gear] = gear == 0 ? NEUTRAL : std::max(gear, 0);
-			f[Revs] = static_cast<s32>(std::lround(revs * 10000));
-			f[Nitrous] = static_cast<s32>(std::lround(std::min(nitro / all_nitro, 1.0f) * 1000));
+			panel.miles() = m.Read(MILES) == 1;
+			panel.speed() = speed;
+			panel.gear() = gear == 0 ? NEUTRAL : std::max(gear, 0);
+			panel.revs() = static_cast<s32>(std::lround(revs * 10000));
+			panel.nitrous() = static_cast<s32>(std::lround(std::min(nitro / all_nitro, 1.0f) * 1000));
 			return true;
 		}
 
@@ -116,15 +118,17 @@ namespace GamePanels
 				const float width = std::abs(right - left), height = std::abs(bottom - top);
 				return std::abs(left) < 100000 && std::abs(top) < 100000 && width > 10 && width < 100000 && height > 10 && height < 100000;
 			}
-			s32 Pack(float x, float z) const
+			void Place(FlatOut2Frame panel, size_t i, float x, float z) const
 			{
 				const auto part = [](float at) { return static_cast<u32>(at > 0 ? std::lround(std::min(at, 1.0f) * 65535) : 0); };
-				return static_cast<s32>(part((x - left) / (right - left)) << 16 | part((z - top) / (bottom - top)));
+				panel.setEast(i, part((x - left) / (right - left)));
+				panel.setSouth(i, part((z - top) / (bottom - top)));
 			}
 		};
 
 		void ReadMap(const Memory& m, const Race& r, Frame& f)
 		{
+			FlatOut2Frame panel{f};
 			const u32 map = m.Read(r.player + HAS_MAP) ? FindMap(m) : 0, picture = map ? m.Object(map + 0x10) : 0;
 			const auto corner = [&](u32 at) { return m.Read<float>(map + at); };
 			const Square square = {corner(0x250), corner(0x258), corner(0x25c), corner(0x264)};
@@ -134,19 +138,19 @@ namespace GamePanels
 			u32 name = 0;
 			for (u32 at = m.Read(picture + 0x1c), i = 0; i < 80 && m.Read<u8>(at + i); i++)
 				name = name * 31 + m.Read<u8>(at + i);
-			f[Scene] = static_cast<s32>(name & 0x7fffffff) | 1;
+			panel.scene() = static_cast<s32>(name & 0x7fffffff) | 1;
 			const u32 car = m.Object(r.player + CAR);
 			// The way his car goes on the picture. The game has that at the top of its small map.
 			const float wide = std::abs(square.right - square.left);
 			const float across = m.Read<float>(car + AHEAD) * wide / (square.right - square.left);
 			const float down = m.Read<float>(car + AHEAD + 8) * wide / (square.bottom - square.top);
 			if (const float degrees = std::atan2(across, -down) * 57.29578f; std::isfinite(degrees))
-				f[Facing] = (static_cast<s32>(std::lround(degrees)) + 360) % 360;
-			f[Turned] = TurnToward(across, -down);
+				panel.facing() = (static_cast<s32>(std::lround(degrees)) + 360) % 360;
+			panel.turned() = TurnToward(across, -down);
 			for (size_t i = 0; i < r.entries.size(); i++)
 			{
 				const u32 its = m.Object(r.drivers[m.Read(r.entries[i] + WHO)] + CAR);
-				f[Points + i * FLATOUT_DRIVER_SIZE + FLATOUT_STANDS] = square.Pack(m.Read<float>(its + STANDS), m.Read<float>(its + STANDS + 8));
+				square.Place(panel, i, m.Read<float>(its + STANDS), m.Read<float>(its + STANDS + 8));
 			}
 		}
 
@@ -158,13 +162,14 @@ namespace GamePanels
 				const u32 letter = m.Read(name + c * 4);
 				if (letter < 0x20 || letter > 0x7e)
 					break;
-				row[FLATOUT_NAMED + c / 4] |= static_cast<s32>(letter << c % 4 * 8);
+				row[c / 4] |= static_cast<s32>(letter << c % 4 * 8);
 			}
 		}
 
 		bool ReadDrivers(const Memory& m, const Race& r, Frame& f)
 		{
-			f[Cars] = static_cast<s32>(r.entries.size());
+			FlatOut2Frame panel{f};
+			panel.cars() = static_cast<s32>(r.entries.size());
 			const u32 aimed_at = m.Object(r.display + AIMED_AT);
 			for (size_t i = 0; i < r.entries.size(); i++)
 			{
@@ -174,23 +179,26 @@ namespace GamePanels
 					return false;
 				const u32 driver = r.drivers[who], face = m.Read(driver + FACE);
 				const bool own = driver == r.player;
-				s32* row = &f[Points + i * FLATOUT_DRIVER_SIZE];
-				ReadName(m, m.Read(driver + NAME), row);
+				ReadName(m, m.Read(driver + NAME), panel.driverName(i));
 				const s32 left = 100 - static_cast<s32>(std::min(damage, 1.0f) * 100);
 				// The game keeps half of what the GS makes of a colour.
 				const u32 colour = m.Read(driver + COLOUR);
 				const auto part = [&](u32 shift) { return std::min((colour >> shift & 0xff) * 2, 0xffu); };
-				row[FLATOUT_LOOKS] = static_cast<s32>(part(0) << 24 | part(8) << 16 | part(16) << 8) | left;
-				row[FLATOUT_IS] = (own ? FLATOUT_OWN : 0) | (m.Read(entry + OUT) ? FLATOUT_OUT : 0) | (m.Read(entry + FINISHED) ? FLATOUT_FINISHED : 0) |
-								  (driver == aimed_at || (own && r.kind == FlatOutEvent::Derby) ? FLATOUT_SEEN : 0) | static_cast<s32>(who << 8) |
-								  (!own && face < 8 ? static_cast<s32>(face << 12) : 0);
+				panel.setColour(i, part(0) << 16 | part(8) << 8 | part(16));
+				panel.setLeft(i, left);
+				panel.setOwn(i, own);
+				panel.setWrecked(i, m.Read(entry + OUT) != 0);
+				panel.setFinished(i, m.Read(entry + FINISHED) != 0);
+				panel.setSeen(i, driver == aimed_at || (own && r.kind == FlatOutEvent::Derby));
+				panel.setNumber(i, who);
+				panel.setFace(i, !own && face < 8 ? face : 0);
 				if (own)
 				{
-					f[Rank] = static_cast<s32>(i) + 1;
-					f[Lap] = std::clamp(m.Read<s32>(entry + LAP), 0, 98) + 1;
+					panel.rank() = static_cast<s32>(i) + 1;
+					panel.lap() = std::clamp(m.Read<s32>(entry + LAP), 0, 98) + 1;
 				}
 			}
-			return f[Rank] != 0;
+			return panel.rank() != 0;
 		}
 
 		/// In milliseconds. Whoever hits nobody for this long is out of the derby.
@@ -203,6 +211,7 @@ namespace GamePanels
 
 		bool ReadStunt(const Memory& m, const Race& r, Frame& f)
 		{
+			FlatOut2Frame panel{f};
 			constexpr s32 high_jump = 3, far_jump = 9, timed = 10, most_rounds = 10;
 			const s32 stunt = m.Read<s32>(r.game + STUNT), round = m.Read<s32>(r.race + ROUND), rounds = m.Read<s32>(r.race + ROUNDS);
 			const float angle = m.Read<float>(r.player + ANGLE);
@@ -222,28 +231,28 @@ namespace GamePanels
 				const s32 points = m.Read<s32>(attempt + 4);
 				return std::clamp(stunt == timed ? points / 10 : points, 0, 9999999);
 			};
-			f[Aim] = stunt;
-			f[Lap] = round;
-			f[Laps] = rounds;
-			f[Dial] = static_cast<s32>(angle * 1.4f * 57.29578f);
-			f[Cars] = static_cast<s32>(r.entries.size());
+			panel.aim() = stunt;
+			panel.lap() = round;
+			panel.laps() = rounds;
+			panel.dial() = static_cast<s32>(angle * 1.4f * 57.29578f);
+			panel.cars() = static_cast<s32>(r.entries.size());
 			bool found = false;
 			for (size_t i = 0; i < r.entries.size(); i++)
 			{
 				const u32 entry = r.entries[i], who = entry ? m.Read(entry + WHO) : ~0u;
 				if (who >= FLATOUT_DRIVERS)
 					return false;
-				s32* row = &f[Points + i * FLATOUT_DRIVER_SIZE];
-				ReadName(m, r.game + NAMES + who * NAMES_SIZE, row);
+				ReadName(m, r.game + NAMES + who * NAMES_SIZE, panel.driverName(i));
 				// The game shows them after each round.
-				row[FLATOUT_BEFORE] = reached(entry, round - 2);
-				row[FLATOUT_LAST] = reached(entry, round - 1);
+				panel.before(i) = reached(entry, round - 2);
+				panel.last(i) = reached(entry, round - 1);
 				const bool own = who + 1 == m.Read(r.player + NUMBER);
-				row[FLATOUT_IS] = (own ? FLATOUT_OWN : 0) | static_cast<s32>(who << 8);
+				panel.setOwn(i, own);
+				panel.setNumber(i, who);
 				if (own)
 				{
 					found = true;
-					f[Score] = reached(entry, round);
+					panel.score() = reached(entry, round);
 				}
 			}
 			return found;
@@ -251,19 +260,20 @@ namespace GamePanels
 
 		bool Read(const Memory& m, Frame& f)
 		{
+			FlatOut2Frame panel{f};
 			const std::optional<Race> r = FindRace(m);
 			if (!r || !ReadDial(m, *r, f))
 				return false;
-			f[Event] = static_cast<s32>(r->kind);
-			f[LapTime] = std::clamp(m.Read<s32>(r->race + TIME), 0, 36000000);
+			panel.event() = static_cast<s32>(r->kind);
+			panel.lapTime() = std::clamp(m.Read<s32>(r->race + TIME), 0, 36000000);
 			if (r->kind == FlatOutEvent::Stunt)
 				return ReadStunt(m, *r, f);
 			if (!ReadDrivers(m, *r, f))
 				return false;
-			f[Laps] = r->kind == FlatOutEvent::Race ? std::clamp(m.Read<s32>(r->race + LAPS), 1, 99) : 0;
-			f[Lap] = std::min(f[Lap], f[Laps]);
+			panel.laps() = r->kind == FlatOutEvent::Race ? std::clamp(m.Read<s32>(r->race + LAPS), 1, 99) : 0;
+			panel.lap() = std::min(panel.lap(), panel.laps());
 			if (r->kind == FlatOutEvent::Derby)
-				f[TimeLeft] = TimeForAHit(m, *r, r->entries[f[Rank] - 1]);
+				panel.timeLeft() = TimeForAHit(m, *r, r->entries[panel.rank() - 1]);
 			ReadMap(m, *r, f);
 			return true;
 		}

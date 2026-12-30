@@ -19,30 +19,31 @@ internal class WrathOfCortexGauges : GameGauges() {
     override fun Pen.ground() = canvas.drawPaint(steel)
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = WrathOfCortexFrame(v)
         well(112f, 25f, 1056f, 130f)
-        raised(v.text(0, 8), 640f, 118f, 77f, 986f, GOLD)
+        raised(panel.levelName, 640f, 118f, 77f, 986f, GOLD)
         for (x in listOf(57f, 1223f)) {
             bolt(x, at(88f))
             bolt(x, at(712f))
         }
 
-        val crates = v[Field.Targets]
+        val crates = panel.targets
         val width = if (crates > 0) 344f else 575f
         val x = 40f + width / 2
         well(40f, 201f, width, 294f)
         fruit(x, at(260f))
         raised("WUMPA", x, 354f, 46f, 300f, GOLD)
-        raised(v[Field.Score].toString(), x, 466f, 121f, 290f, ORANGE)
+        raised(panel.score.toString(), x, 466f, 121f, 290f, ORANGE)
 
         well(1240f - width, 201f, width, 294f)
         for (k in -1..1) {
             val place = 1280f - x + k * 76f
             disc(place, at(260f), 31f, BLACK)
-            disc(place, at(260f), 25f, if (v[Field.Lives] > k + 1) LIME else SLATE)
+            disc(place, at(260f), 25f, if (panel.lives > k + 1) LIME else SLATE)
             disc(place - 8, at(260f) - 9, 7f, LIGHT)
         }
         raised("LIVES", 1280 - x, 354f, 46f, 300f, GOLD)
-        raised(v[Field.Lives].toString(), 1280 - x, 466f, 121f, 290f, ORANGE)
+        raised(panel.lives.toString(), 1280 - x, 466f, 121f, 290f, ORANGE)
 
         if (crates > 0) {
             well(420f, 201f, 440f, 294f)
@@ -51,16 +52,16 @@ internal class WrathOfCortexGauges : GameGauges() {
             box(607f, y - 33, 66f, 66f, DARK, 2f)
             label("?", 640f, y + 23, 65f, GOLD, Pen.CENTER, true)
             raised("CRATES", 640f, 354f, 46f, 352f, GOLD)
-            raised("${v[Field.PrimaryDone]}/$crates", 640f, 456f, 100f, 386f, GOLD)
+            raised("${panel.primaryDone}/$crates", 640f, 456f, 100f, 386f, GOLD)
         }
 
         well(111f, 550f, 1058f, 225f)
         crystal(224f, at(662f))
         raised("CRYSTALS", 497f, 630f, 44f, 390f, GOLD)
-        raised("${v[Field.Crystals]}/25", 497f, 728f, 94f, 380f, ORANGE)
+        raised("${panel.crystals}/25", 497f, 728f, 94f, 380f, ORANGE)
         line(743f, at(584f), 743f, at(741f), SLATE, 6f)
         raised("COMPLETE", 948f, 630f, 44f, 330f, GOLD)
-        raised("${v[Field.Progress]}%", 948f, 728f, 94f, 333f, ORANGE)
+        raised("${panel.progress}%", 948f, 728f, 94f, 333f, ORANGE)
     }
 
     private fun Pen.well(x: Float, y: Float, w: Float, h: Float) {

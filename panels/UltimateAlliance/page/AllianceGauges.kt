@@ -23,7 +23,7 @@ internal class AllianceGauges : GameGauges() {
 
     override val changing: Int get() = MAP_PART or GOALS_PART
 
-    override fun painted(v: GamePanelFrame): Int = v[Field.Unexplored]
+    override fun painted(v: GamePanelFrame): Int = UltimateAllianceFrame(v).unexplored
 
     override val ofMap: List<Field> get() = listOf(Field.Scene, Field.East, Field.North, Field.Facing, Field.Turned, Field.Nearby)
 
@@ -127,7 +127,7 @@ internal class AllianceGauges : GameGauges() {
         band(0f, top, GamePanelFit.WIDTH.toFloat(), HEAD, BAND_DARK, BAND)
         line(0f, top + HEAD, GamePanelFit.WIDTH.toFloat(), top + HEAD, SKY, 5f)
         label(title(line("goals", 0, LINE).ifEmpty { "ULTIMATE ALLIANCE" }), EDGE + 4, top + 56, 59f, LIGHT, width = 860f, font = CAPITALS)
-        val coins = "%,d".format(java.util.Locale.ROOT, v[Field.Money])
+        val coins = "%,d".format(java.util.Locale.ROOT, UltimateAllianceFrame(v).money)
         // The box that the game shows them in when they change.
         val size = HEAD - 8
         val wide = 330f
@@ -141,6 +141,7 @@ internal class AllianceGauges : GameGauges() {
     // ---- The map ----
 
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = UltimateAllianceFrame(v)
         panel(x, y, w, h)
         val place = pictures.numbers("mapat") ?: return
         val pixels = place[STEP]
@@ -151,8 +152,8 @@ internal class AllianceGauges : GameGauges() {
         val close = room / NEAR
         val isNear = near && close > whole
         val k = if (isNear) close else min(whole, room / LEAST_WIDE)
-        val east = v[Field.East].toFloat()
-        val north = v[Field.North].toFloat()
+        val east = panel.east.toFloat()
+        val north = panel.north.toFloat()
         // The player in the middle and what is near him turned like the game's small map, or all that is explored, which stands still.
         val view = if (isNear) MapView(x + w / 2, y + h / 2, east, north, k, turn.degrees)
         else MapView(x + w / 2, y + h / 2, place[WEST] + wide / 2, place[NORTH] - high / 2, k, 0f)
@@ -162,11 +163,10 @@ internal class AllianceGauges : GameGauges() {
             picture("map", view.x + (place[WEST] - view.east) * k, view.y - (place[NORTH] - view.north) * k, wide * k, high * k)
         }
         // The first ones are the most important and are drawn last.
-        for (i in min(v[Field.Nearby], MARK_COUNT) - 1 downTo 0) {
-            val value = v.values[Field.Points.ordinal + MARKS_AT + i]
-            val mark = Mark.entries.getOrNull(value ushr 28) ?: continue
-            val markEast = (value shl 4 shr 18) * PLACE_STEP
-            val markNorth = (value shl 18 shr 18) * PLACE_STEP
+        for (i in min(panel.nearby, MARK_COUNT) - 1 downTo 0) {
+            val mark = Mark.entries.getOrNull(panel.markKind(i)) ?: continue
+            val markEast = panel.markEast(i) * PLACE_STEP
+            val markNorth = panel.markNorth(i) * PLACE_STEP
             var px = view.across(markEast, markNorth)
             var py = view.down(markEast, markNorth)
             val rim = MARK / 2 + 6
@@ -177,7 +177,7 @@ internal class AllianceGauges : GameGauges() {
             mark(mark, px, py)
         }
         if (isNear) northAtEdge(view, w, h)
-        arrow(view.across(east, north), view.down(east, north), v[Field.Facing] + view.turn)
+        arrow(view.across(east, north), view.down(east, north), panel.facing + view.turn)
         canvas.restore()
         frame(x, y, w, h)
         if (close > whole) {
@@ -217,7 +217,8 @@ internal class AllianceGauges : GameGauges() {
     private fun Pen.goals(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float, all: Boolean) {
         panel(x, y, w, h)
         band(x + 4, y + 4, w - 8, TITLE, SKY_DARK, SKY)
-        val count = v[Field.Goals].coerceIn(0, GOAL_COUNT)
+        val data = UltimateAllianceFrame(v)
+        val count = data.goals.coerceIn(0, GOAL_COUNT)
         label("OBJECTIVES", x + PAD, y + 37, 29f, LIGHT, width = w * .6f)
         // Not all of them fit below the map.
         if (count > 1 || listing) {
@@ -231,12 +232,11 @@ internal class AllianceGauges : GameGauges() {
         var at = y + TITLE + 42
         val end = y + h - 18
         for (i in 0 until count) {
-            val state = v.values[Field.Points.ordinal + GOALS_AT + i]
-            val most = state and 0xff
-            val done = if (most > 0) "${state ushr 8 and 0xff}/$most" else ""
+            val most = data.total(i)
+            val done = if (most > 0) "${data.done(i)}/$most" else ""
             val lines = labelLines(line("goals", 2 + 2 * i, LINE), TEXT, w - 2 * PAD, 4)
             if (at > end) break
-            val extra = state and EXTRA != 0
+            val extra = data.extra(i)
             val room = w - 2 * PAD - if (done.isEmpty()) 0f else 120f
             label(line("goals", 1 + 2 * i, LINE).ifEmpty { "OBJECTIVE ${i + 1}" }, x + PAD, at, TEXT, if (extra) FAINT_SKY else YELLOW, width = room)
             if (done.isNotEmpty()) label(done, x + w - PAD, at, TEXT, YELLOW, Pen.RIGHT, width = 110f)
@@ -254,16 +254,15 @@ internal class AllianceGauges : GameGauges() {
     // ---- The heroes ----
 
     private fun Pen.hero(v: GamePanelFrame, index: Int, x: Float, y: Float, w: Float, h: Float) {
-        fun value(what: Hero) = v.values[Field.Points.ordinal + index * Hero.entries.size + what.ordinal]
-        val level = value(Hero.LEVEL) and 0xff
+        val data = UltimateAllianceFrame(v)
+        val level = data.level(index)
         if (level == 0) {
             panel(x, y, w, h)
             direction(index, x + PAD + 40, y + h / 2, 30f)
             return
         }
-        val gauges = value(Hero.GAUGES)
-        val down = gauges and DOWN != 0
-        val led = v[Field.Selected] == index
+        val down = data.down(index)
+        val led = UltimateAllianceFrame(v).selected == index
         panel(x, y, w, h)
         picture("banner$index", x + 4, y + 4, w - 8, h - 8)
         box(x + 4, y + 4, w - 8, h - 8, if (led) SHADE_LED else SHADE, 0f)
@@ -276,7 +275,7 @@ internal class AllianceGauges : GameGauges() {
         val face = ring * .79f
         if (!round("face$index", rx + (ring - face) / 2, ry + (ring - face) / 2, face)) disc(rx + ring / 2, ry + ring / 2, face / 2, NIGHT)
         if (down) disc(rx + ring / 2, ry + ring / 2, face / 2, RED_DOWN)
-        momentum(gauges and 0xff, gauges ushr 8 and 0xff, value(Hero.COLOUR), rx, ry, ring)
+        momentum(data.momentum(index), data.personal(index), data.colour(index), rx, ry, ring)
         direction(index, rx + ring - ring * .13f, ry + ring - ring * .19f, ring * .19f)
 
         val left = rx + ring + 16
@@ -285,7 +284,7 @@ internal class AllianceGauges : GameGauges() {
         val text = min(row * .76f, 31f)
         val name = line("heroes", index, NAME).ifEmpty { "HERO ${index + 1}" }
         // Points that wait to be spent on powers.
-        val points = value(Hero.LEVEL) ushr 8
+        val points = data.pointsToSpend(index)
         val taken = 120 + if (points > 0) POINTS_WIDE else 0f
         val size = min(row * 1.28f, 53.3f)
         label(title(name), left, y + 6 + size * .81f, size, LIGHT, width = edge - left - taken, font = CAPITALS)
@@ -294,9 +293,9 @@ internal class AllianceGauges : GameGauges() {
         label("LV $level", edge, middle, text, if (led) YELLOW else LIGHT, Pen.RIGHT, width = 112f)
 
         val start = y + 8 + row
-        gauge(value(Hero.HEALTH), left, start, edge, row, RED_BAR, if (down) "KO" else null)
-        gauge(value(Hero.ENERGY), left, start + row, edge, row, BLUE_BAR, null)
-        experience(value(Hero.TO_NEXT), value(Hero.PROGRESS), left, start + 2 * row, edge, row)
+        gauge(data.health(index), left, start, edge, row, RED_BAR, if (down) "KO" else null)
+        gauge(data.energy(index), left, start + row, edge, row, BLUE_BAR, null)
+        experience(data.toNext(index), data.progress(index), left, start + 2 * row, edge, row)
         frame(x, y, w, h, if (led) GREEN else STEEL)
     }
 
@@ -370,10 +369,10 @@ internal class AllianceGauges : GameGauges() {
     // ---- The powers ----
 
     private fun Pen.power(v: GamePanelFrame, index: Int, x: Float, y: Float, w: Float, h: Float) {
-        val led = v[Field.Selected]
-        val state = v.values[Field.Points.ordinal + POWERS_AT + index]
-        val there = state and THERE != 0
-        val ready = state and READY != 0
+        val data = UltimateAllianceFrame(v)
+        val led = data.selected
+        val there = data.available(index)
+        val ready = data.ready(index)
         panel(x, y, w, h)
         val ring = min(h - 12, 112f)
         val rx = x + 6
@@ -402,9 +401,9 @@ internal class AllianceGauges : GameGauges() {
             label(text, left, at, size, if (ready) LIGHT else FAINT, width = room)
             at += row
         }
-        val cost = state ushr 8
+        val cost = data.cost(index)
         if (index == XTREME) {
-            val gauges = v.values.getOrElse(Field.Points.ordinal + led * Hero.entries.size + Hero.GAUGES.ordinal) { 0 } and 0xff
+            val gauges = if (led in 0 until TEAM) data.momentum(led) else 0
             label(if (gauges >= 100) "READY" else "$gauges%", left, at, size, if (gauges >= 100) YELLOW else GOLD, width = room)
         } else if (cost > 0) {
             label("$cost Energy", left, at, size, if (ready) FAINT_SKY else LOW, width = room)
@@ -492,9 +491,6 @@ internal class AllianceGauges : GameGauges() {
         Case(Spot(298, 139, 330, 165), 0xff8f8fff.toInt(), false),
     }
 
-    /** The values of each of the heroes: GamePanels::AllianceHero. */
-    private enum class Hero { LEVEL, HEALTH, ENERGY, TO_NEXT, PROGRESS, GAUGES, COLOUR }
-
     companion object {
         /** The parts of the pictures, in the order of ULTIMATE_ALLIANCE_TEXTURES in panels/UltimateAlliance/UltimateAlliance.cpp. */
         private const val MAP_PART = 2
@@ -507,15 +503,8 @@ internal class AllianceGauges : GameGauges() {
         private const val POWER_COUNT = 4
         private const val XTREME = 3
         private const val GOAL_COUNT = 8
-        private val POWERS_AT = TEAM * Hero.entries.size
-        private val GOALS_AT = POWERS_AT + POWER_COUNT
-        private val MARKS_AT = GOALS_AT + GOAL_COUNT
-        private val MARK_COUNT = GamePanelFrame.POINT_COUNT - MARKS_AT
+        private const val MARK_COUNT = UltimateAllianceFrame.MARKS
         private const val PLACE_STEP = 4f
-        private const val DOWN = 1 shl 16
-        private const val THERE = 1
-        private const val READY = 2
-        private const val EXTRA = 0x10000
         private const val NAME = 8 // numbers of four characters each
         private const val LINE = 41
 

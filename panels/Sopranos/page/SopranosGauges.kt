@@ -64,35 +64,36 @@ internal class SopranosGauges : GameGauges() {
     private val cells = Path()
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = SopranosFrame(v)
         val height = pick(500f, 640f)
         val low = pick(190f, 250f)
         val gap = pick(30f, 40f)
         val top = GamePanelFit.HEIGHT / 2 - (height + gap + low) / 2
         glass(LEFT, top, WIDTH, height)
         val thick = height * .16f
-        cells(LEFT + 62, top + height * .15f, WIDTH - 124, thick, v.value(HEALTH), "red", v.value(HEALTH_FLASHES))
-        cells(LEFT + 62, top + height * .39f, WIDTH - 124, thick, v.value(RESPECT), "white", v.value(RESPECT_FLASHES))
+        cells(LEFT + 62, top + height * .15f, WIDTH - 124, thick, panel.health, "red", panel.healthFlashes)
+        cells(LEFT + 62, top + height * .39f, WIDTH - 124, thick, panel.respect, "white", panel.respectFlashes)
 
         val row = top + height * .75f
         val size = 122f
-        for (i in 0 until v.value(STARS).coerceIn(0, MOST_STARS)) {
+        for (i in 0 until panel.stars.coerceIn(0, MOST_STARS)) {
             val x = LEFT + 62 + i * size * 1.15f
             star(x + size * .55f, row, size * .55f)
         }
-        if (v.value(HAS_GUN) != 0) {
+        if (panel.hasGun != 0) {
             val wide = size * 38 / 18 * .95f
             if (!picture("gun", 560f, row - size * .45f, wide, size * .9f)) box(560f, row - size * .4f, wide, size * .3f, RED, 4f)
         }
-        if (v.value(ROUNDS) >= 0) text("x ${v.value(ROUNDS)}", 860f, 1148f, row, size * .82f)
+        if (panel.rounds >= 0) text("x ${panel.rounds}", 860f, 1148f, row, size * .82f)
 
         val below = top + height + gap
-        if (v.value(FOE) >= 0) {
+        if (panel.foe >= 0) {
             glass(LEFT, below, 740f, low)
             // It empties towards the edge of the screen, as his does.
-            cells(LEFT + 48, below + low * .34f, 740f - 96, low * .32f, v.value(FOE), "red", v.value(FOE_FLASHES), mirrored = true)
+            cells(LEFT + 48, below + low * .34f, 740f - 96, low * .32f, panel.foe, "red", panel.foeFlashes, mirrored = true)
         }
         glass(LEFT + 770, below, WIDTH - 770, low)
-        val money = "$ ${v.value(MONEY)}"
+        val money = "$ ${panel.money}"
         text(money, LEFT + 800, LEFT + WIDTH - 30, below + low / 2, low * .42f)
     }
 
@@ -114,8 +115,6 @@ internal class SopranosGauges : GameGauges() {
         if (!picture("star", x - radius, y - radius, radius * 2, radius * 2)) disc(x, y, radius, RED)
         canvas.restore()
     }
-
-    private fun GamePanelFrame.value(at: Int) = values[Field.Points.ordinal + at]
 
     private fun Pen.glass(x: Float, y: Float, w: Float, h: Float) {
         if (!picture("glass", x, y, w, h)) box(x, y, w, h, 0xff141213.toInt(), 24f)
@@ -161,17 +160,6 @@ internal class SopranosGauges : GameGauges() {
     }
 
     internal companion object {
-        const val HEALTH = 0
-        const val HEALTH_FLASHES = 1
-        const val RESPECT = 2
-        const val RESPECT_FLASHES = 3
-        const val STARS = 4
-        const val HAS_GUN = 5
-        const val ROUNDS = 6
-        const val FOE = 7
-        const val FOE_FLASHES = 8
-        const val MONEY = 9
-
         private const val MOST_STARS = 3
         private const val PIECES = 11
         private const val GAP = 9f

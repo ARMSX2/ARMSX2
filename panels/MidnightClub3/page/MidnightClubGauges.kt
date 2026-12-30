@@ -54,18 +54,18 @@ internal class MidnightClubGauges : GameGauges() {
      */
     private fun Pen.checkpoint(number: Int, finish: Boolean, x: Float, y: Float, larger: Float) {
         val v = reading ?: return
-        val inOrder = v[Field.Event] !in 4..6
-        if (inOrder && number > v[Field.Gate] + 1 && v[Field.Lap] < 2 && v[Field.Event] != FRENZY) return
+        val inOrder = MidnightClub3Frame(v).event !in 4..6
+        if (inOrder && number > MidnightClub3Frame(v).gate + 1 && MidnightClub3Frame(v).lap < 2 && MidnightClub3Frame(v).event != FRENZY) return
         val behind = when {
-            inOrder -> number < v[Field.Gate]
-            number < 32 -> v[Field.Beaten] ushr number and 1 != 0
-            else -> v[Field.Unexplored] ushr number - 32 and 1 != 0
+            inOrder -> number < MidnightClub3Frame(v).gate
+            number < 32 -> MidnightClub3Frame(v).beaten ushr number and 1 != 0
+            else -> MidnightClub3Frame(v).unexplored ushr number - 32 and 1 != 0
         }
         val (radius, color) = when {
             behind -> 7f to PASSED
             finish -> 14f to RED
-            !inOrder || number == v[Field.Gate] -> 14f to ORANGE
-            number == v[Field.Gate] + 1 -> 11f to ORANGE
+            !inOrder || number == MidnightClub3Frame(v).gate -> 14f to ORANGE
+            number == MidnightClub3Frame(v).gate + 1 -> 11f to ORANGE
             else -> 8f to YELLOW
         }
         disc(x, y, (radius + 4f) * larger, Pen.BLACK)
@@ -78,7 +78,7 @@ internal class MidnightClubGauges : GameGauges() {
     /** The places, the course and the city change while he plays, and the two dials with the car. */
     override val changing get() = 31 * GamePanelNative.DISC_PART shl 1
 
-    override fun painted(v: GamePanelFrame) = v[Field.Painted]
+    override fun painted(v: GamePanelFrame) = MidnightClub3Frame(v).painted
 
     override fun stays(name: String) = name == "signs" || name == "letters" || name == "digits"
 
@@ -100,7 +100,7 @@ internal class MidnightClubGauges : GameGauges() {
         val bars = lower - dials - GAP - gauges.size * BAR
         gauges.forEachIndexed { i, gauge -> bar(gauge, bars + i * BAR) }
         val upper = at(EDGE)
-        if (v[Field.Shown] != 0) race(v, upper, bars - GAP) else city(v, upper, bars - GAP)
+        if (MidnightClub3Frame(v).shown != 0) race(v, upper, bars - GAP) else city(v, upper, bars - GAP)
     }
 
     // ---- Shapes of the game ------------------------------------------------------------------------------------------
@@ -181,15 +181,16 @@ internal class MidnightClubGauges : GameGauges() {
     }
 
     private fun Pen.map(v: GamePanelFrame) {
+        val panel = MidnightClub3Frame(v)
         reading = v
         val y = at(EDGE)
         val h = at(800f - EDGE) - y
         box(LEFT, y, MAP_WIDTH, h, MAP_GROUND, 0f)
         stripes(LEFT, y, MAP_WIDTH, h, MAP_STRIPE)
-        if (v[Field.Scene] == 0) {
+        if (panel.scene == 0) {
             write(TEXTS, "NO MAP", LEFT + MAP_WIDTH / 2, y + h / 2 + 16f, 44f, DIM, CENTER)
         } else {
-            val signs = List(v[Field.Nearby]) { RoadSign(v, it) }
+            val signs = List(panel.nearby) { RoadSign(v, it) }
             val course = if (near) null else course()
             with(roads) {
                 if (course != null) {
@@ -212,13 +213,14 @@ internal class MidnightClubGauges : GameGauges() {
 
     /** What the menu of the game says about the city: what he has, and what each of the signs on the map stands for. */
     private fun Pen.city(v: GamePanelFrame, from: Float, end: Float) {
-        var y = title(CITIES.getOrElse(v[Field.Scene] - 1) { "" }, from)
-        if (v[Field.Money] >= 0) {
+        val panel = MidnightClub3Frame(v)
+        var y = title(CITIES.getOrElse(panel.scene - 1) { "" }, from)
+        if (panel.money >= 0) {
             write(TEXTS, "CASH", COLUMN + 4f, y + 38f, 40f, LABEL)
-            write(TEXTS, number(v[Field.Money]), COLUMN + WIDTH, y + 40f, 50f, TEXT, RIGHT, width = WIDTH - 180f)
+            write(TEXTS, number(panel.money), COLUMN + WIDTH, y + 40f, 50f, TEXT, RIGHT, width = WIDTH - 180f)
             y += 58f
         }
-        if (v[Field.Chase] != 0) y = police(v, y)
+        if (panel.chase != 0) y = police(v, y)
         val places = pictures.numbers("places") ?: return
         val counts = (0 until places.size / 4).groupingBy { places[it * 4 + 2].toInt() }.eachCount()
         val rows = NAMES.indices.filter { (counts[it] ?: 0) > 0 }
@@ -236,26 +238,27 @@ internal class MidnightClubGauges : GameGauges() {
         box(COLUMN, y, WIDTH / 2, 50f, POLICE_RED, 0f)
         box(COLUMN + WIDTH / 2, y, WIDTH / 2, 50f, POLICE_BLUE, 0f)
         write(TEXTS, "POLICE", COLUMN + 16f, y + 40f, 44f, Pen.INK)
-        write(TEXTS, "${v[Field.Police]}", COLUMN + WIDTH - 16f, y + 40f, 44f, Pen.INK, RIGHT)
+        write(TEXTS, "${MidnightClub3Frame(v).police}", COLUMN + WIDTH - 16f, y + 40f, 44f, Pen.INK, RIGHT)
         return y + 60f
     }
 
     private fun Pen.race(v: GamePanelFrame, from: Float, end: Float) {
+        val panel = MidnightClub3Frame(v)
         var y = from
         if (RaceText.shows(v, RaceText.RANK)) {
-            val w = write(DIGITS, "${v[Field.Rank]}", COLUMN + 4f, y + 68f, 90f, GOLD)
-            write(TEXTS, "/${v[Field.Cars]}", COLUMN + 16f + w, y + 68f, 52f, TEXT)
+            val w = write(DIGITS, "${panel.rank}", COLUMN + 4f, y + 68f, 90f, GOLD)
+            write(TEXTS, "/${panel.cars}", COLUMN + 16f + w, y + 68f, 52f, TEXT)
         }
         val (name, value) = when {
-            RaceText.shows(v, RaceText.LAP) -> "LAP" to "${v[Field.Lap]}/${v[Field.Laps]}"
-            v[Field.Gates] > 0 -> "CHECKPOINT" to "${v[Field.Gate]}/${v[Field.Gates]}"
+            RaceText.shows(v, RaceText.LAP) -> "LAP" to "${panel.lap}/${panel.laps}"
+            panel.gates > 0 -> "CHECKPOINT" to "${panel.gate}/${panel.gates}"
             else -> "" to ""
         }
         write(TEXTS, name, COLUMN + WIDTH, y + 26f, 34f, LABEL, RIGHT)
         write(TEXTS, value, COLUMN + WIDTH, y + 70f, 52f, TEXT, RIGHT)
         y += 84f
-        val left = v[Field.TimeLeft]
-        if (v[Field.GoldTime] > 0) {
+        val left = panel.timeLeft
+        if (panel.goldTime > 0) {
             laps(v, y, end)
             return
         }
@@ -263,32 +266,33 @@ internal class MidnightClubGauges : GameGauges() {
             // This lap's on the left and the race's on the right, as in the game.
             write(TEXTS, "LAP TIME", COLUMN + 4f, y + 20f, 30f, LABEL)
             write(TEXTS, "TIME", COLUMN + WIDTH, y + 20f, 30f, LABEL, RIGHT)
-            write(TEXTS, clock(v[Field.LastLap]), COLUMN + 4f, y + 58f, 46f, TEXT, width = WIDTH / 2 - 16f)
-            write(TEXTS, clock(v[Field.LapTime]), COLUMN + WIDTH, y + 58f, 46f, TEXT, RIGHT, width = WIDTH / 2 - 16f)
+            write(TEXTS, clock(panel.lastLap), COLUMN + 4f, y + 58f, 46f, TEXT, width = WIDTH / 2 - 16f)
+            write(TEXTS, clock(panel.lapTime), COLUMN + WIDTH, y + 58f, 46f, TEXT, RIGHT, width = WIDTH / 2 - 16f)
             y += 72f
         } else {
             write(TEXTS, if (left >= 0) "TIME LEFT" else "TIME", COLUMN + 4f, y + 38f, 34f, LABEL)
-            write(TEXTS, clock(if (left >= 0) left else v[Field.LapTime]), COLUMN + WIDTH, y + 40f, 48f, if (left in 0..9999) RED else TEXT, RIGHT)
+            write(TEXTS, clock(if (left >= 0) left else panel.lapTime), COLUMN + WIDTH, y + 40f, 48f, if (left in 0..9999) RED else TEXT, RIGHT)
             y += 56f
         }
-        if (v[Field.Chase] != 0) y = police(v, y)
+        if (panel.chase != 0) y = police(v, y)
         table(v, y, end)
     }
 
     /** The time to beat, and that of each lap: green when it is less, and red when it is more, as in the game. */
     private fun Pen.laps(v: GamePanelFrame, from: Float, end: Float) {
-        val target = v[Field.GoldTime]
+        val panel = MidnightClub3Frame(v)
+        val target = panel.goldTime
         write(TEXTS, "TARGET", COLUMN + 4f, from + 38f, 32f, LABEL)
         write(TEXTS, clock(target), COLUMN + WIDTH, from + 40f, 46f, GOLD, RIGHT)
         val y = from + 62f
-        val laps = v[Field.Laps].coerceIn(1, 5)
+        val laps = panel.laps.coerceIn(1, 5)
         val h = ((end - y) / laps).coerceAtMost(54f)
         for (i in 0 until laps) {
-            val time = v.values[Field.Points.ordinal + RoadRacer.AT + i]
+            val time = panel.lapHistory(i)
             val base = y + i * h + h / 2 + 15f
-            if (i == v[Field.Lap] - 1) box(COLUMN, y + i * h + 2f, WIDTH, h - 4f, STEEL, 0f)
+            if (i == panel.lap - 1) box(COLUMN, y + i * h + 2f, WIDTH, h - 4f, STEEL, 0f)
             write(TEXTS, "LAP ${i + 1}", COLUMN + 14f, base, 36f, LABEL)
-            write(TEXTS, clock(time), COLUMN + WIDTH - 8f, base, 42f, if (time == 0) DIM else if (time > target) RED else if (i < v[Field.Lap] - 1) GREEN else TEXT, RIGHT)
+            write(TEXTS, clock(time), COLUMN + WIDTH - 8f, base, 42f, if (time == 0) DIM else if (time > target) RED else if (i < panel.lap - 1) GREEN else TEXT, RIGHT)
         }
     }
 
@@ -298,7 +302,7 @@ internal class MidnightClubGauges : GameGauges() {
 
     /** Everybody by their places. */
     private fun Pen.table(v: GamePanelFrame, y: Float, end: Float) {
-        val rows = v[Field.Board]
+        val rows = MidnightClub3Frame(v).board
         if (rows == 0) return
         val h = ((end - y) / rows).coerceAtMost(66f)
         if (h < 25f) return
@@ -320,13 +324,14 @@ internal class MidnightClubGauges : GameGauges() {
 
     /** What helps him on: each as full as the arc that the game has for it. */
     private fun gauges(v: GamePanelFrame) = buildList {
-        val bottles = v[Field.Magazine]
-        if (bottles > 0) add(Gauge("NITROUS", bottles, (v[Field.Clip] + v[Field.Nitrous] / 1000f) / bottles, BLUE))
-        add(Gauge(if (v[Field.Turbo] != 0) "BURNOUT" else "SLIPSTREAM", 1, v[Field.Boost] / 1000f, TEXT))
+        val panel = MidnightClub3Frame(v)
+        val bottles = panel.magazine
+        if (bottles > 0) add(Gauge("NITROUS", bottles, (panel.clip + panel.nitrous / 1000f) / bottles, BLUE))
+        add(Gauge(if (panel.turbo != 0) "BURNOUT" else "SLIPSTREAM", 1, panel.boost / 1000f, TEXT))
         // While he uses one it is what is left of that, and else how much there is of the next one.
-        val used = v[Field.Raging]
-        val more = (if (used > 0) used - 1 else v[Field.Adrenaline]) / 1000f
-        SPECIALS.getOrNull(v[Field.Style] - 1)?.let { add(Gauge(it, KEPT, (v[Field.Special] + more) / KEPT, if (used > 0) ORANGE else GOLD)) }
+        val used = panel.raging
+        val more = (if (used > 0) used - 1 else panel.adrenaline) / 1000f
+        SPECIALS.getOrNull(panel.style - 1)?.let { add(Gauge(it, KEPT, (panel.special + more) / KEPT, if (used > 0) ORANGE else GOLD)) }
     }
 
     private fun Pen.bar(gauge: Gauge, y: Float) {
@@ -342,29 +347,30 @@ internal class MidnightClubGauges : GameGauges() {
 
     /** The game's dials with their needles, and the speed as a number as well. */
     private fun Pen.dials(v: GamePanelFrame, top: Float, h: Float) {
+        val panel = MidnightClub3Frame(v)
         val large = h - 16f
         val small = minOf(h - 116f, WIDTH - large + 10f)
         val x = COLUMN - 6f
-        dial("speedometer", SPEED_FACE, x, top + 16f, large, v[Field.Speed].toFloat() / v[Field.Dial].coerceAtLeast(1))
-        damage(x + large / 2, top + 16f + large / 2, large * .485f, (100 - v[Field.Condition]) / 100f)
+        dial("speedometer", SPEED_FACE, x, top + 16f, large, panel.speed.toFloat() / panel.dial.coerceAtLeast(1))
+        damage(x + large / 2, top + 16f + large / 2, large * .485f, (100 - panel.condition) / 100f)
         val right = COLUMN + WIDTH
-        dial("tachometer", REVS_FACE, right - small + 4f, top, small, v[Field.Revs].toFloat() / v[Field.DialEnd].coerceAtLeast(1))
+        dial("tachometer", REVS_FACE, right - small + 4f, top, small, panel.revs.toFloat() / panel.dialEnd.coerceAtLeast(1))
         // The gear on its own small plate between the two. The game has its digits in the picture of the revs.
         val plate = 84f
         val gearX = COLUMN + large - 10f
         val gearY = top + small - 18f
         pictures.part(canvas, "tachometer", 0, 0, 160, 160, gearX, gearY, plate, plate)
-        val cell = when (v[Field.Gear]) {
+        val cell = when (panel.gear) {
             0 -> 0
             GEAR_NEUTRAL -> 1
-            else -> v[Field.Gear] + 1
+            else -> panel.gear + 1
         }
         val left = 172 + cell % 4 * 84
         val upper = cell / 4 * 76
         pictures.part(canvas, "tachometer", left, upper, left + 84, upper + 76, gearX + plate * .22f, gearY + plate * .25f, plate * .56f, plate * .5f, TEXT)
         val base = top + h - 6f
-        write(TEXTS, "${v[Field.Speed]}", right, base, 74f, TEXT, RIGHT, width = small)
-        write(TEXTS, if (v[Field.Miles] != 0) "MPH" else "KM/H", right, base - 62f, 32f, LABEL, RIGHT)
+        write(TEXTS, "${panel.speed}", right, base, 74f, TEXT, RIGHT, width = small)
+        write(TEXTS, if (panel.miles != 0) "MPH" else "KM/H", right, base - 62f, 32f, LABEL, RIGHT)
     }
 
     /** How much of the car is broken, on the rim of the dial as in the game: from its lower end around the left side. */

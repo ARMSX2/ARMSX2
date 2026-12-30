@@ -28,9 +28,8 @@ internal class UltramanGauges : GameGauges() {
         for (y in -400..1200 step 8) line(left, y.toFloat(), right, y.toFloat(), 0x0caaadb9, 2f)
     }
 
-    private fun GamePanelFrame.value(i: Int) = values[Field.Points.ordinal + i]
-
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = UltramanFrame(v)
         val upper = at(290f)
         val lower = at(510f)
         box(left, upper, right - left, lower - upper, 0x72050714, 0f)
@@ -38,10 +37,10 @@ internal class UltramanGauges : GameGauges() {
             line(left, y, right, y, 0xff535884.toInt(), 4f)
             line(410f, y, 870f, y, 0xffbdc9f2.toInt(), 4f)
         }
-        timer(v[Field.TimeLeft], v.value(17))
+        timer(panel.timeLeft, panel.timerSheet)
         for (side in 0..1) {
             name(v, side)
-            val life = v[if (side == 0) Field.Health else Field.FoeHealth]
+            val life = if (side == 0) panel.health else panel.foeHealth
             val y = at(if (side == 0) 98f else 497f)
             if (pictures.hasBars()) {
                 canvas.save()
@@ -75,9 +74,10 @@ internal class UltramanGauges : GameGauges() {
     }
 
     private fun Pen.name(v: GamePanelFrame, side: Int) {
-        val start = side * 8 + 4
+        val panel = UltramanFrame(v)
+        fun pieceWidth(i: Int) = if (side == 0) panel.leftWidth(i) else panel.rightWidth(i)
         val baseline = if (side == 0) 69f else 730f
-        val width = (0..3).sumOf { v.value(start + it) ushr 16 }
+        val width = (0..3).sumOf { pieceWidth(it) }
         if ("names" !in pictures || width == 0) {
             label(if (side == 0) "1P" else "2P", 640f, at(baseline + 27f), 82f * tall, Pen.INK, Pen.CENTER, true)
             return
@@ -85,10 +85,9 @@ internal class UltramanGauges : GameGauges() {
         val scale = minOf(8f * tall, 1140f / width)
         var x = 640f - width * scale / 2
         for (i in 0..3) {
-            val rect = v.value(start + i)
-            val u = rect and 255
-            val top = rect ushr 8 and 255
-            val w = rect ushr 16
+            val u = if (side == 0) panel.leftX(i) else panel.rightX(i)
+            val top = if (side == 0) panel.leftY(i) else panel.rightY(i)
+            val w = pieceWidth(i)
             if (w == 0) break
             pictures.part(canvas, "names", u, top, u + w, top + 16, x, at(baseline - 58f), w * scale, 116f * tall)
             x += w * scale
@@ -96,10 +95,9 @@ internal class UltramanGauges : GameGauges() {
     }
 
     private fun Pen.gauge(v: GamePanelFrame, side: Int, life: Int, y: Float) {
-        val step = side * 8
-        val phase = v.value(16).coerceIn(1, 4)
-        val trail = v.value(step)
-        val flags = v.value(step + 3)
+        val panel = UltramanFrame(v)
+        val phase = panel.phase.coerceIn(1, 4)
+        val trail = panel.trail(side)
         val h = 180f * tall
         val scale = 5.6f
         val x = 640f - 104 * scale
@@ -111,7 +109,7 @@ internal class UltramanGauges : GameGauges() {
             strip(sheet, 184 - width, phase * 40, 218, 168 - width)
         }
 
-        strip(if (flags and 1 != 0) "flash" else "life", 16, 200, 224, 0)
+        strip(if (panel.flash(side)) "flash" else "life", 16, 200, 224, 0)
         // The bar wraps. Its red layer remains under the gold one, and the blue layer comes last.
         for (level in 0..2) {
             val base = level * 512
@@ -125,15 +123,15 @@ internal class UltramanGauges : GameGauges() {
                 layer(sheet, if (trail > base + 512) 512 else life - base)
             }
         }
-        val wing = v.value(step + 1).coerceIn(1, 3)
+        val wing = panel.wing(side).coerceIn(1, 3)
         val wingTop = (wing + 1) * 40
         strip("life", 224, wingTop, 256, 6)
-        val blend = v.value(step + 2)
+        val blend = panel.blend(side)
         if (blend > 0) {
             val rgb = if (wing == 3) 0xffa52b else 0xf6f262
             strip("life", 224, wingTop, 256, 6, (blend * 2 shl 24) or rgb)
         }
-        if (flags and 2 != 0) strip("life", 224, wingTop, 256, 6, 0x80ffdfbf.toInt())
+        if (panel.glow(side)) strip("life", 224, wingTop, 256, 6, 0x80ffdfbf.toInt())
         strip("life", 16, 0, 224, 0)
     }
 

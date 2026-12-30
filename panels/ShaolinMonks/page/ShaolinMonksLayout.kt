@@ -4,32 +4,32 @@
 package com.armsx2.gamepanel
 
 /** One of the players of Shaolin Monks: GamePanels::MonksFighter, in its order. */
-internal class MonksFighter(private val v: GamePanelFrame, private val index: Int) {
-    private fun value(at: Int) = v.values[Field.Points.ordinal + index * SIZE + at]
+internal class MonksFighter(v: GamePanelFrame, private val index: Int) {
+    private val panel = ShaolinMonksFrame(v)
 
-    val who = value(0)
+    val who = panel.who(index)
     val name = NAMES[who.coerceIn(0, NAMES.size - 1)]
 
     /** The level of a kind of special move, by its button. */
-    fun level(button: Int): Int = value(1) ushr button * 4 and 15
-    fun hasCombo(number: Int): Boolean = value(1) ushr 16 + number and 1 != 0
-    fun found(fatality: Int): Boolean = value(2) ushr fatality and 1 != 0
-    val energy = value(3)
-    val rage = value(4)
+    fun level(button: Int): Int = panel.moves(index) ushr button * 4 and 15
+    fun hasCombo(number: Int): Boolean = panel.moves(index) ushr 16 + number and 1 != 0
+    fun found(fatality: Int): Boolean = panel.found(index) ushr fatality and 1 != 0
+    val energy = panel.energy(index)
+    val rage = panel.rage(index)
 
     /** How many times [FULL_PART] of [rage] he can have. */
-    val parts = value(5).coerceIn(0, 3)
-    val experience = value(6)
-    val bestCombo = value(7)
-    val onMap = value(8) != 0
+    val parts = panel.parts(index).coerceIn(0, 3)
+    val experience = panel.experience(index)
+    val bestCombo = panel.bestCombo(index)
+    val onMap = panel.onMap(index) != 0
 
     /** His place in pixels of the map from its centre. */
-    val east = value(9) / 100f
-    val north = value(10) / 100f
-    val facing = value(11)
+    val east = panel.east(index) / 100f
+    val north = panel.north(index) / 100f
+    val facing = panel.facing(index)
 
     companion object {
-        const val SIZE = 12
+        const val SIZE = ShaolinMonksFrame.SIZE
         const val FULL_PART = 400
         private val NAMES = arrayOf("Liu Kang", "Kung Lao", "Sub-Zero", "Scorpion")
     }
@@ -37,10 +37,9 @@ internal class MonksFighter(private val v: GamePanelFrame, private val index: In
 
 /** One of the [Field.Nearby] icons on the map of Shaolin Monks, which its reader keeps after the players. */
 internal class MonksMark(v: GamePanelFrame, index: Int) {
-    private val bits = v.values[Field.Points.ordinal + 2 * MonksFighter.SIZE + index]
-    val kind = bits ushr 28
-    val east = (bits shl 4 shr 18) / 100f
-    val north = (bits shl 18 shr 18) / 100f
+    val kind = ShaolinMonksFrame(v).markKind(index)
+    val east = ShaolinMonksFrame(v).markEast(index) / 100f
+    val north = ShaolinMonksFrame(v).markNorth(index) / 100f
 }
 
 /** A row of the picture "moves" of Shaolin Monks: GamePanels::MonksMove. */

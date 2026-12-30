@@ -3,6 +3,7 @@
 
 // Kingdom Hearts II Final Mix+.
 
+#include "GamePanels/KingdomHearts2Frame.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
@@ -51,17 +52,18 @@ namespace GamePanels
 		/// The gauge under his health: the drive he has gathered, or the time that is left of a form or of a friend he has called.
 		bool ReadDrive(const Memory& m, u32 unit, Frame& f)
 		{
+			KingdomHearts2Frame panel{f};
 			enum { NONE, DRIVE, FORM, SUMMON, ALONE };
 			const u32 state = m.Read<u8>(unit + 0x1af);
 			if (state == NONE || state == ALONE)
 				return true;
-			f[Changed] = state;
+			panel.changed() = state;
 			if (state == DRIVE)
 			{
 				const u32 percent = m.Read<u8>(unit + 0x1b0), number = m.Read<u8>(unit + 0x1b1), most = m.Read<u8>(unit + 0x1b2);
-				f[Energy] = percent * 10;
-				f[Level] = number;
-				f[Condition] = most && number == most;
+				panel.energy() = percent * 10;
+				panel.level() = number;
+				panel.condition() = most && number == most;
 				return percent <= 100 && number <= most && most <= 9;
 			}
 			const u32 parts = m.Read<u8>(unit + 0x1b3);
@@ -71,8 +73,8 @@ namespace GamePanels
 			const float part = all / parts;
 			// While all of it is left the game shows the last part as full.
 			const s32 whole = std::min(static_cast<s32>(left / part), s32(parts) - 1);
-			f[Level] = whole;
-			f[Energy] = std::clamp<s32>(std::lround((left / part - whole) * 1000), 0, 1000);
+			panel.level() = whole;
+			panel.energy() = std::clamp<s32>(std::lround((left / part - whole) * 1000), 0, 1000);
 			return true;
 		}
 
@@ -98,6 +100,7 @@ namespace GamePanels
 		/// The room's map, and where the leader is on it. Nothing while the game does not show it.
 		bool ReadRadar(const Memory& m, Frame& f)
 		{
+			KingdomHearts2Frame panel{f};
 			const u32 radar = m.Object(RADAR), leader = m.Object(0x34e948);
 			const bool open = m.Read<u8>(0x1c61af4) && !m.Read<u8>(0x1c61af5) && (m.Read(0x32fcd4) & 8); // the last is an option
 			if (!radar || !leader || !open || m.Read(radar) != RADAR_CLASS || !m.Read<u8>(radar + 0xbd0) || (m.Read(radar + FLAGS) & (ABSENT | IN_FILM)) ||
@@ -111,16 +114,17 @@ namespace GamePanels
 			const float dx = m.Read<float>(leader + DIRECTION), dz = m.Read<float>(leader + DIRECTION + 8);
 			if (!(scale > 1 && scale < 1000 && std::abs(x) < 1e5f && std::abs(z) < 1e5f && std::abs(dx) <= 1.01f && std::abs(dz) <= 1.01f))
 				return false;
-			f[Radar] = 1;
-			f[Room] = Stamp(m, map);
-			f[East] = std::lround(x / scale * 10);
-			f[North] = std::lround(z / scale * 10);
-			f[Facing] = (std::lround(std::atan2(dx, dz) * 180 / std::numbers::pi_v<float>) + 360) % 360;
+			panel.radar() = 1;
+			panel.room() = Stamp(m, map);
+			panel.east() = std::lround(x / scale * 10);
+			panel.north() = std::lround(z / scale * 10);
+			panel.facing() = (std::lround(std::atan2(dx, dz) * 180 / std::numbers::pi_v<float>) + 360) % 360;
 			return true;
 		}
 
 		bool ReadKingdomHearts2(const Memory& m, Frame& f)
 		{
+			KingdomHearts2Frame panel{f};
 			// The second is there for the main menu, the pause and the boxes that explain something.
 			if (!Plays(m) || m.Read(0x32ba04) != 0)
 				return false;
@@ -129,15 +133,15 @@ namespace GamePanels
 				return false;
 			const u32 gauge = m.Object(SORA), unit = m.Object(sora + UNIT);
 			const auto has = [&](u32 piece) { return !(m.Read(gauge + piece + FLAGS) & ABSENT); };
-			f[Health] = m.Read<s32>(unit);
-			f[Capacity] = m.Read<s32>(unit + 4);
-			f[Magic] = m.Read<s32>(unit + 0x180);
-			f[MagicCap] = m.Read<s32>(unit + 0x184);
-			if (f[Capacity] <= 0 || f[Capacity] > 255 || f[Health] < 0 || f[Health] > f[Capacity] || f[MagicCap] < 0 || f[MagicCap] > 255 || f[Magic] < 0 ||
-				f[Magic] > f[MagicCap])
+			panel.health() = m.Read<s32>(unit);
+			panel.capacity() = m.Read<s32>(unit + 4);
+			panel.magic() = m.Read<s32>(unit + 0x180);
+			panel.magicCap() = m.Read<s32>(unit + 0x184);
+			if (panel.capacity() <= 0 || panel.capacity() > 255 || panel.health() < 0 || panel.health() > panel.capacity() || panel.magicCap() < 0 || panel.magicCap() > 255 || panel.magic() < 0 ||
+				panel.magic() > panel.magicCap())
 				return false;
-			f[Charging] = Recharge(m, unit);
-			f[GamePanels::Shown] = (has(HEALTH_PIECE) ? 1 : 0) | (has(MAGIC_PIECE) ? 2 : 0);
+			panel.charging() = Recharge(m, unit);
+			panel.shown() = (has(HEALTH_PIECE) ? 1 : 0) | (has(MAGIC_PIECE) ? 2 : 0);
 			if (has(DRIVE_PIECE) && !ReadDrive(m, unit, f))
 				return false;
 
@@ -151,14 +155,17 @@ namespace GamePanels
 				const u32 health = m.Read(his), most = m.Read(his + 4), magic = m.Read(his + 0x180), magic_most = m.Read(his + 0x184);
 				if (!most || most > 0x7fff || health > most || magic_most > 0x7fff || magic > magic_most)
 					return false;
-				const u32 at = Points + f[Members]++ * 3;
-				f[at] = health << 16 | most;
-				f[at + 1] = magic << 16 | magic_most;
-				f[at + 2] = i;
+				const u32 index = panel.members()++;
+				panel.setFriendHealth(index, health);
+				panel.setFriendCapacity(index, most);
+				panel.setFriendMagic(index, magic);
+				panel.setFriendMagicCap(index, magic_most);
+				panel.friendNumber(index) = i;
 				faces = faces * 31 + m.Object(character + MODEL);
 			}
-			f[Face] = static_cast<s32>(faces);
-			f[Scene] = m.Read<u8>(0x32bae0) << 8 | m.Read<u8>(0x32bae1);
+			panel.face() = static_cast<s32>(faces);
+			panel.setWorld(m.Read<u8>(0x32bae0));
+			panel.setArea(m.Read<u8>(0x32bae1));
 			return ReadRadar(m, f);
 		}
 

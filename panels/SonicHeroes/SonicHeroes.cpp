@@ -3,6 +3,7 @@
 
 // Sonic Heroes, the US disc.
 
+#include "GamePanels/SonicHeroesFrame.h"
 #include "panels/SonicHeroes/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -96,31 +97,31 @@ namespace GamePanels
 
 		bool ReadHeroes(const Memory& m, Frame& f)
 		{
+			SonicHeroesFrame panel{f};
 			if (!HasDisplay(m))
 				return false;
 			const u32 team = m.Object(TEAM), emblems = m.Object(EMBLEMS), meter = m.Object(METER);
 			const u32 number = m.Read(TEAM_NUMBER), formation = team ? m.Read(team + FORMATION) : 3;
 			if (!emblems || !meter || formation > 2 || number > 3 || m.Read(team) != TEAM_NAME)
 				return false;
-			f[Scene] = s32(number + 1); // the heads are those of the team
-			s32* out = &f[Points];
+			panel.scene() = s32(number + 1); // the heads are those of the team
 			const s64 score = s64(m.Read<s32>(SCORE)) + m.Read<s32>(SCORE + 4) + m.Read<s32>(SCORE + 8);
-			out[HEROES_SCORE] = s32(std::clamp<s64>(score, 0, 99999999));
-			out[HEROES_RINGS] = std::clamp(m.Read<s32>(RINGS), 0, 999);
+			panel.score() = s32(std::clamp<s64>(score, 0, 99999999));
+			panel.rings() = std::clamp(m.Read<s32>(RINGS), 0, 999);
 			// The game counts sixtieths and shows hundredths. At the end of its clock it shows 99.
 			const s32 minutes = m.Read<u8>(MINUTES), seconds = m.Read<u8>(SECONDS), fields = m.Read<u8>(FIELDS);
 			const bool over = minutes == 99 && seconds == 59 && fields == 59;
-			out[HEROES_TIME] = (std::min(minutes, 99) * 60 + std::min(seconds, 59)) * 100 + (over ? 99 : std::min(fields, 59) * 5 / 3);
+			panel.time() = (std::min(minutes, 99) * 60 + std::min(seconds, 59)) * 100 + (over ? 99 : std::min(fields, 59) * 5 / 3);
 			const u32 blast = m.Read(BLAST_STATE);
-			out[HEROES_BLAST] = blast == 1 ? HEROES_READY : blast == 2 || blast == 3 ? HEROES_BURNING : HEROES_CHARGING;
-			out[HEROES_CHARGE] = blast == 0 ? Share(m.Read<float>(CHARGE) / 100) :
+			panel.blast() = blast == 1 ? HEROES_READY : blast == 2 || blast == 3 ? HEROES_BURNING : HEROES_CHARGING;
+			panel.charge() = blast == 0 ? Share(m.Read<float>(CHARGE) / 100) :
 								 blast == 3 ? Share(m.Read<float>(REMAINS)) :
 								 blast == 4 ? 0 : 1000;
-			out[HEROES_LEADER] = s32(formation);
+			panel.leader() = s32(formation);
 			for (u32 i = 0; i < 3; i++)
-				out[HEROES_LEVEL + i] = std::min<s32>(m.Read<u8>(team + LEVELS + LEVEL_OF[i]), 3);
-			out[HEROES_BLOCKED] = s32(m.Read(emblems + SIGNS) >> 4 & 7);
-			out[HEROES_FLIGHT] = m.Read(meter + METER_SHOWN) ? 1000 - Share(m.Read<float>(meter + USED)) : -1;
+				panel.level(i) = std::min<s32>(m.Read<u8>(team + LEVELS + LEVEL_OF[i]), 3);
+			panel.blocked() = s32(m.Read(emblems + SIGNS) >> 4 & 7);
+			panel.flight() = m.Read(meter + METER_SHOWN) ? 1000 - Share(m.Read<float>(meter + USED)) : -1;
 			return true;
 		}
 

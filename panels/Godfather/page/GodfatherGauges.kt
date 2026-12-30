@@ -29,7 +29,7 @@ internal class GodfatherGauges : GameGauges() {
 
     override val mapColumns: Int get() = 8
     override val changing: Int get() = TEXTS_AND_PLACES
-    override fun painted(v: GamePanelFrame): Int = v[Field.Words]
+    override fun painted(v: GamePanelFrame): Int = GodfatherFrame(v).wordCount
     override val bar = BarColours(BLACK, PALE, BRIGHT)
     override val gameFont: GameFont get() = LETTERS
 
@@ -42,7 +42,7 @@ internal class GodfatherGauges : GameGauges() {
     private val turn = MapTurn()
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
-        indoors = v[Field.Indoors] != 0
+        indoors = GodfatherFrame(v).indoors != 0
         turn.sample(v)
         return false
     }
@@ -112,7 +112,7 @@ internal class GodfatherGauges : GameGauges() {
         val x = SPLIT + GAP / 2
         val w = WIDTH - EDGE - x
         // The script of a mission can take them away.
-        val gauges = if (v[Field.Shown] and GAUGES_SHOWN != 0) grow(300f, 330f) else 0f
+        val gauges = if (GodfatherFrame(v).shown and GAUGES_SHOWN != 0) grow(300f, 330f) else 0f
         if (gauges > 0) gauges(v, x, from, w)
         val gun = grow(136f, 170f)
         weapon(v, x, from + gauges, w, gun)
@@ -122,13 +122,14 @@ internal class GodfatherGauges : GameGauges() {
     // ---- The map ----
 
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = GodfatherFrame(v)
         frame(x, y, w, h, LAND)
         val inX = x + 7f
         val inY = y + 7f + TAB
         val inW = w - 14f
         val inH = h - 14f - TAB - STRIP
-        val px = v[Field.East] / 16f
-        val py = v[Field.North] / 16f
+        val px = panel.east / 16f
+        val py = panel.north / 16f
         val city = !near && "city" in pictures
         // All of the city, or as near as in the game's menu.
         val k = if (city) min(inW / CITY_WIDTH, inH / CITY_LOW) else NEAR
@@ -152,17 +153,16 @@ internal class GodfatherGauges : GameGauges() {
             if (!cut(m.cut, at - m.cut.w * size / 2, down - m.cut.h * size / 2, m.cut.w * size, m.cut.h * size, color)) disc(at, down, 9f, if (color == 0) PALE else color)
         }
         for (m in venues) mark(m)
-        for (i in 0 until v[Field.Nearby].coerceIn(0, MARKS)) {
-            val at = Field.Points.ordinal + MARKS_AT + i * 3
-            mark(Mark((v.values[at] ushr 16) / 16f, (v.values[at] and 0xffff) / 16f, v.values[at + 1], v.values[at + 2]))
+        for (i in 0 until panel.nearby.coerceIn(0, MARKS)) {
+            mark(Mark(panel.markX(i) / 16f, panel.markY(i) / 16f, panel.cut(i), panel.colour(i)))
         }
         if (!city) northAtEdge(view, inW, inH)
-        arrow(view.across(px, -py), view.down(px, -py), v[Field.Facing] + view.turn, if (city) 44f else 60f)
+        arrow(view.across(px, -py), view.down(px, -py), panel.facing + view.turn, if (city) 44f else 60f)
         canvas.restore()
         onTap(x, y, w, h) { near = !near }
 
         box(inX, y + 7f, inW, TAB, BLACK, 0f)
-        label(HOODS[v[Field.Room]] ?: "New York", inX + 16f, y + 42f, 35f, PALE, width = w * .56f, font = HEADLINE)
+        label(HOODS[panel.room] ?: "New York", inX + 16f, y + 42f, 35f, PALE, width = w * .56f, font = HEADLINE)
         label(I18n.get("secondScreen.gauges.tapZoom"), inX + inW - 16f, y + 42f, 28f, FAINT, RIGHT, bold = true, width = w * .36f)
         strip(v, inX, y + h - 7f - STRIP, inW)
     }
@@ -189,6 +189,7 @@ internal class GodfatherGauges : GameGauges() {
 
     /** What the game has beside its small map: the street or the building, and the badges for what the police think of him. */
     private fun Pen.strip(v: GamePanelFrame, x: Float, y: Float, w: Float) {
+        val panel = GodfatherFrame(v)
         box(x, y, w, STRIP, FRAME, 0f)
         box(x, y, w, 4f, BLACK, 0f)
         val place = line(0)
@@ -201,13 +202,13 @@ internal class GodfatherGauges : GameGauges() {
         }
         for (i in 0 until 5) {
             val at = x + w - 12f - (5 - i) * 40f
-            val there = i < v[Field.Heat]
+            val there = i < panel.heat
             if (!cut(BADGE, at, y + 11f, 38f, 38f, if (there) 0 else NO_BADGE)) box(at + 6f, y + 16f, 26f, 28f, if (there) RED else NO_BADGE, 0f)
         }
         // How far the police are with him, while they are after him.
-        if (v[Field.Chase] >= 0) {
+        if (panel.chase >= 0) {
             box(x, y - 26f, w, 26f, BLACK, 0f)
-            box(x, y - 20f, w * v[Field.Chase].coerceAtMost(1000) / 1000f, 16f, BRIGHT, 0f)
+            box(x, y - 20f, w * panel.chase.coerceAtMost(1000) / 1000f, 16f, BRIGHT, 0f)
         }
     }
 
@@ -217,7 +218,7 @@ internal class GodfatherGauges : GameGauges() {
         frame(x, y, w, h)
         val each = (w - 14f) / FAMILIES.size
         for ((i, family) in FAMILIES.withIndex()) {
-            val all = v.values[Field.Points.ordinal + family.at]
+            val panel = GodfatherFrame(v)
             val left = x + 7f + i * each
             val shield = min(h - 88f, (each - 60f) * family.shield.h / family.shield.w)
             val wide = family.shield.w * shield / family.shield.h
@@ -225,11 +226,11 @@ internal class GodfatherGauges : GameGauges() {
             val from = left + (each - wide - 48f) / 2
             cut(family.shield, from, high, wide, shield)
             // The level of its vendetta, of the five that the game has.
-            val level = all and 0xff
+            val level = panel.vendetta(family.at)
             val step = (shield - 4f) / LEVELS.size
             for (n in LEVELS.indices)
                 box(from + wide + 14f, high + 2f + (LEVELS.size - 1 - n) * step, 34f, step - 4f, if (n <= level) LEVELS[n] else OFF, 0f)
-            label(family.name, left + each / 2, y + h - 28f, 35f, if (all shr 8 and 1 != 0) BRIGHT else PALE, CENTER, width = each - 14f)
+            label(family.name, left + each / 2, y + h - 28f, 35f, if (panel.active(family.at)) BRIGHT else PALE, CENTER, width = each - 14f)
         }
     }
 
@@ -237,49 +238,50 @@ internal class GodfatherGauges : GameGauges() {
 
     /** The game's own gauges, larger: the shield, the money, health with the rank's stripes, and respect with its level. */
     private fun Pen.gauges(v: GamePanelFrame, x: Float, y: Float, w: Float) {
+        val panel = GodfatherFrame(v)
         // One dot of the game's sheet, across and down. The frame reaches from behind the shield to the right edge.
         val k = (w - 96f) / 118f
         val high = 38 * k + 104f
         val shield = high * CREST.w / CREST.h
         val left = x + 96f
         val under = y + 96f
-        label("$%,d".format(Locale.US, v[Field.Money]), x + w, y + 66f, 70f, PALE, RIGHT, width = w - shield - 14f, font = HEADLINE)
-        val most = v[Field.Capacity].coerceAtLeast(1)
-        val health = v[Field.Health].toFloat() / most
-        val healing = v[Field.Healing].toFloat() / most
+        label("$%,d".format(Locale.US, panel.money), x + w, y + 66f, 70f, PALE, RIGHT, width = w - shield - 14f, font = HEADLINE)
+        val most = panel.capacity.coerceAtLeast(1)
+        val health = panel.health.toFloat() / most
+        val healing = panel.healing.toFloat() / most
         box(left + 20 * k, under + 2 * k, 94 * k, 18 * k, BLACK, 10f)
         val room = 88 * k
         if (healing > health) box(left + 25 * k, under + 3 * k, room * healing, 16 * k, GREEN_BACK, 0f)
         if (health > 0) box(left + 25 * k, under + 3 * k, room * health, 16 * k, if (health <= .25f) RED else GREEN, 0f)
         box(left, under + 21 * k, 114 * k, 14 * k, BLACK, 0f)
-        box(left, under + 21 * k, 81 * k * v[Field.Progress] / 1000f, 14 * k, BLUE, 0f)
+        box(left, under + 21 * k, 81 * k * panel.progress / 1000f, 14 * k, BLUE, 0f)
         if (!pictures.part(canvas, "frames", 0, 0, 118, 38, left, under, 118 * k, 38 * k)) {
             stroke(FRAME, 5f)
             canvas.drawRect(left, under + 2 * k, left + 115 * k, under + 20 * k, paint)
             canvas.drawRect(left, under + 20 * k, left + 115 * k, under + 36 * k, paint)
         }
-        label("${v[Field.Level]}", left + 100 * k, under + 28 * k + 15f, 42f, PALE, CENTER, width = 24 * k, font = HEADLINE)
+        label("${panel.level}", left + 100 * k, under + 28 * k + 15f, 42f, PALE, CENTER, width = 24 * k, font = HEADLINE)
                 cut(CREST, x, y, shield, high)
-        label(RANKS[v[Field.Rank].coerceIn(RANKS.indices)], x, y + high + 42f, 38f, FAINT, width = w * .44f)
+        label(RANKS[panel.rank.coerceIn(RANKS.indices)], x, y + high + 42f, 38f, FAINT, width = w * .44f)
         label(line(3), x + w, y + high + 42f, 38f, FAINT, RIGHT, width = w * .52f)
     }
 
     // ---- What he carries ----
 
     private fun Pen.weapon(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = GodfatherFrame(v)
         frame(x, y, w, h)
-        val at = v[Field.Selected]
-        val slot = if (at in 0 until WEAPONS) v.values[Field.Points.ordinal + CARRIED_AT + at] else 0
-        if (slot == 0) {
+        val at = panel.selected
+        if (at !in 0 until WEAPONS || panel.slot(at) == 0) {
             label("Unarmed", x + 24f, y + h / 2 + 16f, 45f, FAINT)
             return
         }
         label(line(2).ifEmpty { line(NAMES + at) }, x + 24f, y + 46f, 39f, PALE, width = w - 48f)
-        if (slot shr 24 and 1 != 0) {
-            val end = label("${v[Field.Clip]}", x + 24f, y + h - 24f, 73f, if (v[Field.Clip] == 0) BRIGHT else PALE)
-            label("${v[Field.Reserve]}", x + 24f + end + 28f, y + h - 24f, 51f, FAINT)
-        } else if (slot shr 8 and 0xffff > 1) {
-            label("${slot shr 8 and 0xffff}", x + 24f, y + h - 24f, 73f, PALE)
+        if (panel.gun(at)) {
+            val end = label("${panel.clip}", x + 24f, y + h - 24f, 73f, if (panel.clip == 0) BRIGHT else PALE)
+            label("${panel.reserve}", x + 24f + end + 28f, y + h - 24f, 51f, FAINT)
+        } else if (panel.count(at) > 1) {
+            label("${panel.count(at)}", x + 24f, y + h - 24f, 73f, PALE)
         }
     }
 
@@ -291,14 +293,14 @@ internal class GodfatherGauges : GameGauges() {
         val room = h - 20f - TAB
         if (goals.isEmpty() || armed) {
             tab("Weapons", x + 7f, y + 7f, w - 14f)
-            val all = (0 until WEAPONS).map { it to v.values[Field.Points.ordinal + CARRIED_AT + it] }.filter { it.second != 0 }
+            val panel = GodfatherFrame(v)
+            val all = (0 until WEAPONS).filter { panel.slot(it) != 0 }
             val step = min(room / max(all.size, 1), 58f)
-            for ((n, one) in all.withIndex()) {
-                val (at, slot) = one
+            for ((n, at) in all.withIndex()) {
                 val base = rows + n * step + step * .5f + 13f
-                val held = at == v[Field.Selected]
-                val count = slot shr 8 and 0xffff
-                val gun = slot shr 24 and 1 != 0
+                val held = at == GodfatherFrame(v).selected
+                val count = panel.count(at)
+                val gun = panel.gun(at)
                 val end = if (gun || count > 1) label("$count", x + w - 24f, base, 35f, if (held) BRIGHT else PALE, RIGHT) + 20f else 0f
                 label(line(NAMES + at), x + 24f, base, 35f, if (held) BRIGHT else PALE, width = w - 48f - end)
             }
@@ -375,8 +377,6 @@ internal class GodfatherGauges : GameGauges() {
         const val NAMES = 4
         const val WEAPONS = 11
         const val MARKS = 15
-        const val CARRIED_AT = 5
-        const val MARKS_AT = 16
 
         /** The bit of Field.Shown for his own gauges. */
         const val GAUGES_SHOWN = 1

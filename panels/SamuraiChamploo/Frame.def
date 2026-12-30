@@ -1,0 +1,37 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 nearby Nearby
+s32 scene Scene
+// Jin, Mugen or Worso
+s32 hero Points+0
+// in thousandths, like the next two
+s32 health Points+1
+s32 weapon Points+2
+s32 tension Points+3
+s32 gold Points+4
+s32 coins Points+5
+s32 trick Points+6
+s32 seconds Points+7
+// 1 where the game has a map
+s32 map Points+8
+// his place on it, in sixteenths of a pixel
+s32 across Points+9
+s32 down Points+10
+// in degrees: 0 is down the map, and 90 to the right
+s32 angle Points+11
+// of the combo window
+s32 steps Points+12
+
+// The combo window stores one-based buttons and predecessors. Zero starts a chain.
+const MAX_STEPS 32
+u3 button[MAX_STEPS] Points+13:0 1
+u6 before[MAX_STEPS] Points+13:3 1
+u9 stepRight[MAX_STEPS] Points+13:9 1
+u9 stepDown[MAX_STEPS] Points+13:18 1
+bool current[MAX_STEPS] Points+13:27 1
+
+// Relative to the hero in sixteenths of a map pixel.
+const MAX_FOES 12
+s16 foeRight[MAX_FOES] Points+45:16 1
+s16 foeDown[MAX_FOES] Points+45:0 1

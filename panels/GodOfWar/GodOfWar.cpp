@@ -3,6 +3,7 @@
 
 // The first God of War, the US disc and the European one. They are two programs with the same code and their values at other addresses.
 
+#include "GamePanels/GodOfWarFrame.h"
 #include "panels/GodOfWar/Layout.h"
 #include "GamePanels/GodOfWarLevel.h"
 
@@ -64,6 +65,7 @@ namespace GamePanels
 		template <const Program& P>
 		bool ReadGodOfWar(const Memory& m, Frame& f)
 		{
+			GodOfWarFrame panel{f};
 			// 11 is play. The title, the power-up menu, the menu after death and saving have other numbers.
 			if (m.Read(P.state) != 11)
 				return false;
@@ -93,40 +95,39 @@ namespace GamePanels
 				return false;
 
 			// Never 0 while he is alive.
-			f[Health] = std::max<s32>(std::lround(health), 1);
-			f[Capacity] = std::lround(capacity);
-			f[Magic] = magic_level ? std::lround(magic) : -1;
-			f[MagicCap] = std::lround(magic_cap);
-			f[Money] = m.Read<u16>(P.saved + 0x68);
-			f[Eyes] = m.Read<u8>(P.saved + 0x7f);
-			f[Feathers] = m.Read<u8>(P.saved + 0x80);
-			f[Keys] = m.Read<u8>(P.saved + 0x81);
-			f[Trident] = (items & TRIDENT) != 0;
+			panel.health() = std::max<s32>(std::lround(health), 1);
+			panel.capacity() = std::lround(capacity);
+			panel.magic() = magic_level ? std::lround(magic) : -1;
+			panel.magicCap() = std::lround(magic_cap);
+			panel.money() = m.Read<u16>(P.saved + 0x68);
+			panel.eyes() = m.Read<u8>(P.saved + 0x7f);
+			panel.feathers() = m.Read<u8>(P.saved + 0x80);
+			panel.keys() = m.Read<u8>(P.saved + 0x81);
+			panel.trident() = (items & TRIDENT) != 0;
 
 			// The level of the blades says whether the player has the rage.
 			const float rage = m.Read<float>(P.saved + 0x60);
-			f[Rage] = m.Read(P.saved - 0x34c + blades * 80) && rage >= 0 && rage <= 100 ? std::lround(rage) : -1;
+			panel.rage() = m.Read(P.saved - 0x34c + blades * 80) && rage >= 0 && rage <= 100 ? std::lround(rage) : -1;
 
 			// In the last fight he has none of these.
-			f[Selected] = f[Spell] = -1;
+			panel.selected() = panel.spell() = -1;
 			if (m.Read(display + 0x1b8) != 0)
 				return true;
-			f[Weapons] = RELIC_COUNT;
-			f[Selected] = (m.Read(player + 0xc) & 0x20) ? BLADE_OF_ARTEMIS : BLADES;
+			panel.weapons() = RELIC_COUNT;
+			panel.selected() = (m.Read(player + 0xc) & 0x20) ? BLADE_OF_ARTEMIS : BLADES;
 			for (u32 i = 0; i < RELIC_COUNT; i++)
 			{
 				const Relic& relic = RELICS[i];
-				s32* values = &f[Points + i * RELIC_SIZE];
 				if (relic.item && !(items & relic.item))
 					continue;
 				const u32 level = m.Read<u8>(P.saved + relic.level);
 				const s32 cost = level < std::size(relic.costs) ? relic.costs[level] : 0;
-				values[0] = level + 1;
-				values[1] = std::max<s32>(cost - m.Read<u16>(P.saved + relic.spent), 0);
-				values[2] = cost;
+				panel.relicLevel(i) = level + 1;
+				panel.missing(i) = std::max<s32>(cost - m.Read<u16>(P.saved + relic.spent), 0);
+				panel.cost(i) = cost;
 			}
-			if (const s32 at = SPELLS[spell]; at >= 0 && f[Points + at * RELIC_SIZE])
-				f[Spell] = at;
+			if (const s32 at = SPELLS[spell]; at >= 0 && panel.relicLevel(at))
+				panel.spell() = at;
 			return true;
 		}
 

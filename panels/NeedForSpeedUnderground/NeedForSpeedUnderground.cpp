@@ -3,6 +3,7 @@
 
 // Need for Speed: Underground, the US disc and the European one.
 
+#include "GamePanels/NeedForSpeedUndergroundFrame.h"
 #include "GamePanels/NeedForSpeed.h"
 
 #include <cstdio>
@@ -63,32 +64,33 @@ namespace GamePanels
 
 		bool ReadCar(const Memory& m, u32 car, Frame& f)
 		{
+			NeedForSpeedUndergroundFrame panel{f};
 			const u32 model = m.Object(car + 0x20);
 			const float speed = std::abs(m.Read<float>(car + 0x3d4)), revs = m.Read<float>(car + 0x3e0);
 			const float red = m.Read<float>(model + 0x1f4), most = m.Read<float>(model + 0x1f8);
 			const s32 gear = m.Read<s32>(car + 0x3d8);
 			if (!model || !(speed < 200) || !(revs >= 0 && revs < 20000) || !(red > 0 && red <= most) || !(most <= 12000) || gear < 0 || gear > 8)
 				return false;
-			f[Miles] = m.Read<u8>(KILOMETRES) != 1;
-			f[Speed] = static_cast<s32>(speed * (f[Miles] ? METRES_TO_MILES : METRES_TO_KILOMETRES));
-			f[Gear] = gear == 0 ? 0 : gear == 1 ? NEUTRAL : gear - 1;
-			f[Revs] = static_cast<s32>(revs);
-			f[RedLine] = static_cast<s32>(red);
-			f[DialEnd] = static_cast<s32>(std::ceil(most / 1000)) * 1000;
+			panel.miles() = m.Read<u8>(KILOMETRES) != 1;
+			panel.speed() = static_cast<s32>(speed * (panel.miles() ? METRES_TO_MILES : METRES_TO_KILOMETRES));
+			panel.gear() = gear == 0 ? 0 : gear == 1 ? NEUTRAL : gear - 1;
+			panel.revs() = static_cast<s32>(revs);
+			panel.redLine() = static_cast<s32>(red);
+			panel.dialEnd() = static_cast<s32>(std::ceil(most / 1000)) * 1000;
 
 			// Both in the clock's ticks. While he uses it, only the start of that is kept.
 			const s32 bottle = m.Read<s32>(car + 0x3f0), since = m.Read<s32>(car + 0x3fc);
 			const s64 left = s64(m.Read<s32>(car + 0x3f8)) - (since && since != NEVER ? s64(m.Read<s32>(CLOCK)) - since : 0);
-			f[Nitrous] = -1;
+			panel.nitrous() = -1;
 			if (bottle > 0 && bottle != NEVER && !IsDrift(m))
-				f[Nitrous] = static_cast<s32>(std::clamp<s64>(left * 1000 / bottle, 0, 1000));
+				panel.nitrous() = static_cast<s32>(std::clamp<s64>(left * 1000 / bottle, 0, 1000));
 
 			// The simulation, in its full form. Other cars have a simpler one.
 			const u32 body = m.Read(car + 0x28) == 1 ? m.Object(car + 0x34) : 0, engine = body ? m.Object(body + 0x48) : 0;
 			const float pressure = engine ? m.Read<float>(engine + 0xa4) : 0;
-			f[Turbo] = engine && m.Read<float>(engine + 0xa8) > 0 && std::abs(pressure) <= 1.5f;
-			if (f[Turbo])
-				f[Boost] = std::lround(pressure * 1000);
+			panel.turbo() = engine && m.Read<float>(engine + 0xa8) > 0 && std::abs(pressure) <= 1.5f;
+			if (panel.turbo())
+				panel.boost() = std::lround(pressure * 1000);
 			return true;
 		}
 
@@ -112,28 +114,30 @@ namespace GamePanels
 
 		void AddRow(const Memory& m, u32 name, bool own, s32 gap, Frame& f)
 		{
-			s32* row = &f[Points + BOARD_AT + f[Board]++ * BOARD_SIZE];
-			CopyName(m, name, row);
-			row[BOARD_GAP] = gap;
-			row[BOARD_OWN] = own;
+			NeedForSpeedUndergroundFrame panel{f};
+			const u32 slot = panel.board()++;
+			CopyName(m, name, f, slot);
+			panel.gap(slot) = gap;
+			panel.owner(slot) = own;
 		}
 
 		/// In a drift he is alone on the road, and the game has the points of all in a ring with the best one first.
 		void ReadDrifters(const Memory& m, u32 own, Frame& f)
 		{
-			f[Cars] = 0;
-			for (u32 entry = m.Object(DRIFTERS); f[Board] < BOARD_ROWS && entry && entry != DRIFTERS; entry = m.Object(entry))
+			NeedForSpeedUndergroundFrame panel{f};
+			panel.cars() = 0;
+			for (u32 entry = m.Object(DRIFTERS); panel.board() < BOARD_ROWS && entry && entry != DRIFTERS; entry = m.Object(entry))
 			{
 				const float points = m.Read<float>(entry + 0x10);
 				if (!(std::abs(points) < 100000000))
 					return;
 				const bool is_own = m.Read(entry + 8) == m.Read<u16>(own + 10);
 				AddRow(m, m.Object(entry + 0x18), is_own, static_cast<s32>(points), f);
-				f[Cars]++;
+				panel.cars()++;
 				if (is_own)
 				{
-					f[Rank] = f[Cars];
-					f[Shown] |= SHOWS_RANK;
+					panel.rank() = panel.cars();
+					panel.shown() |= SHOWS_RANK;
 				}
 			}
 		}
@@ -159,31 +163,32 @@ namespace GamePanels
 
 		void ReadRace(const Memory& m, const Records& r, Frame& f)
 		{
+			NeedForSpeedUndergroundFrame panel{f};
 			const u32 race = m.Object(RACE), own = m.Object(r.car + 0x1c);
 			const s32 entered = m.Read<s32>(race + 0x24), laps = m.Read<s32>(race + 0x540), lap = m.Read<s8>(own + 9);
 			if (!race || !own || m.Read(own) != r.car || entered < 1 || entered > BOARD_ROWS)
 				return;
-			f[Cars] = entered;
+			panel.cars() = entered;
 			for (s32 i = 0; i < entered; i++)
 			{
 				if (const u32 racer = FindRacer(m, race, i); racer && m.Read<s16>(racer + OUTCOME) == OUT)
-					f[Cars]--;
+					panel.cars()--;
 			}
 
 			if (lap >= 0 && (IsFreeRun(m) || (laps > 0 && laps < 100)))
 			{
-				f[Shown] |= SHOWS_LAP;
-				f[Lap] = std::min(lap + 1, IsFreeRun(m) ? 99 : laps);
-				f[Laps] = IsFreeRun(m) ? 0 : laps;
+				panel.shown() |= SHOWS_LAP;
+				panel.lap() = std::min(lap + 1, IsFreeRun(m) ? 99 : laps);
+				panel.laps() = IsFreeRun(m) ? 0 : laps;
 			}
 
 			// In a drift the points of his best lap stand where the times are in a race.
 			if (IsDrift(m))
 			{
-				f[Shown] |= SHOWS_POINTS;
+				panel.shown() |= SHOWS_POINTS;
 				const u32 points = m.Object(r.player + 0x9a8);
 				const float best = points ? m.Read<float>(points + 0x34) : 0;
-				f[Score] = std::abs(best) < 100000000 ? static_cast<s32>(best) : 0;
+				panel.score() = std::abs(best) < 100000000 ? static_cast<s32>(best) : 0;
 				ReadDrifters(m, r.car, f);
 				return;
 			}
@@ -196,20 +201,20 @@ namespace GamePanels
 				const s32 limit = m.Read<s32>(TIME_LIMIT);
 				const s32 since = start && start != NEVER ? std::max(m.Read<s32>(CLOCK) - start, 0) : 0;
 				const bool counts_down = m.Read(KIND) == 2 && limit > 0 && limit != NEVER && !m.Read(ONLINE);
-				f[Shown] |= SHOWS_CLOCK;
-				f[LapTime] = (counts_down ? std::max(limit - since, 0) : since) / TICKS;
+				panel.shown() |= SHOWS_CLOCK;
+				panel.lapTime() = (counts_down ? std::max(limit - since, 0) : since) / TICKS;
 				if (!IsDrag(m))
 				{
-					f[Shown] |= SHOWS_BEST;
-					f[BestLap] = best > 0 && best != NEVER ? best / TICKS : NO_TIME;
+					panel.shown() |= SHOWS_BEST;
+					panel.bestLap() = best > 0 && best != NEVER ? best / TICKS : NO_TIME;
 				}
 			}
 
 			const s32 rank = m.Read<s8>(own + 10);
 			if (entered < 2 || rank < 1 || rank > entered)
 				return;
-			f[Shown] |= SHOWS_RANK;
-			f[Rank] = rank;
+			panel.shown() |= SHOWS_RANK;
+			panel.rank() = rank;
 			for (s32 i = 0; i < entered && !IsDrag(m); i++)
 			{
 				const u32 racer = FindRacer(m, race, i), car = racer ? m.Object(racer) : 0;
@@ -240,6 +245,7 @@ namespace GamePanels
 
 		void ReadMap(const Memory& m, const Records& r, Frame& f)
 		{
+			NeedForSpeedUndergroundFrame panel{f};
 			// All tracks on the disc have a map with the north on top. The game shows none in a drag.
 			const u32 track = m.Object(TRACK), race = m.Object(RACE);
 			if (!track || IsDrag(m) || m.Read<u16>(track + 0x6c) != m.Read(SETTINGS) || m.Read<u16>(track + 0x98))
@@ -249,11 +255,11 @@ namespace GamePanels
 			const float east = m.Read<float>(r.car + 0x60), north = m.Read<float>(r.car + 0x64);
 			if (!square.IsSane() || !IsPlace(east, north))
 				return;
-			f[Scene] = m.Read<u16>(track + 0x6c);
-			f[East] = square.East(east);
-			f[North] = square.North(north);
-			f[Facing] = Heading(m, r.car);
-			f[Turned] = MapTurn(m, r);
+			panel.scene() = m.Read<u16>(track + 0x6c);
+			panel.east() = square.East(east);
+			panel.north() = square.North(north);
+			panel.facing() = Heading(m, r.car);
+			panel.turned() = MapTurn(m, r);
 
 			// The course's name, behind the short one that the makers gave it.
 			char name[COURSE_SIZE * 4 + 1] = {};
@@ -265,16 +271,16 @@ namespace GamePanels
 			}
 			for (u32 i = 0; i < sizeof(name) - 1 && m.Read<u8>(from + i) >= 0x20 && m.Read<u8>(from + i) < 0x7f; i++)
 				name[i] = static_cast<char>(m.Read<u8>(from + i));
-			std::memcpy(&f[Points + COURSE_AT], name, COURSE_SIZE * 4);
+			std::memcpy(panel.course(), name, COURSE_SIZE * 4);
 
 			// What the game marks on its own map, which is there as soon as the race is on.
 			if (m.Read(race) != ON)
 				return;
 			const auto mark = [&](float to_east, float to_north, RoadMark kind, u32 colour, s32 heading) {
-				const s32 index = f[Nearby];
+				const s32 index = panel.nearby();
 				AddMark(f, HEADING_COUNT, square, to_east, to_north, kind, colour, 0);
-				if (f[Nearby] > index)
-					f[Points + HEADING_AT + index] = heading;
+				if (panel.nearby() > index)
+					panel.heading(index) = heading;
 			};
 			const u32 cars = m.Object(CARS); // the player's comes first
 			const s32 last = cars ? std::clamp(m.Read<s32>(cars + 0x24), 0, 16) : 0;

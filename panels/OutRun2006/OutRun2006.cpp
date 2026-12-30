@@ -4,6 +4,7 @@
 // OutRun 2006: Coast 2 Coast, the European disc. The game's parts are at fixed addresses. Its pictures lie in groups that it puts
 // anywhere, and a list says where.
 
+#include "GamePanels/OutRun2006Frame.h"
 #include "panels/OutRun2006/Layout.h"
 #include "GamePanels/Enlarge.h"
 #include "GamePanels/Panel.h"
@@ -58,10 +59,11 @@ namespace GamePanels
 			std::array<Way, 2> ways; // the second is empty where there is only one
 			float left = 1e9f, top = 1e9f, right = -1e9f, bottom = -1e9f;
 
-			s32 Pack(std::array<float, 2> at) const
+			void PutCar(OutRun2006Frame panel, u32 i, std::array<float, 2> at) const
 			{
 				const auto part = [](float x) { return static_cast<u32>(x > 0 ? std::lround(std::min(x, 1.0f) * 65535) : 0); };
-				return static_cast<s32>(part((at[0] - left) / (right - left)) << 16 | part((at[1] - top) / (bottom - top)));
+				panel.setEast(i, part((at[0] - left) / (right - left)));
+				panel.setSouth(i, part((at[1] - top) / (bottom - top)));
 			}
 		};
 
@@ -83,7 +85,7 @@ namespace GamePanels
 		bool HasFork(const Memory& m, u32 car)
 		{
 			const u32 list = m.Object(STAGES), count = m.Read(STAGE_COUNT), now = m.Read(car + STAGE);
-			if (!list || count > OUTRUN_STAGES || now >= count)
+			if (!list || count > OutRun2006Frame::STAGES || now >= count)
 				return false;
 			const auto next = Following(m, list, count, now);
 			return next[0] && next[1];
@@ -135,10 +137,11 @@ namespace GamePanels
 		/// The stages of a course are in one list, each with the numbers of the two that follow, or -1.
 		void ReadStages(const Memory& m, u32 car, Frame& f)
 		{
+			OutRun2006Frame panel{f};
 			constexpr u32 number = 4, row = 8, column = 0xc, kind = 0x1c, visited = 0x5a3ca8;
 			const u32 list = m.Object(STAGES), count = m.Read(STAGE_COUNT);
 			const s32 now = m.Read<s32>(car + STAGE);
-			if (!list || !count || count > OUTRUN_STAGES || now < 0 || now >= static_cast<s32>(count))
+			if (!list || !count || count > OutRun2006Frame::STAGES || now < 0 || now >= static_cast<s32>(count))
 				return;
 			u32 passed = 1u << now;
 			for (u32 i = 0; i < count && m.Read(visited + i * 4) < count; i++)
@@ -152,20 +155,25 @@ namespace GamePanels
 				const u32 name = m.Read(STAGE_NAMES + m.Read(stage + kind) * 4) - first;
 				if (m.Read(stage + number) != i || m.Read(stage + row) > 14 || m.Read(stage + column) > 14)
 					return;
-				f[Points + OUTRUN_COURSE + i] = static_cast<s32>(std::min(name, OUTRUN_NAMES) | m.Read(stage + row) << 5 | m.Read(stage + column) << 9 |
-					next[0].value_or(OUTRUN_NOTHING) << 13 | next[1].value_or(OUTRUN_NOTHING) << 17 | (passed >> i & 1) << 21);
+				panel.setStageName(i, std::min(name, OUTRUN_NAMES));
+				panel.setRow(i, m.Read(stage + row));
+				panel.setColumn(i, m.Read(stage + column));
+				panel.setNextLeft(i, next[0].value_or(OUTRUN_NOTHING));
+				panel.setNextRight(i, next[1].value_or(OUTRUN_NOTHING));
+				panel.setPassed(i, passed >> i & 1);
 			}
-			f[Laps] = static_cast<s32>(count);
-			f[Room] = now;
-			f[Lap] = m.Read<s32>(list + now * STAGE_SIZE + row) + 1;
+			panel.laps() = static_cast<s32>(count);
+			panel.room() = now;
+			panel.lap() = m.Read<s32>(list + now * STAGE_SIZE + row) + 1;
 		}
 
 		/// Where he is on the road, and the others whom the game marks above their cars: those not far ahead or behind.
 		void ReadRoad(const Memory& m, u32 car, Frame& f)
 		{
+			OutRun2006Frame panel{f};
 			const s32 all = std::clamp(m.Read<s32>(CARS_IN_RACE), 1, 16);
-			f[Cars] = all;
-			std::fill_n(&f[Points + OUTRUN_CARS], OUTRUN_CARS_SHOWN, -1);
+			panel.cars() = all;
+			std::fill_n(&panel.place(0), OutRun2006Frame::CARS, -1);
 			const std::optional<Road> road = FindRoad(m, car);
 			if (!road)
 				return;
@@ -176,7 +184,7 @@ namespace GamePanels
 				for (u32 i = 0; i < w.count; i += 16)
 					sum = sum * 31 + m.Read(w.points + i * 16);
 			}
-			f[Scene] = static_cast<s32>(sum & 0x7fffffff) | 1;
+			panel.scene() = static_cast<s32>(sum & 0x7fffffff) | 1;
 			// Each road is described for itself, while the cars are somewhere in the world. So it is the point that a car has come to.
 			const auto way = [&](u32 its) -> const Way& {
 				return road->ways[1].count && m.Read(its + WAY) == road->ways[1].number ? road->ways[1] : road->ways[0];
@@ -184,16 +192,16 @@ namespace GamePanels
 			const auto place = [&](u32 its) { return way(its).At(m, std::min<u32>(m.Read<u16>(its + PART), way(its).count - 1)); };
 			const u32 now = std::min<u32>(m.Read<u16>(car + PART), way(car).count - 2);
 			const auto from = way(car).At(m, now), to = way(car).At(m, now + 1);
-			f[Facing] = (static_cast<s32>(std::lround(std::atan2(to[0] - from[0], from[1] - to[1]) * (180 / std::numbers::pi_v<float>))) + 360) % 360;
-			u32 shown = OUTRUN_CARS;
-			f[Points + shown++] = road->Pack(place(car));
-			for (s32 i = 1; i < all && shown < OUTRUN_CARS + OUTRUN_CARS_SHOWN; i++)
+			panel.facing() = (static_cast<s32>(std::lround(std::atan2(to[0] - from[0], from[1] - to[1]) * (180 / std::numbers::pi_v<float>))) + 360) % 360;
+			u32 shown = 0;
+			road->PutCar(panel, shown++, place(car));
+			for (s32 i = 1; i < all && shown < OutRun2006Frame::CARS; i++)
 			{
 				constexpr s32 ahead = 62, behind = 25; // half a kilometre and 200 metres
 				const u32 its = (m.Read<u8>(CAR_USED + i) & 3) == 2 ? m.Object(CARS + i * CAR_POINTERS) : 0;
 				const s32 away = its ? m.Read<s16>(its + SECTION) - m.Read<s16>(car + SECTION) : 1000;
 				if (away <= ahead && away >= -behind && m.Read(its + ROAD) == m.Read(car + ROAD))
-					f[Points + shown++] = road->Pack(place(its));
+					road->PutCar(panel, shown++, place(its));
 			}
 		}
 
@@ -216,35 +224,36 @@ namespace GamePanels
 		/// The hearts, all of them and those of each stage, or the times of the stages.
 		void ReadResults(const Memory& m, s32 mode, Frame& f)
 		{
-			f[Orbs] = f[Pilot] = -1;
-			std::fill_n(&f[Points + OUTRUN_WON], OUTRUN_WAY, OUTRUN_UNKNOWN);
-			const s32 stages = std::min(f[Lap], static_cast<s32>(OUTRUN_WAY));
+			OutRun2006Frame panel{f};
+			panel.orbs() = panel.pilot() = -1;
+			std::fill_n(&panel.won(0), OutRun2006Frame::WAY, OUTRUN_UNKNOWN);
+			const s32 stages = std::min(panel.lap(), OutRun2006Frame::WAY);
 			if (mode == OUTRUN_TRIAL)
 			{
 				constexpr u32 of_stages = 0x5c5f58, of_this = 0x5c5f4c; // in milliseconds, and in pictures
 				for (s32 i = 0; i < stages; i++)
 				{
-					const s32 time = i + 1 < f[Lap] ? m.Read<s32>(of_stages + i * 4) : Milliseconds(m.Read<s32>(of_this));
-					f[Points + OUTRUN_WON + i] = std::max(time, 0);
+					const s32 time = i + 1 < panel.lap() ? m.Read<s32>(of_stages + i * 4) : Milliseconds(m.Read<s32>(of_this));
+					panel.won(i) = std::max(time, 0);
 				}
 			}
 			if (mode == OUTRUN_HEARTS)
 			{
 				constexpr u32 of_stages = 0x589b2c, of_this = 0x589b44;
-				f[Orbs] = std::max(m.Read<s32>(HEARTS_WON) / 10000, 0);
-				f[Pilot] = 1;
+				panel.orbs() = std::max(m.Read<s32>(HEARTS_WON) / 10000, 0);
+				panel.pilot() = 1;
 				for (s32 i = 0; i < stages; i++)
-					f[Points + OUTRUN_WON + i] = m.Read<s32>(i + 1 < f[Lap] ? of_stages + i * 4 : of_this);
+					panel.won(i) = m.Read<s32>(i + 1 < panel.lap() ? of_stages + i * 4 : of_this);
 			}
 			if (mode == OUTRUN_MISSION)
 			{
 				constexpr u32 parts = 0xfc, last = 0x168, results = 0x20c, result_size = 0x74, most = 64;
-				f[Orbs] = std::max(m.Read<s32>(HEARTS), 0);
-				f[Pilot] = std::clamp(m.Read<s32>(PASSENGER), 0, 2);
-				for (s32 i = 0; i <= std::min(m.Read<s32>(MISSION + last), static_cast<s32>(OUTRUN_WAY) - 1); i++)
+				panel.orbs() = std::max(m.Read<s32>(HEARTS), 0);
+				panel.pilot() = std::clamp(m.Read<s32>(PASSENGER), 0, 2);
+				for (s32 i = 0; i <= std::min(m.Read<s32>(MISSION + last), OutRun2006Frame::WAY - 1); i++)
 				{
 					const u32 part = m.Read(MISSION + parts + i * 4);
-					f[Points + OUTRUN_WON + i] = part < most ? m.Read<s32>(MISSION + results + part * result_size) : OUTRUN_UNKNOWN;
+					panel.won(i) = part < most ? m.Read<s32>(MISSION + results + part * result_size) : OUTRUN_UNKNOWN;
 				}
 			}
 		}
@@ -268,6 +277,7 @@ namespace GamePanels
 
 		bool Read(const Memory& m, Frame& f)
 		{
+			OutRun2006Frame panel{f};
 			// The others are races between consoles, and kinds that nobody has seen here.
 			constexpr u32 known = 1 << OUTRUN_SCORE | 1 << OUTRUN_HEARTS | 1 << OUTRUN_MISSION | 1 << OUTRUN_RACE | 1 << OUTRUN_TRIAL;
 			const s32 mode = m.Read<s32>(MODE);
@@ -278,37 +288,37 @@ namespace GamePanels
 			const s32 revs = m.Read<s32>(car + REVS), gear = m.Read<s32>(car + GEAR), left = m.Read<s32>(TIME_LEFT);
 			if (!(speed >= 0 && speed < 1000) || revs < 0 || revs > 20000 || gear < 0 || gear > 7 || left < 0 || left > 60000)
 				return false;
-			f[Event] = mode;
+			panel.event() = mode;
 			ReadStages(m, car, f);
 			ReadRoad(m, car, f);
-			f[Miles] = m.Read(MILES) != 0;
-			f[Speed] = static_cast<s32>(f[Miles] ? speed * 0.6215f : speed);
+			panel.miles() = m.Read(MILES) != 0;
+			panel.speed() = static_cast<s32>(panel.miles() ? speed * 0.6215f : speed);
 			constexpr u32 gears = 0x10a0;
 			const u32 kind = m.Object(car + KIND);
-			f[DialEnd] = kind && m.Read(kind + gears) == 5 ? 5 : 6;
-			f[Gear] = std::clamp(gear, 1, 6);
-			f[Revs] = std::min(revs, 10000);
+			panel.dialEnd() = kind && m.Read(kind + gears) == 5 ? 5 : 6;
+			panel.gear() = std::clamp(gear, 1, 6);
+			panel.revs() = std::min(revs, 10000);
 			constexpr s32 along = 1500; // how far the car may slide aside
-			f[Turbo] = m.Read<float>(car + IN_SLIPSTREAM) > 0.18f && std::abs(m.Read<s16>(car + SLIDES)) < along;
-			f[TimeLeft] = static_cast<s32>(left / PICTURES_PER_SECOND + 0.34f);
-			f[LapTime] = m.Read(TIME_STANDS) ? m.Read<s32>(TIME_REACHED) : Milliseconds(m.Read<s32>(TIME));
-			f[Rank] = m.Read<u8>(car + RANK) + 1;
+			panel.turbo() = m.Read<float>(car + IN_SLIPSTREAM) > 0.18f && std::abs(m.Read<s16>(car + SLIDES)) < along;
+			panel.timeLeft() = static_cast<s32>(left / PICTURES_PER_SECOND + 0.34f);
+			panel.lapTime() = m.Read(TIME_STANDS) ? m.Read<s32>(TIME_REACHED) : Milliseconds(m.Read<s32>(TIME));
+			panel.rank() = m.Read<u8>(car + RANK) + 1;
 			const u32 rival = Rival(m);
-			f[Aim] = AimOf(m, mode);
-			const bool counts = f[Aim] == OUTRUN_FOR_POINTS || f[Aim] == OUTRUN_FOR_HEARTS;
+			panel.aim() = AimOf(m, mode);
+			const bool counts = panel.aim() == OUTRUN_FOR_POINTS || panel.aim() == OUTRUN_FOR_HEARTS;
 			const auto count = [&](u32 at) { // six points are a heart
 				const s32 points = std::clamp(m.Read<s32>(at), 0, 99999999);
-				return f[Aim] == OUTRUN_FOR_HEARTS ? (points + 5) / 6 : points;
+				return panel.aim() == OUTRUN_FOR_HEARTS ? (points + 5) / 6 : points;
 			};
-			f[Score] = mode == OUTRUN_SCORE ? ShownScore(m) : counts ? count(RACE_SCORE) : -1;
-			f[AimCount] = rival && counts ? count(rival + RIVAL_SCORE) : -1;
+			panel.score() = mode == OUTRUN_SCORE ? ShownScore(m) : counts ? count(RACE_SCORE) : -1;
+			panel.aimCount() = rival && counts ? count(rival + RIVAL_SCORE) : -1;
 			ReadResults(m, mode, f);
 			// How far he and the one to beat are on the whole way, which the game shows in a race.
 			const s32 all = m.Read<s32>(ALL_SECTIONS);
-			const bool race = f[Aim] >= 0 && all > 0 && all < 20000;
+			const bool race = panel.aim() >= 0 && all > 0 && all < 20000;
 			const auto part = [&](s32 section) { return std::clamp(section * 1000 / all, 0, 1000); };
-			f[Covered] = race ? part(m.Read<s16>(car + SECTION)) : -1;
-			f[Foe] = race && rival ? part(std::clamp(m.Read<s32>(rival + RIVAL_SECTION), 0, all)) : -1;
+			panel.covered() = race ? part(m.Read<s16>(car + SECTION)) : -1;
+			panel.foe() = race && rival ? part(std::clamp(m.Read<s32>(rival + RIVAL_SECTION), 0, all)) : -1;
 			return true;
 		}
 

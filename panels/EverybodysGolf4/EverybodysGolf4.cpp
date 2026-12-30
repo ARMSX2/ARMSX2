@@ -3,6 +3,7 @@
 
 // Everybody's Golf 4, the Korean disc with English text, and Hot Shots Golf Fore! (US).
 
+#include "GamePanels/EverybodysGolf4Frame.h"
 #include "panels/EverybodysGolf4/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -192,7 +193,7 @@ namespace GamePanels
 		}
 
 		template <const Disc& D>
-		void ReadPlayer(const Memory& m, u32 part, u32 round, s32* out)
+		void ReadPlayer(const Memory& m, u32 part, u32 round, EverybodysGolf4Frame panel, u32 slot)
 		{
 			const u32 number = m.Read(part + 0x80), hole = m.Read(D.hole_of_round);
 			if (number >= PLAYER_MOST || hole > HOLES)
@@ -203,28 +204,28 @@ namespace GamePanels
 			if (mode == MATCH || mode == VERSUS)
 			{
 				look |= EVERYBODYS_GOLF_IS_MATCH;
-				out[EVERYBODYS_GOLF_SCORE] = m.Read<s32>(D.holes_up + number * HOLES_UP_SIZE);
+				panel.score(slot) = m.Read<s32>(D.holes_up + number * HOLES_UP_SIZE);
 			}
 			else
 			{
-				out[EVERYBODYS_GOLF_SCORE] = m.Read<s16>(card + STROKES) - m.Read<s16>(card + PAR_SO_FAR);
+				panel.score(slot) = m.Read<s16>(card + STROKES) - m.Read<s16>(card + PAR_SO_FAR);
 				if (mode == TOURNAMENT && hole >= 2)
-					out[EVERYBODYS_GOLF_RANK] = m.Read<s32>(part + 0xc0);
+					panel.rank(slot) = m.Read<s32>(part + 0xc0);
 			}
 
 			// One that waits has the number of the stroke that he plays next.
 			const s32 strokes = m.Read<s16>(card + ON_HOLES + hole * ON_HOLE_SIZE);
 			const u32 player = PlayerOf<D>(m, round, number), state = player ? m.Object(player + D.state) : 0;
 			const bool plays_next = !is_now && !is_in && state && !m.Read<u8>(state + HAS_HIT) && !m.Read<u8>(player + IS_HITTING);
-			out[EVERYBODYS_GOLF_STROKES] = strokes && plays_next ? strokes + 1 : strokes;
+			panel.strokes(slot) = strokes && plays_next ? strokes + 1 : strokes;
 
 			// Those of the computer's players are not on the screen in a match.
 			const u32 kind = m.Read(D.players + number * PLAYER_SIZE);
 			const bool is_hidden = mode == VERSUS && !m.Read<u8>(D.shows_all_points) && !(kind & 8) && kind & 1;
 			if (m.Read<u8>(round + HAS_POINTS) && !is_in && !is_hidden)
 				look |= EVERYBODYS_GOLF_HAS_POINTS;
-			out[EVERYBODYS_GOLF_POINTS] = m.Read<s32>(card + POINTS);
-			out[EVERYBODYS_GOLF_LOOK] = look;
+			panel.points(slot) = m.Read<s32>(card + POINTS);
+			panel.look(slot) = look;
 		}
 
 		s32 SceneOf(const Memory& m, const Parts& parts, s32 last);
@@ -232,6 +233,7 @@ namespace GamePanels
 		template <const Disc& D>
 		bool ReadGolf(const Memory& m, Frame& f)
 		{
+			EverybodysGolf4Frame panel{f};
 			const Parts parts = PartsOf<D>(m);
 			const u32 round = m.Object(D.round), view = m.Object(D.view), clubs = m.Object(D.clubs), bag = clubs ? m.Object(clubs + 0x48) : 0;
 			if (!parts.hole || !parts.club || !round || !view || !bag || m.Read<u8>(D.off) || m.Read<u8>(D.mode) == POINTS_ROUND)
@@ -242,60 +244,59 @@ namespace GamePanels
 			if (course >= COURSES || hole < 1 || hole > HOLES || club >= EVERYBODYS_GOLF_CLUBS)
 				return false;
 
-			s32* out = &f[Points];
 			s32 shown = 0;
 			if (IsShown(m, parts.hole))
 			{
 				shown |= EVERYBODYS_GOLF_HAS_HOLE;
-				out[EVERYBODYS_GOLF_HOLE] = s32(hole);
+				panel.hole() = s32(hole);
 				const u32 at = course * COURSE_SIZE + hole * HOLE_SIZE;
-				out[EVERYBODYS_GOLF_PAR] = m.Read<s32>(D.handicaps + 4 + at);
+				panel.par() = m.Read<s32>(D.handicaps + 4 + at);
 				// Only before the round goes on.
-				out[EVERYBODYS_GOLF_HANDICAP] = m.Read<u8>(round + HAS_POINTS) ? 0 : m.Read<s32>(D.handicaps + at);
-				out[EVERYBODYS_GOLF_LENGTH] = Whole(m.Read<float>(D.length) * YARDS + 0.99999f);
+				panel.handicap() = m.Read<u8>(round + HAS_POINTS) ? 0 : m.Read<s32>(D.handicaps + at);
+				panel.length() = Whole(m.Read<float>(D.length) * YARDS + 0.99999f);
 			}
 			if (IsShown(m, parts.height))
 			{
 				shown |= EVERYBODYS_GOLF_HAS_HEIGHT;
-				out[EVERYBODYS_GOLF_HEIGHT] = m.Read<s32>(D.height_text);
-				out[EVERYBODYS_GOLF_HEIGHT + 1] = m.Read<s32>(D.height_text + 4);
+				panel.height()[0] = m.Read<s32>(D.height_text);
+				panel.height()[1] = m.Read<s32>(D.height_text + 4);
 			}
 			if (IsShown(m, parts.wind))
 			{
 				shown |= EVERYBODYS_GOLF_HAS_WIND | (m.Read<u8>(parts.wind + WIND_IS_SECRET) ? EVERYBODYS_GOLF_WIND_IS_SECRET : 0);
-				out[EVERYBODYS_GOLF_WIND] = m.Read<s32>(D.wind_speed);
-				out[EVERYBODYS_GOLF_WIND_ANGLE] = WindAngle<D>(m);
+				panel.wind() = m.Read<s32>(D.wind_speed);
+				panel.windAngle() = WindAngle<D>(m);
 			}
 			const bool putts = club == EVERYBODYS_GOLF_PUTTER;
 			const float scale = putts ? (D.feet ? FEET : 1.0f) : YARDS;
 			if (IsShown(m, parts.club))
 			{
 				shown |= EVERYBODYS_GOLF_HAS_CLUB;
-				out[EVERYBODYS_GOLF_CLUB] = s32(club);
-				out[EVERYBODYS_GOLF_RANGE] = Whole(m.Read<float>(D.range) * scale + 0.5f);
+				panel.club() = s32(club);
+				panel.range() = Whole(m.Read<float>(D.range) * scale + 0.5f);
 				const u8 moment = m.Read<u8>(D.left_moment);
 				if (!m.Read<u8>(m.Object(D.display) + HIDES_LEFT) && (m.Read<u8>(D.shows_left) || moment == 1 || moment == 2))
 				{
 					shown |= EVERYBODYS_GOLF_HAS_LEFT;
-					std::tie(out[EVERYBODYS_GOLF_LEFT], out[EVERYBODYS_GOLF_LEFT_UNIT]) = LeftOf<D>(m, putts);
+					std::tie(panel.left(), panel.leftUnit()) = LeftOf<D>(m, putts);
 				}
 			}
 			if (IsShown(m, parts.flight))
 			{
 				shown |= EVERYBODYS_GOLF_HAS_FLIGHT;
-				out[EVERYBODYS_GOLF_FLIGHT] = Whole(m.Read<float>(parts.flight + FLOWN) * scale * 100);
+				panel.flight() = Whole(m.Read<float>(parts.flight + FLOWN) * scale * 100);
 			}
 			for (u32 i = 0; i < EVERYBODYS_GOLF_PLAYERS; i++)
 			{
 				if (!IsShown(m, parts.players[i]) || m.Read<u8>(D.players_off))
 					continue;
-				ReadPlayer<D>(m, parts.players[i], round, out + EVERYBODYS_GOLF_PLAYERS_FIRST + i * EVERYBODYS_GOLF_PLAYER_VALUES);
+				ReadPlayer<D>(m, parts.players[i], round, panel, i);
 				shown |= EVERYBODYS_GOLF_HAS_PLAYERS;
 			}
 			if (!shown)
 				return false;
-			out[EVERYBODYS_GOLF_PARTS] = shown;
-			f[Scene] = SceneOf(m, parts, f[Scene]);
+			panel.parts() = shown;
+			panel.scene() = SceneOf(m, parts, panel.scene());
 			return true;
 		}
 

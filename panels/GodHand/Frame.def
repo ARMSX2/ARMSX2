@@ -1,0 +1,27 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 money Money
+s32 selected Selected
+s32 nearby Nearby
+s32 progress Progress
+s32 level Level
+s32 tension Tension
+s32 tensionCap TensionCap
+s32 tensionNeeded TensionNeeded
+s32 unleashed Unleashed
+s32 orbs Orbs
+s32 orbsCap OrbsCap
+
+// Empty moves have value -1, including the cost of an empty wheel slot.
+s32 chain[6] Points+0
+s32 button[5] Points+6
+u8 wheelMove[10] Points+11:0 1
+s24 cost[10] Points+11:8 1
+const MARKS 43
+s11 right[MARKS] Points+21:21 1
+s11 ahead[MARKS] Points+21:10 1
+u6 strength[MARKS] Points+21:4 1
+u4 kind[MARKS] Points+21:0 1

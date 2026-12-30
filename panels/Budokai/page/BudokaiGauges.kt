@@ -29,12 +29,12 @@ internal class BudokaiGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = BudokaiFrame(v)
         for (side in 0..1) {
             val right = side == 1
-            val points = Field.Points.ordinal + side
-            val health = v[if (right) Field.FoeHealth else Field.Health]
-            val full = v[if (right) Field.FoeCapacity else Field.Capacity]
-            val ki = v.values[points + 2]
+            val health = if (right) panel.foeHealth else panel.health
+            val full = if (right) panel.foeCapacity else panel.capacity
+            val ki = panel.ki(side)
             val start = side * 400f
             fun y(place: Float) = at(start + place)
             fun x(place: Float) = if (right) 1280f - place else place
@@ -48,15 +48,15 @@ internal class BudokaiGauges : GameGauges() {
             val portrait = picture(
                 if (right) "right" else "left", 1050f - width / 2, y(155f) - width * 0.3125f, width, width * 0.625f,
             )
-            val status = v.values[points + 6]
+            val status = panel.statusColour(side)
             if (status ushr 24 != 0) picture("status", 985f, y(274f), 130f, 97.5f, status)
-            healthBar(health, full, v.values[points], start)
-            when (v.values[points + 8]) {
+            healthBar(health, full, panel.damage(side), start)
+            when (panel.medal(side)) {
                 3 -> picture("silver", 0f, y(99f), 108f, 126f)
                 5 -> picture("gold", 0f, y(83f), 108f, 162f)
             }
             for (i in 0 until 7) {
-                val high = i < v.values[points + 4]
+                val high = i < panel.threshold(side)
                 val base = 112f + 56f * i
                 val h = (if (high) 124f else 82f) * tall
                 val tilt = if (high) 36f else 24f

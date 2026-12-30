@@ -3,6 +3,7 @@
 
 // True Crime: New York City, the US disc.
 
+#include "GamePanels/TrueCrimeFrame.h"
 #include "panels/TrueCrime/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -110,13 +111,14 @@ namespace GamePanels
 		/// The marks that come and go, as in the pause menu. Those that stay are on the disc.
 		void ReadMarks(const Memory& m, u32 mission, Frame& f)
 		{
+			TrueCrimeFrame panel{f};
 			const auto add = [&](s32 icon, float x, float z) {
 				const s32 at = OnMap(x, z);
-				if (at < 0 || f[Nearby] == TRUE_CRIME_MARKS)
+				if (at < 0 || panel.nearby() == TRUE_CRIME_MARKS)
 					return;
-				f[Points + f[Nearby] * MARKER_SIZE] = at;
-				f[Points + f[Nearby] * MARKER_SIZE + 1] = icon;
-				f[Nearby]++;
+				panel.markPlace(panel.nearby()) = at;
+				panel.markIcon(panel.nearby()) = icon;
+				panel.nearby()++;
 			};
 
 			// The place that he has marked in the pause menu himself.
@@ -170,6 +172,7 @@ namespace GamePanels
 
 		bool ReadTrueCrime(const Memory& m, Frame& f)
 		{
+			TrueCrimeFrame panel{f};
 			const u32 player = m.Object(PLAYER), game = m.Object(GAME);
 			// The game has an object for its display only while it shows one: not in films, while it loads and in its menus.
 			if (!player || !game || !m.Object(DISPLAY + 0xc1c))
@@ -179,27 +182,27 @@ namespace GamePanels
 			if (!health || !mission || !Within(most, 1, 100000) || !Within(now, -100000, 100000))
 				return false;
 
-			f[Capacity] = 1000;
-			f[Health] = Thousandths(now / most);
-			f[StaminaCap] = 1000;
-			f[Stamina] = body ? Thousandths(m.Read<float>(body + 0xac) / 100) : 0;
+			panel.capacity() = 1000;
+			panel.health() = Thousandths(now / most);
+			panel.staminaCap() = 1000;
+			panel.stamina() = body ? Thousandths(m.Read<float>(body + 0xac) / 100) : 0;
 
 			// He goes up a rank with points, and each has a number of them of its own.
 			const u32 career = game + 0x1d0;
 			constexpr s32 RANKS = 7;
-			f[Money] = std::clamp(m.Read<s32>(career + 0x10), -99999999, 99999999);
-			f[Rank] = std::clamp(m.Read<s32>(career + 0x30), 0, RANKS);
-			f[TrueCrimeGood] = std::clamp(m.Read<s32>(career + 0x28), 0, 999999);
-			f[TrueCrimeBad] = std::clamp(m.Read<s32>(career + 0x2c), 0, 999999);
-			if (f[Rank] > 1)
+			panel.money() = std::clamp(m.Read<s32>(career + 0x10), -99999999, 99999999);
+			panel.rank() = std::clamp(m.Read<s32>(career + 0x30), 0, RANKS);
+			panel.trueCrimeGood() = std::clamp(m.Read<s32>(career + 0x28), 0, 999999);
+			panel.trueCrimeBad() = std::clamp(m.Read<s32>(career + 0x2c), 0, 999999);
+			if (panel.rank() > 1)
 			{
 				constexpr u32 STEPS = 0x53e1e8;
 				float before = 0;
-				for (s32 i = f[Rank]; i < RANKS; i++)
+				for (s32 i = panel.rank(); i < RANKS; i++)
 					before += m.Read<float>(STEPS + i * 4);
-				f[Progress] = Thousandths((m.Read<s32>(career + 0x24) - before) / m.Read<float>(STEPS + (f[Rank] - 1) * 4));
+				panel.progress() = Thousandths((m.Read<s32>(career + 0x24) - before) / m.Read<float>(STEPS + (panel.rank() - 1) * 4));
 			}
-			f[Wanted] = Thousandths(m.Read<float>(career + 8) / 60); // the complaints about him
+			panel.wanted() = Thousandths(m.Read<float>(career + 8) / 60); // the complaints about him
 
 			// The crime in each precinct, for which the map in the pause menu has four colours.
 			constexpr u32 CRIME = 0x4d664c, LIMITS = 0x53e24c, SIZE = 16;
@@ -209,7 +212,7 @@ namespace GamePanels
 				s32 colour = 0;
 				while (colour < 3 && !(crime <= m.Read<float>(LIMITS + colour * 4)))
 					colour++;
-				f[i < 10 ? TrueCrimeSouth : TrueCrimeNorth] |= colour << i % 10 * 2;
+				(i < 10 ? panel.south() : panel.northCrime()) |= colour << i % 10 * 2;
 			}
 
 			// The game shows the car in place of him while he is in one. Each of its four sides can take a quarter.
@@ -219,10 +222,10 @@ namespace GamePanels
 				const float whole = m.Read<float>(vehicle + 0x330) / 4;
 				if (Within(whole, 0.001f, 100000))
 				{
-					f[Vehicle] = m.Read(vehicle + 0x350) ? 2 : 1;
+					panel.vehicle() = m.Read(vehicle + 0x350) ? 2 : 1;
 					constexpr u32 SIDES[] = {0x334, 0x340, 0x33c, 0x338}; // in front, behind, left and right
 					for (u32 i = 0; i < std::size(SIDES); i++)
-						f[TrueCrimeSides] |= Thousandths(1 - m.Read<float>(vehicle + SIDES[i]) / whole) / 4 << i * 8;
+						panel.setDamage(i, Thousandths(1 - m.Read<float>(vehicle + SIDES[i]) / whole) / 4);
 				}
 			}
 
@@ -234,39 +237,39 @@ namespace GamePanels
 			{
 				const u32 weapon = m.Object(arms + 0x38);
 				const Hand right = ReadHand(m, weapon), left = ReadHand(m, m.Object(arms + 0x3c));
-				f[Held] = right.held;
-				f[Clip] = right.rounds;
-				f[Magazine] = right.room;
+				panel.held() = right.held;
+				panel.clip() = right.rounds;
+				panel.magazine() = right.room;
 				if (right.held)
-					ReadText(m, weapon + 0x310, &f[Points + TRUE_CRIME_WEAPON], TRUE_CRIME_WEAPON_SIZE);
-				f[TrueCrimeLeft] = left.held;
-				f[TrueCrimeLeftClip] = left.rounds;
-				f[TrueCrimeLeftRoom] = left.room;
+					ReadText(m, weapon + 0x310, panel.weaponName(), TRUE_CRIME_WEAPON_SIZE);
+				panel.trueCrimeLeft() = left.held;
+				panel.trueCrimeLeftClip() = left.rounds;
+				panel.trueCrimeLeftRoom() = left.room;
 			}
-			if (body && !f[Held] && !f[TrueCrimeLeft])
+			if (body && !panel.held() && !panel.trueCrimeLeft())
 			{
 				constexpr s32 WAYS = 5;
 				const s32 kind = m.Read<s32>(body + 0x10), way = kind < 6 ? kind : m.Read<s32>(body + 0x94);
-				f[TrueCrimeStance] = way >= 0 && way < WAYS ? way + 1 : 0;
+				panel.trueCrimeStance() = way >= 0 && way < WAYS ? way + 1 : 0;
 			}
 
 			// In a building he is where the building is.
-			f[Indoors] = m.Read(game + 0x2668) != 0;
+			panel.indoors() = m.Read(game + 0x2668) != 0;
 			Spot spot = Find(m, player);
-			if (f[Indoors])
+			if (panel.indoors())
 				spot = {m.Read<float>(game + 0xc0), m.Read<float>(game + 0xc8), 0, spot.valid};
 			const s32 at = spot.valid ? OnMap(spot.x, spot.z) : -1;
-			f[East] = at < 0 ? -1 : at >> 16;
-			f[North] = at < 0 ? -1 : at & 0xffff;
+			panel.east() = at < 0 ? -1 : at >> 16;
+			panel.north() = at < 0 ? -1 : at & 0xffff;
 			// The game's small map has on top what the camera looks at, or the north for a player who has chosen that in the options. Its arrow
 			// points the way of the camera as well, not the way he walks.
 			constexpr u32 FIXED = 0x1164;
-			const s32 turn = CameraTurn(m, f[Indoors]);
-			f[Facing] = (static_cast<s32>(std::lround(turn == KEEPS_TURN ? spot.turned : turn / -10.0f)) % 360 + 360) % 360;
-			f[Turned] = m.Read<u8>(game + FIXED) ? 0 : turn;
+			const s32 turn = CameraTurn(m, panel.indoors());
+			panel.facing() = (static_cast<s32>(std::lround(turn == KEEPS_TURN ? spot.turned : turn / -10.0f)) % 360 + 360) % 360;
+			panel.turned() = m.Read<u8>(game + FIXED) ? 0 : turn;
 			ReadMarks(m, mission, f);
 
-			ReadText(m, DISPLAY + 0x4c, &f[Points + TRUE_CRIME_TASK], TRUE_CRIME_TASK_SIZE);
+			ReadText(m, DISPLAY + 0x4c, panel.task(), TRUE_CRIME_TASK_SIZE);
 			return true;
 		}
 

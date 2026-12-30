@@ -58,10 +58,8 @@ internal class SonicUnleashedGauges : GameGauges() {
         box(x + h * LEAN, y, w, 3f, LINE, 0f)
     }
 
-    private fun GamePanelFrame.value(at: Int) = values[Field.Points.ordinal + at]
-
     override fun Pen.draw(v: GamePanelFrame) {
-        val parts = v.value(PARTS)
+        val parts = SonicUnleashedFrame(v).parts
         val werehog = parts and HEALTH != 0
         // The game can have the clock of the night on its screen without the other gauges.
         val night = werehog || ("cp_sonic_06" !in pictures && "cp_evil_05" in pictures)
@@ -116,14 +114,15 @@ internal class SonicUnleashedGauges : GameGauges() {
     // ---- Day ----
 
     private fun Pen.dayClock(v: GamePanelFrame, y: Float, k: Float) {
-        val text = timeOf(v.value(TIME))
+        val panel = SonicUnleashedFrame(v)
+        val text = timeOf(panel.time)
         val wide = text.sumOf { dayWidth(it).toDouble() }.toFloat() * k
         val icon = 20 * k * 0.8f
         val whole = wide + icon * 1.25f
         val x = if (k < 4) LEFT else (1280 - whole) / 2
         plate(x - 5 * k, y - 2 * k, whole + 6 * k, 20 * k)
         // The last ten seconds of a mission.
-        slanted(x - 5 * k, y + 15 * k, whole + 6 * k, 3 * k, if (v.value(PARTS) and HURRY != 0) RED else BLUE)
+        slanted(x - 5 * k, y + 15 * k, whole + 6 * k, 3 * k, if (panel.parts and HURRY != 0) RED else BLUE)
         part("cp_sonic_03", 64, 64, 0f, 43f, 22f, 21f, x, y, k * 0.8f)
         dayDigits(text, x + icon * 1.25f, y, k)
     }
@@ -132,29 +131,31 @@ internal class SonicUnleashedGauges : GameGauges() {
         val y = top + 36
         plate(LEFT + 60, y + 16, 250f, 84f)
         part("cp_sonic_04", 64, 64, 0f, 0f, 30f, 27f, LEFT, y - 4, 4.4f)
-        dayDigits(v.value(LIFE_COUNT).toString(), LEFT + 150, y + 22, 4.2f)
+        dayDigits(SonicUnleashedFrame(v).lifeCount.toString(), LEFT + 150, y + 22, 4.2f)
     }
 
     private fun Pen.target(v: GamePanelFrame) {
+        val panel = SonicUnleashedFrame(v)
         val y = top + 36
-        val gone = v.value(MEDAL) == 3
+        val gone = panel.medal == 3
         plate(560f, y + 16, 640f, 84f)
-        when (v.value(MEDAL)) {
+        when (panel.medal) {
             0 -> part("cp_sonic_03", 64, 64, 43f, 1f, 20f, 18f, 560f, y, 5.4f)
             1 -> part("cp_sonic_03", 64, 64, 43f, 23f, 20f, 18f, 560f, y, 5.4f)
             2 -> part("cp_sonic_03", 64, 64, 25f, 44f, 18f, 19f, 565f, y, 5.4f)
             else -> part("cp_sonic_16", 32, 32, 0f, 0f, 21f, 20f, 556f, y, 5.2f)
         }
-        dayDigits(timeOf(v.value(TARGET_TIME)), 690f, y + 24, 3.6f, if (gone) GONE else 0)
+        dayDigits(timeOf(panel.targetTime), 690f, y + 24, 3.6f, if (gone) GONE else 0)
     }
 
     private fun Pen.mission(v: GamePanelFrame) {
+        val panel = SonicUnleashedFrame(v)
         val y = top + 36
         plate(300f, y + 16, 700f, 84f)
         ring(330f, y - 4, 2.9f)
-        dayDigits("%03d".format(Locale.ROOT, v.value(COUNT)), 480f, y + 24, 4f)
+        dayDigits("%03d".format(Locale.ROOT, panel.count), 480f, y + 24, 4f)
         slanted(752f, y + 24, 12f, 66f, INK_LIGHT, 0.4f)
-        dayDigits("%03d".format(Locale.ROOT, v.value(GOAL)), 796f, y + 32, 3.3f)
+        dayDigits("%03d".format(Locale.ROOT, panel.goal), 796f, y + 32, 3.3f)
     }
 
     /** The large one, or in a temple the small one that is there. */
@@ -164,10 +165,11 @@ internal class SonicUnleashedGauges : GameGauges() {
     }
 
     private fun Pen.boost(v: GamePanelFrame, x: Float, wide: Float, high: Float) {
+        val panel = SonicUnleashedFrame(v)
         val large = wide > 800
         val y = bottom - 34 - high
         val over = high * LEAN
-        val rings = v.value(RINGS)
+        val rings = panel.rings
         val text = "%03d".format(Locale.ROOT, rings)
         // The rings.
         val k = if (large) 4.6f else 2.9f
@@ -186,10 +188,10 @@ internal class SonicUnleashedGauges : GameGauges() {
         box(x, y + high, body, 3f, LINE, 0f)
         val edge = if (large) 9f else 6f
         slanted(x + 2 * edge, y + edge, body - 4 * edge + 2 * edge * LEAN, high - 2 * edge, LINE)
-        val cells = v.value(CELLS).coerceIn(1, 6)
+        val cells = panel.cells.coerceIn(1, 6)
         val inside = body - 6 * edge + 2.6f * edge * LEAN
         val pitch = inside / cells
-        val full = v.value(ENERGY) / 1000f * cells
+        val full = panel.energy / 1000f * cells
         for (i in 0 until cells) {
             val left = x + 3 * edge + i * pitch
             val w = pitch - (if (i < cells - 1) edge else 0f)
@@ -205,6 +207,7 @@ internal class SonicUnleashedGauges : GameGauges() {
     // ---- Night ----
 
     private fun Pen.nightClock(v: GamePanelFrame, y: Float) {
+        val panel = SonicUnleashedFrame(v)
         caption("TIME", LEFT + 4, y + 26)
         val low = y + 52
         // The plate that ends in a claw.
@@ -218,9 +221,9 @@ internal class SonicUnleashedGauges : GameGauges() {
         // The clock is in two halves.
         part("cp_evil_05", 64, 64, 1f, 48f, 25f, 16f, LEFT, low - 2, 3.2f)
         part("cp_evil_05", 64, 64, 30f, 48f, 25f, 15f, LEFT, low - 2 + 16 * 3.2f, 3.2f)
-        if (v.value(PARTS) and HURRY != 0) box(LEFT + 84, low + 86, 390f, 7f, RED, 0f)
+        if (panel.parts and HURRY != 0) box(LEFT + 84, low + 86, 390f, 7f, RED, 0f)
         var at = LEFT + 92
-        for (ch in timeOf(v.value(TIME))) {
+        for (ch in timeOf(panel.time)) {
             when (ch) {
                 '\'' -> part("cp_evil_05", 64, 64, 35f, 32f, 9f, 8f, at, low + 14, K_NIGHT)
                 '"' -> part("cp_evil_05", 64, 64, 48f, 32f, 13f, 8f, at, low + 14, K_NIGHT)
@@ -232,14 +235,15 @@ internal class SonicUnleashedGauges : GameGauges() {
 
     /** The two gauges between the game's claws. The lower one is there with nothing in it too. */
     private fun Pen.vital(v: GamePanelFrame) {
+        val panel = SonicUnleashedFrame(v)
         val k = 3.1f
         val x = LEFT - 6
         val y = bottom - 30 - 54 * k
         caption("LIFE", x + 100, y + 14 * k)
         val from = x + 27 * k
         val until = x + (64 + MIDDLE + 35) * k
-        channel(from, until, y + 24.5f * k, 9.5f * k, v.value(VITAL) / 1000f, GREEN, GREEN_LIGHT)
-        channel(x + 23.5f * k, x + 95 * k, y + 37 * k, 5.5f * k, v.value(RAGE) / 1000f, GOLD, GOLD_LIGHT)
+        channel(from, until, y + 24.5f * k, 9.5f * k, panel.vital / 1000f, GREEN, GREEN_LIGHT)
+        channel(x + 23.5f * k, x + 95 * k, y + 37 * k, 5.5f * k, panel.rage / 1000f, GOLD, GOLD_LIGHT)
         val across = 64 * k
         pictures.draw(canvas, "cp_ev_guage00", x, y, across, across)
         // What is between them has the same in each column: the first one of the right part.
@@ -262,12 +266,13 @@ internal class SonicUnleashedGauges : GameGauges() {
     // ---- In a temple ----
 
     private fun Pen.medals(v: GamePanelFrame) {
+        val panel = SonicUnleashedFrame(v)
         for ((i, name) in listOf("ui_sun_medals", "ui_moon_medals").withIndex()) {
             val y = top + 40 + i * grow(140f, 170f)
             plate(LEFT + 70, y + 26, 300f, 84f)
             part(name, 128, 64, 1f, 2f, 29f, 29f, LEFT, y, 4.6f)
             var at = LEFT + 170
-            for (ch in v.value(if (i == 0) SUNS else MOONS).toString()) {
+            for (ch in (if (i == 0) panel.suns else panel.moons).toString()) {
                 val digit = ch - '0'
                 if (digit == 9) part("ecp_medal_num02", 32, 32, 1f, 1f, 20f, 19f, at, y + 28, 4.2f)
                 else part("ecp_medal_num01", 64, 64, 1f + digit % 3 * 21, 1f + digit / 3 * 21, 20f, 20f, at, y + 28, 4.2f)
@@ -279,24 +284,25 @@ internal class SonicUnleashedGauges : GameGauges() {
     // ---- The map ----
 
     private fun Pen.map(v: GamePanelFrame) {
+        val panel = SonicUnleashedFrame(v)
         val k = MAP_RADIUS / RING_REACH
         disc(MAP_X, MIDDLE_Y, INSIDE * k, 0xff17103a.toInt())
         canvas.save()
         shape.rewind()
         shape.addCircle(MAP_X, MIDDLE_Y, INSIDE * k, Path.Direction.CW)
         canvas.clipPath(shape)
-        canvas.rotate(v[Field.Turned] / 10f, MAP_X, MIDDLE_Y)
-        val radius = v[Field.MapSide] / 100f
+        canvas.rotate(panel.turned / 10f, MAP_X, MIDDLE_Y)
+        val radius = panel.mapSide / 100f
         pictures.draw(
-            canvas, "floor", MAP_X - (v[Field.East] / 100f + radius) * k, MIDDLE_Y - (v[Field.North] / 100f + radius) * k,
+            canvas, "floor", MAP_X - (panel.east / 100f + radius) * k, MIDDLE_Y - (panel.north / 100f + radius) * k,
             2 * radius * k, 2 * radius * k,
         )
         canvas.restore()
         canvas.save()
-        canvas.rotate(v.value(RING_TURN) / 10f, MAP_X, MIDDLE_Y)
+        canvas.rotate(panel.ringTurn / 10f, MAP_X, MIDDLE_Y)
         picture("ring", MAP_X - MAP_RADIUS, MIDDLE_Y - MAP_RADIUS, 2 * MAP_RADIUS, 2 * MAP_RADIUS)
         canvas.restore()
-        arrow(v.value(ARROW_TURN) / 10f, k)
+        arrow(panel.arrowTurn / 10f, k)
     }
 
     /** His mark, as the game has it: an open tip and a small diamond below, white with a blue glow. */
@@ -320,23 +326,6 @@ internal class SonicUnleashedGauges : GameGauges() {
     }
 
     internal companion object {
-        const val PARTS = 0
-        const val TIME = 1
-        const val TARGET_TIME = 2
-        const val MEDAL = 3
-        const val LIFE_COUNT = 4
-        const val COUNT = 5
-        const val GOAL = 6
-        const val RINGS = 7
-        const val CELLS = 8
-        const val ENERGY = 9
-        const val VITAL = 10
-        const val RAGE = 11
-        const val SUNS = 12
-        const val MOONS = 13
-        const val RING_TURN = 14
-        const val ARROW_TURN = 15
-
         const val CLOCK = 1
         const val TARGET = 2
         const val LIVES = 4

@@ -3,6 +3,7 @@
 
 // FIFA 14, European editions. The two discs have the same executable.
 
+#include "GamePanels/FifaFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -11,7 +12,7 @@ namespace GamePanels
 	{
 		// Each team has its short and long names, then eleven pairs of player name and shirt number.
 		// Each string here has its own inline storage and the length counts UTF-8 bytes.
-		bool Name(const Memory& m, Frame& f, u32 object, u32 dest, u32 words)
+		bool Name(const Memory& m, u32 object, s32* dest, u32 words)
 		{
 			const u32 length = m.Read(object);
 			if (!length || length >= words * 4 || length != m.Read(object + 4) ||
@@ -22,21 +23,22 @@ namespace GamePanels
 				if (m.Read<u8>(object + 8 + i) < ' ')
 					return false;
 			}
-			std::memcpy(&f[dest], &m.bytes[object + 8], length);
+			std::memcpy(dest, &m.bytes[object + 8], length);
 			return true;
 		}
 
 		bool ReadFifa(const Memory& m, Frame& f)
 		{
+			FifaFrame panel{f};
 			if (m.Read(0x6d30e0) || m.Read(0x7a38c4) != 1)
 				return false;
 			const u32 seconds = m.Read(0x77b4d0), home = m.Read(0x77b4c8), away = m.Read(0x77b4cc);
 			if (seconds > 180 * 60 || home > 99 || away > 99 || seconds != m.Read(0x7a38c8) ||
 				home != m.Read(0x7a3998) || away != m.Read(0x7a39dc))
 				return false;
-			f[LapTime] = seconds * 1000;
-			f[Score] = home;
-			f[Goals] = away;
+			panel.lapTime() = seconds * 1000;
+			panel.score() = home;
+			panel.goals() = away;
 
 			// Use the positions that feed the radar. Its vertices can still show the previous half at kick-off.
 			const float width = m.Read<float>(0x835ef0), length = m.Read<float>(0x835ef4);
@@ -48,28 +50,30 @@ namespace GamePanels
 				const float x = -m.Read<float>(pos + 8) / length, y = m.Read<float>(pos) / width;
 				if (!(std::abs(x) < 1.5f && std::abs(y) < 1.5f))
 					return false;
-				f[Points + i] = Point(x * 1000, y * 1000);
+				panel.setRight(i, std::lround(x * 1000));
+				panel.setDown(i, std::lround(y * 1000));
 				return true;
 			};
 			for (u32 side = 0; side < 2; side++)
 			{
 				const u32 squad = 0x844a98 + 0x110 * side, names = 0x777b50 + 0xa20 * side;
-				const u32 team = Crowd + side * 192, colour = m.Read(0x77efb8 + side * 4);
+				const u32 colour = m.Read(0x77efb8 + side * 4);
 				if (m.Read(squad + 0xbc) != 11 || colour >> 24 != 0xff ||
-					!Name(m, f, names, team, 4) || !Name(m, f, names + 0x6c, team + 4, 12) ||
+					!Name(m, names, panel.abbreviation(side), 4) || !Name(m, names + 0x6c, panel.teamName(side), 12) ||
 					m.Read(names + 8) != m.Read(0x7a3958 + 0x44 * side))
 					return false;
-				f[Points + 23 + side] = colour;
+				panel.colour(side) = colour;
 				for (u32 i = 0; i < 11; i++)
 				{
 					const u32 player = m.Object(squad + 12 + i * 4);
 					const u32 pos = m.Object(player + 0x4e0), index = 11 * side + i;
-					const u32 name = names + 0xd8 * (1 + i), dest = team + 16 * (i + 1);
+					const u32 name = names + 0xd8 * (1 + i);
 					if (!player || !pos || !place(index, pos + 8) ||
-						!Name(m, f, name, dest, 15) || !Name(m, f, name + 0x6c, dest + 15, 1))
+						!Name(m, name, side ? panel.awayName(i) : panel.homeName(i), 15) ||
+						!Name(m, name + 0x6c, side ? panel.awayNumber(i) : panel.homeNumber(i), 1))
 						return false;
 					if (m.Object(player + 0xdc))
-						f[Selected] |= 1 << index;
+						panel.selected() |= 1 << index;
 				}
 			}
 			const u32 match = m.Object(0x6eda88);

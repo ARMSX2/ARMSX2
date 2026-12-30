@@ -71,19 +71,17 @@ internal class EverybodysGolf4Gauges(private val us: Boolean = false) : GameGaug
         canvas.restore()
     }
 
-    private fun GamePanelFrame.value(at: Int) = values[Field.Points.ordinal + at]
-
     override fun Pen.draw(v: GamePanelFrame) {
-        val parts = v.value(PARTS)
+        val panel = EverybodysGolf4Frame(v)
+        val parts = panel.parts
         box(0f, top + 16, 1280f, 4f, LINE, 0f)
         box(0f, bottom - 20, 1280f, 4f, LINE, 0f)
         if (parts and HAS_HOLE != 0) hole(v)
         if (parts and HAS_HEIGHT != 0) height(v)
         if (parts and HAS_WIND != 0) wind(v, parts)
         for (i in 0 until PLAYERS) {
-            val at = PLAYERS_FIRST + i * PLAYER_VALUES
-            val alone = v.value(PLAYERS_FIRST + (1 - i) * PLAYER_VALUES) == 0
-            if (v.value(at) != 0) player(v, at, i, if (alone) 230f else 34f + i * 616, if (alone) 820f else 596f)
+            val alone = panel.look(1 - i) == 0
+            if (panel.look(i) != 0) player(v, i, if (alone) 230f else 34f + i * 616, if (alone) 820f else 596f)
         }
         if (parts and HAS_CLUB != 0) club(v, parts)
         if (parts and HAS_FLIGHT != 0) flight(v)
@@ -112,6 +110,7 @@ internal class EverybodysGolf4Gauges(private val us: Boolean = false) : GameGaug
     // ---- The hole ----
 
     private fun Pen.hole(v: GamePanelFrame) {
+        val panel = EverybodysGolf4Frame(v)
         val y = top + 52
         line(48f, y - 4, 48f, y + 232, 0xffe8e8e0.toInt(), 9f)
         disc(48f, y - 6, 9f, YELLOW)
@@ -120,15 +119,15 @@ internal class EverybodysGolf4Gauges(private val us: Boolean = false) : GameGaug
         fill(RED)
         canvas.drawPath(cloth, paint)
         canvas.restore()
-        write("${v.value(HOLE)}", 152f, y + 73, 158f, align = Paint.Align.CENTER)
-        write("PAR${v.value(PAR)}", 282f, y + 36, 88f)
-        write("${v.value(LENGTH)}y", 282f, y + 112, 88f)
-        if (v.value(HANDICAP) > 0) write("HC${v.value(HANDICAP)}", 282f, y + 184, 72f, PALE)
+        write("${panel.hole}", 152f, y + 73, 158f, align = Paint.Align.CENTER)
+        write("PAR${panel.par}", 282f, y + 36, 88f)
+        write("${panel.length}y", 282f, y + 112, 88f)
+        if (panel.handicap > 0) write("HC${panel.handicap}", 282f, y + 184, 72f, PALE)
     }
 
     /** How far the hole is above or below the ball. */
     private fun Pen.height(v: GamePanelFrame) {
-        val raw = heightOf(v.value(HEIGHT), v.value(HEIGHT + 1))
+        val raw = EverybodysGolf4Frame(v).height
         val text = if (us) usHeight(raw) else raw
         val y = top + 52
         label("HEIGHT", 670f, y + 32, 34f, PALE, Paint.Align.CENTER, bold = true)
@@ -136,6 +135,7 @@ internal class EverybodysGolf4Gauges(private val us: Boolean = false) : GameGaug
     }
 
     private fun Pen.wind(v: GamePanelFrame, parts: Int) {
+        val panel = EverybodysGolf4Frame(v)
         val x = 1114f
         val y = top + 180
         disc(x, y, 134f, LINE)
@@ -144,18 +144,18 @@ internal class EverybodysGolf4Gauges(private val us: Boolean = false) : GameGaug
             val (across, down) = ON_CIRCLE[i]
             disc(x + across * 112, y + down * 112, if (i % 2 == 0) 6f else 3.5f, LINE)
         }
-        val speed = v.value(WIND)
+        val speed = panel.wind
         val secret = parts and WIND_IS_SECRET != 0
         if (speed != 0) {
             canvas.save()
             canvas.translate(x, y + 9)
-            canvas.rotate(v.value(WIND_ANGLE) / 10f)
+            canvas.rotate(panel.windAngle / 10f)
             fill(0xff0b6fa8.toInt())
             canvas.drawPath(arrow, paint)
             canvas.restore()
             canvas.save()
             canvas.translate(x, y)
-            canvas.rotate(v.value(WIND_ANGLE) / 10f)
+            canvas.rotate(panel.windAngle / 10f)
             fill(0xff22c8f4.toInt())
             canvas.drawPath(arrow, paint)
             canvas.restore()
@@ -166,8 +166,9 @@ internal class EverybodysGolf4Gauges(private val us: Boolean = false) : GameGaug
 
     // ---- The players ----
 
-    private fun Pen.player(v: GamePanelFrame, at: Int, i: Int, left: Float, wide: Float) {
-        val look = v.value(at)
+    private fun Pen.player(v: GamePanelFrame, i: Int, left: Float, wide: Float) {
+        val panel = EverybodysGolf4Frame(v)
+        val look = panel.look(i)
         val now = look and IS_NOW != 0
         val y = at(430f)
         val high = grow(222f, 260f)
@@ -182,19 +183,19 @@ internal class EverybodysGolf4Gauges(private val us: Boolean = false) : GameGaug
         if (!now) disc(x + size / 2, y, size / 2, 0x80204a1c.toInt())
         if (look and IS_IN != 0 && "ring" in pictures) part("ring", 64, 0, 64, 32, x - 6, y + size / 2 - 78, size + 12, 95f)
         val text = left + 226
-        val stroke = v.value(at + STROKES)
+        val stroke = panel.strokes(i)
         val points = look and HAS_POINTS != 0
-        val rank = v.value(at + RANK)
+        val rank = panel.rank(i)
         val lines = 1 + (if (stroke > 0) 1 else 0) + (if (points) 1 else 0)
         var line = y - (lines - 1) * 33
-        write(scoreOf(v.value(at + SCORE), look and IS_MATCH != 0, us), text, line, 92f, dimmed(YELLOW, now))
+        write(scoreOf(panel.score(i), look and IS_MATCH != 0, us), text, line, 92f, dimmed(YELLOW, now))
         if (rank > 0) write("${ordinal(rank)} Rank", left + wide - 34, line, 80f, dimmed(SKY, now), Paint.Align.RIGHT)
         line += 70
         if (stroke > 0) {
             write(if (stroke < 100) "${ordinal(stroke)} Stroke" else "-- Stroke", text, line, 64f, dimmed(WHITE, now))
             line += 62
         }
-        if (points) write("${v.value(at + POINTS)} pts", text, line, 60f, dimmed(PINK, now))
+        if (points) write("${panel.points(i)} pts", text, line, 60f, dimmed(PINK, now))
     }
 
     private fun dimmed(color: Int, now: Boolean) = if (now) color else (color shr 2 and 0x3f3f3f) * 2 + ((GROUND shr 1) and 0x7f7f7f) or BLACK
@@ -211,7 +212,8 @@ internal class EverybodysGolf4Gauges(private val us: Boolean = false) : GameGaug
     // ---- The club ----
 
     private fun Pen.club(v: GamePanelFrame, parts: Int) {
-        val club = v.value(CLUB).coerceIn(0, PUTTER)
+        val panel = EverybodysGolf4Frame(v)
+        val club = panel.club.coerceIn(0, PUTTER)
         val size = 212f
         val y = bottom - 44 - size
         val putts = club == PUTTER
@@ -219,47 +221,27 @@ internal class EverybodysGolf4Gauges(private val us: Boolean = false) : GameGaug
         if (putts) picture("putter", 34f, y, size, size)
         else pictures.cell(canvas, "clubs", if (club < IRONS) 0 else 1, 2, 64, 64, 34f, y, size, size)
         write(NAMES[club], 270f, y + 58, 118f, if (putts) PINK else YELLOW)
-        write("${v.value(RANGE)}${if (putts) puttingUnit else "y"}", 270f, y + 154, 104f, if (putts) PINK else YELLOW, maxWidth = 216f)
+        write("${panel.range}${if (putts) puttingUnit else "y"}", 270f, y + 154, 104f, if (putts) PINK else YELLOW, maxWidth = 216f)
         if (parts and HAS_LEFT != 0) {
             // Leave room for a four-digit distance in feet alongside the range and the shot.
             val center = if (us) 700f else 670f
             write("Remaining", center, y + 58, 80f, align = Paint.Align.CENTER)
-            write(leftOf(v.value(LEFT), v.value(LEFT_UNIT)), center, y + 150, 130f, align = Paint.Align.CENTER, maxWidth = 380f)
+            write(leftOf(panel.left, panel.leftUnit), center, y + 150, 130f, align = Paint.Align.CENTER, maxWidth = 380f)
         }
     }
 
     /** How far the ball has flown, or rolled. */
     private fun Pen.flight(v: GamePanelFrame) {
+        val panel = EverybodysGolf4Frame(v)
         val y = bottom - 44 - 212
-        val flight = v.value(FLIGHT)
-        val unit = if (v.value(CLUB) == PUTTER) puttingUnit else "y"
+        val flight = panel.flight
+        val unit = if (panel.club == PUTTER) puttingUnit else "y"
         label("SHOT", 1246f, y + 72, 40f, PALE, Paint.Align.RIGHT, bold = true)
         write("${flight / 100}.${"%02d".format(java.util.Locale.ROOT, flight % 100)}$unit", 1246f, y + 150, 104f, YELLOW, Paint.Align.RIGHT, maxWidth = 332f)
     }
 
     internal companion object {
-        const val PARTS = 0
-        const val HOLE = 1
-        const val PAR = 2
-        const val HANDICAP = 3
-        const val LENGTH = 4
-        const val WIND = 5
-        const val WIND_ANGLE = 6
-        const val HEIGHT = 7
-        const val CLUB = 9
-        const val RANGE = 10
-        const val LEFT = 11
-        const val LEFT_UNIT = 12
-        const val FLIGHT = 13
-        const val PLAYERS_FIRST = 14
-        const val PLAYER_VALUES = 5
         const val PLAYERS = 2
-
-        /** Of a player. */
-        const val SCORE = 1
-        const val STROKES = 2
-        const val POINTS = 3
-        const val RANK = 4
 
         const val HAS_HOLE = 1
         const val HAS_HEIGHT = 2
@@ -304,10 +286,6 @@ internal class EverybodysGolf4Gauges(private val us: Boolean = false) : GameGaug
 
         /** The white of a letter, as thick as it is bright. */
         fun inkOf(pixel: Int): Int = ((pixel ushr 24) * (pixel and 0xff) / 255 shl 24) or 0xffffff
-
-        /** The game's text from two values. */
-        fun heightOf(first: Int, second: Int): String =
-            (0 until 8).map { (if (it < 4) first else second) ushr it % 4 * 8 and 0xff }.takeWhile { it != 0 }.map { it.toChar() }.joinToString("")
 
         fun scoreOf(score: Int, match: Boolean, us: Boolean = false): String = when {
             match -> if (score == 0) "EVEN" else if (score > 0) "${score}UP" else "${-score}DW"

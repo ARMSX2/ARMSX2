@@ -45,14 +45,14 @@ class GamePanelFrameTest {
         assertEquals(namesOf("enum class Mount"), Mount.entries.map { it.name })
         assertEquals("${Weapon.SIZE}", header.substringAfter("WEAPON_SIZE = ").substringBefore(';'))
         assertEquals(namesOf("enum class RadarMark"), RadarMark.entries.map { it.name })
-        assertEquals(listOf(RadarReading.BORDERS, RadarReading.LOWEST), listOf(value("RADAR_BORDERS"), value("RADAR_LOWEST")))
+        assertEquals(listOf(GamePanelFrame.POINT_COUNT - ArmoredCore3Frame.MARKS, RadarReading.LOWEST), listOf(value("RADAR_BORDERS"), value("RADAR_LOWEST")))
         assertEquals("${Gun.SIZE}", header.substringAfter("GUN_SIZE = ").substringBefore(';'))
         assertEquals(namesOf("enum class Ailment"), Ailment.entries.map { it.name })
         assertEquals(listOf(Member.SIZE, FoeKind.SIZE), listOf(value("MEMBER_SIZE"), value("FOE_SIZE")))
         assertEquals("4 * MEMBER_SIZE", header.substringAfter("FOES_AT = ").substringBefore(';'))
         assertEquals(4 * Member.SIZE, FoeKind.AT)
         assertEquals(FoeKind.PLACE_SIZE * 4, value("PLACE_NAME"))
-        assertEquals(listOf(JakMark.TEXT, JakMark.TEXT_SIZE), listOf(value("JAK_TEXT"), value("JAK_TEXT_SIZE")))
+        assertEquals(listOf(4, 24), listOf(value("JAK_TEXT"), value("JAK_TEXT_SIZE")))
         assertEquals("JAK_TEXT + JAK_TEXT_SIZE", header.substringAfter("JAK_MARKS = ").substringBefore(';'))
         assertEquals("${Relic.SIZE}", header.substringAfter("RELIC_SIZE = ").substringBefore(';'))
         assertEquals(
@@ -66,12 +66,13 @@ class GamePanelFrameTest {
 
     @Test fun pointsAreTwoSignedHalves() {
         val frame = GamePanelFrame()
+        val data = KatamariFrame(frame)
         frame.values[Field.Points.ordinal + 1] = (-100 shl 16) or (200 and 0xffff)
         frame.values[Field.Points.ordinal + 2] = (32767 shl 16) or (-32768 and 0xffff)
-        assertEquals(-100, frame.pointX(1))
-        assertEquals(200, frame.pointY(1))
-        assertEquals(32767, frame.pointX(2))
-        assertEquals(-32768, frame.pointY(2))
+        assertEquals(-100, data.right(1))
+        assertEquals(200, data.down(1))
+        assertEquals(32767, data.right(2))
+        assertEquals(-32768, data.down(2))
     }
 
     @Test fun aGunIsReadBackFromItsValues() {

@@ -60,7 +60,7 @@ internal class GranTurismoGauges : GameGauges() {
     }
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
-        peakBoost = max(peakBoost, v[Field.Boost])
+        peakBoost = max(peakBoost, GranTurismo4Frame(v).boost)
         return false
     }
 
@@ -103,9 +103,10 @@ internal class GranTurismoGauges : GameGauges() {
             middleY += (size - track.top - track.bottom) / 2 * scale / DETAIL
         }
         pictures.around(canvas, "outline", middleX, middleY, scale / DETAIL)
-        for (car in v[Field.Nearby] - 1 downTo 0) {
-            val x = middleX + v.pointX(2 * car) * scale / 100
-            val y = middleY + v.pointY(2 * car) * scale / 100
+        val panel = GranTurismo4Frame(v)
+        for (car in panel.nearby - 1 downTo 0) {
+            val x = middleX + panel.right(car) * scale / 100
+            val y = middleY + panel.down(car) * scale / 100
             disc(x, y, if (car == 0) 20f * tall else 14f * tall, Pen.BLACK)
             if (car == 0) disc(x, y, 17f * tall, TEXT)
             disc(x, y, if (car == 0) 13f * tall else 11f * tall, if (car == 0) RED else ACCENT)
@@ -114,9 +115,10 @@ internal class GranTurismoGauges : GameGauges() {
 
     /** Position and lap side by side below the track. Returns where they begin, or the end of the page without any. */
     private fun Pen.tiles(v: GamePanelFrame): Float {
+        val panel = GranTurismo4Frame(v)
         val tiles = ArrayList<Triple<String, Int, Int>>()
-        if (RaceText.shows(v, RaceText.RANK)) tiles += Triple("POSITION", v[Field.Rank], v[Field.Cars])
-        if (RaceText.shows(v, RaceText.LAP)) tiles += Triple("LAP", v[Field.Lap], v[Field.Laps])
+        if (RaceText.shows(v, RaceText.RANK)) tiles += Triple("POSITION", panel.rank, panel.cars)
+        if (RaceText.shows(v, RaceText.LAP)) tiles += Triple("LAP", panel.lap, panel.laps)
         val bottom = at(778f)
         if (tiles.isEmpty()) return bottom
         val height = grow(110f, 196f)
@@ -134,22 +136,23 @@ internal class GranTurismoGauges : GameGauges() {
     }
 
     private fun Pen.instruments(v: GamePanelFrame) {
-        val limit = v[Field.RedLine]
-        val shift = limit > 0 && v[Field.Revs] >= limit
+        val panel = GranTurismo4Frame(v)
+        val limit = panel.redLine
+        val shift = limit > 0 && panel.revs >= limit
         val speed = grow(197f, 78f)
-        label(v[Field.Speed].toString(), 1096f, speed, 214f, align = RIGHT, bold = true, width = 376f)
-        label(if (v[Field.Miles] != 0) "MPH" else "KM/H", RIGHT_EDGE, speed - 127, 36f, Pen.DIM, RIGHT, bold = true)
+        label(panel.speed.toString(), 1096f, speed, 214f, align = RIGHT, bold = true, width = 376f)
+        label(if (panel.miles != 0) "MPH" else "KM/H", RIGHT_EDGE, speed - 127, 36f, Pen.DIM, RIGHT, bold = true)
         box(1124f, speed - 110, 120f, 110f, if (shift) RED else Pen.SLATE, 14f)
-        label(RaceText.gear(v[Field.Gear]), 1184f, speed - 19, 100f, align = CENTER, bold = true)
+        label(RaceText.gear(panel.gear), 1184f, speed - 19, 100f, align = CENTER, bold = true)
 
         // One bar for the whole dial. What lies beyond the red line is red, lit or not.
-        val end = max(max(v[Field.DialEnd], limit), 1000)
+        val end = max(max(panel.dialEnd, limit), 1000)
         val width = (RIGHT_EDGE - INSTRUMENTS) / REV_BARS
         val dial = speed + 31 * tall
         val high = grow(44f, 64f)
         for (i in 0 until REV_BARS) {
             val revs = end * (i + 1) / REV_BARS
-            val lit = v[Field.Revs] >= revs
+            val lit = panel.revs >= revs
             val red = limit in 1..<revs
             val color = if (red) (if (lit) RED else 0xff4a1a1e.toInt()) else if (lit) TEXT else Pen.RULE
             box(INSTRUMENTS + i * width, dial, width - 4, high, color, 3f)
@@ -164,18 +167,19 @@ internal class GranTurismoGauges : GameGauges() {
 
     /** A line for every time and gap, over the height from [top] to [bottom]. */
     private fun Pen.times(v: GamePanelFrame, top: Float, bottom: Float) {
+        val panel = GranTurismo4Frame(v)
         // In a licence test the times to beat take the place of the gaps.
         val toBeat = RaceText.toBeat(v)
         val lines = ArrayList<Triple<String, String, Int>>()
-        if (RaceText.shows(v, RaceText.CLOCK)) lines += Triple("TIME", RaceText.time(v[Field.LapTime]), TEXT)
-        if (RaceText.shows(v, RaceText.LAST)) lines += Triple("LAST", RaceText.time(v[Field.LastLap]), TEXT)
+        if (RaceText.shows(v, RaceText.CLOCK)) lines += Triple("TIME", RaceText.time(panel.lapTime), TEXT)
+        if (RaceText.shows(v, RaceText.LAST)) lines += Triple("LAST", RaceText.time(panel.lastLap), TEXT)
         val best = if (toBeat.isEmpty()) Pen.GOLD else TEXT
-        if (RaceText.shows(v, RaceText.BEST)) lines += Triple("BEST", RaceText.time(v[Field.BestLap]), best)
+        if (RaceText.shows(v, RaceText.BEST)) lines += Triple("BEST", RaceText.time(panel.bestLap), best)
         val reach = lines.size + RaceText.withinReach(v, toBeat)
         toBeat.forEachIndexed { i, time ->
             lines += Triple(MEDALS[i].first, RaceText.time(time), if (lines.size < reach) LOST else MEDALS[i].second)
         }
-        if (toBeat.isEmpty() && RaceText.shows(v, RaceText.RANK) && v[Field.Cars] > 1) {
+        if (toBeat.isEmpty() && RaceText.shows(v, RaceText.RANK) && panel.cars > 1) {
             lines += Triple("AHEAD", RaceText.gap(RaceText.ahead(v)), ACCENT)
             lines += Triple("BEHIND", RaceText.gap(RaceText.behind(v)), ACCENT)
         }
@@ -192,14 +196,15 @@ internal class GranTurismoGauges : GameGauges() {
 
     /** Small bars for the pedals, and for the fuel and the boost where there are any. */
     private fun Pen.pedals(v: GamePanelFrame, y: Float) {
+        val panel = GranTurismo4Frame(v)
         val bars = ArrayList<Triple<String, Float, Int>>()
         // In the game's pause menu these are still where they were when Start was pressed.
-        val driving = v[Field.Halted] == 0
-        bars += Triple("BRAKE", if (driving) v[Field.Brake] / 100f else 0f, RED)
-        bars += Triple(THROTTLE, if (driving) v[Field.Throttle] / 100f else 0f, GREEN)
+        val driving = panel.halted == 0
+        bars += Triple("BRAKE", if (driving) panel.brake / 100f else 0f, RED)
+        bars += Triple(THROTTLE, if (driving) panel.throttle / 100f else 0f, GREEN)
         // The unit of the boost is not known, so it is shown against the highest so far.
-        if (v[Field.Turbo] != 0) bars += Triple("BOOST", v[Field.Boost].toFloat() / peakBoost, ACCENT)
-        if (v[Field.Tank] > 0) bars += Triple("FUEL", v[Field.Fuel].toFloat() / v[Field.Tank], Pen.GOLD)
+        if (panel.turbo != 0) bars += Triple("BOOST", panel.boost.toFloat() / peakBoost, ACCENT)
+        if (panel.tank > 0) bars += Triple("FUEL", panel.fuel.toFloat() / panel.tank, Pen.GOLD)
         // The longest word gets more of the room, so that all can be read.
         val share = (RIGHT_EDGE - INSTRUMENTS + 16) / (bars.size + .45f)
         var x = INSTRUMENTS

@@ -1,0 +1,38 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 money Money
+s32 scene Scene
+s32 foeHealth FoeHealth
+s32 foeCapacity FoeCapacity
+s32 secrets Secrets
+s32 secretsCap SecretsCap
+
+text place Points+0 6
+s32 shortcut[3] Points+6
+u16 spell[3] Points+6:0 1
+bool ready[3] Points+6:16 1
+
+const PARTY 3
+bool present[PARTY] Members
+const SLOTS 8
+u16 health[PARTY] Points+9:16 11
+u16 capacity[PARTY] Points+9:0 11
+u16 magic[PARTY] Points+10:16 11
+u16 magicCap[PARTY] Points+10:0 11
+u8 who[PARTY] Points+11:0 11
+u4 face[PARTY] Points+11:8 11
+bool low[PARTY] Points+11:12 11
+u16 level[PARTY] Points+11:16 11
+s32 charge[PARTY] Points+12 11
+s32 next[PARTY] Points+13 11
+u16 strength[PARTY] Points+14:16 11
+u16 defence[PARTY] Points+14:0 11
+u8 weapon[PARTY] Points+15:0 11
+u8 wornSlots[PARTY] Points+15:8 11
+u8 itemSlots[PARTY] Points+15:16 11
+u8 worn[PARTY][SLOTS] Points+16 11
+u8 item[PARTY][SLOTS] Points+18 11
+
+u16 found[5] Points+42:16 1
+u16 total[5] Points+42:0 1

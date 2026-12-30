@@ -1,0 +1,29 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 nearby Nearby
+s32 scene Scene
+s32 members Members
+s32 room Room
+s32 secrets Secrets
+s32 secretsCap SecretsCap
+
+const PLAYERS 2
+const SIZE 12
+s32 who[PLAYERS] Points+0 SIZE
+s32 moves[PLAYERS] Points+1 SIZE
+s32 found[PLAYERS] Points+2 SIZE
+s32 energy[PLAYERS] Points+3 SIZE
+s32 rage[PLAYERS] Points+4 SIZE
+s32 parts[PLAYERS] Points+5 SIZE
+s32 experience[PLAYERS] Points+6 SIZE
+s32 bestCombo[PLAYERS] Points+7 SIZE
+s32 onMap[PLAYERS] Points+8 SIZE
+s32 east[PLAYERS] Points+9 SIZE
+s32 north[PLAYERS] Points+10 SIZE
+s32 facing[PLAYERS] Points+11 SIZE
+u4 markKind[40] Points+24:28 1
+s14 markEast[40] Points+24:14 1
+s14 markNorth[40] Points+24:0 1

@@ -30,7 +30,6 @@ namespace GamePanels
 	inline constexpr u32 DDS2_WHO_SHIFT = 16, DDS2_LEVEL_SHIFT = 20;
 	inline constexpr s32 DDS2_FIGHTS = 1 << 28; // with the states: one of the three who fight
 	inline constexpr u32 DDS2_ORDER_SHIFT = 29; // and while it is the player's turn, when it is his: 1 is now, 3 is the last, 0 is not known
-	inline constexpr u32 DDS2_TURN_ICONS = 8;
 	inline constexpr s32 DDS2_ENEMIES_TURN = 1 << 16; // with TurnIcons: they are the enemies'
 	/// Then the names of the area and of the part of it, in ASCII, four characters to a value with the first one lowest.
 	inline constexpr u32 DDS2_AREA_AT = DDS2_PARTY * DDS2_MEMBER_SIZE, DDS2_AREA_SIZE = 6;

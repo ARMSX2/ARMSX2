@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 timeLeft TimeLeft
+s32 health Health
+s32 foeHealth FoeHealth
+s32 trail[2] Points+0 8
+s32 wing[2] Points+1 8
+s32 blend[2] Points+2 8
+bool flash[2] Points+3:0 8
+bool glow[2] Points+3:1 8
+
+// Each fighter's name is made of up to four pieces of the sheet.
+u8 leftX[4] Points+4:0 1
+u8 leftY[4] Points+4:8 1
+u16 leftWidth[4] Points+4:16 1
+u8 rightX[4] Points+12:0 1
+u8 rightY[4] Points+12:8 1
+u16 rightWidth[4] Points+12:16 1
+
+s32 phase Points+16
+s32 timerSheet Points+17

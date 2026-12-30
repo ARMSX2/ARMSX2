@@ -4,6 +4,7 @@
 // Mortal Kombat: Shaolin Monks, the US and European discs. Its story, for one player or two (which it calls Ko-op). It has no panel for
 // the fights of its Versus mode.
 
+#include "GamePanels/ShaolinMonksFrame.h"
 #include "panels/ShaolinMonks/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -126,34 +127,37 @@ namespace GamePanels
 
 		void ReadMap(const Program& p, const Memory& m, Frame& f, const u32* fighters)
 		{
+			ShaolinMonksFrame panel{f};
 			const u32 texture = MapTexture(p, m);
 			const RoomMap map(p, m);
 			const s32 number = m.Read<s32>(texture + 0x240);
 			if (!texture || !map.good || number <= 0)
 				return;
 			// Where a room has no map the last one's pictures stay.
-			f[Scene] = f[Room] = number;
-			for (s32 i = 0; i < f[Members]; i++)
+			panel.scene() = panel.room() = number;
+			for (s32 i = 0; i < panel.members(); i++)
 			{
-				s32* const values = &f[Points + i * MONKS_FIGHTER_SIZE];
-				values[MONKS_ON_MAP] = map.Place(m.Read<float>(fighters[i] + 0x80), m.Read<float>(fighters[i] + 0x88), values[MONKS_EAST],
-					values[MONKS_NORTH]);
+				panel.onMap(i) = map.Place(m.Read<float>(fighters[i] + 0x80), m.Read<float>(fighters[i] + 0x88), panel.east(i), panel.north(i));
 				const float turn = m.Read<float>(fighters[i] + 0x94) * 360 / 4096 + 180 - map.turn;
 				if (std::abs(turn) < 1e6f)
-					values[MONKS_FACING] = (std::lround(turn) % 360 + 360) % 360;
+					panel.facing(i) = (std::lround(turn) % 360 + 360) % 360;
 			}
-			for (u32 i = 0; i < MAP_ICON_COUNT && f[Nearby] < static_cast<s32>(MONKS_MOST_MARKS); i++)
+			for (u32 i = 0; i < MAP_ICON_COUNT && panel.nearby() < static_cast<s32>(MONKS_MOST_MARKS); i++)
 			{
 				const u32 icon = p.globals + MAP_ICONS + i * 16, thing = m.Object(icon), kind = m.Read(icon + 12);
 				s32 east, north;
 				if (!thing || !m.Read(icon + 4) || kind >= MONKS_MARK_KINDS || !map.Place(m.Read<float>(thing + 4), m.Read<float>(thing + 12), east, north))
 					continue;
-				f[Points + MONKS_MARKS + f[Nearby]++] = kind << 28 | (static_cast<u32>(east) & 0x3fff) << 14 | (static_cast<u32>(north) & 0x3fff);
+				const u32 index = panel.nearby()++;
+				panel.setMarkKind(index, kind);
+				panel.setMarkEast(index, east);
+				panel.setMarkNorth(index, north);
 			}
 		}
 
 		void CountSecrets(const Program& p, const Memory& m, Frame& f)
 		{
+			ShaolinMonksFrame panel{f};
 			for (u32 room = 0; room < ROOM_COUNT; room++)
 			{
 				u32 secrets = 0, taken = 0;
@@ -166,17 +170,17 @@ namespace GamePanels
 					secrets++;
 					taken += m.Read(p.globals + TAKEN + bit / 32 * 4) >> bit % 32 & 1;
 				}
-				f[SecretsCap] += secrets != 0;
-				f[Secrets] += secrets && taken == secrets;
+				panel.secretsCap() += secrets != 0;
+				panel.secrets() += secrets && taken == secrets;
 			}
 		}
 
-		bool ReadFighter(const Program& p, const Memory& m, u32 progress, u32 player, u32 fighter, s32* values)
+		bool ReadFighter(const Program& p, const Memory& m, u32 progress, u32 player, u32 fighter, ShaolinMonksFrame panel)
 		{
 			const s16* const who = std::find(std::begin(CHARACTERS), std::end(CHARACTERS), m.Read<s16>(fighter + 0x1e0e));
 			if (!fighter || m.Read(fighter + 0x68) != player + 1 || who == std::end(CHARACTERS))
 				return false;
-			values[MONKS_WHO] = static_cast<s32>(who - CHARACTERS);
+			panel.who(player) = static_cast<s32>(who - CHARACTERS);
 
 			const float energy = m.Read<float>(p.globals + ENERGY + player * ENERGY_SIZE);
 			const u32 results = progress + RESULTS + player * RESULTS_SIZE, parts = m.Read(results + 0x40);
@@ -187,11 +191,11 @@ namespace GamePanels
 				return false;
 			if (experience < 0 || experience > 9999999)
 				return false;
-			values[MONKS_ENERGY] = std::lround(energy);
-			values[MONKS_RAGE] = std::lround(meter);
-			values[MONKS_RAGE_PARTS] = parts;
-			values[MONKS_EXPERIENCE] = experience;
-			values[MONKS_BEST_COMBO] = std::clamp(m.Read<s32>(results + 8), 0, 9999);
+			panel.energy(player) = std::lround(energy);
+			panel.rage(player) = std::lround(meter);
+			panel.parts(player) = parts;
+			panel.experience(player) = experience;
+			panel.bestCombo(player) = std::clamp(m.Read<s32>(results + 8), 0, 9999);
 
 			const u32 moves = progress + MOVES + player * MOVES_SIZE;
 			for (u32 i = 0; i < MONKS_SPECIALS; i++)
@@ -199,17 +203,17 @@ namespace GamePanels
 				const u32 level = m.Read<u8>(moves + i);
 				if (level > 5)
 					return false;
-				values[MONKS_HAS] |= level << i * 4;
+				panel.moves(player) |= level << i * 4;
 			}
 			for (u32 i = 0; i < 5; i++)
-				values[MONKS_HAS] |= (m.Read<u8>(moves + FIRST_COMBO + i) != 0) << (MONKS_COMBO_BIT + i);
+				panel.moves(player) |= (m.Read<u8>(moves + FIRST_COMBO + i) != 0) << (MONKS_COMBO_BIT + i);
 
 			const u32 found = m.Read(p.globals + FOUND_COUNT);
 			for (u32 i = 0; i < found && found <= MOST_FOUND; i++)
 			{
-				const u32 number = m.Read(p.globals + FOUND + i * 4) - FIRST_FATALITY[values[MONKS_WHO]];
+				const u32 number = m.Read(p.globals + FOUND + i * 4) - FIRST_FATALITY[panel.who(player)];
 				if (number < MOST_FATALITIES)
-					values[MONKS_FOUND] |= 1 << number;
+					panel.found(player) |= 1 << number;
 			}
 			return true;
 		}
@@ -217,6 +221,7 @@ namespace GamePanels
 		template <const Program& p>
 		bool ReadShaolinMonks(const Memory& m, Frame& f)
 		{
+			ShaolinMonksFrame panel{f};
 			if (m.Read(p.progress + IN_LEVEL) != 1 || m.Read(p.progress + IN_FILM) || m.Read(p.menu) || !m.Read(p.light))
 				return false;
 			if (!m.Read(p.gauges) || m.Read(p.gauges + 4) || m.Read(p.wait))
@@ -229,22 +234,22 @@ namespace GamePanels
 			if (mode != STORY && mode != KO_OP)
 				return false;
 
-			f[Members] = mode == KO_OP ? 2 : 1;
+			panel.members() = mode == KO_OP ? 2 : 1;
 			const s32 parts = m.Read<s32>(progress + HEALTH_PARTS), part = m.Read<s32>(progress + HEALTH_PART);
 			if (parts < 1 || parts > 10 || part < 1 || part > 2000)
 				return false;
 			u32 fighters[MONKS_FIGHTERS];
-			for (s32 i = 0; i < f[Members]; i++)
+			for (s32 i = 0; i < panel.members(); i++)
 			{
 				fighters[i] = m.Object(p.globals + FIGHTERS[i]);
 				const u32 body = m.Object(p.globals + BODIES[i]);
 				const s32 health = m.Read<s32>(body + 0x398);
-				if (!body || health < -parts * part || !ReadFighter(p, m, progress, i, fighters[i], &f[Points + i * MONKS_FIGHTER_SIZE]))
+				if (!body || health < -parts * part || !ReadFighter(p, m, progress, i, fighters[i], panel))
 					return false;
-				f[Health] += std::max(health, 0); // two players share one bar
+				panel.health() += std::max(health, 0); // two players share one bar
 			}
-			f[Capacity] = parts * part;
-			if (f[Health] > f[Capacity])
+			panel.capacity() = parts * part;
+			if (panel.health() > panel.capacity())
 				return false;
 			CountSecrets(p, m, f);
 			ReadMap(p, m, f, fighters);

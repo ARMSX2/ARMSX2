@@ -5,6 +5,7 @@
 // finds it. Two of the scripts have what the panel needs: the one of the display, and one for the whole world with all that is
 // saved. The map of a place is a model for each floor, whose corners belong to pieces that are uncovered one after the other.
 
+#include "GamePanels/BeyondGoodAndEvilFrame.h"
 #include "panels/BeyondGoodAndEvil/Layout.h"
 #include "GamePanels/ModelPicture.h"
 #include "GamePanels/Panel.h"
@@ -269,7 +270,7 @@ namespace GamePanels
 		void ReadThings(const Memory& m, u32 world, u32 who, const Take& take)
 		{
 			u32 taken = 0;
-			for (u32 i = 0; i < THING_COUNT && taken < HILLYS_MOST_THINGS; i++)
+			for (u32 i = 0; i < THING_COUNT && taken < BeyondGoodAndEvilFrame::MOST_THINGS; i++)
 			{
 				const s32 count = m.Read<s32>(world + THINGS + (who * THING_COUNT + i) * 4);
 				if (count <= 0 || i == PEARL_THING || !*TextOf(m, THING_NAMES, i).text)
@@ -311,6 +312,7 @@ namespace GamePanels
 
 		bool ReadBeyondGoodAndEvil(const Memory& m, Frame& f)
 		{
+			BeyondGoodAndEvilFrame panel{f};
 			const Play play = PlayOf(m);
 			const u32 world = play.world, display = play.display, played = play.played;
 			if (!world)
@@ -321,35 +323,38 @@ namespace GamePanels
 				return value > 0 && value < 100000 ? static_cast<s32>(std::ceil(value / 20)) : 0;
 			};
 			const u32 companion = m.Read(display + FRIEND);
-			f[Health] = halves(LIFE, played);
-			f[Capacity] = halves(MOST_LIFE, played);
-			if (f[Capacity] <= 0 || f[Capacity] > 100)
+			panel.health() = halves(LIFE, played);
+			panel.capacity() = halves(MOST_LIFE, played);
+			if (panel.capacity() <= 0 || panel.capacity() > 100)
 				return false;
-			f[Health] = std::min(f[Health], f[Capacity]);
-			f[Points + HILLYS_PLAYED] = played;
-			f[Points + HILLYS_FRIEND] = -1;
+			panel.health() = std::min(panel.health(), panel.capacity());
+			panel.played() = played;
+			panel.companion() = -1;
 			if (companion < CHARACTER_COUNT)
 			{
-				f[Points + HILLYS_FRIEND] = companion;
-				f[Points + HILLYS_FRIEND_CAPACITY] = std::min(halves(MOST_LIFE, companion), 100);
-				f[Points + HILLYS_FRIEND_HEALTH] = std::min(halves(LIFE, companion), f[Points + HILLYS_FRIEND_CAPACITY]);
+				panel.companion() = companion;
+				panel.companionCapacity() = std::min(halves(MOST_LIFE, companion), 100);
+				panel.companionHealth() = std::min(halves(LIFE, companion), panel.companionCapacity());
 			}
-			f[Money] = m.Read<s32>(world + MONEY);
-			f[Points + HILLYS_PEARLS] = m.Read<s32>(world + PEARL_COUNT);
+			panel.money() = m.Read<s32>(world + MONEY);
+			panel.pearls() = m.Read<s32>(world + PEARL_COUNT);
 			// Each photograph has the number of its animal, and after these come others.
 			for (u32 i = 0; i < ANIMAL_COUNT; i++)
-				f[Points + HILLYS_ANIMALS] += m.Read(world + PHOTOGRAPHS + i * 4) != 0;
+				panel.animals() += m.Read(world + PHOTOGRAPHS + i * 4) != 0;
 
-			f[Held] = m.Read<s32>(display + HELD);
+			panel.held() = m.Read<s32>(display + HELD);
 			ReadThings(m, world, played, [&](u32 thing, u32 count) {
 				// The game writes a thing's icon as a character of one of its two sheets.
 				const u32 icon = m.Read(display + ICONS + thing * 4), sheet = icon >> 8 == 0xe0 ? 0x100 : 0;
-				f[Points + HILLYS_THINGS + f[BagRows]++] = (icon & 0xff) | sheet | (static_cast<s32>(thing) == f[Held] ? 0x200 : 0) | std::min(count, 9999u) << 16;
+				const u32 i = panel.bagRows()++;
+				panel.setItemIcon(i, (icon & 0xff) | sheet);
+				panel.setInHand(i, static_cast<s32>(thing) == panel.held());
+				panel.setQuantity(i, std::min(count, 9999u));
 			});
 
 			const Floor floor = FloorOf(m, world, played);
-			f[Storey] = floor.number;
-			f[Points + HILLYS_FLOORS] = floor.count;
+			panel.storey() = floor.number;
+			panel.floors() = floor.count;
 			const u32 body = m.Object(world + CHARACTERS + played * 4), where = body ? m.Object(body + 0xc) : 0;
 			if (floor.object && where)
 			{
@@ -371,16 +376,16 @@ namespace GamePanels
 				const Spot ahead = floor.Seen(Turned({-m.Read<float>(where + 0x10), -m.Read<float>(where + 0x14)}, turn));
 				if (std::abs(spot.x) < 100000 && std::abs(spot.y) < 100000 && std::isfinite(ahead.x) && std::isfinite(ahead.y))
 				{
-					f[East] = static_cast<s32>(spot.x * 16);
-					f[North] = static_cast<s32>(spot.y * 16);
-					f[Facing] = static_cast<s32>(std::lround(std::atan2(ahead.x, ahead.y) * 57.29578f));
-					f[Mapped] = StampOf(m, world, floor, ReadMarks(m, world, floor));
+					panel.east() = static_cast<s32>(spot.x * 16);
+					panel.north() = static_cast<s32>(spot.y * 16);
+					panel.facing() = static_cast<s32>(std::lround(std::atan2(ahead.x, ahead.y) * 57.29578f));
+					panel.mapped() = StampOf(m, world, floor, ReadMarks(m, world, floor));
 				}
 			}
 			u32 stamp = 0;
 			for (const Line& line : ReadTexts(m, world, played))
 				stamp = Checksum({reinterpret_cast<const u8*>(line.text), sizeof(line.text)}, stamp);
-			f[Words] = stamp >> 1 | 1;
+			panel.wordCount() = stamp >> 1 | 1;
 			return true;
 		}
 

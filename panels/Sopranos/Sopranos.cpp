@@ -4,6 +4,7 @@
 // The Sopranos: Road to Respect, the US disc. All of it is read off the parts of the game's own display.
 
 #include "panels/Sopranos/Layout.h"
+#include "GamePanels/SopranosFrame.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
@@ -94,17 +95,17 @@ namespace GamePanels
 			if (!m.Read(HAS_COME_IN) || (m.Read(HAS_ONLY_LAYER) && m.Read(ONLY_LAYER) != DISPLAY_LAYER) || health < 0 || respect < 0 || stars > MOST_STARS ||
 				money < 0 || money > MOST_MONEY)
 				return false;
-			s32* out = &f[Points];
-			out[SOPRANOS_HEALTH] = health;
-			out[SOPRANOS_HEALTH_FLASHES] = Shows(m, LOW_HEALTH);
-			out[SOPRANOS_RESPECT] = respect;
-			out[SOPRANOS_RESPECT_FLASHES] = Shows(m, LOW_RESPECT);
-			out[SOPRANOS_STARS] = std::max(stars, 0);
-			out[SOPRANOS_HAS_GUN] = Shows(m, GUN);
-			out[SOPRANOS_ROUNDS] = Shows(m, HAS_ROUNDS) ? std::clamp(m.Read<s32>(ROUNDS), 0, MOST_ROUNDS) : -1;
-			out[SOPRANOS_FOE] = BarOf(m, FOE);
-			out[SOPRANOS_FOE_FLASHES] = Shows(m, LOW_FOE);
-			out[SOPRANOS_MONEY] = money;
+			SopranosFrame panel{f};
+			panel.health() = health;
+			panel.healthFlashes() = Shows(m, LOW_HEALTH);
+			panel.respect() = respect;
+			panel.respectFlashes() = Shows(m, LOW_RESPECT);
+			panel.stars() = std::max(stars, 0);
+			panel.hasGun() = Shows(m, GUN);
+			panel.rounds() = Shows(m, HAS_ROUNDS) ? std::clamp(m.Read<s32>(ROUNDS), 0, MOST_ROUNDS) : -1;
+			panel.foe() = BarOf(m, FOE);
+			panel.foeFlashes() = Shows(m, LOW_FOE);
+			panel.money() = money;
 			return true;
 		}
 

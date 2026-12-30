@@ -4,6 +4,7 @@
 // Shin Megami Tensei: Digital Devil Saga 2, the US disc. The party, the money and what has been seen of the maps are in the data
 // that the game writes on a memory card, all behind one pointer. The maps themselves are in files, one for each area.
 
+#include "GamePanels/DigitalDevilSaga2Frame.h"
 #include "panels/DigitalDevilSaga2/Layout.h"
 #include "GamePanels/Atlus.h"
 
@@ -63,7 +64,7 @@ namespace GamePanels
 		}
 
 		/// `unit` has what changes in a fight, which goes on with a copy, and `saved` the rest. False when that cannot be one of the party.
-		bool ReadMember(const Memory& m, u32 saved, u32 unit, s32* values)
+		bool ReadMember(const Memory& m, u32 saved, u32 unit, DigitalDevilSaga2Frame panel, u32 index)
 		{
 			const u32 who = m.Read<u16>(unit + UNIT_WHO), level = m.Read<u16>(unit + UNIT_LEVEL);
 			const u32 health = m.Read<u16>(unit + UNIT_HEALTH), health_most = m.Read<u16>(unit + UNIT_HEALTH_MOST);
@@ -71,12 +72,16 @@ namespace GamePanels
 			if (!who || who > LAST_WHO || !level || level > MOST_LEVEL || !health_most || std::max({health, health_most, magic, magic_most}) > MOST)
 				return false;
 			const u32 mantra = m.Read<u8>(unit + UNIT_MANTRA);
-			values[DDS2_HEALTH] = static_cast<s32>(health << 16 | health_most);
-			values[DDS2_MAGIC] = static_cast<s32>(magic << 16 | magic_most);
-			values[DDS2_STATES] = static_cast<s32>(m.Read<u16>(unit + UNIT_STATES) | who << DDS2_WHO_SHIFT | level << DDS2_LEVEL_SHIFT);
-			values[DDS2_MISSING] = Missing(m, unit, who, level);
-			values[DDS2_MANTRA] = mantra < MANTRAS ? static_cast<s32>(mantra) : 0;
-			values[DDS2_ATMA] = mantra && mantra < MANTRAS ? m.Read<s32>(saved + ATMA + who * ATMA_SIZE + mantra * ATMA_STEP) : 0;
+			panel.setHealth(index, health);
+			panel.setHealthCap(index, health_most);
+			panel.setMagic(index, magic);
+			panel.setMagicCap(index, magic_most);
+			panel.setStates(index, m.Read<u16>(unit + UNIT_STATES));
+			panel.setWho(index, who);
+			panel.setLevel(index, level);
+			panel.missing(index) = Missing(m, unit, who, level);
+			panel.mantra(index) = mantra < MANTRAS ? static_cast<s32>(mantra) : 0;
+			panel.atma(index) = mantra && mantra < MANTRAS ? m.Read<s32>(saved + ATMA + who * ATMA_SIZE + mantra * ATMA_STEP) : 0;
 			return true;
 		}
 
@@ -89,6 +94,7 @@ namespace GamePanels
 
 		bool ReadParty(const Memory& m, u32 saved, const Fighters& fighters, Frame& f)
 		{
+			DigitalDevilSaga2Frame panel{f};
 			// Those who fight come first.
 			for (const u32 fights : {FIGHTS, 0u})
 			{
@@ -98,14 +104,15 @@ namespace GamePanels
 					if (!(flags & IN_PARTY) || (flags & FIGHTS) != fights)
 						continue;
 					if (fighters.acting && fighters.at[i] == fighters.acting)
-						f[Selected] = f[Members];
-					s32* values = &f[Points + f[Members]++ * DDS2_MEMBER_SIZE];
-					if (!ReadMember(m, saved, fighters.at[i] ? fighters.at[i] + FIGHTER_UNIT : unit, values))
+						panel.selected() = panel.members();
+					const u32 index = panel.members()++;
+					if (!ReadMember(m, saved, fighters.at[i] ? fighters.at[i] + FIGHTER_UNIT : unit, panel, index))
 						return false;
-					values[DDS2_STATES] |= static_cast<s32>(fighters.turn[i] << DDS2_ORDER_SHIFT) | (fights ? DDS2_FIGHTS : 0);
+					panel.setOrder(index, fighters.turn[i]);
+					panel.setFights(index, fights);
 				}
 			}
-			return f[Members] > 0;
+			return panel.members() > 0;
 		}
 
 		// ---- The place ----
@@ -148,9 +155,9 @@ namespace GamePanels
 		{
 			if (area >= AREAS)
 				return;
-			PutText(m, AREA_NAMES + area * AREA_NAME, AREA_NAME, &f[Points + DDS2_AREA_AT]);
+			PutText(m, AREA_NAMES + area * AREA_NAME, AREA_NAME, DigitalDevilSaga2Frame{f}.areaName());
 			if (const u32 name = FloorName(m, area, floor))
-				PutText(m, name, FLOOR_ROW - FLOOR_TEXT, &f[Points + DDS2_NAME_AT]);
+				PutText(m, name, FLOOR_ROW - FLOOR_TEXT, DigitalDevilSaga2Frame{f}.floorName());
 		}
 
 		// ---- The map ----
@@ -225,6 +232,7 @@ namespace GamePanels
 
 		void ReadMap(const Memory& m, u32 saved, u32 area, Frame& f)
 		{
+			DigitalDevilSaga2Frame panel{f};
 			const SeenRows seen = FindSeen(m, saved, area);
 			const u32 groups = m.Object(MAP_GROUPS), part = m.Read(FIELD_PART);
 			if (!seen.count || !groups || part >= std::min(m.Read(MAP_GROUP_COUNT), GROUPS))
@@ -234,15 +242,15 @@ namespace GamePanels
 			const float ahead = m.Read<float>(FIELD_AHEAD), view = m.Read<float>(FIELD_VIEW);
 			if (!moved || !(std::abs(x) < 1e6f) || !(std::abs(z) < 1e6f) || !(std::abs(ahead) < 1e6f) || !(std::abs(view) < 1e6f))
 				return;
-			f[SagaPlace] = DDS2_DUNGEON;
-			f[Scene] = static_cast<s32>(area);
-			f[Mapped] = Stamp(m, seen, area);
-			f[East] = static_cast<s32>(x);
-			f[North] = static_cast<s32>(z);
-			f[Storey] = std::clamp(m.Read<s32>(FIELD_FLOOR), 1, 100) - 1;
+			panel.sagaPlace() = DDS2_DUNGEON;
+			panel.scene() = static_cast<s32>(area);
+			panel.mapped() = Stamp(m, seen, area);
+			panel.east() = static_cast<s32>(x);
+			panel.north() = static_cast<s32>(z);
+			panel.storey() = std::clamp(m.Read<s32>(FIELD_FLOOR), 1, 100) - 1;
 			// He faces the south at 0, and the camera turns the other way round.
-			f[Facing] = FromNorth(180 - ahead);
-			f[View] = FromNorth(180 + view);
+			panel.facing() = FromNorth(180 - ahead);
+			panel.view() = FromNorth(180 + view);
 		}
 
 		// ---- A fight ----
@@ -257,16 +265,18 @@ namespace GamePanels
 		/// The icons for the turns that a side has left: whose each is, or 0, and how much of it is left, up to 100.
 		constexpr u32 ICONS = 0x480, ICON_SIZE = 8, ICON_ENEMIES = 2, ICON_WHOLE = 100;
 
-		s32 ReadTurns(const Memory& m, u32 fight)
+		void ReadTurns(const Memory& m, u32 fight, DigitalDevilSaga2Frame panel)
 		{
-			s32 icons = 0;
-			for (u32 i = 0; i < DDS2_TURN_ICONS; i++)
+			for (u32 i = 0; i < DigitalDevilSaga2Frame::TURNS; i++)
 			{
 				const u32 icon = fight + ICONS + i * ICON_SIZE, side = m.Read<u8>(icon), left = m.Read<u8>(icon + 1);
 				if (side && left)
-					icons |= (left < ICON_WHOLE ? 1 : 2) << (i * 2) | (side == ICON_ENEMIES ? DDS2_ENEMIES_TURN : 0);
+				{
+					panel.setTurnIcon(i, left < ICON_WHOLE ? 1 : 2);
+					if (side == ICON_ENEMIES)
+						panel.setEnemiesTurn(true);
+				}
 			}
-			return icons;
 		}
 
 		Fighters FindFighters(const Memory& m, u32 fight)
@@ -326,13 +336,16 @@ namespace GamePanels
 
 		void ReadSkills(const Memory& m, u32 unit, Frame& f)
 		{
+			DigitalDevilSaga2Frame panel{f};
 			for (u32 i = 0; i < DDS2_SKILLS; i++)
 			{
 				const u32 skill = m.Read<u16>(unit + UNIT_SKILLS + i * 2);
 				if (!skill || skill >= SKILL_COUNT)
 					continue;
 				const bool health = m.Read<u8>(m.Object(SKILL_TABLE) + skill * SKILL_SIZE + SKILL_TAKES) == TAKES_HEALTH;
-				f[Points + DDS2_SKILLS_AT + i] = static_cast<s32>(skill | CostOf(m, unit, skill) << 16 | (health ? DDS2_TAKES_HEALTH : 0));
+				panel.setSkillNumber(i, skill);
+				panel.setCost(i, CostOf(m, unit, skill));
+				panel.setTakesHealth(i, health);
 			}
 		}
 
@@ -340,6 +353,7 @@ namespace GamePanels
 
 		bool ReadDigitalDevilSaga2(const Memory& m, Frame& f)
 		{
+			DigitalDevilSaga2Frame panel{f};
 			const u32 saved = m.Object(SAVED);
 			if (!saved)
 				return false;
@@ -349,11 +363,11 @@ namespace GamePanels
 				const u32 display = m.Object(DISPLAY);
 				if (!(m.Read(fight + FIGHT_STATE) & FIGHT_PANEL) || !display || m.Read(display + DISPLAY_STATE) == DISPLAY_AWAY)
 					return false;
-				f[SagaPlace] = DDS2_FIGHT;
-				f[TurnIcons] = ReadTurns(m, fight);
+				panel.sagaPlace() = DDS2_FIGHT;
+				ReadTurns(m, fight, panel);
 				fighters = FindFighters(m, fight);
 				// The last one of ours stays the one who acts until the first enemy does.
-				if (f[TurnIcons] & DDS2_ENEMIES_TURN)
+				if (panel.enemiesTurn())
 				{
 					fighters.acting = 0;
 					fighters.turn = {};
@@ -363,17 +377,17 @@ namespace GamePanels
 			{
 				if (!InPlace(m, saved))
 					return false;
-				f[SagaPlace] = DDS2_PLACE;
+				panel.sagaPlace() = DDS2_PLACE;
 			}
-			f[Selected] = -1;
+			panel.selected() = -1;
 			if (!ReadParty(m, saved, fighters, f))
 				return false;
-			if (f[Selected] >= 0)
+			if (panel.selected() >= 0)
 				ReadSkills(m, fighters.acting + FIGHTER_UNIT, f);
-			f[Money] = std::clamp(m.Read<s32>(saved + MACCA), 0, MOST_MACCA);
-			f[SolarNoise] = m.Read<u8>(saved + NOISE) % NOISE_STEPS;
+			panel.money() = std::clamp(m.Read<s32>(saved + MACCA), 0, MOST_MACCA);
+			panel.solarNoise() = m.Read<u8>(saved + NOISE) % NOISE_STEPS;
 			const u32 area = m.Read(FIELD_AREA);
-			if (f[SagaPlace] == DDS2_PLACE)
+			if (panel.sagaPlace() == DDS2_PLACE)
 				ReadMap(m, saved, area, f);
 			ReadNames(m, area, m.Read(FIELD_FLOOR), f);
 			return true;

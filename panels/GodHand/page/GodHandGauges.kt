@@ -83,6 +83,7 @@ internal class GodHandGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = GodHandFrame(v)
         when (content(NAMES in pictures)) {
             Content.Nothing -> {}
             Content.All -> {
@@ -90,40 +91,41 @@ internal class GodHandGauges : GameGauges() {
                     // Here the gold has its place below the gauges.
                     enlarged(1.35f, 20f, 10f, 14f, -100f) { level(v) }
                     enlarged(1.3f, 212f, 22f, 268f, -98f) { gauges(v) }
-                    enlarged(1.1f, 1064f, 24f, 990f, 100f) { gold(v[Field.Money]) }
+                    enlarged(1.1f, 1064f, 24f, 990f, 100f) { gold(panel.money) }
                     enlarged(1.35f, 1266f, 0f, 1268f, -104f) { radar(v) }
                 } else {
                     level(v)
                     gauges(v)
-                    gold(v[Field.Money])
+                    gold(panel.money)
                     radar(v)
                 }
                 moves(v)
                 wheel(v)
                 label("ORBS", FRAME_LEFT + 8f, pick(746f, 854f), pick(32f, 38f), COPPER, bold = true)
-                for (i in 0 until v[Field.OrbsCap].coerceAtMost(MOST_ORBS)) orb(FRAME_LEFT + 142f + i * 66f, pick(734f, 840f), pick(28f, 32f), i < v[Field.Orbs])
+                for (i in 0 until panel.orbsCap.coerceAtMost(MOST_ORBS)) orb(FRAME_LEFT + 142f + i * 66f, pick(734f, 840f), pick(28f, 32f), i < panel.orbs)
             }
             Content.Gauges -> {
                 enlarged(pick(2.05f, 2.35f), 20f, 10f, 50f, pick(40f, -80f)) { level(v) }
                 enlarged(pick(2.05f, 2.3f), 1073f, 0f, pick(840f, 800f), pick(40f, -80f)) { radar(v) }
                 enlarged(pick(1.5f, 2.2f), 212f, 0f, 60f, pick(500f, 480f)) { gauges(v) }
-                enlarged(1.4f, 960f, 24f, 640f, pick(70f, -40f)) { gold(v[Field.Money]) }
+                enlarged(1.4f, 960f, 24f, 640f, pick(70f, -40f)) { gold(panel.money) }
                 val y = pick(306f, 230f)
                 label("ORBS", 640f, y - 70f, 36f, COPPER, CENTER, bold = true)
-                val places = v[Field.OrbsCap].coerceAtMost(MOST_ORBS)
+                val places = panel.orbsCap.coerceAtMost(MOST_ORBS)
                 for (i in 0 until places) {
                     val row = min(places - i / 3 * 3, 3)
-                    orb(640f + (i % 3 - (row - 1) / 2f) * 104f, y + i / 3 * 104f, 44f, i < v[Field.Orbs])
+                    orb(640f + (i % 3 - (row - 1) / 2f) * 104f, y + i / 3 * 104f, 44f, i < panel.orbs)
                 }
             }
         }
     }
 
     private fun Pen.gauges(v: GamePanelFrame) {
-        gauge("HEALTH", 22f, v[Field.Health], v[Field.Capacity], if (v[Field.Health] * 4 <= v[Field.Capacity]) RED else AMBER)
-        val out = v[Field.Unleashed] != 0
-        val ready = v[Field.Tension] >= v[Field.TensionNeeded]
-        val end = gauge("TENSION", 104f, v[Field.Tension], v[Field.TensionCap], if (out || ready) HOT else DULL, v[Field.TensionNeeded])
+        val panel = GodHandFrame(v)
+        gauge("HEALTH", 22f, panel.health, panel.capacity, if (panel.health * 4 <= panel.capacity) RED else AMBER)
+        val out = panel.unleashed != 0
+        val ready = panel.tension >= panel.tensionNeeded
+        val end = gauge("TENSION", 104f, panel.tension, panel.tensionCap, if (out || ready) HOT else DULL, panel.tensionNeeded)
         if (high) {
             // Beside the caption, as there is no room beside a long meter.
             if (ready && !out) button("r2", 398f, 98f, 30f)
@@ -139,10 +141,11 @@ internal class GodHandGauges : GameGauges() {
 
     /** The game's emblem: a skull whose colour goes with the level, and around it how far it is to the next one. */
     private fun Pen.level(v: GamePanelFrame) {
-        val level = v[Field.Level].coerceIn(1, LEVELS)
+        val panel = GodHandFrame(v)
+        val level = panel.level.coerceIn(1, LEVELS)
         disc(98f, 92f, 70f, Pen.BLACK)
         // It fills from below, up the left side.
-        val steps = v[Field.Progress].coerceIn(0, 1000) * ARC / 1000
+        val steps = panel.progress.coerceIn(0, 1000) * ARC / 1000
         for (i in 0 until steps) {
             val turn = (PI * (0.5 + 1.0 * i / ARC)).toFloat()
             val next = (PI * (0.5 + 1.0 * (i + 1) / ARC)).toFloat()
@@ -223,7 +226,7 @@ internal class GodHandGauges : GameGauges() {
             fill(0x66cbbb70)
             canvas.drawPath(path, paint)
         }
-        for (i in 0 until v[Field.Nearby]) {
+        for (i in 0 until GodHandFrame(v).nearby) {
             val mark = HandMark(v, i)
             if (mark.kind >= HandMark.RIM) {
                 triangle(x + mark.right * 43f * k, y - 11f * k - mark.ahead * 43f * k, mark, if (mark.kind == HandMark.RIM) YELLOW else INK)
@@ -259,7 +262,7 @@ internal class GodHandGauges : GameGauges() {
             if (!picture("movestitle", 22f, 196f, 262f, 76f)) label("TECHNIQUES", 30f, 254f, 44f, COPPER, bold = true)
         }
         val names = pictures.numbers(NAMES) ?: return
-        val chain = (0 until CHAIN).map { v.values[Field.Points.ordinal + it] }.takeWhile { it >= 0 }
+        val chain = (0 until CHAIN).map { GodHandFrame(v).chain(it) }.takeWhile { it >= 0 }
         val first = pick(288f, 268f)
         val row = pick(83f, 107f)
         val half = rowHeight / 2
@@ -271,7 +274,7 @@ internal class GodHandGauges : GameGauges() {
             if (i + 1 < chain.size) arrow(43f, y + half + row / 2 + .5f)
         }
         for (i in 0 until BUTTONS.size) {
-            val move = v.values[Field.Points.ordinal + CHAIN + i]
+            val move = GodHandFrame(v).button(i)
             val y = first + i * row
             if (i >= 2) back(384f, y + half)
             button(BUTTONS[i], 424f, y + half - 21f, 42f)
@@ -350,6 +353,7 @@ internal class GodHandGauges : GameGauges() {
     }
 
     private fun Pen.wheel(v: GamePanelFrame) {
+        val panel = GodHandFrame(v)
         // What the colours cost is easier to read when it is larger, and the title is so even when it is smaller.
         if (!picture("wheeltitle", 752f, pick(196f, 180f), pick(290f, 246f), pick(78f, 66f))) label("ROULETTE", 768f, pick(254f, 236f), 44f, COPPER, bold = true)
         picture("costs", pick(1062f, 1002f), pick(204f, 160f), pick(200f, 262f), pick(80f, 105f))
@@ -357,15 +361,14 @@ internal class GodHandGauges : GameGauges() {
             for (i in 0 until PLACES) box(slotX(i), slotY(i), SLOT_WIDTH, slotHeight, PLATE, 6f)
         }
         val names = pictures.numbers(NAMES) ?: return
-        val orbs = v[Field.Orbs]
+        val orbs = panel.orbs
         for (i in 0 until PLACES) {
-            val place = v.values[Field.Points.ordinal + WHEEL + i]
-            if (place < 0) continue
-            val move = place and 0xff
-            val cost = place shr 8
+            val cost = panel.cost(i)
+            if (cost < 0) continue
+            val move = panel.wheelMove(i)
             val x = slotX(i)
             val y = slotY(i)
-            val chosen = v[Field.Selected] == i
+            val chosen = panel.selected == i
             // What he cannot pay for is grey, and shows how many orbs are missing.
             val short = cost > orbs
             if (chosen && !picture("choice", x - 2f, y - 2f, SLOT_WIDTH + 4f, slotHeight + 4f))
@@ -395,7 +398,6 @@ internal class GodHandGauges : GameGauges() {
 
     companion object {
         const val CHAIN = 6
-        const val WHEEL = 11
         const val PLACES = 10
         const val LEVELS = 4
         const val MOST_ORBS = 6

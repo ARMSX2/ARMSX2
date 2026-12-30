@@ -4,6 +4,7 @@
 // Okami, the US disc. The program is one piece that is always loaded, so all of its data is at fixed addresses. What the
 // player can look up in the game's menus is read the way the menus find it.
 
+#include "GamePanels/OkamiFrame.h"
 #include "panels/Okami/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -75,17 +76,15 @@ namespace GamePanels
 		constexpr u8 TECHNIQUE_BITS[] = {16, 30, 8, 23, 1, 22, 12, 25, 4, 5, 19, 13, 18, 6, 10};
 		static_assert(std::size(TECHNIQUE_BITS) == OKAMI_TECHNIQUES);
 
-		s32 Techniques(const Memory& m)
+		void ReadTechniques(const Memory& m, OkamiFrame panel)
 		{
 			const u64 has = m.Read<u64>(TECHNIQUES);
-			s32 techniques = 0;
-			for (u32 i = 0; i < OKAMI_TECHNIQUES; i++)
+			for (u32 i = 0; i < OkamiFrame::TECHNIQUES; i++)
 			{
 				// In one part of the story the sun does not come any more, and the menu leaves it out.
 				if (has >> TECHNIQUE_BITS[i] & 1 && !(i == SUNRISE && Happened(m, SUNRISE_GONE)))
-					techniques |= 1 << i;
+					panel.setLearned(i, true);
 			}
-			return techniques;
 		}
 
 		// ---- Which map it is ----
@@ -389,11 +388,14 @@ namespace GamePanels
 
 		void AddMark(Frame& f, OkamiMark kind, float x, float z)
 		{
+			OkamiFrame panel{f};
 			constexpr float REACH = OKAMI_MARK_UNIT * 0x1fff;
-			if (f[Nearby] >= static_cast<s32>(OKAMI_MARKS) || !(std::abs(x) < REACH && std::abs(z) < REACH))
+			if (panel.nearby() >= OkamiFrame::MARKS || !(std::abs(x) < REACH && std::abs(z) < REACH))
 				return;
-			const auto part = [](float at) { return static_cast<u32>(std::lround(at / OKAMI_MARK_UNIT)) & 0x3fff; };
-			f[Points + f[Nearby]++] = static_cast<s32>(static_cast<u32>(kind) << 28 | part(x) << 14 | part(z));
+			const u32 i = panel.nearby()++;
+			panel.setMarkKind(i, static_cast<s32>(kind));
+			panel.setMarkX(i, std::lround(x / OKAMI_MARK_UNIT));
+			panel.setMarkZ(i, std::lround(z / OKAMI_MARK_UNIT));
 		}
 
 		/// Which parts of the dungeon the wolf has been in, as flags. A part of the room has the number of its flag at PART_SEEN.
@@ -409,6 +411,7 @@ namespace GamePanels
 		/// Puts a mark where the map shows its place, if this map does.
 		void PutMark(const Memory& m, u32 core, const Parts& parts, const Where& where, u32 room, OkamiMark kind, Spot spot, float y, Frame& f)
 		{
+			OkamiFrame panel{f};
 			if (HasMapsForParts(where, room))
 			{
 				const u32 part = PartAt(m, parts, spot.x, y, spot.z);
@@ -416,7 +419,7 @@ namespace GamePanels
 				if (!part || there.room != where.room || there.number != where.number)
 					return;
 				const bool goal = kind == OkamiMark::Goal || kind == OkamiMark::Done;
-				if (where.dungeon && !goal && !f[RoomsShown] && !Flag(m, m.Object(SEEN_POINTER) + SEEN, m.Read<u16>(part + PART_SEEN) % SEEN_PARTS))
+				if (where.dungeon && !goal && !panel.roomsShown() && !Flag(m, m.Object(SEEN_POINTER) + SEEN, m.Read<u16>(part + PART_SEEN) % SEEN_PARTS))
 					return;
 				if (where.dungeon)
 					Move(m, core + CORE_MOVED, where.room, m.Read<u16>(part + PART_NUMBER), spot);
@@ -483,10 +486,11 @@ namespace GamePanels
 
 		void ReadDungeon(const Memory& m, const Where& where, u32 part, Frame& f)
 		{
+			OkamiFrame panel{f};
 			for (const auto& [room, item] : DUNGEON_MAPS)
 			{
 				if (room == where.room)
-					f[RoomsShown] = m.Read<s16>(SAVE + STOCK + item * 2) > 0;
+					panel.roomsShown() = m.Read<s16>(SAVE + STOCK + item * 2) > 0;
 			}
 			if (const u32 seen = m.Object(SEEN_POINTER))
 			{
@@ -494,10 +498,10 @@ namespace GamePanels
 				for (u32 i = 0; i < SEEN_PARTS; i++)
 				{
 					if (Flag(m, seen + SEEN, i))
-						f[Points + OKAMI_SEEN_AT + i / 32] |= static_cast<s32>(1u << (i % 32));
+						panel.setSeen(i, true);
 				}
 			}
-			f[Room] = part ? m.Read<u16>(part + PART_NUMBER) : -1;
+			panel.room() = part ? m.Read<u16>(part + PART_NUMBER) : -1;
 		}
 
 		// ---- The rest ----
@@ -521,6 +525,7 @@ namespace GamePanels
 		/// Which of the places with a name the wolf has been to, for the names on the map. Both lists are in the order of the rooms.
 		void ReadVisits(const Memory& m, Frame& f)
 		{
+			OkamiFrame panel{f};
 			for (u32 i = 0, name = 0; i < VISIT_COUNT; i++)
 			{
 				const u32 room = m.Read<u16>(VISITS + i * VISIT_SIZE);
@@ -529,13 +534,13 @@ namespace GamePanels
 				if (name == std::size(NAMES))
 					break;
 				if (NAMES[name].room == room && IsVisited(m, m.Read<s16>(VISITS + i * VISIT_SIZE + 2)))
-					f[Points + OKAMI_BEEN_AT + name / 32] |= static_cast<s32>(1u << (name % 32));
+					panel.setVisited(name, true);
 			}
 			// Some of them come up or go under in the story.
 			constexpr u32 SEA_PALACE_IN_REACH = 0x280001, ISLAND_UP = 0x210007, INSIDE_DRAGON = 0x230021, ISLAND_ROOM = 0x20d, DRAGON = 0x204;
 			const auto hide = [&](u32 room) {
 				const auto name = std::ranges::find(NAMES, room, &Named::room) - std::begin(NAMES);
-				f[Points + OKAMI_BEEN_AT + name / 32] &= static_cast<s32>(~(1u << (name % 32)));
+				panel.setVisited(name, false);
 			};
 			const bool gone = Happened(m, SEA_PALACE_IN_REACH), up = Happened(m, ISLAND_UP);
 			if (gone || !up)
@@ -549,43 +554,45 @@ namespace GamePanels
 		/// What there is to do, as the game's journal lists it: a text with the event from which on and that until which it is there.
 		void ReadGoals(const Memory& m, Frame& f)
 		{
+			OkamiFrame panel{f};
 			constexpr u32 TABLE = 0x40be30, MOST = 100, SIZE = 12, FIRST_TEXT = 0x2000, END = 0xffff;
-			for (u32 i = 0; i < MOST && f[Goals] < static_cast<s32>(OKAMI_GOALS); i++)
+			for (u32 i = 0; i < MOST && panel.goals() < OkamiFrame::GOALS; i++)
 			{
 				const u32 row = TABLE + i * SIZE, text = m.Read<u16>(row + 2), number = text - FIRST_TEXT;
 				if (text == END)
 					break;
 				if (number < OKAMI_GOAL_TEXTS && Happened(m, m.Read(row + 4)) && !Happened(m, m.Read(row + 8)))
-					f[Points + OKAMI_GOALS_AT + f[Goals]++] = static_cast<s32>(number);
+					panel.goal(panel.goals()++) = static_cast<s32>(number);
 			}
 		}
 
 		bool ReadOkami(const Memory& m, Frame& f)
 		{
+			OkamiFrame panel{f};
 			const u32 room = m.Read<u16>(ROOM), core = m.Object(CORE_POINTER), busy = m.Read(BUSY_1);
 			if (!room || room >> 8 == TITLE_ROOMS || !core || m.Read(COCKPIT_POINTER) != COCKPIT || m.Read(SAVE_POINTER) != SAVE || !m.Object(PLAYER))
 				return false;
 			if (busy & (BUSY_BITS_1 | LEAVES | RESULTS) || m.Read(BUSY_2) & (BUSY_BITS_2 | LOADS) || m.Read(BUSY_3) & BUSY_BITS_3)
 				return false;
 
-			f[Health] = m.Read<s16>(STATUS + LIFE);
-			f[Capacity] = m.Read<s16>(STATUS + LIFE_MOST);
-			f[Stamina] = m.Read<s16>(STATUS + POUCH);
-			f[StaminaCap] = m.Read<s16>(STATUS + POUCH_MOST);
-			f[Magic] = m.Read<s32>(SAVE + INK);
-			f[MagicCap] = m.Read<s32>(SAVE + INK_MOST);
+			panel.health() = m.Read<s16>(STATUS + LIFE);
+			panel.capacity() = m.Read<s16>(STATUS + LIFE_MOST);
+			panel.stamina() = m.Read<s16>(STATUS + POUCH);
+			panel.staminaCap() = m.Read<s16>(STATUS + POUCH_MOST);
+			panel.magic() = m.Read<s32>(SAVE + INK);
+			panel.magicCap() = m.Read<s32>(SAVE + INK_MOST);
 			constexpr s32 MOST_INK = OKAMI_INK_POT * 20;
-			if (f[Capacity] <= 0 || f[Health] < 0 || f[Health] > f[Capacity] || f[Stamina] < 0 || f[StaminaCap] < 0 || f[Magic] < 0 ||
-				f[MagicCap] < 0 || f[MagicCap] > MOST_INK)
+			if (panel.capacity() <= 0 || panel.health() < 0 || panel.health() > panel.capacity() || panel.stamina() < 0 || panel.staminaCap() < 0 || panel.magic() < 0 ||
+				panel.magicCap() < 0 || panel.magicCap() > MOST_INK)
 				return false;
-			f[Stamina] = std::min(f[Stamina], f[StaminaCap]);
-			f[Magic] = std::min(f[Magic], f[MagicCap]);
-			f[Money] = std::clamp(m.Read<s32>(SAVE + MONEY), 0, 99999999);
-			f[Experience] = std::max<s32>(m.Read<u16>(STATUS + PRAISE), 0);
-			f[Orbs] = std::clamp<s32>(m.Read<s16>(SAVE + STOCK + STRAY_BEAD * 2), 0, BEADS);
-			f[OrbsCap] = std::max(f[Orbs], BEADS_LISTED);
-			f[Special] = std::max<s32>(m.Read<s16>(SAVE + STOCK + FANG * 2), 0);
-			f[Powers] = Techniques(m);
+			panel.stamina() = std::min(panel.stamina(), panel.staminaCap());
+			panel.magic() = std::min(panel.magic(), panel.magicCap());
+			panel.money() = std::clamp(m.Read<s32>(SAVE + MONEY), 0, 99999999);
+			panel.experience() = std::max<s32>(m.Read<u16>(STATUS + PRAISE), 0);
+			panel.orbs() = std::clamp<s32>(m.Read<s16>(SAVE + STOCK + STRAY_BEAD * 2), 0, BEADS);
+			panel.orbsCap() = std::max(panel.orbs(), BEADS_LISTED);
+			panel.special() = std::max<s32>(m.Read<s16>(SAVE + STOCK + FANG * 2), 0);
+			ReadTechniques(m, panel);
 			// The game has a table for each of the two places, with the number of the weapon's model. The glaives come before the
 			// rosaries there, and after them in the menu.
 			constexpr u32 WEAPON_TABLE = 0x4991f0, WEAPON_ROWS = 48, FIRST_MODEL = 0x620, SECOND_MODEL = 0x630;
@@ -594,10 +601,10 @@ namespace GamePanels
 				const s32 in_menu = static_cast<s32>(number < KIND ? number : number < 2 * KIND ? number + KIND : number - KIND);
 				return row < WEAPON_ROWS && number < WEAPONS ? in_menu + 1 : 0;
 			};
-			f[Held] = weapon(FIRST_WEAPON, WEAPON_TABLE, FIRST_MODEL);
-			f[Equipped] = weapon(SECOND_WEAPON, WEAPON_TABLE + WEAPON_ROWS * 4, SECOND_MODEL);
-			for (u32 i = 0; i < OKAMI_IN_USE; i++)
-				f[Weapons] |= m.Read<u8>(SAVE + IN_USE + i) << (i * 8);
+			panel.held() = weapon(FIRST_WEAPON, WEAPON_TABLE, FIRST_MODEL);
+			panel.equipped() = weapon(SECOND_WEAPON, WEAPON_TABLE + WEAPON_ROWS * 4, SECOND_MODEL);
+			for (u32 i = 0; i < OkamiFrame::IN_USE; i++)
+				panel.setArtifact(i, m.Read<u8>(SAVE + IN_USE + i));
 			ReadGoals(m, f);
 
 			const u32 part = m.Object(PART_POINTER);
@@ -606,9 +613,9 @@ namespace GamePanels
 				const auto named = std::ranges::find(NAMES, of, &Named::room);
 				return named == std::end(NAMES) ? 0 : named->name + 1;
 			};
-			f[Chapter] = name(room) ? name(room) : name(where.room);
-			f[Scene] = SceneOf(where);
-			if (!f[Scene])
+			panel.chapter() = name(room) ? name(room) : name(where.room);
+			panel.scene() = SceneOf(where);
+			if (!panel.scene())
 				return true;
 			Spot spot = SpotOf(m, room, part);
 			if (where.dungeon)
@@ -622,14 +629,14 @@ namespace GamePanels
 				ReadLocks(m, core, parts, where, room, f);
 			ReadVisits(m, f);
 			constexpr float FAR_OUT = 100000;
-			f[Indoors] = !spot.there || !(std::abs(spot.x) < FAR_OUT && std::abs(spot.z) < FAR_OUT) || !std::isfinite(spot.turn);
-			if (!f[Indoors])
+			panel.indoors() = !spot.there || !(std::abs(spot.x) < FAR_OUT && std::abs(spot.z) < FAR_OUT) || !std::isfinite(spot.turn);
+			if (!panel.indoors())
 			{
-				f[East] = static_cast<s32>(std::lround(spot.x));
-				f[North] = static_cast<s32>(std::lround(-spot.z));
+				panel.east() = static_cast<s32>(std::lround(spot.x));
+				panel.north() = static_cast<s32>(std::lround(-spot.z));
 				// Without a turn the wolf looks towards the lower edge of the map.
 				const float degrees = std::remainder(180 + spot.turn * 180 / std::numbers::pi_v<float>, 360.0f);
-				f[Facing] = static_cast<s32>(std::lround(degrees < 0 ? degrees + 360 : degrees)) % 360;
+				panel.facing() = static_cast<s32>(std::lround(degrees < 0 ? degrees + 360 : degrees)) % 360;
 			}
 			return true;
 		}

@@ -3,6 +3,7 @@
 
 // Tekken 4, Japanese disc. Arcade and Story Battle.
 
+#include "GamePanels/TekkenFourFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -23,6 +24,7 @@ namespace GamePanels
 		// run in sixteenths of a pixel, with 238 pixels between empty and full.
 		void ReadDamage(const Memory& m, Frame& f)
 		{
+			TekkenFourFrame panel{f};
 			static_assert(CROWD_COUNT >= 128 * 3);
 			for (u32 i = 0; i < 128; i++)
 			{
@@ -39,25 +41,26 @@ namespace GamePanels
 				if (edge >= span)
 					continue;
 				const s32 width = static_cast<s32>((span - edge) * 1000 / span);
-				if (width <= f[Points + 2 + side * 3])
+				if (width <= panel.life(side))
 					continue;
-				const u32 out = Crowd + 3 * f[Points + 13]++;
-				f[out] = side;
-				f[out + 1] = width;
-				f[out + 2] = static_cast<s32>(std::lround(alpha * 255));
+				const u32 index = panel.hits()++;
+				panel.hitSide(index) = side;
+				panel.hitWidth(index) = width;
+				panel.hitAlpha(index) = static_cast<s32>(std::lround(alpha * 255));
 			}
 		}
 
 		bool ReadTekkenFour(const Memory& m, Frame& f)
 		{
+			TekkenFourFrame panel{f};
 			if (!ShowingGauges(m))
 				return false;
 
 			const u32 ticks = m.Read(0x3b3b1c), unlimited = m.Read(0x3b3b50), rounds = m.Read(0x3b6474);
 			if (ticks > 99 * 60 || unlimited > 1 || rounds < 1 || rounds > 5)
 				return false;
-			f[TimeLeft] = unlimited ? -1 : static_cast<s32>(ticks / 60);
-			f[Points] = rounds;
+			panel.timeLeft() = unlimited ? -1 : static_cast<s32>(ticks / 60);
+			panel.rounds() = rounds;
 
 			for (u32 side = 0; side < 2; side++)
 			{
@@ -78,10 +81,9 @@ namespace GamePanels
 				const u32 wins = m.Read(0x3ed5b8 + side * 0x1c);
 				if (name >= 23 || full < 0x10000 || full > 0x2000000 || life > full || wins > rounds)
 					return false;
-				const u32 at = Points + 1 + side * 3;
-				f[at] = name;
-				f[at + 1] = static_cast<s32>(u64{life} * 1000 / full);
-				f[at + 2] = wins;
+				panel.portrait(side) = name;
+				panel.life(side) = static_cast<s32>(u64{life} * 1000 / full);
+				panel.wins(side) = wins;
 
 				const u32 text = m.Object(0x3216d0 + fighter * 4);
 				for (u32 i = 0; text && i < 10; i++)
@@ -89,7 +91,7 @@ namespace GamePanels
 					const u8 letter = m.Read<u8>(text + i);
 					if (letter < 'A' || letter > 'Z')
 						break;
-					f[at + 6 + i / 4] |= letter << (i % 4 * 8);
+					panel.name(side)[i / 4] |= letter << (i % 4 * 8);
 				}
 			}
 			ReadDamage(m, f);

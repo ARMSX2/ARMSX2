@@ -4,6 +4,7 @@
 // Shin Megami Tensei: Persona 4, the US disc. What a saved game holds is at fixed addresses. What belongs to a place or to a
 // fight is found through the program's pointers, most of them to one of its tasks, which have names.
 
+#include "GamePanels/Persona4Frame.h"
 #include "panels/Persona4/Layout.h"
 #include "GamePanels/Atlus.h"
 
@@ -109,7 +110,7 @@ namespace GamePanels
 		}
 
 		/// False when the values cannot be those of one of the party.
-		bool ReadMember(const Memory& m, u32 member, s32* values)
+		bool ReadMember(const Memory& m, u32 member, Persona4Frame panel, u32 index)
 		{
 			const u32 unit = Unit(member), persona = PersonaOf(m, member);
 			const s32 level = member == 1 ? m.Read<u8>(unit + UNIT_LEVEL) : m.Read<u8>(persona + PERSONA_LEVEL);
@@ -119,14 +120,19 @@ namespace GamePanels
 			const s32 most_health = Largest(m, member, level, false), most_spirit = Largest(m, member, level, true);
 			if (most_health < 1 || most_spirit < 1)
 				return false;
-			values[P4_HEALTH] = health << 16 | most_health;
-			values[P4_SPIRIT] = spirit << 16 | most_spirit;
-			values[P4_STATES] = static_cast<s32>((m.Read(unit + UNIT_STATES) & STATES) | member << P4_WHO_SHIFT | u32(level) << P4_LEVEL_SHIFT);
+			panel.setHealth(index, health);
+			panel.setHealthCap(index, most_health);
+			panel.setSpirit(index, spirit);
+			panel.setSpiritCap(index, most_spirit);
+			panel.setStates(index, m.Read(unit + UNIT_STATES) & STATES);
+			panel.setWho(index, member);
+			panel.setLevel(index, level);
 			return true;
 		}
 
 		bool ReadParty(const Memory& m, Frame& f)
 		{
+			Persona4Frame panel{f};
 			std::array<u32, P4_PARTY> members = {1};
 			for (u32 i = 1; i < P4_PARTY; i++)
 				members[i] = m.Read<u16>(PARTY_SLOTS + (i - 1) * 2);
@@ -134,7 +140,7 @@ namespace GamePanels
 			{
 				if (member > LAST_FRIEND)
 					return false;
-				if (member && !ReadMember(m, member, &f[Points + f[Members]++ * P4_MEMBER_SIZE]))
+				if (member && !ReadMember(m, member, panel, panel.members()++))
 					return false;
 			}
 			return true;
@@ -156,7 +162,8 @@ namespace GamePanels
 
 		void ReadPersonas(const Memory& m, Frame& f)
 		{
-			f[Scene] = -1;
+			Persona4Frame panel{f};
+			panel.scene() = -1;
 			const u32 persona = PersonaOf(m, 1), table = m.Object(PERSONAS);
 			if (!table)
 				return;
@@ -165,15 +172,17 @@ namespace GamePanels
 				const u32 at = STOCK + i * PERSONA_SIZE, kind = m.Read<u16>(at + PERSONA_KIND), level = m.Read<u8>(at + PERSONA_LEVEL);
 				if (!(m.Read<u16>(at) & 1) || !kind || kind >= OTHERS_PERSONAS || !level || level > MOST_LEVEL)
 					continue;
-				f[Points + P4_STOCK_AT + i] = static_cast<s32>(kind | level << 9 | (at == persona ? P4_IN_USE : 0));
+				panel.setKind(i, kind);
+				panel.setStockLevel(i, level);
+				panel.setInUse(i, at == persona);
 				if (at != persona)
 					continue;
-				f[Scene] = static_cast<s32>(kind);
-				f[PersonaLevel] = static_cast<s32>(level);
+				panel.scene() = static_cast<s32>(kind);
+				panel.personaLevel() = static_cast<s32>(level);
 				const s32 next = PointsFor(level + 1, m.Read<u8>(table + kind * PERSONA_TABLE_SIZE + PERSONA_BASIS));
-				f[Missing] = level < MOST_LEVEL ? std::max(next - m.Read<s32>(at + PERSONA_POINTS), 0) : 0;
+				panel.missing() = level < MOST_LEVEL ? std::max(next - m.Read<s32>(at + PERSONA_POINTS), 0) : 0;
 				for (u32 k = 0; k < P4_SKILLS; k++)
-					f[Points + P4_SKILLS_AT + k / 2] |= m.Read<u16>(at + PERSONA_SKILLS + k * 2) << (k % 2 * 16);
+					panel.setSkill(k, m.Read<u16>(at + PERSONA_SKILLS + k * 2));
 			}
 		}
 
@@ -225,6 +234,7 @@ namespace GamePanels
 
 		void ReadMap(const Memory& m, Frame& f)
 		{
+			Persona4Frame panel{f};
 			const u32 explored = m.Object(EXPLORED), body = m.Object(PLAYER), map = TaskData(m, FIELD_MAP, "YazySMapDraw");
 			if (!map || !explored || !body || Flag(m, SEES_NOTHING))
 				return;
@@ -236,21 +246,21 @@ namespace GamePanels
 			for (u32 z = 0; z < P4_ROWS; z++)
 			{
 				rows[z] = m.Read<u16>(explored + z * 2);
-				f[Points + P4_EXPLORED_AT + z / 2] |= (Flag(m, SEES_ALL) ? 0xffff : rows[z]) << (z % 2 * 16);
+				panel.setExplored(z, Flag(m, SEES_ALL) ? 0xffff : rows[z]);
 			}
 			// Who sees all of the floor still does not see what is on it.
 			const auto seen = [&](const MapPlace& p) { return p.Inside() && (rows[static_cast<u32>(p.z)] >> static_cast<u32>(p.x) & 1); };
-			f[Mapped] = Stamp(m);
-			f[East] = static_cast<s32>(player.x * 100);
-			f[North] = static_cast<s32>(player.z * -100);
-			f[Facing] = static_cast<s32>(std::lround(std::atan2(ahead_x, -ahead_z) * 180 / std::numbers::pi_v<float>));
+			panel.mapped() = Stamp(m);
+			panel.east() = static_cast<s32>(player.x * 100);
+			panel.north() = static_cast<s32>(player.z * -100);
+			panel.facing() = static_cast<s32>(std::lround(std::atan2(ahead_x, -ahead_z) * 180 / std::numbers::pi_v<float>));
 			for (u32 i = 0, count = 0; i < P4_CHESTS; i++)
 			{
 				const u32 chest = CHESTS + i * CHEST_SIZE;
 				const MapPlace place = PlaceAt(m, chest + CHEST_PLACE);
 				if (m.Read(chest) && m.Read(chest + CHEST_OPENED) != 1 && (seen(place) || (place.Inside() && Flag(m, SEES_CHESTS))))
 				{
-					f[Points + P4_CHESTS_AT + count / 2] |= place.Packed() << (count % 2 * 16);
+					panel.setChest(count, place.Packed());
 					count++;
 				}
 			}
@@ -259,7 +269,7 @@ namespace GamePanels
 				const u32 person = TaskData(m, map + MAP_PEOPLE + i * 4, "Y_NpcSymbolDraw");
 				const MapPlace place = PlaceAt(m, person + PERSON_PLACE);
 				if (person && seen(place))
-					f[Points + P4_PEOPLE_AT] |= place.Packed() << (i * 16);
+					panel.setPerson(i, place.Packed());
 			}
 			for (u32 i = 0, count = 0; i < P4_SHADOWS; i++)
 			{
@@ -270,7 +280,7 @@ namespace GamePanels
 				const bool near = std::hypot(place.x - player.x, place.z - player.z) < NEAR / CELL;
 				if ((near && seen(place)) || (place.Inside() && Flag(m, SEES_SHADOWS)))
 				{
-					f[Points + P4_SHADOWS_AT + count / 2] |= place.Packed() << (count % 2 * 16);
+					panel.setShadow(count, place.Packed());
 					count++;
 				}
 			}
@@ -303,17 +313,18 @@ namespace GamePanels
 
 		void ReadFoes(const Memory& m, u32 fight, Frame& f)
 		{
-			f[Selected] = -1;
+			Persona4Frame panel{f};
+			panel.selected() = -1;
 			const u32 turn = m.Object(fight + FIGHT_TURN), acting = m.Object(m.Object(turn + TURN_FIGHTER) + FIGHTER_UNIT);
-			for (s32 i = 0; turn && i < f[Members]; i++)
+			for (s32 i = 0; turn && i < panel.members(); i++)
 			{
-				if (acting == Unit(static_cast<u32>(f[Points + i * P4_MEMBER_SIZE + P4_STATES]) >> P4_WHO_SHIFT & 15))
-					f[Selected] = i;
+				if (acting == Unit(panel.who(i)))
+					panel.selected() = i;
 			}
 			// The game's numbers of the elements in its analysis: the one between wind and light is not in it.
 			static constexpr u32 ELEMENTS[P4_ELEMENTS] = {0, 1, 2, 3, 4, 6, 7};
 			u32 fighter = m.Object(fight + FIGHT_FOES);
-			for (u32 i = 0; fighter && i < 16 && f[Nearby] < static_cast<s32>(P4_FOES); i++, fighter = m.Object(fighter + FIGHTER_NEXT))
+			for (u32 i = 0; fighter && i < 16 && panel.nearby() < static_cast<s32>(P4_FOES); i++, fighter = m.Object(fighter + FIGHTER_NEXT))
 			{
 				const u32 unit = m.Object(fighter + FIGHTER_UNIT), kind = m.Read<u16>(unit + UNIT_KIND), level = m.Read<u8>(unit + UNIT_LEVEL);
 				const u32 states = m.Read(unit + UNIT_STATES);
@@ -323,10 +334,11 @@ namespace GamePanels
 				for (u32 e = 0; e < P4_ELEMENTS; e++)
 					affinities |= static_cast<u32>(AffinityOf(m, kind, ELEMENTS[e])) << (e * 3);
 				const bool secret = m.Read<u16>(m.Read(UNITS) + kind * UNIT_TABLE_SIZE) & UNIT_SECRET;
-				s32* foe = &f[Points + P4_FOES_AT + f[Nearby]++ * P4_FOE_SIZE];
-				foe[0] = static_cast<s32>(kind | (secret ? 0 : level) << 9);
-				foe[1] = static_cast<s32>(affinities);
-				foe[2] = static_cast<s32>(states & STATES);
+				const u32 index = panel.nearby()++;
+				panel.setFoeKind(index, kind);
+				panel.setFoeLevel(index, secret ? 0 : level);
+				panel.affinities(index) = static_cast<s32>(affinities);
+				panel.foeStates(index) = static_cast<s32>(states & STATES);
 			}
 		}
 
@@ -337,6 +349,7 @@ namespace GamePanels
 
 		void ReadLinks(const Memory& m, Frame& f)
 		{
+			Persona4Frame panel{f};
 			const u32 steps = m.Object(VIRTUE_STEPS), table = m.Object(LINK_TABLE);
 			if (!steps || !table)
 				return;
@@ -349,7 +362,7 @@ namespace GamePanels
 					if (m.Read<s16>(VIRTUES + i * 2) < needed)
 						break;
 				}
-				f[Points + P4_VIRTUES_AT] |= rank << (i * 4);
+				panel.setVirtue(i, rank);
 			}
 			for (u32 i = 0, count = 0; i < P4_LINKS; i++)
 			{
@@ -359,7 +372,7 @@ namespace GamePanels
 				const u32 arcana = m.Read<u8>(table + 8 + who * LINK_ENTRY + LINK_ARCANA);
 				if (!arcana || arcana >= 32)
 					continue;
-				f[Points + P4_LINKS_AT + count / 2] |= (arcana | rank << 5 | (m.Read(link) & 3) << 9) << (count % 2 * 16);
+				panel.setLink(count, arcana | rank << 5 | (m.Read(link) & 3) << 9);
 				count++;
 			}
 		}
@@ -388,7 +401,7 @@ namespace GamePanels
 				const u8 letter = m.Read<u8>(name + i);
 				if (letter < ' ' || letter > '~')
 					break;
-				f[Points + P4_PLACE_AT + i / 4] |= letter << (i % 4 * 8);
+				Persona4Frame{f}.place()[i / 4] |= letter << (i % 4 * 8);
 			}
 		}
 
@@ -398,6 +411,7 @@ namespace GamePanels
 
 		bool ReadPersona4(const Memory& m, Frame& f)
 		{
+			Persona4Frame panel{f};
 			const u32 observer = TaskData(m, OBSERVER, "sequence observer"), now = m.Read(observer + OBSERVER_NOW);
 			// The plate with the name comes when a place is loaded. On the map of the town, where he chooses the next one, there is none.
 			const bool in_place = (now == IN_FIELD || now == IN_DUNGEON) && TaskData(m, FIELD_PLATE, "field 2d panel");
@@ -411,28 +425,28 @@ namespace GamePanels
 			{
 				if (!(m.Read(fight + FIGHT_STATE) & FIGHT_PANEL))
 					return false;
-				f[PersonaPlace] = P4_FIGHT;
+				panel.personaPlace() = P4_FIGHT;
 			}
 			else
 			{
 				if (!date || !(m.Read(date + DATE_SHOWS) & DATE_WORDS) || !m.Read(date + DATE_OPEN))
 					return false;
-				f[PersonaPlace] = m.Object(DUNGEON) ? P4_DUNGEON : P4_TOWN;
+				panel.personaPlace() = m.Object(DUNGEON) ? P4_DUNGEON : P4_TOWN;
 			}
 			if (!ReadParty(m, f))
 				return false;
 
 			const s32 day = m.Read<s16>(date + DATE_DAY), time = m.Read<s16>(date + DATE_TIME), weather = m.Read<s16>(date + DATE_WEATHER);
 			const bool known = day >= 0 && day < DAYS, holiday = known && m.Read<u8>(CALENDAR + day * CALENDAR_SIZE);
-			f[Day] = known ? day | (holiday ? P4_HOLIDAY : 0) : -1;
-			f[TimeOfDay] = time < 0 || time >= TIMES ? -1 : holiday && time == AFTERNOON ? DAYTIME : time;
-			f[Weather] = f[PersonaPlace] == P4_TOWN && weather >= 0 && weather < WEATHERS ? weather : -1;
-			f[Money] = std::clamp(m.Read<s32>(MONEY), 0, 9999999);
+			panel.day() = known ? day | (holiday ? P4_HOLIDAY : 0) : -1;
+			panel.timeOfDay() = time < 0 || time >= TIMES ? -1 : holiday && time == AFTERNOON ? DAYTIME : time;
+			panel.weather() = panel.personaPlace() == P4_TOWN && weather >= 0 && weather < WEATHERS ? weather : -1;
+			panel.money() = std::clamp(m.Read<s32>(MONEY), 0, 9999999);
 			ReadPersonas(m, f);
 			ReadPlace(m, f);
-			if (f[PersonaPlace] == P4_FIGHT)
+			if (panel.personaPlace() == P4_FIGHT)
 				ReadFoes(m, fight, f);
-			else if (f[PersonaPlace] == P4_DUNGEON)
+			else if (panel.personaPlace() == P4_DUNGEON)
 				ReadMap(m, f);
 			else
 				ReadLinks(m, f);

@@ -3,6 +3,8 @@
 
 // Ultimate Spider-Man, the US disc.
 
+#include "GamePanels/MarkerFrame.h"
+#include "GamePanels/UltimateSpiderManFrame.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
@@ -106,6 +108,7 @@ namespace GamePanels
 		/// Fills in the marks on the game's small map, the nearest first.
 		void ReadMarks(const Memory& m, u32 map, const Vector& at, Frame& f)
 		{
+			UltimateSpiderManFrame panel{f};
 			struct Mark
 			{
 				float away;
@@ -137,15 +140,17 @@ namespace GamePanels
 				const u32 kind = m.Read(mark.at + 0x20);
 				if (!kind || kind >= std::size(MARKS) || m.Read<u8>(mark.at + 0x26) || mark.place.y > highest)
 					continue;
-				f[Points + used * MARKER_SIZE] = Point(EastOf(mark.place), NorthOf(mark.place));
-				f[Points + used * MARKER_SIZE + 1] = static_cast<s32>(MARKS[kind] << 8 | MARKER_PLAIN);
+				MarkerFrame{f}.place(used) = Point(EastOf(mark.place), NorthOf(mark.place));
+				MarkerFrame{f}.setColour(used, MARKS[kind]);
+				MarkerFrame{f}.setPlain(used, true);
 				used++;
 			}
-			f[Nearby] = used;
+			panel.nearby() = used;
 		}
 
 		bool ReadUltimateSpiderMan(const Memory& m, Frame& f)
 		{
+			UltimateSpiderManFrame panel{f};
 			const u32 display = m.Object(DISPLAY), menus = m.Object(MENUS), world = m.Object(WORLD), game = m.Object(GAME);
 			const u32 map = display ? m.Object(display + MAP) : 0;
 			if (!map || m.Read(map + 0x3b4) != 0x70eac0 || !menus || !world || !game)
@@ -159,21 +164,21 @@ namespace GamePanels
 			const Gauge own = ReadGauge(m, display, HERO, HEROES);
 			if (!body || !own.shown)
 				return false;
-			f[Capacity] = 1000;
-			f[Health] = own.health;
-			f[Face] = own.who;
-			f[Weak] = own.weak;
+			panel.capacity() = 1000;
+			panel.health() = own.health;
+			panel.face() = own.who;
+			panel.weak() = own.weak;
 			if (const Gauge foe = ReadGauge(m, display, FOE, FOES); foe.shown)
 			{
-				f[Foe] = foe.who;
-				f[FoeHealth] = foe.health;
-				f[FoeCapacity] = 1000;
+				panel.foe() = foe.who;
+				panel.foeHealth() = foe.health;
+				panel.foeCapacity() = 1000;
 			}
 			if (const Gauge partner = ReadGauge(m, display, PARTNER, PARTNERS); partner.shown)
 			{
-				f[Partner] = partner.who;
-				f[PartnerHealth] = partner.health;
-				f[PartnerCapacity] = 1000;
+				panel.partner() = partner.who;
+				panel.partnerHealth() = partner.health;
+				panel.partnerCapacity() = 1000;
 			}
 
 			const Vector ahead = ReadVector(m, body + 0x20), at = ReadVector(m, body + 0x30);
@@ -182,17 +187,17 @@ namespace GamePanels
 			const float facing = std::atan2(-ahead.x, -ahead.z) * 180 / std::numbers::pi_v<float>;
 			if (!Within(facing, -180, 180))
 				return false;
-			f[East] = std::lround(EastOf(at));
-			f[North] = std::lround(NorthOf(at));
-			f[Facing] = std::lround(facing);
+			panel.east() = std::lround(EastOf(at));
+			panel.north() = std::lround(NorthOf(at));
+			panel.facing() = std::lround(facing);
 			// The small map has at its top what the camera looks at, and the top of the picture when that is straight down.
 			const u32 camera = m.Object(world + 0x238), view = camera ? m.Object(camera + 0x14) : 0;
 			const Vector up = ReadVector(m, view + 0x10), looks = ReadVector(m, view + 0x20);
-			f[Turned] = view ? TurnToward(up.x * looks.y - looks.x, up.z * looks.y - looks.z) : KEEPS_TURN;
+			panel.turned() = view ? TurnToward(up.x * looks.y - looks.x, up.z * looks.y - looks.z) : KEEPS_TURN;
 			// The game takes its map away in some missions, and in the regions inside of buildings.
 			const u32 region = m.Object(hero + 0x48);
-			f[Indoors] = !m.Read(map + 0x3a4) || (region && (m.Read(region + 0x50) & 0x40100));
-			if (!f[Indoors])
+			panel.indoors() = !m.Read(map + 0x3a4) || (region && (m.Read(region + 0x50) & 0x40100));
+			if (!panel.indoors())
 				ReadMarks(m, map, at, f);
 			return true;
 		}

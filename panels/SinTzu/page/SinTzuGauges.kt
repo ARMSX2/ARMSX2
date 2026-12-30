@@ -22,35 +22,33 @@ internal class SinTzuGauges : GameGauges() {
 
     override fun Pen.ground() = canvas.drawPaint(dusk)
 
-    private class Player(v: GamePanelFrame, val number: Int) {
-        private val values = List(PLAYER_VALUES) { v.values[Field.Points.ordinal + PLAYERS + number * PLAYER_VALUES + it] }
-        val there = values[0] != 0
-        val sign = values[1]
-        val health = values[2] / 1000f
-        val power = values[3] / 100f
-        val count = values[4]
-        val gadget = values[5]
+    private class Player(panel: SinTzuFrame, val number: Int) {
+        val there = panel.there(number) != 0
+        val sign = panel.sign(number)
+        val health = panel.health(number) / 1000f
+        val power = panel.power(number) / 100f
+        val count = panel.number(number)
+        val gadget = panel.gadget(number)
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
         goals(v)
-        val players = (0..1).map { Player(v, it) }.filter { it.there }
+        val players = (0..1).map { Player(SinTzuFrame(v), it) }.filter { it.there }
         if (players.size == 1) player(players[0], at(470f) + grow(0f, 20f), grow(1.2f, 1.3f))
         else for (player in players) player(player, if (player.number == 0) at(340f) + grow(0f, 20f) else at(640f) + grow(0f, 125f), grow(1f, 1.1f))
     }
 
     /** The usual goal is on the left, the other one on the right, and the time between them. Alone, a goal is in the middle. */
     private fun Pen.goals(v: GamePanelFrame) {
-        fun value(at: Int) = v.values[Field.Points.ordinal + at]
-        val seconds = value(SECONDS)
+        val panel = SinTzuFrame(v)
+        val seconds = panel.seconds
         val y = at(110f) - grow(0f, 55f)
         // Some have an icon and no numbers.
-        val there = (0..1).filter { value(it * GOAL_VALUES + GOAL_ALL) >= 0 || value(it * GOAL_VALUES + GOAL_ICON) >= 0 }
+        val there = (0..1).filter { panel.goalAll(it) >= 0 || panel.goalIcon(it) >= 0 }
         val both = there.size == 2
         for (goal in there) {
-            val from = goal * GOAL_VALUES
-            val text = if (value(from + GOAL_ALL) >= 0) "${value(from + GOAL_DONE)}/${value(from + GOAL_ALL)}" else ""
-            val icon = value(from + GOAL_ICON)
+            val text = if (panel.goalAll(goal) >= 0) "${panel.goalDone(goal)}/${panel.goalAll(goal)}" else ""
+            val icon = panel.goalIcon(goal)
             val size = if (both) minOf(54f, 54f * MOST_WIDE / (wide(text, 54f) + 87f)) else 76f
             val sign = if (icon >= 0) size * 1.6f else 0f
             val wide = wide(text, size) + sign
@@ -159,14 +157,6 @@ internal class SinTzuGauges : GameGauges() {
     }
 
     internal companion object {
-        const val GOAL_ICON = 0
-        const val GOAL_DONE = 1
-        const val GOAL_ALL = 2
-        const val GOAL_VALUES = 3
-        const val SECONDS = 6
-        const val PLAYERS = 7
-        const val PLAYER_VALUES = 6
-
         /** Where the pieces of the frame end. */
         private val FRAME_ENDS = listOf(16, 48, 56, 136, 200)
 

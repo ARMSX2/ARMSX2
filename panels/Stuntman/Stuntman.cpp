@@ -4,6 +4,7 @@
 // Stuntman, the US disc. The scene that is played is one object with a list of everything that its script is made of, and the
 // parts of the display are in it. Where they stand on the screen is fixed data that the game only reads.
 
+#include "GamePanels/StuntmanFrame.h"
 #include "panels/Stuntman/Layout.h"
 #include "GamePanels/Enlarge.h"
 #include "GamePanels/Panel.h"
@@ -91,23 +92,24 @@ namespace GamePanels
 
 		bool ReadCar(const Memory& m, const Take& t, Frame& f)
 		{
+			StuntmanFrame panel{f};
 			constexpr float miles = 2.2374f; // an hour, for a metre a second
 			const float speed = std::abs(m.Read<float>(t.car + SPEED)) * miles, gas = m.Read<float>(t.car + GAS), brake = m.Read<float>(t.car + BRAKE);
 			if (!(speed >= 0 && speed < 100000) || !std::isfinite(gas) || !std::isfinite(brake))
 				return false;
-			f[Miles] = 1;
-			f[Speed] = std::min(static_cast<s32>(speed), 999);
+			panel.miles() = 1;
+			panel.speed() = std::min(static_cast<s32>(speed), 999);
 			// The two bows of the dial. Backwards is less than no gas, and the game has it on the bow of the brake.
 			const auto pressed = [](float pedal) { return Thousandths((pedal - 0.1f) / 0.9f); };
-			f[Throttle] = pressed(gas);
-			f[Brake] = std::min(pressed(brake) + pressed(-gas), 1000);
+			panel.throttle() = pressed(gas);
+			panel.brake() = std::min(pressed(brake) + pressed(-gas), 1000);
 			// The game shows the damage of the car that the scene names, if it does.
 			const u32 handle = m.Object(t.at + NAMED_CAR), car = handle ? m.Object(handle) : 0;
 			const float damage = m.Read<float>(car + DAMAGE);
 			if (IsOneOf(m, car, CARS) && damage >= 0)
 			{
-				f[Shown] |= STUNTMAN_DAMAGE;
-				f[Condition] = 1000 - Thousandths(damage);
+				panel.shown() |= STUNTMAN_DAMAGE;
+				panel.condition() = 1000 - Thousandths(damage);
 			}
 			return true;
 		}
@@ -117,46 +119,43 @@ namespace GamePanels
 
 		void ReadTimes(const Memory& m, const Take& t, Frame& f)
 		{
+			StuntmanFrame panel{f};
 			const u32 level = m.Read(LEVEL), left = m.Object(COUNTDOWN);
 			const bool without = !m.Read(OWN_LEVEL) && level < 100 && m.Read(LEVELS + level * LEVEL_SIZE + LEVEL_FLAGS) & WITHOUT_CLOCK;
 			if (!without)
 			{
 				const s64 limit = m.Read<s32>(t.clock + LIMIT), gone = Elapsed(m, t);
-				f[Shown] |= STUNTMAN_CLOCK;
-				f[LapTime] = Hundredths(limit ? limit - gone : gone) * 10;
+				panel.shown() |= STUNTMAN_CLOCK;
+				panel.lapTime() = Hundredths(limit ? limit - gone : gone) * 10;
 			}
 			if (left && m.Read(left + COUNTS) && m.Read(left + COUNT_SHOWS))
 			{
-				f[Shown] |= STUNTMAN_COUNTDOWN;
-				f[TimeLeft] = Hundredths(m.Read<s32>(left + FRAMES_LEFT));
+				panel.shown() |= STUNTMAN_COUNTDOWN;
+				panel.timeLeft() = Hundredths(m.Read<s32>(left + FRAMES_LEFT));
 			}
-		}
-
-		/// How a stunt and its sign look: bits 8 to 15 are the number of its picture and one, or 0 as long as the game has not shown it.
-		s32 Sign(u32 icon, bool mirrored, bool upright)
-		{
-			return icon < STUNTMAN_ICONS ? static_cast<s32>((icon + 1) << STUNTMAN_ICON_SHIFT | (mirrored ? STUNTMAN_MIRRORED : 0) | (upright ? STUNTMAN_UPRIGHT : 0)) : 0;
 		}
 
 		bool ReadStunts(const Memory& m, const Take& t, Frame& f)
 		{
+			StuntmanFrame panel{f};
 			constexpr u32 scored = 2, scoring = 4, missed = 8, active = 0x10;
 			const u32 count = m.Read(t.at + STUNTS), list = count ? m.Object(t.at + STUNT_LIST) : 0, level = m.Read(LEVEL);
 			const s32 reached = m.Read<s32>(t.at + REACHED);
 			if (!count)
 				return true;
-			if (!list || count > STUNTMAN_STUNTS || reached < 0 || reached > 100 || level >= CAREER_LEVELS)
+			if (!list || count > StuntmanFrame::STUNTS || reached < 0 || reached > 100 || level >= CAREER_LEVELS)
 				return false;
-			f[StuntmanStunts] = static_cast<s32>(count);
-			f[StuntmanNeeded] = std::clamp(m.Read<s32>(NEEDED + level * 4), 0, 100);
-			f[Score] = reached;
+			panel.stuntmanStunts() = static_cast<s32>(count);
+			panel.stuntmanNeeded() = std::clamp(m.Read<s32>(NEEDED + level * 4), 0, 100);
+			panel.score() = reached;
 			for (u32 i = 0; i < count; i++)
 			{
 				const u32 stunt = list + i * STUNT_SIZE, state = m.Read(stunt + STATE), share = m.Read(stunt + SHARE);
 				if (share > 100)
 					return false;
-				const u32 look = state & (scored | scoring) ? STUNTMAN_DONE : state & missed ? STUNTMAN_MISSED : state & active ? STUNTMAN_ACTIVE : 0;
-				f[Points + i] = static_cast<s32>(share | look);
+				const u32 look = state & (scored | scoring) ? StuntmanFrame::DONE : state & missed ? StuntmanFrame::MISSED : state & active ? StuntmanFrame::ACTIVE : 0;
+				panel.setShare(i, share);
+				panel.setState(i, look);
 			}
 			// Every stunt has a part of the script that scores it, and that one names the sign in the street. The sign gets a number when
 			// the display shows it for the first time.
@@ -170,7 +169,12 @@ namespace GamePanels
 				if (stunt >= count || m.Read(task) != IS_TASK || !m.Read(task + 0x30))
 					continue;
 				const u32 looks = m.Read(task + 0x28);
-				f[Points + stunt] |= Sign(m.Read(task + 0x48), looks & 4, looks & 8);
+				const u32 icon = m.Read(task + 0x48);
+				if (icon >= STUNTMAN_ICONS)
+					continue;
+				panel.setIcon(stunt, panel.icon(stunt) | (icon + 1));
+				panel.setMirrored(stunt, panel.mirrored(stunt) || (looks & 4));
+				panel.setUpright(stunt, panel.upright(stunt) || (looks & 8));
 			}
 			return true;
 		}
@@ -178,44 +182,51 @@ namespace GamePanels
 		/// The sign in the upper right corner: what comes next, or what became of it.
 		void ReadSign(const Memory& m, const Take& t, Frame& f)
 		{
+			StuntmanFrame panel{f};
 			constexpr u32 signs = 4; // the number of the file with their pictures
 			const u32 at = t.at + SIGNS + 8;
 			const s32 state = m.Read<s32>(at + 0x14);
 			// The next sign is already there before the game shows it, and has no number until then.
 			if (!m.Read(at + 0xc) || m.Read(at + 0x18) != signs || state < -1 || state > 1)
 				return;
-			if (const s32 sign = Sign(m.Read(at + 0x1c), m.Read(at + 4), m.Read(at)))
-				f[StuntmanSign] = sign | static_cast<s32>(state < 0 ? STUNTMAN_MISSED : state ? STUNTMAN_DONE : STUNTMAN_ACTIVE);
+			const u32 icon = m.Read(at + 0x1c);
+			if (icon >= STUNTMAN_ICONS)
+				return;
+			panel.setSignIcon(icon + 1);
+			panel.setSignMirrored(m.Read(at + 4));
+			panel.setSignUpright(m.Read(at));
+			panel.setSignState(state < 0 ? StuntmanFrame::MISSED : state ? StuntmanFrame::DONE : StuntmanFrame::ACTIVE);
 		}
 
 		/// Laps, gates or tokens, which the driving games write on the screen.
 		void ReadGame(const Memory& m, const Take& t, Frame& f)
 		{
+			StuntmanFrame panel{f};
 			constexpr u32 TESTS = 0x314080;
 			const auto number = [&](u32 at) { return std::clamp(m.Read<s32>(TESTS + at), 0, 999); };
 			switch (static_cast<StuntmanTest>(m.Read(TESTS)))
 			{
 				case StuntmanTest::Tokens:
-					f[Gate] = number(0x10);
-					f[Gates] = number(0xc);
+					panel.gate() = number(0x10);
+					panel.gates() = number(0xc);
 					break;
 				case StuntmanTest::Gates:
-					f[Gate] = number(0x30);
-					f[Gates] = number(0x34);
-					f[StuntmanPenalty] = number(0x38);
+					panel.gate() = number(0x30);
+					panel.gates() = number(0x34);
+					panel.stuntmanPenalty() = number(0x38);
 					break;
 				case StuntmanTest::Laps:
-					f[Laps] = number(0x14);
-					f[Lap] = std::min(number(0x20), f[Laps]);
-					f[Gate] = number(0x24);
-					f[Gates] = number(0x1c);
-					f[BestLap] = Hundredths(m.Read<s32>(TESTS + 0x28)) * 10;
-					f[StuntmanLap] = Hundredths(Elapsed(m, t) - m.Read<s32>(TESTS + 0x2c)) * 10; // the moment on the clock at which the lap began
+					panel.laps() = number(0x14);
+					panel.lap() = std::min(number(0x20), panel.laps());
+					panel.gate() = number(0x24);
+					panel.gates() = number(0x1c);
+					panel.bestLap() = Hundredths(m.Read<s32>(TESTS + 0x28)) * 10;
+					panel.stuntmanLap() = Hundredths(Elapsed(m, t) - m.Read<s32>(TESTS + 0x2c)) * 10; // the moment on the clock at which the lap began
 					break;
 				default:
 					return;
 			}
-			f[Event] = m.Read<s32>(TESTS);
+			panel.event() = m.Read<s32>(TESTS);
 		}
 
 		/// By the game's own number of a scene, from FIRST_NUMBER on: the place of its name in the game's list, or -1, which scene of
@@ -248,19 +259,20 @@ namespace GamePanels
 
 		void ReadTitle(const Memory& m, const Take& t, Frame& f)
 		{
+			StuntmanFrame panel{f};
 			const u32 number = m.Read(t.at + NUMBER) - FIRST_NUMBER;
 			if (number >= std::size(TITLES))
 				return;
 			const Title& title = TITLES[number];
-			f[Scene] = static_cast<s32>(title.poster);
-			f[Level] = title.number;
+			panel.scene() = static_cast<s32>(title.poster);
+			panel.level() = title.number;
 			const u32 name = title.name < 0 ? 0 : m.Read(NAMES + title.name * 4);
-			for (u32 i = 0; name && i < STUNTMAN_NAME_SIZE * 4 - 1; i++)
+			for (u32 i = 0; name && i < StuntmanFrame::NAME_SIZE * 4 - 1; i++)
 			{
 				const u8 letter = m.Read<u8>(name + i);
 				if (letter < 0x20 || letter > 0x7e)
 					break;
-				f[Points + STUNTMAN_NAME_AT + i / 4] |= letter << i % 4 * 8;
+				panel.setLetter(i, letter);
 			}
 		}
 

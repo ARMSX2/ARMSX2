@@ -53,7 +53,7 @@ class SonicHeroesGaugesTest {
     @Test fun everythingFitsOnThePage() {
         for (height in listOf(800f, 896f, 1048f)) {
             for (blast in 0..2) for (share in listOf(0, 1000)) {
-                val v = frame(SonicHeroesGauges.BLAST to blast, SonicHeroesGauges.CHARGE to share, SonicHeroesGauges.FLIGHT to share, SonicHeroesGauges.LEADER to blast)
+                val v = frame(SonicHeroesOffsets.BLAST to blast, SonicHeroesOffsets.CHARGE to share, SonicHeroesOffsets.FLIGHT to share, SonicHeroesOffsets.LEADER to blast)
                 val pen = page(v, height)
                 assertEquals(listOf("SCORE", "TIME", "RINGS"), pen.texts.map { it.text })
                 assertTrue(pen.shapes.all { it.left >= pen.left && it.right <= pen.right && it.top >= pen.top && it.bottom <= pen.bottom })
@@ -69,4 +69,11 @@ class SonicHeroesGaugesTest {
             for ((at, value) in other) v.values[points + at] = value
         }
     }
+}
+
+private object SonicHeroesOffsets {
+    const val BLAST = 3
+    const val CHARGE = 4
+    const val LEADER = 5
+    const val FLIGHT = 10
 }

@@ -4,6 +4,7 @@
 // Ape Escape 2, the US disc.
 
 #include "panels/ApeEscape2/Layout.h"
+#include "GamePanels/ApeEscape2Frame.h"
 #include "GamePanels/Panel.h"
 
 #include <string_view>
@@ -108,30 +109,30 @@ namespace GamePanels
 			const u32 hand = m.Read(IN_HAND);
 			if (health < 0 || health > MOST_HEALTH || lives < 0 || lives > MOST_LIVES || coins < 0 || coins > MOST_COINS || hand >= APE_ESCAPE_BUTTONS)
 				return false;
-			s32* const out = &f[Points];
+			ApeEscape2Frame panel{f};
 			for (u32 i = 0; i < APE_ESCAPE_BUTTONS; i++)
 			{
 				const u32 gadget = m.Read(GADGETS + i * 4);
 				if (gadget > APE_ESCAPE_GADGET_KINDS)
 					return false;
-				out[APE_ESCAPE_GADGET + i] = s32(gadget);
+				panel.gadget(i) = s32(gadget);
 			}
-			out[APE_ESCAPE_HAND] = s32(hand);
-			out[APE_ESCAPE_LIVES] = lives;
-			out[APE_ESCAPE_COINS] = coins;
-			out[APE_ESCAPE_JACKET] = character == 3 || character == 4;
+			panel.hand() = s32(hand);
+			panel.lives() = lives;
+			panel.coins() = coins;
+			panel.jacket() = character == 3 || character == 4;
 			const u32 cookies = m.Read(display + SHOWS_COOKIES) & 0xffff;
 			if (cookies == COOKIES_ON || cookies == COOKIES_TAKEN)
 			{
-				out[APE_ESCAPE_HAS_COOKIES] = 1;
-				out[APE_ESCAPE_COOKIES_WHOLE] = health / HEALTH_OF_COOKIE;
-				out[APE_ESCAPE_COOKIE_BROKEN] = health % HEALTH_OF_COOKIE != 0;
+				panel.hasCookies() = 1;
+				panel.cookiesWhole() = health / HEALTH_OF_COOKIE;
+				panel.cookieBroken() = health % HEALTH_OF_COOKIE != 0;
 			}
 			const s32 left = m.Read<s32>(MONKEYS_LEFT), face = m.Read<s32>(MONKEY_FACE);
 			if (HasMonkeys(m) && left > 0 && left <= MOST_MONKEYS && face >= 0 && face < s32(APE_ESCAPE_FACES))
 			{
-				out[APE_ESCAPE_LEFT] = left;
-				out[APE_ESCAPE_FACE] = face;
+				panel.left() = left;
+				panel.face() = face;
 			}
 			return true;
 		}

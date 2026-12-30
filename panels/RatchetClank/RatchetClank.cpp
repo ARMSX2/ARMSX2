@@ -3,7 +3,8 @@
 
 // Ratchet & Clank, the US disc.
 
-#include "GamePanels/RatchetLayout.h"
+#include "GamePanels/RatchetClankFrame.h"
+#include "GamePanels/RatchetFrame.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
@@ -57,6 +58,7 @@ namespace GamePanels
 		/// Fills in where the player is on the map, which way he looks there, and how much of it he has yet to see.
 		bool ReadMap(const Memory& m, const Level& level, Frame& f)
 		{
+			RatchetClankFrame panel{f};
 			const float east = m.Read<float>(0x13f3d0), north = m.Read<float>(0x13f3d4);
 			const float turn = m.Read<float>(0x13f3e8); // counter-clockwise from east
 			const u32 scale = SCALES + level.shift + level.number * 16;
@@ -71,22 +73,23 @@ namespace GamePanels
 			const float y = turned ? 740 - east * u : north * v + v0;
 			// In mid-air he can be beside the map. Then he stays at its edge.
 			constexpr float half = MAP_SIZE / 2;
-			f[East] = std::lround((std::clamp(x, 0.0f, float(MAP_SIZE)) - half) * 100);
-			f[North] = std::lround((half - std::clamp(y, 0.0f, float(MAP_SIZE))) * 100);
-			f[Facing] = (((turned ? 0 : 90) - static_cast<s32>(std::lround(turn * 180 / std::numbers::pi_v<float>))) % 360 + 360) % 360;
+			panel.east() = std::lround((std::clamp(x, 0.0f, float(MAP_SIZE)) - half) * 100);
+			panel.north() = std::lround((half - std::clamp(y, 0.0f, float(MAP_SIZE))) * 100);
+			panel.facing() = (((turned ? 0 : 90) - static_cast<s32>(std::lround(turn * 180 / std::numbers::pi_v<float>))) % 360 + 360) % 360;
 
 			s32 count = 0;
 			for (u32 i = 0; i < UNEXPLORED_BYTES; i += 8)
 				count += std::popcount(m.Read<u64>(level.unexplored + i));
-			f[Unexplored] = count;
+			panel.unexplored() = count;
 			return true;
 		}
 
 		/// The weapons the player owns, in the order of the game's own menu.
 		void ReadWeapons(const Memory& m, const Level& level, Frame& f)
 		{
+			RatchetClankFrame panel{f};
 			constexpr u8 menu[] = {10, 16, 15, 20, 17, 14, 9, 11, 18, 13, 25, 24, 19, 21, 23};
-			static_assert(std::size(menu) * GUN_SIZE <= POINT_COUNT);
+			static_assert(std::size(menu) <= RatchetFrame::GUNS);
 			for (const u8 weapon : menu)
 			{
 				if (m.Read<u8>(OWNED + weapon) != 1)
@@ -94,16 +97,19 @@ namespace GamePanels
 				const s32 left = m.Read<s32>(ROUNDS + weapon * 4), most = m.Read<u16>(ITEMS + level.shift + weapon * 24 + 14);
 				if (most > 999 || left < 0 || (most && left > most))
 					continue;
-				if (weapon == f[Held])
-					f[Selected] = f[Weapons];
-				const u32 at = Points + f[Weapons]++ * GUN_SIZE;
-				f[at] = most ? left << 16 | most : 0; // none for a weapon that needs no rounds
-				f[at + 1] = weapon << 16;
+				if (weapon == panel.held())
+					panel.selected() = panel.weapons();
+				const u32 index = panel.weapons()++;
+				RatchetFrame guns{f};
+				guns.setLeft(index, most ? left : 0);
+				guns.setMost(index, most);
+				guns.setNumber(index, weapon);
 			}
 		}
 
 		bool ReadRatchetClank(const Memory& m, Frame& f)
 		{
+			RatchetClankFrame panel{f};
 			// 0 is play, with the quick select in it. Films and every menu, the game's map too, have other numbers. The next word
 			// says that the game is leaving the level.
 			Level level;
@@ -114,20 +120,20 @@ namespace GamePanels
 			if (who > 1 || m.Read(0x1413d4) == 0x32)
 				return false;
 
-			f[Health] = m.Read<s32>(HEALTH);
-			f[Capacity] = m.Read<s32>(who ? HEALTH + 4 : 0x15eda0);
-			f[Money] = m.Read<s32>(BOLTS);
-			if (f[Health] <= 0 || f[Health] > f[Capacity] || f[Capacity] > 8 || f[Money] < 0 || f[Money] > 9999999)
+			panel.health() = m.Read<s32>(HEALTH);
+			panel.capacity() = m.Read<s32>(who ? HEALTH + 4 : 0x15eda0);
+			panel.money() = m.Read<s32>(BOLTS);
+			if (panel.health() <= 0 || panel.health() > panel.capacity() || panel.capacity() > 8 || panel.money() < 0 || panel.money() > 9999999)
 				return false;
-			f[Selected] = -1;
+			panel.selected() = -1;
 			if (!who)
 			{
 				// It stays the same while he swings the wrench.
 				const u32 held = m.Read(0x141660);
-				f[Held] = held < 40 ? held : 0;
+				panel.held() = held < 40 ? held : 0;
 				ReadWeapons(m, level, f);
 			}
-			f[Scene] = level.number;
+			panel.scene() = level.number;
 			return ReadMap(m, level, f);
 		}
 

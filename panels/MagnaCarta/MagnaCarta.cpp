@@ -4,6 +4,7 @@
 // Magna Carta: Tears of Blood, the US disc. It runs on an engine whose objects name their class, and whose classes and functions
 // are loaded once, at the start of the game, and to the same addresses each time.
 
+#include "GamePanels/MagnaCartaFrame.h"
 #include "panels/MagnaCarta/Layout.h"
 #include "GamePanels/Enlarge.h"
 #include "GamePanels/Panel.h"
@@ -118,6 +119,7 @@ namespace GamePanels
 		/// In the order of the game's own menu: first those who fight.
 		bool ReadParty(const Memory& m, const Playing& p, Frame& f)
 		{
+			MagnaCartaFrame panel{f};
 			constexpr u32 fighters = 3;
 			s32 count = 0;
 			for (const bool fights : {true, false})
@@ -135,20 +137,24 @@ namespace GamePanels
 					if (level < 1 || level > 0xff || health < 0 || most < 1 || most > 0x7fff)
 						return false;
 					const s32 gained = std::clamp(m.Read<s32>(status + 0xbc), 0, 100);
-					f[Points + count * MAGNA_PERSON_SIZE] = static_cast<s32>(who) | level << 8 | gained << 16 | (fights ? s32{MAGNA_FIGHTS} : 0);
-					f[Points + count * MAGNA_PERSON_SIZE + 1] = most << 16 | std::min(health, most); // it can be too high until the game's menu is opened
+					panel.identity(count) = static_cast<s32>(who);
+					panel.setLevel(count, panel.level(count) | level);
+					panel.setGained(count, panel.gained(count) | gained);
+					panel.setFights(count, panel.fights(count) || fights);
+					panel.setMost(count, most);
+					panel.setHealth(count, std::min(health, most)); // it can be too high until the game's menu is opened
 					count++;
 				}
 			}
-			f[Members] = count;
+			panel.members() = count;
 			return count > 0;
 		}
 
 		/// Four letters to a value, up to the first thing that is no letter.
-		void WriteText(std::string_view text, Frame& f, u32 at, u32 size)
+		void WriteText(std::string_view text, s32* to, u32 size)
 		{
 			for (size_t i = 0; i < std::min<size_t>(text.size(), size * 4) && text[i] >= 0x20 && text[i] <= 0x7e; i++)
-				f[Points + at + i / 4] |= text[i] << i % 4 * 8;
+				to[i / 4] |= text[i] << i % 4 * 8;
 		}
 
 		/// The name of the place, which the game's menu has: a list says to which place a part of the world belongs, and another one what
@@ -166,12 +172,13 @@ namespace GamePanels
 			for (u32 i = 0; places && place != NOBODY && i < std::min(m.Read(p.lists + 0xa4), most); i++)
 			{
 				if (m.Read(places + i * PLACE_SIZE) == place)
-					return WriteText(Text(m, m.Object(places + i * PLACE_SIZE + 0x28), 32), f, MAGNA_TEXT_AT, MAGNA_TEXT_SIZE);
+					return WriteText(Text(m, m.Object(places + i * PLACE_SIZE + 0x28), 32), MagnaCartaFrame{f}.place(), MAGNA_TEXT_SIZE);
 			}
 		}
 
 		void ReadChi(const Memory& m, const Playing& p, Frame& f)
 		{
+			MagnaCartaFrame panel{f};
 			// Where nobody fights, as in a town, there is none of any element.
 			constexpr u32 NOW = 0x2c, MOST = 0x4c;
 			const u32 chi = Is(m, m.Object(p.magi + 0x3ec), CHI);
@@ -181,10 +188,10 @@ namespace GamePanels
 				const float value = m.Read<float>(chi + NOW + i * 4);
 				any |= value > 0 || m.Read<float>(chi + MOST + i * 4) > 0;
 				if (value > 0)
-					f[MagnaChi] |= static_cast<s32>(static_cast<u32>(std::min(value, 14.0f)) << i * 4);
+					panel.setChi(i, static_cast<s32>(std::min(value, 14.0f)));
 			}
 			if (!any)
-				f[MagnaChi] = -1;
+				panel.magnaChi() = -1;
 		}
 
 		/// Clockwise from the upper edge of the map's picture, in degrees, for a direction of the engine: 65536 to a circle, clockwise from
@@ -193,6 +200,7 @@ namespace GamePanels
 
 		void ReadMap(const Memory& m, const Playing& p, Frame& f)
 		{
+			MagnaCartaFrame panel{f};
 			constexpr u32 LOCATION = 0xd0, YAW = 0xe0, MARK_SIZE = 0x20;
 			constexpr s32 SIDE = 127 * 16, SEEN = 73 * 16; // of the picture and of what the game shows of it, in sixteenths of its dots
 			const u32 picture = Is(m, m.Object(p.display + 0x4a8), TEXTURE), plug = m.Object(p.magi + 0x3b0), pawn = plug ? m.Object(plug + 0x1ec) : 0;
@@ -218,30 +226,32 @@ namespace GamePanels
 			const auto here = place(pawn + LOCATION);
 			if (!here)
 				return;
-			f[Scene] = number;
-			f[MagnaTurn] = static_cast<s32>(turn);
-			std::tie(f[East], f[North]) = *here;
-			f[Facing] = Heading(m.Read(pawn + YAW));
+			panel.scene() = number;
+			panel.magnaTurn() = static_cast<s32>(turn);
+			std::tie(panel.east(), panel.north()) = *here;
+			panel.facing() = Heading(m.Read(pawn + YAW));
 			const u32 marks = m.Object(p.display + 0x4ac), count = std::min(m.Read(p.display + 0x4b0), 256u);
-			for (u32 i = 0; marks && i < count && f[Nearby] < s32{MAGNA_MARKS}; i++)
+			for (u32 i = 0; marks && i < count && panel.nearby() < s32{MAGNA_MARKS}; i++)
 			{
 				const u32 mark = marks + i * MARK_SIZE, object = m.Object(mark + 4);
 				const auto there = place(object ? object + LOCATION : mark + 8);
 				const u32 kind = m.Read<u8>(mark);
 				if (!there || kind >= MAGNA_KINDS || std::abs(there->first - here->first) > SEEN || std::abs(there->second - here->second) > SEEN)
 					continue;
-				const u32 at = Points + MAGNA_MARK_AT + f[Nearby]++ * MAGNA_MARK_SIZE;
-				f[at] = Point(there->first, there->second);
-				f[at + 1] = static_cast<s32>(kind) | Heading(m.Read(object ? object + YAW : mark + 0x18)) << 8;
+				const u32 index = panel.nearby()++;
+				panel.setMarkEast(index, there->first);
+				panel.setMarkNorth(index, there->second);
+				panel.setMarkKind(index, kind);
+				panel.setHeading(index, Heading(m.Read(object ? object + YAW : mark + 0x18)));
 			}
 		}
 
 		/// The skill that a fighter would use next, and the style that it belongs to. The game has both in the window of the one who is chosen.
-		void ReadSkill(const Memory& m, const Playing& p, u32 fighter, u32 at, Frame& f)
+		void ReadSkill(const Memory& m, const Playing& p, u32 fighter, u32 index, MagnaCartaFrame panel)
 		{
 			constexpr u32 STYLES = 3, SKILLS = 0x548, SKILLS_SIZE = 0x70, NEXT = 0x3c, LEARNED_SIZE = 0xc, STYLE_SIZE = 0x64, ELEMENT_SIZE = 0x4c, CONFUSED = 0x6c8;
 			if (m.Object(p.magi + 0x3b0) == fighter)
-				f[at] = MAGNA_CHOSEN;
+				panel.setChosen(index, true);
 			const u32 character = m.Object(fighter + 0x20c), status = character ? Is(m, m.Object(character + 0x60), STATUS) : 0;
 			const u32 style = status ? m.Read(status + 0x98) : STYLES;
 			if (style >= STYLES)
@@ -254,39 +264,40 @@ namespace GamePanels
 			{
 				if (m.Read(styles + i * STYLE_SIZE) == number)
 				{
-					WriteText(Text(m, m.Object(styles + i * STYLE_SIZE + 4), 32), f, at - Points + 1 + MAGNA_NAME_SIZE, MAGNA_NAME_SIZE);
+					WriteText(Text(m, m.Object(styles + i * STYLE_SIZE + 4), 32), panel.style(index), MAGNA_NAME_SIZE);
 					break;
 				}
 			}
 			const u32 skill = fighter + SKILLS + style * SKILLS_SIZE + NEXT, element = m.Read(skill + 0x20);
 			if (m.Read(skill) == NOBODY || element < 1 || element > MAGNA_ELEMENTS)
 				return;
-			WriteText(Text(m, m.Object(skill + 4), 32), f, at - Points + 1, MAGNA_NAME_SIZE);
-			f[at] |= static_cast<s32>(element);
+			WriteText(Text(m, m.Object(skill + 4), 32), panel.skill(index), MAGNA_NAME_SIZE);
+			panel.setElement(index, element);
 			const u32 elements = m.Object(p.lists + 0x64);
 			if (!elements || m.Read(p.lists + 0x68) != MAGNA_ELEMENTS || m.Read<float>(fighter + CONFUSED) != -1.0f)
 				return;
-			f[at] |= MAGNA_KNOWN;
+			panel.setKnown(index, true);
 			for (u32 i = 0; i < 3; i++)
 			{
 				if (m.Read(elements + (element - 1) * ELEMENT_SIZE + 0x20 + i * 4))
-					f[at] |= MAGNA_CROSS << i;
+					panel.setButtons(index, panel.buttons(index) | (1 << i));
 			}
 		}
 
 		void ReadFighters(const Memory& m, const Playing& p, Frame& f)
 		{
+			MagnaCartaFrame panel{f};
 			const u32 team = m.Object(p.magi + 0x390), list = team ? m.Object(team + 0x38) : 0, count = list ? std::min(m.Read(team + 0x3c), 8u) : 0;
-			for (u32 i = 0; i < std::min<u32>(f[Members], MAGNA_FIGHTERS); i++)
+			for (u32 i = 0; i < std::min<u32>(panel.members(), MAGNA_FIGHTERS); i++)
 			{
-				const u32 who = f[Points + i * MAGNA_PERSON_SIZE];
-				for (u32 j = 0; who & MAGNA_FIGHTS && j < count; j++)
+				const u32 who = panel.who(i);
+				for (u32 j = 0; panel.fights(i) && j < count; j++)
 				{
 					const u32 fighter = m.Object(list + j * 4), character = fighter ? m.Object(fighter + 0x20c) : 0;
 					const u32 status = character ? Is(m, m.Object(character + 0x60), STATUS) : 0;
-					if (status && m.Read(status + 0x2c) == (who & 0xff))
+					if (status && m.Read(status + 0x2c) == who)
 					{
-						ReadSkill(m, p, fighter, Points + MAGNA_FIGHTER_AT + i * MAGNA_FIGHTER_SIZE, f);
+						ReadSkill(m, p, fighter, i, panel);
 						break;
 					}
 				}
@@ -296,25 +307,27 @@ namespace GamePanels
 		/// The gauges of a fight, as far as the game has them on its screen then.
 		void ReadFight(const Memory& m, const Playing& p, Frame& f)
 		{
+			MagnaCartaFrame panel{f};
 			constexpr u32 GAUGES = 0x540;
 			constexpr float FULL = 186; // the length of a full gauge
 			const auto part = [&](u32 at) {
 				const float value = m.Read<float>(p.display + GAUGES + at);
 				return value > 0 ? static_cast<s32>(std::lround(std::min(value / FULL, 1.0f) * 1000)) : 0;
 			};
-			f[MagnaLead] = part(0x10);
-			f[MagnaFoeLead] = part(0x14);
-			f[MagnaLeadCost] = part(0x18);
-			f[MagnaFoeLeadCost] = part(0x1c);
+			panel.magnaLead() = part(0x10);
+			panel.magnaFoeLead() = part(0x14);
+			panel.magnaLeadCost() = part(0x18);
+			panel.magnaFoeLeadCost() = part(0x1c);
 		}
 
 		bool ReadMagnaCarta(const Memory& m, Frame& f)
 		{
+			MagnaCartaFrame panel{f};
 			const std::optional<Playing> p = Find(m);
 			if (!p || !ReadParty(m, *p, f))
 				return false;
-			f[InFight] = p->fight;
-			f[Money] = std::max(m.Read<s32>(p->lists + 0x7ec), 0);
+			panel.inFight() = p->fight;
+			panel.money() = std::max(m.Read<s32>(p->lists + 0x7ec), 0);
 			ReadChi(m, *p, f);
 			if (p->fight)
 			{

@@ -4,6 +4,7 @@
 // The Lord of the Rings: The Return of the King, the US disc.
 
 #include "panels/ReturnOfTheKing/Layout.h"
+#include "GamePanels/ReturnOfTheKingFrame.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
@@ -194,18 +195,18 @@ namespace GamePanels
 			const u32 arrows = m.Object(DISPLAY + ARROWS), points = m.Object(DISPLAY + POINTS);
 			if (!health || !experience || !momentum || !arrows || !points)
 				return false;
-			s32* out = &f[Points];
-			out[KING_HERO] = Which(m, HEADS);
-			out[KING_WEAPON] = Which(m, WEAPONS);
-			out[KING_HEALTH] = Thousandths(m, health);
-			out[KING_MOMENTUM] = Thousandths(m, momentum);
-			out[KING_EXPERIENCE] = Thousandths(m, experience);
+			ReturnOfTheKingFrame panel{f};
+			panel.hero() = Which(m, HEADS);
+			panel.weapon() = Which(m, WEAPONS);
+			panel.health() = Thousandths(m, health);
+			panel.momentum() = Thousandths(m, momentum);
+			panel.experience() = Thousandths(m, experience);
 			const float left = m.Read<float>(arrows + VALUE);
-			out[KING_ARROWS] = Shown(m, arrows) && left >= 0 && left < 1000 ? static_cast<s32>(left) : -1;
+			panel.arrows() = Shown(m, arrows) && left >= 0 && left < 1000 ? static_cast<s32>(left) : -1;
 			const u32 text = Shown(m, points) ? m.Object(points + LETTERS) : 0;
-			if (!text || !ReadPoints(Letters(m, text, 20), &out[KING_POINTS], &out[KING_NEEDED]))
-				out[KING_POINTS] = out[KING_NEEDED] = -1;
-			return out[KING_HERO] >= 0;
+			if (!text || !ReadPoints(Letters(m, text, 20), &panel.points(), &panel.needed()))
+				panel.points() = panel.needed() = -1;
+			return panel.hero() >= 0;
 		}
 	} // namespace
 

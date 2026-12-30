@@ -11,17 +11,16 @@ internal enum class Mount(val label: String) {
 
 /** One of the [Field.Weapons] of Armored Core 3, which its reader keeps in place of the positions. */
 internal class Weapon(v: GamePanelFrame, index: Int) {
-    private val at = Field.Points.ordinal + index * SIZE
-    val left = v.values[at] ushr 16
+    val left = ArmoredCore3Frame(v).left(index)
 
     /** 0 for a weapon that needs no rounds. */
-    val most = v.values[at] and 0xffff
-    val mount = Mount.entries[v.values[at + 1]]
-    val kind = String(CharArray(16) { (v.values[at + 2 + it / 4] ushr it % 4 * 8 and 0xff).toChar() }).trimEnd()
-    val inHand = v[Field.Selected] == index
+    val most = ArmoredCore3Frame(v).most(index)
+    val mount = Mount.entries[ArmoredCore3Frame(v).mount(index)]
+    val kind = ArmoredCore3Frame(v).kind(index).trimEnd()
+    val inHand = ArmoredCore3Frame(v).selected == index
 
     companion object {
-        const val SIZE = 6
+        const val SIZE = ArmoredCore3Frame.WEAPON_SIZE
     }
 }
 
@@ -32,27 +31,29 @@ internal enum class RadarMark { Foe, Missile, Friend }
  * The radar of Armored Core 3, which its reader keeps after the weapons. Places are in thousandths of the radar's range from
  * the player.
  */
-internal class RadarReading(private val v: GamePanelFrame) {
-    private val at = v[Field.Weapons] * Weapon.SIZE
+internal class RadarReading(v: GamePanelFrame) {
+    private val panel = ArmoredCore3Frame(v)
+    private val at = panel.weapons * Weapon.SIZE
 
     /** The sides of the two borders around the mission's area, the inner one first: two to the east of him and two to the north. */
-    val borders = List(2) { i -> with(v) { intArrayOf(pointX(at + 2 * i), pointY(at + 2 * i), pointX(at + 2 * i + 1), pointY(at + 2 * i + 1)) } }
+    val borders = List(2) { i ->
+        val side = at + 2 * i
+        intArrayOf(panel.borderFirst(side), panel.borderSecond(side), panel.borderFirst(side + 1), panel.borderSecond(side + 1))
+    }
 
     /** Ahead of the player is up, as on the game's own radar. */
     inner class Mark(index: Int) {
-        private val bits = v.values[Field.Points.ordinal + at + BORDERS + index]
-        val right = bits shr 21
-        val ahead = bits shl 11 shr 21
-        val kind = RadarMark.entries[bits ushr 8 and 3]
+        val right = panel.right(at + index)
+        val ahead = panel.ahead(at + index)
+        val kind = RadarMark.entries[panel.markKind(at + index)]
 
         /** From -1, far above the player, to 1, far below. */
-        val lower = bits.toByte().toFloat() / LOWEST
+        val lower = panel.lower(at + index).toFloat() / LOWEST
     }
 
-    val marks = List(v[Field.Nearby]) { Mark(it) }
+    val marks = List(panel.nearby) { Mark(it) }
 
     companion object {
-        const val BORDERS = 4
         const val LOWEST = 127
     }
 }

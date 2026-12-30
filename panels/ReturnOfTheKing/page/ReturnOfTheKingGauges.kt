@@ -42,21 +42,21 @@ internal class ReturnOfTheKingGauges : GameGauges() {
     override fun Pen.ground() = canvas.drawPaint(night)
 
     override fun Pen.draw(v: GamePanelFrame) {
-        fun value(at: Int) = v.values[Field.Points.ordinal + at]
+        val panel = ReturnOfTheKingFrame(v)
         val k = grow(5.4f, 5.7f)
         val middle = at(400f)
 
         // The game has the experience above, filling up from the right, and health below.
         val top = at(60f) - grow(0f, 30f)
-        if (value(NEEDED_POINTS) >= 0) number("${value(POINTS)}/${value(NEEDED_POINTS)}", 1220f, top + 34f, 96f, CREAM, Paint.Align.RIGHT)
-        bar(60f, if (value(NEEDED_POINTS) >= 0) top + 92f else top, 1160f, grow(56f, 70f), value(EXPERIENCE) / 1000f, true, SKY, BLUE)
-        val health = value(HEALTH) / 1000f
+        if (panel.needed >= 0) number("${panel.points}/${panel.needed}", 1220f, top + 34f, 96f, CREAM, Paint.Align.RIGHT)
+        bar(60f, if (panel.needed >= 0) top + 92f else top, 1160f, grow(56f, 70f), panel.experience / 1000f, true, SKY, BLUE)
+        val health = panel.health / 1000f
         val high = grow(84f, 100f)
         bar(60f, at(748f) + grow(0f, 30f) - high, 1160f, high, health, false, colorOf(health), GREEN)
 
-        hero(value(HERO), value(WEAPON), k, middle)
-        if (value(ARROWS) >= 0) number("${value(ARROWS)}", 160f, middle + 36 * k, 100f, CREAM, Paint.Align.CENTER)
-        momentum(1120f, middle, k, value(MOMENTUM) / 1000f)
+        hero(panel.hero, panel.weapon, k, middle)
+        if (panel.arrows >= 0) number("${panel.arrows}", 160f, middle + 36 * k, 100f, CREAM, Paint.Align.CENTER)
+        momentum(1120f, middle, k, panel.momentum / 1000f)
     }
 
     /** What the game has around the hero's head, [k] times as large and with the middle of his ring at [y]. */
@@ -153,15 +153,6 @@ internal class ReturnOfTheKingGauges : GameGauges() {
     private class Weapon(val name: String, val x: Float, val y: Float, val width: Int = 64, val height: Int = 64)
 
     internal companion object {
-        const val HERO = 0
-        const val WEAPON = 1
-        const val HEALTH = 2
-        const val MOMENTUM = 3
-        const val EXPERIENCE = 4
-        const val ARROWS = 5
-        const val POINTS = 6
-        const val NEEDED_POINTS = 7
-
         /** The middle of the hero's ring on the game's screen. */
         private const val RING_X = 86f
         private const val RING_Y = 402.5f

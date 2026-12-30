@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+use Pursuit
+use Road
+use Race
+s32 experience Experience
+s32 experienceCap ExperienceCap
+s32 driven Driven
+s32 painted Painted
+s32 factor Factor

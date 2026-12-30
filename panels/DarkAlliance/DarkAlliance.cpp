@@ -3,6 +3,7 @@
 
 // Baldur's Gate: Dark Alliance and Dark Alliance II, the US discs. The second one has more of everything at other places.
 
+#include "GamePanels/DarkAllianceFrame.h"
 #include "panels/DarkAlliance/Layout.h"
 #include "GamePanels/Snowblind.h"
 
@@ -283,6 +284,7 @@ namespace GamePanels
 
 		void ReadMap(const Memory& m, const Program& p, u32 figure, Frame& f)
 		{
+			DarkAllianceFrame panel{f};
 			Map map;
 			constexpr float far = 100000;
 			const float x = m.Read<float>(figure + FIGURE_PLACE), y = m.Read<float>(figure + FIGURE_PLACE + 4);
@@ -292,22 +294,22 @@ namespace GamePanels
 			const auto across = [&](float at) { return (at - map.east) * p.map_scale + map.width / 2; };
 			const auto up = [&](float at) { return (at - map.north) * p.map_scale + (map.height - map.height / 2); };
 			const auto cells = [](float at, s32 most) { return static_cast<s32>(std::clamp(at, 0.0f, float(most)) * SNOW_CELL / CELL_PIXELS); };
-			f[East] = cells(across(x), map.width);
-			f[North] = cells(up(y), map.height);
+			panel.east() = cells(across(x), map.width);
+			panel.north() = cells(up(y), map.height);
 			// He turns counter-clockwise from the east, and the map clockwise from the north.
-			f[Facing] = (90 - m.Read<u16>(figure + FIGURE_TURN) * 360 / 0x10000 + 360) % 360;
-			f[View] = m.Read<u16>(p.turn) * 360 / 0x10000;
+			panel.facing() = (90 - m.Read<u16>(figure + FIGURE_TURN) * 360 / 0x10000 + 360) % 360;
+			panel.view() = m.Read<u16>(p.turn) * 360 / 0x10000;
 
 			// In sixteenths, so that the page does not ask for the map again at every step.
 			const u32 points = static_cast<u32>(p.map_side * p.map_side);
 			u32 sum = 1;
 			for (u32 i = 0; i < points; i++)
 				sum += m.bytes[p.map_seen + i] >> 4;
-			f[Uncovered] = static_cast<s32>(sum);
+			panel.uncovered() = static_cast<s32>(sum);
 
 			u32 pictures[std::size(SIGN_PICTURES)] = {};
 			const u32 signs = std::min(m.Read(p.sign_count), p.signs_most);
-			for (u32 i = 0; i < signs && f[Nearby] < static_cast<s32>(SNOW_MARKS); i++)
+			for (u32 i = 0; i < signs && panel.nearby() < DarkAllianceFrame::MARKS; i++)
 			{
 				const u32 sign = p.signs + i * SIGN_SIZE, picture = m.Read(sign + SIGN_PICTURE);
 				const float east = across(m.Read<float>(sign)), north = up(m.Read<float>(sign + 4));
@@ -325,8 +327,11 @@ namespace GamePanels
 						pictures[kind] = Find(m, p.engine, "mapicons.lmp", SIGN_PICTURES[kind]);
 					if (pictures[kind] != picture)
 						continue;
-					f[Points + SNOW_MARKS_AT + f[Nearby]++] =
-						static_cast<s32>(kind << 28 | clear << 24 | static_cast<u32>(east * 16 / CELL_PIXELS) << 12 | static_cast<u32>(north * 16 / CELL_PIXELS));
+					const u32 index = panel.nearby()++;
+					panel.setKind(index, kind);
+					panel.setClear(index, clear);
+					panel.setMarkEast(index, static_cast<u32>(east * 16 / CELL_PIXELS));
+					panel.setMarkNorth(index, static_cast<u32>(north * 16 / CELL_PIXELS));
 					break;
 				}
 			}
@@ -334,6 +339,7 @@ namespace GamePanels
 
 		bool ReadGame(const Memory& m, const Program& p, Frame& f)
 		{
+			DarkAllianceFrame panel{f};
 			if (std::ranges::any_of(p.busy, [&m](u32 address) { return m.Read(address) != 0; }) || m.Read<u8>(p.no_gauges))
 				return false;
 			if (!p.bare_area.empty() && NameAt(m, p.area, AREA_NAME) == p.bare_area)
@@ -353,22 +359,22 @@ namespace GamePanels
 			if (!Between(health, 0, most) || !Between(healthy, 1, most) || !Between(magic, 0, most) || !Between(magical, 0, most) ||
 				!Between(weight, 0, most) || !Between(strength, 0, most) || before < 1 || level < before || level > LEVELS_MOST)
 				return false;
-			f[Health] = static_cast<s32>(health);
-			f[Capacity] = static_cast<s32>(healthy);
-			f[Magic] = static_cast<s32>(magic);
-			f[MagicCap] = static_cast<s32>(magical);
-			f[Burden] = static_cast<s32>(std::lround(weight * 10));
-			f[BurdenCap] = static_cast<s32>(strength);
-			f[Level] = level;
-			f[Learning] = level > before;
+			panel.health() = static_cast<s32>(health);
+			panel.capacity() = static_cast<s32>(healthy);
+			panel.magic() = static_cast<s32>(magic);
+			panel.magicCap() = static_cast<s32>(magical);
+			panel.burden() = static_cast<s32>(std::lround(weight * 10));
+			panel.burdenCap() = static_cast<s32>(strength);
+			panel.level() = level;
+			panel.learning() = level > before;
 			const s32 from = m.Read<s32>(p.needed + (before - 1) * 4), to = m.Read<s32>(p.needed + before * 4);
 			if (to > from && to != NO_LEVEL)
 			{
-				f[ExperienceCap] = to - from;
-				f[Experience] = std::clamp(m.Read<s32>(p.player + EXPERIENCE) - from, 0, to - from);
+				panel.experienceCap() = to - from;
+				panel.experience() = std::clamp(m.Read<s32>(p.player + EXPERIENCE) - from, 0, to - from);
 			}
-			f[Money] = std::max(m.Read<s32>(p.player + GOLD), 0);
-			f[Face] = static_cast<s32>(p.faces[std::min<u32>(m.Read(p.player + CHARACTER), std::size(p.faces) - 1)]);
+			panel.money() = std::max(m.Read<s32>(p.player + GOLD), 0);
+			panel.face() = static_cast<s32>(p.faces[std::min<u32>(m.Read(p.player + CHARACTER), std::size(p.faces) - 1)]);
 
 			const u32 potions = p.player + p.things + POTION_LIST * ListSize(p);
 			for (u32 i = 0; i < std::min(m.Read(potions + THINGS_MOST * p.thing_size), THINGS_MOST); i++)
@@ -378,33 +384,33 @@ namespace GamePanels
 				{
 					if (NameAt(m, m.Read(p.potions + potion * 4), 64) != NameAt(m, name, 64))
 						continue;
-					f[potion < POTION_KINDS ? ManaPotions : HealthPotions] += m.Read<u16>(thing + THING_COUNT);
+					(potion < POTION_KINDS ? panel.manaPotions() : panel.healthPotions()) += m.Read<u16>(thing + THING_COUNT);
 					break;
 				}
 			}
 			const u32 quiver = Worn(m, p, QUIVER);
-			f[Reserve] = quiver ? m.Read<u16>(quiver + THING_COUNT) : -1;
+			panel.reserve() = quiver ? m.Read<u16>(quiver + THING_COUNT) : -1;
 
 			for (u32 i = 0; i < p.spell_count; i++)
 			{
 				const u32 spell = p.player + p.spells + i * p.spell_size, icon = m.Read<u16>(spell + SPELL_ICON);
 				if (icon < p.icon_count && m.Read<u8>(spell))
-					f[Points + i / ALLIANCE_SPELLS_EACH] |= static_cast<s32>((icon + 1) << i % ALLIANCE_SPELLS_EACH * ALLIANCE_SPELL_BITS);
+					panel.setSpell(i, icon + 1);
 			}
-			f[Selected] = p.chosen ? m.Read<s8>(p.player + p.chosen) : -1;
-			if (f[Selected] >= static_cast<s32>(p.spell_count) || f[Selected] < -1)
-				f[Selected] = -1;
+			panel.selected() = p.chosen ? m.Read<s8>(p.player + p.chosen) : -1;
+			if (panel.selected() >= static_cast<s32>(p.spell_count) || panel.selected() < -1)
+				panel.selected() = -1;
 
 			// A number for the area, and one for everything that the page has in words.
 			const auto sum = [&m](u32 address, u32 size, u32 seed) { return Sum(m.bytes.subspan(address, size), seed); };
-			f[Area] = static_cast<s32>(AreaNumber(m, p));
-			f[Quests] = static_cast<s32>(QuestCount(m, p));
-			u32 words = sum(p.player, NAME_SIZE, static_cast<u32>(f[Area]));
+			panel.area() = static_cast<s32>(AreaNumber(m, p));
+			panel.quests() = static_cast<s32>(QuestCount(m, p));
+			u32 words = sum(p.player, NAME_SIZE, static_cast<u32>(panel.area()));
 			for (const u32 thing : {InRightHand(m, p), Worn(m, p, LEFT_HAND)})
 				words = sum(thing ? thing : p.player, thing ? p.thing_size : 1, words);
-			if (f[Selected] >= 0)
-				words = sum(p.player + p.spells + f[Selected] * p.spell_size, SPELL_ICON, words);
-			f[Words] = static_cast<s32>(sum(p.quests, f[Quests] * QUEST_SIZE, words));
+			if (panel.selected() >= 0)
+				words = sum(p.player + p.spells + panel.selected() * p.spell_size, SPELL_ICON, words);
+			panel.wordCount() = static_cast<s32>(sum(p.quests, panel.quests() * QUEST_SIZE, words));
 			ReadMap(m, p, figure, f);
 			return true;
 		}

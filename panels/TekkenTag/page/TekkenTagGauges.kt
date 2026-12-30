@@ -31,17 +31,16 @@ internal class TekkenTagGauges : GameGauges() {
         }
     }
 
-    private fun GamePanelFrame.value(index: Int) = values[Field.Points.ordinal + index]
-
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = TekkenTagFrame(v)
         box(0f, at(0f), 1280f, 201f * tall, 0x65000000, 0f)
         line(0f, at(201f), 1280f, at(201f), 0x706d8398, 3f)
         line(640f, at(212f), 640f, at(768f), 0x506d8398, 2f)
-        timer(v[Field.TimeLeft])
+        timer(panel.timeLeft)
         for (side in 0..1) {
             val centre = 320f + 640f * side
-            rounds(side, v.value(12), v.value(13 + side))
-            val solo = v.value(side * 6 + 3) < 0
+            rounds(side, panel.rounds, panel.wins(side))
+            val solo = panel.portrait(side * 2 + 1) < 0
             fighter(v, side * 2, centre, solo)
             if (!solo) {
                 line(centre - 250f, at(538f), centre + 250f, at(538f), 0x706d8398, 2f)
@@ -103,17 +102,18 @@ internal class TekkenTagGauges : GameGauges() {
     }
 
     private fun Pen.fighter(v: GamePanelFrame, member: Int, x: Float, solo: Boolean) {
+        val panel = TekkenTagFrame(v)
         val partner = member % 2 == 1
-        val name = v.value(3 * member)
-        val life = v.value(3 * member + 1)
-        val limit = v.value(3 * member + 2)
+        val name = panel.portrait(member)
+        val life = panel.life(member)
+        val limit = panel.limit(member)
         val y = at(if (solo) 294f else if (partner) 585f else 255f)
         val w = if (partner) grow(392f, 452f) else grow(510f, 568f)
         val h = w * 14 / 128
         val left = name / 13 * 128
         val top = 50 + name % 13 * 15
         if (!pictures.part(canvas, "names", left, top, left + 128, top + 14, x - w / 2, y - h / 2, w, h)) {
-            val text = v.text(15 + 3 * member, 3).ifEmpty { if (partner) "TAG" else if (member == 0) "1P" else "2P" }
+            val text = panel.name(member).ifEmpty { if (partner) "TAG" else if (member == 0) "1P" else "2P" }
             label(text, x, y + h * .46f, h * 1.3f, Pen.INK, Pen.CENTER, true, w)
         }
         val barTop = if (solo) 378f else if (partner) 626f else 302f

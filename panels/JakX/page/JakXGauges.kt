@@ -71,6 +71,7 @@ internal class JakXGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = JakXFrame(v)
         val first = at(0f) + EDGE
         val last = at(800f) - EDGE
         course(v, EDGE, first, MAP_RIGHT, last)
@@ -78,7 +79,7 @@ internal class JakXGauges : GameGauges() {
         val x = MAP_RIGHT + GAP
         val x2 = WIDE - EDGE
         // Against a boss the game has nothing of this, only the boss's own display, which stays on its screen.
-        if (v[Field.Shown] and NUMBERS == 0 && v[Field.Aim] == 0) return displays(v, x, first, x2, last)
+        if (panel.shown and NUMBERS == 0 && panel.aim == 0) return displays(v, x, first, x2, last)
         val head = grow(162f, 190f)
         val dials = grow(236f, 300f)
         header(v, x, first, x2, first + head)
@@ -147,10 +148,11 @@ internal class JakXGauges : GameGauges() {
     }
 
     private fun Pen.course(v: GamePanelFrame, x: Float, y: Float, x2: Float, y2: Float) {
+        val panel = JakXFrame(v)
         pane(x, y, x2, y2)
         val ground = pictures.numbers("ground")
-        if (v[Field.Scene] == 0 || ground == null || ground.size < 4 || "course" !in pictures) {
-            if (v[Field.Scene] == 0) say("No map", (x + x2) / 2, (y + y2) / 2, 30f, SILVER, CENTER)
+        if (panel.scene == 0 || ground == null || ground.size < 4 || "course" !in pictures) {
+            if (panel.scene == 0) say("No map", (x + x2) / 2, (y + y2) / 2, 30f, SILVER, CENTER)
             return
         }
         onTap(x, y, x2 - x, y2 - y) {
@@ -160,8 +162,8 @@ internal class JakXGauges : GameGauges() {
         canvas.save()
         canvas.clipRect(x + 8, y + 8, x2 - 8, y2 - 8) // the corners of the pane are round
         val whole = fit(ground, x2 - x - 2 * RIM, y2 - y - 2 * RIM)
-        val own = List(min(v[Field.Nearby], CARS)) { Car(v, it) }.firstOrNull { it.own }
-        if (close && own != null && own.shown) ahead(v, own, ground, max(CLOSE * v[Field.MapSide] / PICTURE, whole * 1.8f), x, y, x2, y2)
+        val own = List(min(panel.nearby, CARS)) { Car(panel, it) }.firstOrNull { it.own }
+        if (close && own != null && own.shown) ahead(v, own, ground, max(CLOSE * panel.mapSide / PICTURE, whole * 1.8f), x, y, x2, y2)
         else {
             val left = (x + x2 - (2 * ground[0] + ground[2]) * whole) / 2
             val up = (y + y2 - (2 * ground[1] + ground[3]) * whole) / 2
@@ -174,7 +176,7 @@ internal class JakXGauges : GameGauges() {
 
     /** The picture with its upper left corner there. That of a road is just as large as the road, and that of an arena is a square. */
     private fun Pen.course(v: GamePanelFrame, ground: FloatArray, k: Float, left: Float, up: Float) {
-        val road = v[Field.Scene] and ROAD != 0
+        val road = JakXFrame(v).scene and ROAD != 0
         picture("course", left, up, (if (road) ground[2] else PICTURE) * k, (if (road) ground[3] else PICTURE) * k)
     }
 
@@ -198,20 +200,20 @@ internal class JakXGauges : GameGauges() {
 
     /** The arrows and dots that the game has on its own map, each where [at] puts it. */
     private inline fun Pen.everybody(v: GamePanelFrame, k: Float, turned: Float, at: (Float, Float) -> Pair<Float, Float>) {
-        for (i in 0 until min(v[Field.Others], MARKS)) {
-            val mark = v.values[Field.Points.ordinal + MARKS_AT + i]
-            val (x, y) = at((mark shr 12 and 0xfff).toFloat(), (mark and 0xfff).toFloat())
-            val kind = mark shr 24 and 15
+        val panel = JakXFrame(v)
+        for (i in 0 until min(panel.others, MARKS)) {
+            val (x, y) = at(panel.markRight(i).toFloat(), panel.markDown(i).toFloat())
+            val kind = panel.markKind(i)
             val color = COLOURS.getOrElse(kind) { SILVER }
             if (kind <= RACERS_COLOURS) {
-                arrow(x, y, (mark ushr 28) * 22.5f + turned, .9f * k, color)
+                arrow(x, y, panel.markHeading(i) * 22.5f + turned, .9f * k, color)
                 continue
             }
             // What is not a car has a dot in a ring, as on the game's map.
             for ((radius, ring) in listOf(14f to SHADE, 10f to color, 7f to SHADE, 3.5f to color)) disc(x, y, radius * k, ring)
         }
         // The first in the race lies above those behind, and the player above all.
-        val cars = List(min(v[Field.Nearby], CARS)) { Car(v, it) }.filter { it.shown }
+        val cars = List(min(panel.nearby, CARS)) { Car(panel, it) }.filter { it.shown }
         for (car in cars.reversed().sortedBy { it.own }) {
             val (x, y) = at(car.x, car.y)
             arrow(x, y, car.heading + turned, (if (car.own) 1.25f else .9f) * k, car.color)
@@ -237,31 +239,32 @@ internal class JakXGauges : GameGauges() {
     // ---- Place, lap and time ----------------------------------------------------------------------
 
     private fun Pen.header(v: GamePanelFrame, x: Float, y: Float, x2: Float, y2: Float) {
+        val panel = JakXFrame(v)
         pane(x, y, x2, y2)
         val high = y2 - y
         val from = x + 24
         val until = x2 - 22
-        val shown = v[Field.Shown]
+        val shown = panel.shown
         val clock = shown and CLOCK != 0
         val bonus = shown and BONUS != 0
         val lap = bonus || shown and LAP != 0
-        val laps = if (v[Field.Laps] > 0) "/${v[Field.Laps]}" else ""
+        val laps = if (panel.laps > 0) "/${panel.laps}" else ""
         // On the left is what counts in this event, and on the right the lap above the time.
         val first = if (shown and RANK != 0) RANK else if (shown and POINTS != 0) POINTS else if (lap) LAP else 0
         val low = y2 - high * .2f
         when (first) {
             RANK -> {
                 val size = high * .56f
-                val wide = say("${v[Field.Rank]}", from + 4, low, size, ORANGE, slanted = true)
-                say(suffix(v[Field.Rank]), from + wide + size * .22f, y + high * .24f + size * .36f, size * .36f, ORANGE, slanted = true)
+                val wide = say("${panel.rank}", from + 4, low, size, ORANGE, slanted = true)
+                say(suffix(panel.rank), from + wide + size * .22f, y + high * .24f + size * .36f, size * .36f, ORANGE, slanted = true)
             }
             POINTS -> {
                 say("Score", from, y + 40, CAPTION, GOLD)
-                say("${v[Field.Score]}", from, low, high * .36f, RED, width = if (clock) LEFT else until - from)
+                say("${panel.score}", from, low, high * .36f, RED, width = if (clock) LEFT else until - from)
             }
             LAP -> {
                 say("Lap", from, y + 40, CAPTION, GOLD)
-                val wide = say("${v[Field.Lap]}", from, low, high * .36f, GREEN, width = LEFT - 60)
+                val wide = say("${panel.lap}", from, low, high * .36f, GREEN, width = LEFT - 60)
                 say(laps, from + wide + 6, low, high * .24f, GREEN, width = LEFT - wide - 6)
             }
         }
@@ -269,11 +272,11 @@ internal class JakXGauges : GameGauges() {
         if (above) {
             val base = y + 18 + high * .22f
             val rest = say(laps, until, base, high * .17f, GREEN, RIGHT)
-            val wide = say((if (bonus) "x" else "") + v[Field.Lap], until - rest - 4, base, high * .22f, GREEN, RIGHT)
+            val wide = say((if (bonus) "x" else "") + panel.lap, until - rest - 4, base, high * .22f, GREEN, RIGHT)
             say(if (bonus) "Lap Bonus" else "Lap", until - rest - wide - 18, base, CAPTION, GOLD, RIGHT)
         }
         if (clock) {
-            val ms = v[Field.LapTime]
+            val ms = panel.lapTime
             val size = high * if (above) .2f else if (first != 0) .27f else .36f
             val base = if (above) y2 - high * .13f else low
             val color = if (shown and LAST_SECONDS != 0) RED else INK
@@ -286,9 +289,10 @@ internal class JakXGauges : GameGauges() {
     // ---- The drivers ------------------------------------------------------------------------------
 
     private fun Pen.drivers(v: GamePanelFrame, x: Float, y: Float, x2: Float, y2: Float) {
-        val listed = v[Field.Shown] and (SCORES or RACERS) != 0
-        val cars = if (listed) List(min(v[Field.Nearby], CARS)) { Car(v, it) } else emptyList()
-        val medal = v[Field.Aim] != 0
+        val panel = JakXFrame(v)
+        val listed = panel.shown and (SCORES or RACERS) != 0
+        val cars = if (listed) List(min(panel.nearby, CARS)) { Car(panel, it) } else emptyList()
+        val medal = panel.aim != 0
         val step = min((y2 - y) / CARS, 82f)
         val until = if (medal && listed) y + step * cars.size + 8 else y2
         if (medal) aim(v, x, if (listed) until + GAP else y, x2, y2)
@@ -298,7 +302,7 @@ internal class JakXGauges : GameGauges() {
         }
         pane(x, y, x2, until)
         val room = (until - y - 12) / max(cars.size, if (medal) 1 else CARS)
-        val scores = v[Field.Shown] and SCORES != 0
+        val scores = panel.shown and SCORES != 0
         cars.forEachIndexed { i, car ->
             val top = y + 6 + room * i
             val base = top + room / 2 + 12
@@ -318,26 +322,28 @@ internal class JakXGauges : GameGauges() {
 
     /** What the next medal takes, in points or in seconds, or how many points the best of the others has. */
     private fun Pen.aim(v: GamePanelFrame, x: Float, y: Float, x2: Float, y2: Float) {
+        val panel = JakXFrame(v)
         if (y2 - y < 90) return
         pane(x, y, x2, y2)
-        val aim = v[Field.Aim]
+        val aim = panel.aim
         if (aim == TEAMS) return teams(v, x, y, x2, y2)
-        val medal = v[Field.Medal].coerceIn(MEDALS.indices)
+        val medal = panel.medal.coerceIn(MEDALS.indices)
         val high = min(y2 - y - 30, 210f)
         val drawn = aim <= SECONDS && picture("medal$medal", x + 14, (y + y2 - high) / 2, high, high)
         val from = if (drawn) x + high + 24 else x + 30
         val until = x2 - 24
         val middle = (y + y2) / 2
         val (name, color) = if (aim <= SECONDS) MEDALS[medal] else (if (aim == LEADER) "Leader" else "2nd Place") to GOLD
-        val count = v[Field.AimCount]
+        val count = panel.aimCount
         val large = if (drawn) 1f else 1.5f
         say(name, from, middle - 16 * large, 32f * large, color, width = until - from)
-        val number = if (aim <= SECONDS) INK else COLOURS.getOrElse(v[Field.Medal]) { INK }
+        val number = if (aim <= SECONDS) INK else COLOURS.getOrElse(panel.medal) { INK }
         say(if (aim == SECONDS) minutes(count * 1000) else "$count", from, middle + 60 * large, 56f * large, number, width = until - from)
     }
 
     /** The points of both teams, each in a frame of its colour. As in the game's display the player's own is the larger one on the right. */
     private fun Pen.teams(v: GamePanelFrame, x: Float, y: Float, x2: Float, y2: Float) {
+        val panel = JakXFrame(v)
         val middle = (y + y2) / 2
         val split = x + (x2 - x) * .43f
         fun team(points: Int, first: Boolean, left: Float, right: Float, high: Float) {
@@ -347,21 +353,22 @@ internal class JakXGauges : GameGauges() {
             say("$points", (left + right) / 2, middle + high * .22f, high * .55f, color, CENTER, width = right - left - 20)
         }
         val high = min(y2 - y - 40, 190f)
-        val first = v[Field.Medal] == 1
-        team(v[Field.AimCount], !first, x + 24, split - 10, high * .72f)
-        team(v[Field.Score], first, split + 10, x2 - 24, high)
+        val first = panel.medal == 1
+        team(panel.aimCount, !first, x + 24, split - 10, high * .72f)
+        team(panel.score, first, split + 10, x2 - 24, high)
     }
 
     // ---- The weapons and the eco ------------------------------------------------------------------
 
     private fun Pen.displays(v: GamePanelFrame, x: Float, y: Float, x2: Float, y2: Float) {
+        val panel = JakXFrame(v)
         pane(x, y, x2, y2)
         val above = y2 - y > x2 - x // one above the other where there is room for it
         val middle = (x + x2) / 2
         val half = (y + y2) / 2
-        val dark = v[Field.DarkEco]
-        display(v[Field.Held], v[Field.Clip], "Health", v[Field.Health], GREEN, dark, x + 6, if (above) y + 14 else y, if (above) x2 - 6 else middle, if (above) half else y2)
-        display(v[Field.Equipped], v[Field.Reserve], "Turbo", v[Field.Boost], BLUE, dark, if (above) x + 6 else middle, if (above) half else y, x2 - 6, y2)
+        val dark = panel.darkEco
+        display(panel.held, panel.clip, "Health", panel.health, GREEN, dark, x + 6, if (above) y + 14 else y, if (above) x2 - 6 else middle, if (above) half else y2)
+        display(panel.equipped, panel.reserve, "Turbo", panel.boost, BLUE, dark, if (above) x + 6 else middle, if (above) half else y, x2 - 6, y2)
     }
 
     /** One of the game's round displays: the weapon in the middle, around it the dark eco and then the display's own [share]. */
@@ -410,21 +417,19 @@ internal class JakXGauges : GameGauges() {
     }
 
     /** One of the drivers, by the place in the race. */
-    internal class Car(v: GamePanelFrame, index: Int) {
-        private val at = Field.Points.ordinal + index * CAR_SIZE
-        private val place = v.values[at]
-        private val who = v.values[at + 1]
-        val shown = place >= 0
-        val x = (place ushr 16) / PIXEL
-        val y = (place and 0xffff) / PIXEL
-        val rank = who and 31
-        val driver = who shr 5 and 31
-        val own = who and 0x400 != 0
-        val out = who and 0x800 != 0
-        val color = COLOURS.getOrElse(who shr 12 and 15) { SILVER }
-        val heading = who shr 16 and 0x1ff
-        val score = v.values[at + 2]
-        val name = (0 until NAME * 4).map { v.values[at + 3 + it / 4] ushr it % 4 * 8 and 255 }.takeWhile { it != 0 }.joinToString("") { it.toChar().toString() }
+    internal class Car(panel: JakXFrame, index: Int) {
+        private val right = panel.carRight(index)
+        val shown = right < 0x8000
+        val x = right / PIXEL
+        val y = panel.carDown(index) / PIXEL
+        val rank = panel.carRank(index)
+        val driver = panel.driver(index)
+        val own = panel.own(index)
+        val out = panel.wrecked(index)
+        val color = COLOURS.getOrElse(panel.colour(index)) { SILVER }
+        val heading = panel.heading(index)
+        val score = panel.carScore(index)
+        val name = panel.driverName(index)
     }
 
     internal companion object {
@@ -460,12 +465,9 @@ internal class JakXGauges : GameGauges() {
         const val TEAMS = 5
         const val YELLOW = 0x100
         const val RED_ECO = 0x200
-        const val CARS = 6
-        const val CAR_SIZE = 6
-        const val NAME = 3
+        const val CARS = JakXFrame.CARS
         const val PIXEL = 16f
-        const val MARKS_AT = CARS * CAR_SIZE
-        const val MARKS = 28
+        const val MARKS = JakXFrame.MARKS
 
         const val GROUND = 0xff0d1013.toInt()
         const val STRIPE = 0xff17150f.toInt()

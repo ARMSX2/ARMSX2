@@ -3,6 +3,7 @@
 
 // Guitar Hero III: Legends of Rock, US.
 
+#include "GamePanels/GuitarHeroFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -22,6 +23,7 @@ namespace GamePanels
 
 		bool ReadGuitarHero(const Memory& m, Frame& f)
 		{
+			GuitarHeroFrame panel{f};
 			// Only the solo layout. In co-op both players can write the same score text.
 			const u32 text = m.Object(SCORE_TEXT);
 			const u32 board = ScoreBoard(m, text);
@@ -48,11 +50,11 @@ namespace GamePanels
 			const u32 base = streak < 10 ? 1 : streak < 20 ? 2 : streak < 30 ? 3 : 4;
 			if (streak > 9999 || (factor != base && factor != 2 * base))
 				return false;
-			f[Score] = score;
-			f[Factor] = factor;
-			f[Shown] = factor != base;
+			panel.score() = score;
+			panel.factor() = factor;
+			panel.shown() = factor != base;
 			// Five lamps, two notes each. The tenth note lights the last half before the first lamp starts over.
-			f[Progress] = streak > 30 ? 10 : streak > 20 ? streak - 20 : streak > 10 ? streak - 10 : streak;
+			panel.progress() = streak > 30 ? 10 : streak > 20 ? streak - 20 : streak > 10 ? streak - 10 : streak;
 			return true;
 		}
 

@@ -3,6 +3,7 @@
 
 // Armored Core 3, the US disc.
 
+#include "GamePanels/ArmoredCore3Frame.h"
 #include "panels/ArmoredCore3/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -24,6 +25,7 @@ namespace GamePanels
 		/// Adds the weapon that a fitted part is, if the part names its kind and a weapon's record has a possible count.
 		void AddWeapon(const Memory& m, Frame& f, Mount mount, u32 part, u32 left, u32 most, bool in_hand)
 		{
+			ArmoredCore3Frame panel{f};
 			// A part starts with its name and its kind, 18 characters each. The longest kind of weapon has 16.
 			std::array<char, 18> kind;
 			for (u32 i = 0; i < kind.size(); i++)
@@ -33,20 +35,22 @@ namespace GamePanels
 					return;
 			}
 			if (kind[0] == ' ' || kind[16] != ' ' || kind[17] != ' ' || most > 9999 || left > most ||
-				u32(f[Weapons] + 1) * WEAPON_SIZE > POINT_COUNT)
+				panel.weapons() >= ArmoredCore3Frame::WEAPONS)
 				return;
 			if (in_hand)
-				f[Selected] = f[Weapons];
-			const u32 at = Points + f[Weapons]++ * WEAPON_SIZE;
-			f[at] = left << 16 | most;
-			f[at + 1] = static_cast<s32>(mount);
-			std::memcpy(&f[at + 2], kind.data(), 16);
+				panel.selected() = panel.weapons();
+			const u32 index = panel.weapons()++;
+			panel.setLeft(index, left);
+			panel.setMost(index, most);
+			panel.mount(index) = static_cast<s32>(mount);
+			std::memcpy(panel.kind(index), kind.data(), 16);
 		}
 
 		/// Fills in the weapons as the game's cockpit lists them. Four records have the ones that count rounds, whatever
 		/// they are: each says where its weapon is mounted, and the part fitted there has the weapon's kind.
 		void ReadArmoredCore3Weapons(const Memory& m, Frame& f)
 		{
+			ArmoredCore3Frame panel{f};
 			constexpr u32 records = CORE + 0x8c0, record_size = 0x80, count = 4;
 			// The place in FITTED of the part on each mount. A pair for both backs has a record for each, and the game lists
 			// the left one. Arms that are weapons themselves are fitted as the arms. The game passes over number 5, which a
@@ -55,7 +59,7 @@ namespace GamePanels
 			constexpr std::array<u32, 7> places = {13, 10, 11, 8, 10, none, 2};
 			const u32 in_hand = m.Read<u8>(CORE + 0x1d);
 
-			f[Selected] = -1;
+			panel.selected() = -1;
 			for (u32 i = 0; i < count; i++)
 			{
 				const u32 record = records + i * record_size;
@@ -91,12 +95,13 @@ namespace GamePanels
 		/// that is fitted, how often it looks, and what jams it, and this only reads the outcome.
 		void ReadArmoredCore3Radar(const Memory& m, Frame& f)
 		{
-			f[Dial] = m.Read<u8>(COCKPIT + 1);
+			ArmoredCore3Frame panel{f};
+			panel.dial() = m.Read<u8>(COCKPIT + 1);
 			const float most = m.Read<float>(CORE + 0x7c4), heading = m.Read<float>(CORE + 0x64);
 			if (!(most > 0) || !(std::abs(heading) < 10))
 				return;
-			f[Radar] = 1;
-			f[Facing] = (static_cast<s32>(std::lround(heading * 1800 / std::numbers::pi_v<float>)) % 3600 + 3600) % 3600;
+			panel.radar() = 1;
+			panel.facing() = (static_cast<s32>(std::lround(heading * 1800 / std::numbers::pi_v<float>)) % 3600 + 3600) % 3600;
 
 			// What it reaches now. It is 0 while the radar is jammed, grows again afterwards, and shrinks when a foe is close.
 			const float range = m.Read<float>(CORE + 0xca8);
@@ -106,14 +111,16 @@ namespace GamePanels
 					return part < 0 ? -RADAR_FAR : RADAR_FAR;
 				return static_cast<s32>(std::lround(part));
 			};
-			const u32 borders = Points + f[Weapons] * WEAPON_SIZE, marks = borders + RADAR_BORDERS;
+			const u32 borders = panel.weapons() * ArmoredCore3Frame::WEAPON_SIZE;
 			const float x = m.Read<float>(CORE + 0x50), z = m.Read<float>(CORE + 0x58);
 			// Two opposite corners of each. East and north are where the game's own numbers get smaller.
 			for (u32 i = 0; i < RADAR_BORDERS; i += 2)
 			{
 				const u32 corners = 0x5b0970 + i * 0x10;
-				f[borders + i] = scaled(x - m.Read<float>(corners)) << 16 | u16(scaled(x - m.Read<float>(corners + 0x10)));
-				f[borders + i + 1] = scaled(z - m.Read<float>(corners + 8)) << 16 | u16(scaled(z - m.Read<float>(corners + 0x18)));
+				panel.setBorderFirst(borders + i, scaled(x - m.Read<float>(corners)));
+				panel.setBorderSecond(borders + i, scaled(x - m.Read<float>(corners + 0x10)));
+				panel.setBorderFirst(borders + i + 1, scaled(z - m.Read<float>(corners + 8)));
+				panel.setBorderSecond(borders + i + 1, scaled(z - m.Read<float>(corners + 0x18)));
 			}
 
 			// The game has room for this many marks.
@@ -123,7 +130,9 @@ namespace GamePanels
 				return;
 			struct Mark
 			{
-				s32 value;
+				s16 right, ahead;
+				u8 kind;
+				s8 lower;
 				float distance;
 			};
 			std::vector<Mark> found;
@@ -135,19 +144,24 @@ namespace GamePanels
 				if (kind > static_cast<u32>(RadarMark::Friend) || !(distance <= 1) || !(std::abs(lower) < 1000))
 					continue;
 				const s32 depth = std::lround(std::clamp(lower, -1.0f, 1.0f) * RADAR_LOWEST);
-				found.push_back({static_cast<s32>(u32(std::lround(-left * 1000)) << 21 | (u32(std::lround(-behind * 1000)) & 0x7ff) << 10 |
-												  kind << 8 | u8(depth)),
-					distance});
+				found.push_back({s16(std::lround(-left * 1000)), s16(std::lround(-behind * 1000)), u8(kind), s8(depth), distance});
 			}
 			// The page can have fewer. Then the ones farthest away are left out.
-			while (found.size() > Crowd - marks)
+			while (found.size() > ArmoredCore3Frame::MARKS - borders)
 				found.erase(std::ranges::max_element(found, {}, &Mark::distance));
 			for (const Mark& mark : found)
-				f[marks + f[Nearby]++] = mark.value;
+			{
+				const u32 index = borders + panel.nearby()++;
+				panel.setRight(index, mark.right);
+				panel.setAhead(index, mark.ahead);
+				panel.setMarkKind(index, mark.kind);
+				panel.setLower(index, mark.lower);
+			}
 		}
 
 		bool ReadArmoredCore3(const Memory& m, Frame& f)
 		{
+			ArmoredCore3Frame panel{f};
 			// The cockpit keeps the charge it shows; the generator's record has the capacity.
 			const u32 armour = m.Read(0x4b823c), heat = m.Read(0x4b824c);
 			const u32 charge = m.Read(0x4b826c), limit = m.Read(0x4f5bf0);
@@ -159,10 +173,10 @@ namespace GamePanels
 			if (layout > 1 || dial > 3 || (m.Read<u16>(COCKPIT + 2) & out_of_play) || armour == 0 || armour > 99999 ||
 				heat > 9999 || limit == 0 || limit > 1000000 || charge > limit)
 				return false;
-			f[Health] = armour;
-			f[Heat] = heat;
-			f[Energy] = (charge * 100 + limit / 2) / limit;
-			f[Charging] = m.Read<float>(0x4b8264) < 0;
+			panel.health() = armour;
+			panel.heat() = heat;
+			panel.energy() = (charge * 100 + limit / 2) / limit;
+			panel.charging() = m.Read<float>(0x4b8264) < 0;
 			ReadArmoredCore3Weapons(m, f);
 			ReadArmoredCore3Radar(m, f);
 			return true;

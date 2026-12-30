@@ -417,7 +417,7 @@ namespace GamePanels
 					continue;
 				used = std::min(used + 1, MARKER_COUNT);
 				std::copy_backward(ranks.begin() + at, ranks.begin() + used - 1, ranks.begin() + used);
-				const auto values = f.begin() + Points;
+				auto* const values = &markers.place(0);
 				std::copy_backward(values + at * MARKER_SIZE, values + (used - 1) * MARKER_SIZE, values + used * MARKER_SIZE);
 
 				// A colour without a number is the colour itself, with its alpha last.

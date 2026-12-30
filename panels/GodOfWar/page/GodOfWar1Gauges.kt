@@ -24,21 +24,22 @@ internal class GodOfWar1Gauges : GodOfWarStyle() {
     override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Health, Item.Magic, Item.Rage, Item.Money)
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = GodOfWarFrame(v)
         borders()
-        val relics = minOf(v[Field.Weapons], looks.size)
-        val finds = v[Field.Keys] > 0 || v[Field.Trident] != 0
+        val relics = minOf(panel.weapons, looks.size)
+        val finds = panel.keys > 0 || panel.trident != 0
         // From below: the finds, what the orbs buy, and the gauges in the rest.
         val large = if (relics == 0 && !finds) 1.35f else 1f
         val findsAt = at(800f) - BAND - grow(106f, 190f) * large
         val relicsAt = if (relics > 0) findsAt - grow(210f, 276f) else findsAt
-        gauges(v, relicsAt) { looks.getOrNull(v[Field.Spell])?.let { emblem(it, 142f, 235f, 104f, Pen.GOLD) } }
+        gauges(v, relicsAt) { looks.getOrNull(panel.spell)?.let { emblem(it, 142f, 235f, 104f, Pen.GOLD) } }
         for (i in 0 until relics) relic(looks[i], Relic(v, i), 142f + i * 199, relicsAt)
         if (relics > 0) line(45f, findsAt, 1235f, findsAt, Pen.GOLD, 3f)
         val eyes = if (finds) 235f else 340f
         val feathers = if (finds) 661f else 940f
-        enlarged(large, eyes, findsAt) { collection("GORGON EYES", "eye", "HEALTH", v[Field.Eyes], eyes, findsAt, 0xff9be44e.toInt()) }
-        enlarged(large, feathers, findsAt) { collection("PHOENIX FEATHERS", "feather", "MAGIC", v[Field.Feathers], feathers, findsAt, 0xff6acbff.toInt()) }
-        if (finds) finds(v[Field.Keys], v[Field.Trident] != 0, findsAt)
+        enlarged(large, eyes, findsAt) { collection("GORGON EYES", "eye", "HEALTH", panel.eyes, eyes, findsAt, 0xff9be44e.toInt()) }
+        enlarged(large, feathers, findsAt) { collection("PHOENIX FEATHERS", "feather", "MAGIC", panel.feathers, feathers, findsAt, 0xff6acbff.toInt()) }
+        if (finds) finds(panel.keys, panel.trident != 0, findsAt)
     }
 
     private fun Pen.emblem(look: Look, x: Float, y: Float, size: Float, color: Int) {

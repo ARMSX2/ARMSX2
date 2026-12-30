@@ -4,6 +4,7 @@
 // Marvel: Ultimate Alliance, the US disc. One program runs all levels. What it keeps for good is at fixed addresses, and the heroes,
 // the map and the pictures are found from there.
 
+#include "GamePanels/UltimateAllianceFrame.h"
 #include "panels/UltimateAlliance/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -130,7 +131,7 @@ namespace GamePanels
 			return part >= 0.005f ? std::max(static_cast<s32>(std::min(part, 1.0f) * 100), 1) : 0;
 		}
 
-		bool ReadHero(const Memory& m, u32 place, s32* values)
+		bool ReadHero(const Memory& m, u32 place, UltimateAllianceFrame panel)
 		{
 			const auto [actor, hero] = MemberOf(m, place);
 			const u32 numbers = hero ? m.Object(hero + HERO_NUMBERS) : 0;
@@ -140,15 +141,16 @@ namespace GamePanels
 			const s32 energy = Gauge(m.Read<float>(actor + ENERGY_NOW), m.Read<float>(actor + ENERGY_MOST));
 			if (level < 1 || level > MOST_LEVEL || health < 0 || energy < 0)
 				return false;
-			values[ALLIANCE_LEVEL] = level | std::min<u32>(m.Read(hero + HERO_POINTS), MOST_LEVEL) << 8;
-			values[ALLIANCE_HEALTH] = health;
-			values[ALLIANCE_ENERGY] = energy;
+			panel.setLevel(place, level);
+			panel.setPointsToSpend(place, std::min<u32>(m.Read(hero + HERO_POINTS), MOST_LEVEL));
+			panel.health(place) = health;
+			panel.energy(place) = energy;
 			const s32 experience = m.Read<s32>(numbers + NUMBERS_EXPERIENCE);
 			const s32 from = m.Read<s32>(LEVELS + level * 4), to = m.Read<s32>(LEVELS + (level + 1) * 4);
 			if (level < MOST_LEVEL && experience >= 0 && to > from && from >= 0)
 			{
-				values[ALLIANCE_TO_NEXT] = std::max(to - experience, 0);
-				values[ALLIANCE_PROGRESS] = static_cast<s32>(std::clamp<s64>(experience - from, 0, to - from) * 1000 / (to - from));
+				panel.toNext(place) = std::max(to - experience, 0);
+				panel.progress(place) = static_cast<s32>(std::clamp<s64>(experience - from, 0, to - from) * 1000 / (to - from));
 			}
 			u32 colour = 0;
 			for (u32 i = 0; i < 3; i++)
@@ -156,11 +158,14 @@ namespace GamePanels
 				const float light = m.Read<float>(numbers + NUMBERS_COLOUR + i * 4);
 				colour = colour << 8 | (light > 0 ? static_cast<u32>(std::min(light, 1.0f) * 255) : 0);
 			}
-			values[ALLIANCE_COLOUR] = colour;
-			u32 state = health >> 16 ? 0 : ALLIANCE_DOWN;
+			panel.colour(place) = colour;
+			panel.setDown(place, (health >> 16) == 0);
+			u32 leaders = 0;
 			for (u32 i = 0; i < PLAYERS; i++)
-				state |= m.Read(LEADERS + i * 4) == m.Read(TEAM + place * 4) ? ALLIANCE_LED << i : 0;
-			values[ALLIANCE_GAUGES] = Percent(m.Read<float>(actor + MOMENTUM)) | Percent(m.Read<u8>(numbers + NUMBERS_OWN) / OWN_FULL) << 8 | state;
+				leaders |= m.Read(LEADERS + i * 4) == m.Read(TEAM + place * 4) ? 1u << i : 0;
+			panel.setLeaders(place, leaders);
+			panel.setMomentum(place, Percent(m.Read<float>(actor + MOMENTUM)));
+			panel.setPersonal(place, Percent(m.Read<u8>(numbers + NUMBERS_OWN) / OWN_FULL));
 			return true;
 		}
 
@@ -230,7 +235,7 @@ namespace GamePanels
 			return whole + (rest > 0.5f || (rest == 0.5f && whole % 2) ? 1 : 0);
 		}
 
-		void ReadPowers(const Memory& m, const Member& member, s32* values)
+		void ReadPowers(const Memory& m, const Member& member, UltimateAllianceFrame panel)
 		{
 			const auto talents = TalentsOnButtons(m, member.hero);
 			for (u32 i = 0; i < talents.size(); i++)
@@ -240,7 +245,9 @@ namespace GamePanels
 				const bool xtreme = m.Text(talents[i] + TALENT_POWER, XTREME);
 				const float cost = xtreme ? 0 : Cost(m, member.hero, talents[i]);
 				const bool ready = xtreme ? m.Read<float>(member.actor + MOMENTUM) >= 1 : m.Read<float>(member.actor + ENERGY_NOW) >= cost;
-				values[i] = POWER_THERE | (ready ? POWER_READY : 0) | WholeEnergy(cost) * POWER_COST;
+				panel.setAvailable(i, true);
+				panel.setReady(i, ready);
+				panel.setCost(i, WholeEnergy(cost));
 			}
 		}
 
@@ -328,8 +335,9 @@ namespace GamePanels
 
 		void ReadMarks(const Memory& m, Frame& f)
 		{
+			UltimateAllianceFrame panel{f};
 			const u32 count = std::min(m.Read(MAP_MARK_COUNT), MOST_MARKS);
-			for (u32 i = 0; i < count && f[Nearby] < s32(ALLIANCE_MARK_COUNT); i++)
+			for (u32 i = 0; i < count && panel.nearby() < s32(ALLIANCE_MARK_COUNT); i++)
 			{
 				const u32 object = Entity(m, m.Read(MAP_MARKS + i * 4));
 				const s32 mark = object ? MarkOf(m, object) : -1;
@@ -339,9 +347,10 @@ namespace GamePanels
 					continue;
 				if (mark > static_cast<s32>(AllianceMark::Person) && IsUnexplored(m, east, north))
 					continue;
-				f[Points + ALLIANCE_MARKS + f[Nearby]++] = static_cast<s32>(u32(mark) << 28 |
-																			(std::lround(east / ALLIANCE_STEP) & 0x3fff) << 14 |
-																			(std::lround(north / ALLIANCE_STEP) & 0x3fff));
+				const u32 index = panel.nearby()++;
+				panel.setMarkKind(index, static_cast<s32>(mark));
+				panel.setMarkEast(index, std::lround(east / ALLIANCE_STEP));
+				panel.setMarkNorth(index, std::lround(north / ALLIANCE_STEP));
 			}
 		}
 
@@ -354,6 +363,7 @@ namespace GamePanels
 
 		bool ReadUltimateAlliance(const Memory& m, Frame& f)
 		{
+			UltimateAllianceFrame panel{f};
 			if (!(m.Read(DISPLAY_STATE) & IS_SHOWN))
 				return false;
 
@@ -361,57 +371,58 @@ namespace GamePanels
 			u32 scene = 0x811c9dc5;
 			for (u32 i = 0; i < LEVEL_PATH_SIZE; i += 4)
 				scene = Mix(scene, m.Read(LEVEL_PATH + i));
-			f[Selected] = -1;
+			panel.selected() = -1;
 			for (u32 i = 0; i < ALLIANCE_TEAM; i++)
 			{
 				if (!m.Read(TEAM + i * 4))
 					continue;
-				s32* const values = &f[Points + i * ALLIANCE_HERO_SIZE];
-				if (!ReadHero(m, i, values))
+				if (!ReadHero(m, i, panel))
 					return false;
-				f[Members]++;
+				panel.members()++;
 				// The one of the first player, or else of the first who has one.
-				const u32 leaders = values[ALLIANCE_GAUGES] & ALLIANCE_LED * 15;
-				if (leaders & ALLIANCE_LED || (leaders && f[Selected] < 0))
-					f[Selected] = i;
+				const u32 leaders = panel.leaders(i);
+				if (leaders & 1 || (leaders && panel.selected() < 0))
+					panel.selected() = i;
 				const u32 hero = MemberOf(m, i).hero;
 				scene = Mix(scene, m.Read<u16>(hero + HERO_CODE));
 				for (u32 k = 0; k < ALLIANCE_POWER_COUNT * BUTTON_SIZE; k += 4)
 					scene = Mix(scene, m.Read(hero + HERO_BUTTONS + k));
 			}
-			if (f[Selected] < 0)
+			if (panel.selected() < 0)
 				return false;
-			f[Scene] = static_cast<s32>(scene & 0x7fffffff);
-			f[Money] = m.Read<s32>(COINS);
-			if (f[Money] < 0 || f[Money] > 99999999)
+			panel.scene() = static_cast<s32>(scene & 0x7fffffff);
+			panel.money() = m.Read<s32>(COINS);
+			if (panel.money() < 0 || panel.money() > 99999999)
 				return false;
-			ReadPowers(m, MemberOf(m, f[Selected]), &f[Points + ALLIANCE_POWERS]);
+			ReadPowers(m, MemberOf(m, panel.selected()), panel);
 
 			std::array<Goal, ALLIANCE_GOAL_COUNT> goals;
-			f[Goals] = OpenGoals(m, goals);
+			panel.goals() = OpenGoals(m, goals);
 			u32 changes = 0x811c9dc5;
-			for (s32 i = 0; i < f[Goals]; i++)
+			for (s32 i = 0; i < panel.goals(); i++)
 			{
 				const Goal& goal = goals[i];
-				f[Points + ALLIANCE_GOALS + i] = (m.Read<u8>(goal.row + GOAL_MOST) & HOW_MANY) | (goal.state & HOW_MANY) << 8 | (goal.kind & IS_EXTRA ? GOAL_EXTRA : 0);
+				panel.setTotal(i, m.Read<u8>(goal.row + GOAL_MOST) & HOW_MANY);
+				panel.setDone(i, goal.state & HOW_MANY);
+				panel.setExtra(i, goal.kind & IS_EXTRA);
 				changes = Mix(changes, goal.row + (goal.state & HOW_MANY));
 			}
 			for (u32 i = 0; i < FOG_WORDS; i++)
 				changes = Mix(changes, m.Read(FOG_BITS + i * 4));
-			f[Unexplored] = static_cast<s32>(changes & 0x7fffffff);
+			panel.unexplored() = static_cast<s32>(changes & 0x7fffffff);
 
 			const float east = m.Read<float>(PLAYER_PLACE), north = m.Read<float>(PLAYER_PLACE + 4);
 			if (!(std::abs(east) < 1e6f && std::abs(north) < 1e6f))
 				return false;
-			f[East] = std::lround(east);
-			f[North] = std::lround(north);
+			panel.east() = std::lround(east);
+			panel.north() = std::lround(north);
 			// The game counts from the east to the north.
-			const float angle = m.Read<float>(MemberOf(m, f[Selected]).actor + 0x30);
+			const float angle = m.Read<float>(MemberOf(m, panel.selected()).actor + 0x30);
 			if (std::abs(angle) < 100)
-				f[Facing] = (std::lround(90 - angle * 180 / std::numbers::pi_v<float>) % 360 + 360) % 360;
+				panel.facing() = (std::lround(90 - angle * 180 / std::numbers::pi_v<float>) % 360 + 360) % 360;
 			// The small map has at its top what the camera looks at. The game works this out also while that map is not drawn.
 			const float turned = m.Read<float>(MAP_ANGLE);
-			f[Turned] = TurnToward(-std::sin(turned), std::cos(turned));
+			panel.turned() = TurnToward(-std::sin(turned), std::cos(turned));
 			ReadMarks(m, f);
 			return true;
 		}

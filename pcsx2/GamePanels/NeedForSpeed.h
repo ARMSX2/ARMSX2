@@ -6,6 +6,7 @@
 #pragma once
 
 #include "GamePanels/Panel.h"
+#include "GamePanels/RoadFrame.h"
 
 #include <algorithm>
 #include <cmath>
@@ -170,29 +171,30 @@ namespace GamePanels::NeedForSpeed
 	}
 
 	/// Copies a driver's name of plain characters into a row of the table.
-	inline void CopyName(const Memory& m, u32 from, s32* row)
+	inline void CopyName(const Memory& m, u32 from, Frame& f, u32 row)
 	{
 		for (u32 c = 0; c < BOARD_NAME; c++)
 		{
 			const u8 letter = m.Read<u8>(from + c);
 			if (letter < 0x20 || letter > 0x7e)
 				break;
-			row[c / 4] |= s32(letter) << c % 4 * 8;
+			RoadFrame{f}.setLetter(row, c, letter);
 		}
 	}
 
 	/// Adds a mark while there is room. What marks the player's goal goes on top.
 	inline void AddMark(Frame& f, s32 most, const Square& map, float east, float north, RoadMark kind, u32 colour, u32 flags)
 	{
-		if (f[Nearby] >= most || !IsPlace(east, north))
+		RoadFrame panel{f};
+		if (panel.nearby() >= most || !IsPlace(east, north))
 			return;
-		const u32 at = Points + f[Nearby]++ * MARKER_SIZE;
-		f[at] = map.Pack(east, north);
-		f[at + 1] = static_cast<s32>((colour & 0xffffff) << 8 | flags | static_cast<u32>(kind));
+		const u32 at = panel.nearby()++;
+		panel.place(at) = map.Pack(east, north);
+		panel.look(at) = static_cast<s32>((colour & 0xffffff) << 8 | flags | static_cast<u32>(kind));
 		if (flags & ROAD_GOAL)
 		{
-			std::swap(f[at], f[Points]);
-			std::swap(f[at + 1], f[Points + 1]);
+			std::swap(panel.place(at), panel.place(0));
+			std::swap(panel.look(at), panel.look(0));
 		}
 	}
 

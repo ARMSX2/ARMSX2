@@ -38,10 +38,11 @@ internal class FantasyGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val party = List(v[Field.Members]) { Member(v, it) }
+        val panel = FinalFantasyXFrame(v)
+        val party = List(panel.members) { Member(v, it) }
         when {
-            v[Field.InFight] != 0 -> fight(v, party)
-            v[Field.Scene] != 0 && "floor" in pictures -> {
+            panel.inFight != 0 -> fight(v, party)
+            panel.scene != 0 && "floor" in pictures -> {
                 val width = pick(640f, 680f)
                 val under = pick(82f, 90f)
                 window(LEFT, first, width, last - first)
@@ -72,11 +73,11 @@ internal class FantasyGauges : GameGauges() {
     }
 
     private fun Pen.place(v: GamePanelFrame, x: Float, baseline: Float, w: Float) =
-        label(v.text(REST, PLACE_SIZE), x, baseline, pick(42f, 48f), INK, bold = true, width = w)
+        label(FinalFantasyXFrame(v).place, x, baseline, pick(42f, 48f), INK, bold = true, width = w)
 
     private fun Pen.money(v: GamePanelFrame, right: Float, baseline: Float) {
         label("GIL", right, baseline, pick(26f, 30f), DIM, RIGHT, bold = true)
-        label("%,d".format(Locale.US, v[Field.Money]), right - pick(56f, 64f), baseline, pick(42f, 50f), GOLD, RIGHT, bold = true, width = pick(380f, 330f))
+        label("%,d".format(Locale.US, FinalFantasyXFrame(v).money), right - pick(56f, 64f), baseline, pick(42f, 50f), GOLD, RIGHT, bold = true, width = pick(380f, 330f))
     }
 
     // ---- The party ----
@@ -163,7 +164,7 @@ internal class FantasyGauges : GameGauges() {
         val low = pick(116f, if (back.size > 3) 190f else 150f)
         val bottom = if (back.isEmpty()) last else last - low - GAP
         val one = front.singleOrNull()
-        if (high && one != null) alone(one, LEFT, first, 820f, bottom - first, v[Field.Selected] == 0)
+        if (high && one != null) alone(one, LEFT, first, 820f, bottom - first, FinalFantasyXFrame(v).selected == 0)
         else front(v, front, bottom)
         val w = (820f + GAP) / back.size.coerceAtLeast(1) - GAP
         back.forEachIndexed { i, member -> waiting(member, LEFT + i * (w + GAP), last - low, w, low) }
@@ -175,7 +176,7 @@ internal class FantasyGauges : GameGauges() {
         // One or two are drawn larger, in the middle.
         val each = min((bottom - first + GAP) / front.size.coerceAtLeast(1) - GAP, if (front.size == 1) 340f else pick(300f, 420f))
         val top = (first + bottom - front.size * (each + GAP) + GAP) / 2
-        front.forEachIndexed { i, member -> fighter(member, LEFT, top + i * (each + GAP), 820f, each, v[Field.Selected] == i) }
+        front.forEachIndexed { i, member -> fighter(member, LEFT, top + i * (each + GAP), 820f, each, FinalFantasyXFrame(v).selected == i) }
     }
 
     /** One who fights without the others, or an aeon. In a high page there is room for numbers of twice the size. */
@@ -270,7 +271,7 @@ internal class FantasyGauges : GameGauges() {
                 continue
             }
             // The first one has it now, but between two commands the game does not go on with the list.
-            val now = i == 0 && v[Field.Selected] >= 0
+            val now = i == 0 && FinalFantasyXFrame(v).selected >= 0
             if (now) box(x + 8f, top, w - 16f, each - 2f, NOW, 8f)
             val name = turn.foe ?: party.find { it.mark == turn.mark }?.name ?: ""
             face(turn.mark, if (turn.foe != null) "" else name, x + 18f, faceY, face)
@@ -291,8 +292,9 @@ internal class FantasyGauges : GameGauges() {
 
     /** The floor of the place turned as the game turns it, so that up on the stick is up here. */
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = FinalFantasyXFrame(v)
         val corners = pictures.numbers("floor") ?: return
-        val angle = v[Field.Turned] * PI.toFloat() / 180
+        val angle = panel.turned * PI.toFloat() / 180
         val across = cos(angle)
         val down = sin(angle)
         fun right(e: Float, n: Float) = e * across + n * down
@@ -313,8 +315,8 @@ internal class FantasyGauges : GameGauges() {
         }
 
         val count = corners.size / CORNER_SIZE
-        val east = v[Field.East].toFloat()
-        val north = v[Field.North].toFloat()
+        val east = panel.east.toFloat()
+        val north = panel.north.toFloat()
         val px = right(east, north)
         val py = below(east, north)
         // All of the place with him in it, or what is around him.
@@ -369,7 +371,7 @@ internal class FantasyGauges : GameGauges() {
         val hx = screenX(east, north)
         val hy = screenY(east, north)
         // The way is on top of the others.
-        for (i in v[Field.Nearby] - 1 downTo 0) {
+        for (i in panel.nearby - 1 downTo 0) {
             val mark = Mark(v, i)
             val sx = screenX(mark.east, mark.north)
             val sy = screenY(mark.east, mark.north)
@@ -379,7 +381,7 @@ internal class FantasyGauges : GameGauges() {
         }
         stroke(RING, 4f)
         canvas.drawCircle(hx, hy, 32f, paint)
-        arrow(hx, hy, (v[Field.Facing] + v[Field.Turned]).toFloat(), 22f, YELLOW)
+        arrow(hx, hy, (panel.facing + panel.turned).toFloat(), 22f, YELLOW)
         canvas.restore()
     }
 
@@ -429,29 +431,25 @@ internal class FantasyGauges : GameGauges() {
 
     /** One of the party, which the reader keeps in place of the positions: GamePanels::FantasyMember. */
     internal class Member(v: GamePanelFrame, index: Int) {
-        private val at = Field.Points.ordinal + index * SIZE
-        val name = v.text(index * SIZE, 2)
-        val health = v.values[at + 2] and 0x1ffff
-        val overdrive = v.values[at + 2] ushr 17 and 0x7f
+        private val panel = FinalFantasyXFrame(v)
+        val name = panel.name(index)
+        val health = panel.health(index)
+        val overdrive = panel.overdrive(index)
 
         /** The sphere levels that are left to use. The reading of a fight has none. */
-        val levels = v.values[at + 2] ushr 24 and 0x7f
-        val front = v.values[at + 2] < 0
-        val mostHealth = v.values[at + 3] and 0x1ffff
-        val magic = v.values[at + 4] ushr 16
-        val mostMagic = v.values[at + 4] and 0xffff
+        val levels = panel.levels(index)
+        val front = panel.front(index)
+        val mostHealth = panel.mostHealth(index)
+        val magic = panel.magic(index)
+        val mostMagic = panel.mostMagic(index)
 
         /** The picture of whoever it is. */
-        val mark = markOf(v.values[at + 5] ushr State.Scan.ordinal)
+        val mark = markOf(panel.face(index))
 
         /** The ones that the page has a word for. The first of them share a value with the picture, the others with the most health. */
         val states = State.entries.filter {
             val late = it.ordinal - State.Scan.ordinal
-            it.label != null && (if (late < 0) v.values[at + 5] ushr it.ordinal else v.values[at + 3] ushr 17 + late) and 1 != 0
-        }
-
-        companion object {
-            const val SIZE = 6
+            it.label != null && (if (late < 0) panel.effects(index) ushr it.ordinal else panel.lateEffects(index) ushr late) and 1 != 0
         }
     }
 
@@ -460,7 +458,7 @@ internal class FantasyGauges : GameGauges() {
 
     /** One of the turns to come. */
     internal class Turn(v: GamePanelFrame, index: Int) {
-        private val bits = v.values[Field.Points.ordinal + REST + index / 2] ushr index % 2 * 16 and 0xffff
+        private val bits = FinalFantasyXFrame(v).turn(index)
         private val enemy = bits and ENEMY != 0
         val nobody = bits == 0
         val badge = Badge.entries.getOrElse(if (enemy) bits ushr 8 and 0x7f else 0) { Badge.Plain }
@@ -470,7 +468,7 @@ internal class FantasyGauges : GameGauges() {
         val mark = if (enemy) badge.mark else markOf(bits)
 
         /** The enemy's name, empty when there was no room for it. Null for one of the party. */
-        val foe = if (!enemy) null else (bits and 15).let { if (it < FOES) v.text(FOES_AT + it * FOE_SIZE, FOE_SIZE) else "" }
+        val foe = if (!enemy) null else (bits and 15).let { if (it < FOES) FinalFantasyXFrame(v).foeName(it) else "" }
 
         /** The letter or the number on the badge. */
         val sign = when {
@@ -483,8 +481,6 @@ internal class FantasyGauges : GameGauges() {
         companion object {
             private const val ENEMY = 1 shl 15
             const val FOES = 4
-            const val FOE_SIZE = 4
-            private const val FOES_AT = REST + TURNS / 2
         }
     }
 
@@ -493,11 +489,11 @@ internal class FantasyGauges : GameGauges() {
 
     /** One of the [Field.Nearby] marks of the game's small map, in the unit of the floor. */
     internal class Mark(v: GamePanelFrame, index: Int) {
-        private val bits = v.values[Field.Points.ordinal + REST + PLACE_SIZE + index]
-        val colour = bits ushr 28
-        val form = Form.entries.getOrElse(bits ushr 26 and 3) { Form.Square }
-        val east = (bits shl 6 shr 19) * UNIT
-        val north = (bits shl 19 shr 19) * UNIT
+        private val panel = FinalFantasyXFrame(v)
+        val colour = panel.colour(index)
+        val form = Form.entries.getOrElse(panel.form(index)) { Form.Square }
+        val east = panel.markEast(index) * UNIT
+        val north = panel.markNorth(index) * UNIT
 
         companion object {
             const val UNIT = 8f
@@ -505,9 +501,6 @@ internal class FantasyGauges : GameGauges() {
     }
 
     internal companion object {
-        /** What comes after the party in the reading. */
-        const val REST = 7 * Member.SIZE
-        const val PLACE_SIZE = 8
         const val TURNS = 12
 
         /** A corner of the floor's outline: to the right and up, whether a new line starts, and whether there is no edge to the next. */

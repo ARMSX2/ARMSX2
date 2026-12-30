@@ -3,6 +3,7 @@
 
 // Sonic Unleashed, the US and European discs.
 
+#include "GamePanels/SonicUnleashedFrame.h"
 #include "panels/SonicUnleashed/Layout.h"
 #include "GamePanels/ModelPicture.h"
 #include "GamePanels/Panel.h"
@@ -230,6 +231,7 @@ namespace GamePanels
 		template <const Program& P>
 		bool ReadMap(const Memory& m, Frame& f)
 		{
+			SonicUnleashedFrame panel{f};
 			const u32 map = MapOf<P>(m);
 			if (!map || m.Read(map + MAP_HIDDEN))
 				return false;
@@ -245,12 +247,12 @@ namespace GamePanels
 			const float right = across - m.Read<float>(floor->object + MIDDLE_X), below = down - m.Read<float>(floor->object + MIDDLE_Z);
 			if (!(std::abs(right) < 10 * MOST_RADIUS) || !(std::abs(below) < 10 * MOST_RADIUS))
 				return false;
-			f[East] = s32(std::lround(right * 100));
-			f[North] = s32(std::lround(below * 100));
-			f[MapSide] = s32(std::lround(radius * 100));
-			f[Turned] = Turn(*floor);
-			f[Points + UNLEASHED_RING_TURN] = Turn(*ring);
-			f[Points + UNLEASHED_ARROW_TURN] = Turn(*arrow);
+			panel.east() = s32(std::lround(right * 100));
+			panel.north() = s32(std::lround(below * 100));
+			panel.mapSide() = s32(std::lround(radius * 100));
+			panel.turned() = Turn(*floor);
+			panel.ringTurn() = Turn(*ring);
+			panel.arrowTurn() = Turn(*arrow);
 			return true;
 		}
 
@@ -279,6 +281,7 @@ namespace GamePanels
 		template <const Program& P>
 		bool ReadUnleashed(const Memory& m, Frame& f)
 		{
+			SonicUnleashedFrame panel{f};
 			const u32 display = DisplayOf<P>(m);
 			if (!display || m.Read<u8>(display + OPEN) != 1 || Paused<P>(m))
 				return false;
@@ -288,33 +291,32 @@ namespace GamePanels
 				if ((hide == SHOWN || hide == HIDDEN_HERE) && m.Read<u8>(layer + OPACITY))
 					parts |= part.shows;
 			});
-			s32* out = &f[Points];
 			const bool has_map = ReadMap<P>(m, f);
 			if (has_map)
 				parts |= UNLEASHED_MAP;
 			if (!parts)
 				return false;
-			f[Scene] = SceneOf<P>(m, display, has_map, f[Scene]);
-			out[UNLEASHED_TIME] = Time(m.Read<float>(display + TIME));
+			panel.scene() = SceneOf<P>(m, display, has_map, panel.scene());
+			panel.time() = Time(m.Read<float>(display + TIME));
 			// The last ten seconds of a mission blink in red.
-			if (m.Read(P.mission + 8) == 1 && out[UNLEASHED_TIME] < 10'000 && (parts & UNLEASHED_CLOCK))
+			if (m.Read(P.mission + 8) == 1 && panel.time() < 10'000 && (parts & UNLEASHED_CLOCK))
 				parts |= UNLEASHED_HURRY;
-			out[UNLEASHED_PARTS] = parts;
+			panel.parts() = parts;
 			// The best medal that he can still get. When all are gone the last time stays.
 			const u32 medal = std::min(m.Read(display + MEDAL), 3u);
-			out[UNLEASHED_MEDAL] = s32(medal);
-			out[UNLEASHED_TARGET_TIME] = Time(medal == 3 ? m.Read<float>(display + TARGETS + 8) : m.Read<float>(display + TARGET));
-			out[UNLEASHED_LIFE_COUNT] = std::clamp(m.Read<s32>(display + LIVES), 0, 99);
-			out[UNLEASHED_COUNT] = std::clamp(m.Read<s32>(P.mission), 0, 999);
-			out[UNLEASHED_GOAL] = std::clamp(m.Read<s32>(P.mission + 4), 0, 999);
-			out[UNLEASHED_RINGS] = std::clamp(m.Read<s32>(display + RINGS), 0, 999);
+			panel.medal() = s32(medal);
+			panel.targetTime() = Time(medal == 3 ? m.Read<float>(display + TARGETS + 8) : m.Read<float>(display + TARGET));
+			panel.lifeCount() = std::clamp(m.Read<s32>(display + LIVES), 0, 99);
+			panel.count() = std::clamp(m.Read<s32>(P.mission), 0, 999);
+			panel.goal() = std::clamp(m.Read<s32>(P.mission + 4), 0, 999);
+			panel.rings() = std::clamp(m.Read<s32>(display + RINGS), 0, 999);
 			const float cells = m.Read<float>(display + ENERGY_MOST) / m.Read<float>(display + ENERGY_CELL);
-			out[UNLEASHED_CELLS] = cells >= 1 ? s32(std::min(cells + 0.5f, 6.0f)) : 1;
-			out[UNLEASHED_ENERGY] = Share(Boost(m, display));
-			out[UNLEASHED_VITAL] = Share(m.Read<float>(display + HEALTH));
-			out[UNLEASHED_RAGE] = Share(m.Read<float>(display + UNLEASH));
-			out[UNLEASHED_SUNS] = m.Read<u8>(P.medals);
-			out[UNLEASHED_MOONS] = m.Read<u8>(P.medals + 1);
+			panel.cells() = cells >= 1 ? s32(std::min(cells + 0.5f, 6.0f)) : 1;
+			panel.energy() = Share(Boost(m, display));
+			panel.vital() = Share(m.Read<float>(display + HEALTH));
+			panel.rage() = Share(m.Read<float>(display + UNLEASH));
+			panel.suns() = m.Read<u8>(P.medals);
+			panel.moons() = m.Read<u8>(P.medals + 1);
 			return true;
 		}
 

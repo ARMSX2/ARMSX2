@@ -20,7 +20,7 @@ internal class RatchetClankGauges : GameGauges() {
     /** The map, which is the first of the game's pictures in memory. */
     override val changing get() = GamePanelNative.DISC_PART shl 1
 
-    override fun painted(v: GamePanelFrame): Int = v[Field.Unexplored] + 1
+    override fun painted(v: GamePanelFrame): Int = RatchetClankFrame(v).unexplored + 1
 
     /** The map comes with the ground he has seen in white and the rest of it in grey. */
     override fun recolour(name: String, pixels: IntArray) {
@@ -41,13 +41,14 @@ internal class RatchetClankGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = RatchetClankFrame(v)
         map(v)
-        val guns = List(v[Field.Weapons]) { Gun(v, it) }
+        val guns = List(panel.weapons) { Gun(v, it) }
         // Clank on his own has no weapons, and more room for the rest.
-        val alone = v[Field.Held] == 0 && guns.isEmpty()
+        val alone = panel.held == 0 && guns.isEmpty()
         nanotech(v, if (alone) pick(600f, 780f) else pick(124f, 240f), if (alone || high) 4 else 8)
-        bolts(v[Field.Money], if (alone) pick(636f, 694f) else pick(160f, 154f), if (alone) pick(140f, 204f) else pick(92f, 112f))
-        if (v[Field.Held] != 0) hand(v[Field.Held], guns.find { it.inHand })
+        bolts(panel.money, if (alone) pick(636f, 694f) else pick(160f, 154f), if (alone) pick(140f, 204f) else pick(92f, 112f))
+        if (panel.held != 0) hand(panel.held, guns.find { it.inHand })
         all(guns)
     }
 
@@ -65,12 +66,13 @@ internal class RatchetClankGauges : GameGauges() {
     }
 
     private fun Pen.map(v: GamePanelFrame) {
+        val panel = RatchetClankFrame(v)
         val left = MAP_LEFT
         val width = pick(580f, 680f)
         val title = pick(24f, -98f)
         val titleHeight = pick(76f, 92f)
         plate(left, title, width, titleHeight)
-        label(PLANETS.getOrElse(v[Field.Scene]) { "" }, left + width / 2, title + pick(54f, 66f), pick(44f, 56f), INK, CENTER, bold = true, width = width - 60f)
+        label(PLANETS.getOrElse(panel.scene) { "" }, left + width / 2, title + pick(54f, 66f), pick(44f, 56f), INK, CENTER, bold = true, width = width - 60f)
 
         val top = title + titleHeight + GAP
         val bottom = pick(776f, 898f)
@@ -83,8 +85,8 @@ internal class RatchetClankGauges : GameGauges() {
         canvas.clipRect(left + 8f, top + 8f, right - 8f, bottom - 8f)
         // Units to a pixel of the map, and the player's place from the map's centre.
         val k = if (near) pick(3f, 3.4f) else (min(width, bottom - top) - 16f) / 512
-        val east = v[Field.East] * k / 100
-        val south = -v[Field.North] * k / 100
+        val east = panel.east * k / 100
+        val south = -panel.north * k / 100
         val x = if (near) centre - east else centre
         val y = if (near) middle - south else middle
         // The game's grid moves with its map.
@@ -99,7 +101,7 @@ internal class RatchetClankGauges : GameGauges() {
         }
         pictures.around(canvas, "area", x, y, k)
         label(I18n.get("secondScreen.gauges.tapZoom"), left + 24f, bottom - 24f, pick(26f, 28f), DARK, bold = true, width = pick(250f, 330f))
-        enlarged(pick(1f, 1.2f), x + east, y + south) { arrow(x + east, y + south, v[Field.Facing].toFloat()) }
+        enlarged(pick(1f, 1.2f), x + east, y + south) { arrow(x + east, y + south, panel.facing.toFloat()) }
         canvas.restore()
     }
 
@@ -121,10 +123,11 @@ internal class RatchetClankGauges : GameGauges() {
 
     /** His orbs, in one row up to [inOne] of them and in two for more. */
     private fun Pen.nanotech(v: GamePanelFrame, height: Float, inOne: Int) {
+        val panel = RatchetClankFrame(v)
         val x = columnLeft
         val y = pick(24f, -98f)
         plate(x, y, columnWidth, height)
-        val most = v[Field.Capacity].coerceIn(1, 8)
+        val most = panel.capacity.coerceIn(1, 8)
         val rows = if (most > inOne || height > columnWidth * .9f) 2 else 1
         val columns = (most + rows - 1) / rows
         val side = min((columnWidth - 30f) / columns, (height - 20f) / rows)
@@ -133,7 +136,7 @@ internal class RatchetClankGauges : GameGauges() {
             val inRow = if (i / columns == rows - 1) most - columns * (rows - 1) else columns
             val left = x + (columnWidth - inRow * side) / 2 + i % columns * side
             val up = y + (height - rows * side) / 2 + i / columns * side
-            val full = i < v[Field.Health]
+            val full = i < panel.health
             if (!picture(if (full) "full" else "empty", left, up, side, side)) disc(left + side / 2, up + side / 2, side * .38f, if (full) INK else ORB)
         }
     }

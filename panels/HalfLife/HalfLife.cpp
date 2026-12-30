@@ -3,6 +3,7 @@
 
 // Half-Life, the US and European discs. Its display is the one of the PC, so its parts have the names they have there.
 
+#include "GamePanels/HalfLifeFrame.h"
 #include "panels/HalfLife/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -82,6 +83,7 @@ namespace GamePanels
 		template <u32 earlier>
 		bool ReadHalfLife(const Memory& m, Frame& f)
 		{
+			HalfLifeFrame panel{f};
 			const u32 menu = m.Read(MENU - earlier), carried = m.Read(CARRIED - earlier);
 			if (m.Read(PLAYERS - earlier) > 1 || (menu != NO_MENU && menu != PAUSE) || !(carried & HAS_SUIT) ||
 				(m.Read(HIDDEN - earlier) & (WITHOUT_ANYTHING | WITHOUT_HEALTH)) || !(m.Read<float>(TITLE - earlier) <= 0))
@@ -89,22 +91,23 @@ namespace GamePanels
 			const s32 health = m.Read<s32>(HEALTH - earlier), suit = m.Read<s32>(SUIT - earlier);
 			if (health < 0 || health > 999 || suit < 0 || suit > 999)
 				return false;
-			f[Health] = health;
-			f[Armour] = suit;
-			f[Weapons] = carried & ((1u << HALF_LIFE_WEAPONS) - 2);
+			panel.health() = health;
+			panel.armour() = suit;
+			panel.weapons() = carried & ((1u << HalfLifeFrame::SLOTS) - 2);
 			constexpr u32 weapons = WEAPONS - earlier;
 			const u32 hand = m.Read(IN_HAND - earlier) - weapons;
-			if (hand % WEAPON == 0 && hand / WEAPON < HALF_LIFE_WEAPONS && f[Weapons] >> hand / WEAPON & 1)
-				f[Selected] = hand / WEAPON;
-			f[Points] = f[Selected] ? RoundsOf<earlier>(m, m.Read(weapons + f[Selected] * WEAPON + 0x84)) : -1;
-			for (u32 i = 1; i < HALF_LIFE_WEAPONS; i++)
+			if (hand % WEAPON == 0 && hand / WEAPON < HalfLifeFrame::SLOTS && panel.weapons() >> hand / WEAPON & 1)
+				panel.selected() = hand / WEAPON;
+			panel.alternate() = panel.selected() ? RoundsOf<earlier>(m, m.Read(weapons + panel.selected() * WEAPON + 0x84)) : -1;
+			for (u32 i = 1; i < HalfLifeFrame::SLOTS; i++)
 			{
-				if (!(f[Weapons] >> i & 1))
+				if (!(panel.weapons() >> i & 1))
 					continue;
 				const u32 weapon = weapons + i * WEAPON;
 				const s32 rounds = RoundsOf<earlier>(m, m.Read(weapon + 0x80)), clip = std::clamp(m.Read<s32>(weapon + 0xa0), -1, 999);
-				f[Points + i] = clip * 0x10000 + (rounds & 0xffff);
-				f[Points + HALF_LIFE_WEAPONS + i] = std::clamp(m.Read<s32>(weapon + 0x88), 0, 9999);
+				panel.setLoaded(i, clip);
+				panel.setSpare(i, rounds);
+				panel.most(i) = std::clamp(m.Read<s32>(weapon + 0x88), 0, 9999);
 			}
 			return true;
 		}

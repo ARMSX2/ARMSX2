@@ -3,6 +3,7 @@
 
 // Sonic Riders: Zero Gravity, the US disc.
 
+#include "GamePanels/SonicRidersZeroGravityFrame.h"
 #include "panels/SonicRidersZeroGravity/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -102,11 +103,11 @@ namespace GamePanels
 		}
 
 		/// Where a racer is on the course's picture, in tenths of its pixels, with RIDERS_HEAD_FROM for the picture's own corner.
-		s32 HeadOf(const Memory& m, u32 map, u32 racer, u32 character)
+		void ReadHead(const Memory& m, u32 map, u32 racer, u32 character, SonicRidersZeroGravityFrame panel, u32 i)
 		{
 			const u32 gear = m.Object(racer + GEAR);
 			if (!m.Read<u8>(racer + PRESENT) || !gear || m.Read(gear + OFF_MAP) & IS_OFF_MAP)
-				return 0;
+				return;
 			float v[3];
 			for (u32 to = 0; to < 3; to++)
 			{
@@ -115,17 +116,20 @@ namespace GamePanels
 					v[to] += m.Read<float>(racer + POSITION + from * 4) * m.Read<float>(map + MAP_MATRIX + from * 0x10 + to * 4);
 			}
 			if (!(v[2] < -0.001f))
-				return 0;
+				return;
 			const float x = 320 - NEAR_X * v[0] / v[2] - m.Read<s16>(map + MAP_X) + MAP_HALF;
 			const float y = 224 + NEAR_Y * v[1] / v[2] - m.Read<s16>(map + MAP_Y) + MAP_HALF;
 			const float across = x * 10 + RIDERS_HEAD_FROM, down = y * 10 + RIDERS_HEAD_FROM;
 			if (!(across >= 0 && across < 4096) || !(down >= 0 && down < 4096))
-				return 0;
-			return s32((std::min(character, RIDERS_CHARACTERS) % RIDERS_CHARACTERS + 1) << 24 | u32(across) << 12 | u32(down));
+				return;
+			panel.setRacer(i, std::min(character, RIDERS_CHARACTERS) % RIDERS_CHARACTERS + 1);
+			panel.setAcross(i, u32(across));
+			panel.setDown(i, u32(down));
 		}
 
 		bool ReadRiders(const Memory& m, Frame& f)
 		{
+			SonicRidersZeroGravityFrame panel{f};
 			const auto [race, player, display] = RidersOf(m);
 			if (!display || m.Read<u8>(display + STEP) != STEP_SHOWN || !m.Read<u8>(display + OPACITY) || m.Read(display + SCREENS) != 1)
 				return false;
@@ -142,38 +146,39 @@ namespace GamePanels
 			const auto shown = [&](u32 bit) { return !(hides & bit) || (hides & bit << 8); };
 			const bool racing = state == RACING;
 
-			s32* out = &f[Points];
 			s32 parts = 0;
-			out[RIDERS_TIME] = s32(std::min(m.Read(race + MINUTES), 100u) * 6000 + std::min(m.Read(race + SECONDS), 59u) * 100) + Whole(m.Read<float>(race + HUNDREDTHS), 99);
-			if (out[RIDERS_TIME] >= 600'000)
-				out[RIDERS_TIME] = 599'999;
+			panel.time() = s32(std::min(m.Read(race + MINUTES), 100u) * 6000 + std::min(m.Read(race + SECONDS), 59u) * 100) + Whole(m.Read<float>(race + HUNDREDTHS), 99);
+			if (panel.time() >= 600'000)
+				panel.time() = 599'999;
 			if (shown(HIDES_GRAVITY))
 			{
 				const float most = m.Read<float>(able + MOST_GRAVITY);
 				parts |= RIDERS_HAS_SPEED;
-				out[RIDERS_SPEED] = Whole(m.Read<float>(player + SPEED) * 216, 999);
-				out[RIDERS_GRAVITY] = Share(m.Read<float>(player + GRAVITY), most);
-				out[RIDERS_GRAVITY_BEFORE] = std::max(Share(m.Read<float>(player + GRAVITY_BEFORE), most), out[RIDERS_GRAVITY]);
+				panel.speed() = Whole(m.Read<float>(player + SPEED) * 216, 999);
+				panel.gravity() = Share(m.Read<float>(player + GRAVITY), most);
+				panel.gravityBefore() = std::max(Share(m.Read<float>(player + GRAVITY_BEFORE), most), panel.gravity());
 			}
-			out[RIDERS_RINGS] = std::clamp(m.Read<s32>(player + RINGS), 0, 999);
-			out[RIDERS_MOST_RINGS] = std::clamp<s32>(m.Read<s16>(able + MOST_RINGS), 0, 999);
+			panel.rings() = std::clamp(m.Read<s32>(player + RINGS), 0, 999);
+			panel.mostRings() = std::clamp<s32>(m.Read<s16>(able + MOST_RINGS), 0, 999);
 			const u32 count = std::min<u32>(m.Read<u8>(gear + GEAR_COUNT), RIDERS_GEAR_PARTS), ready = m.Read(gear + GEAR_READY);
 			for (u32 i = 0; i < count; i++)
 			{
 				const u32 part = m.Read(gear + GEAR_PARTS + i * 4);
 				if (part >= GEAR_KINDS)
 					continue;
-				const u32 look = m.Read<u8>(gear + GEAR_USED + i) ? RIDERS_USED : ready == i + 1 ? RIDERS_READY : 0;
-				out[RIDERS_GEAR + i] = s32((part + 1) | look);
+				const bool used = m.Read<u8>(gear + GEAR_USED + i) != 0;
+				panel.setPart(i, part + 1);
+				panel.setReady(i, !used && ready == i + 1);
+				panel.setUsed(i, used);
 			}
 			if (shown(HIDES_PLACE))
 			{
 				if (racing && shows & SHOWS_PLACE)
-					out[RIDERS_PLACE] = std::min<s32>(m.Read<u8>(player + PLACE) + 1, 8);
+					panel.place() = std::min<s32>(m.Read<u8>(player + PLACE) + 1, 8);
 				if (shows & SHOWS_LAP)
 				{
-					out[RIDERS_LAPS] = std::clamp(m.Read<s32>(race + LAPS), 0, 99);
-					out[RIDERS_LAP] = std::clamp(m.Read<s32>(way + LAP), 0, out[RIDERS_LAPS]);
+					panel.laps() = std::clamp(m.Read<s32>(race + LAPS), 0, 99);
+					panel.lap() = std::clamp(m.Read<s32>(way + LAP), 0, panel.laps());
 				}
 			}
 			if (racing && shows & SHOWS_COURSE && shown(HIDES_MAP))
@@ -183,12 +188,12 @@ namespace GamePanels
 				{
 					const u32 racer = m.Object(RACERS + i * 4);
 					if (racer && m.Read(racer) == RACER_KIND)
-						out[RIDERS_HEADS + i] = HeadOf(m, map, racer, m.Read<u8>(race + CHARACTERS + i * 4) & 0x1f);
+						ReadHead(m, map, racer, m.Read<u8>(race + CHARACTERS + i * 4) & 0x1f, panel, i);
 				}
 			}
-			out[RIDERS_PARTS] = parts;
+			panel.parts() = parts;
 			// Each course has a picture of its own.
-			f[Scene] = s32((race * 31 ^ display ^ m.Read(race + COURSE) << 24) & 0x7fffffff) | 1;
+			panel.scene() = s32((race * 31 ^ display ^ m.Read(race + COURSE) << 24) & 0x7fffffff) | 1;
 			return true;
 		}
 

@@ -1,0 +1,39 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 money Money
+s32 east East
+s32 north North
+s32 facing Facing
+s32 magic Magic
+s32 magicCap MagicCap
+s32 stamina Stamina
+s32 staminaCap StaminaCap
+const IN_USE 3
+u8 artifact[IN_USE] Weapons
+s32 nearby Nearby
+s32 scene Scene
+s32 experience Experience
+s32 indoors Indoors
+s32 room Room
+s32 roomsShown RoomsShown
+s32 held Held
+s32 orbs Orbs
+s32 orbsCap OrbsCap
+s32 special Special
+s32 equipped Equipped
+s32 goals Goals
+const TECHNIQUES 15
+bool learned[TECHNIQUES] Powers
+s32 chapter Chapter
+
+const MARKS 16
+u4 markKind[MARKS] Points+0:28 1
+s14 markX[MARKS] Points+0:14 1
+s14 markZ[MARKS] Points+0:0 1
+bool seen[64] Points+16
+const GOALS 5
+s32 goal[GOALS] Points+18
+bool visited[64] Points+23

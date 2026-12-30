@@ -3,6 +3,7 @@
 
 // Need for Speed: Undercover, the US disc.
 
+#include "GamePanels/NeedForSpeedUndercoverFrame.h"
 #include "GamePanels/NeedForSpeedLater.h"
 
 namespace GamePanels
@@ -55,37 +56,39 @@ namespace GamePanels
 
 		bool ReadCar(const Memory& m, const Records& r, Frame& f)
 		{
+			NeedForSpeedUndercoverFrame panel{f};
 			const u32 body = Part(m, r.car, BODY), engine = Part(m, r.car, ENGINE), gears = Part(m, r.car, GEARS);
 			const u32 limits = engine ? m.Object(engine + 0x124) : 0, options = FindOptions(m);
 			const Motor motor = {std::abs(m.Read<float>(body + 0xa8)), m.Read<float>(engine + 0x150), m.Read<float>(limits + 0x54),
 				m.Read<float>(limits + 0x50), m.Read<s32>(gears + 0x74)};
 			if (!body || !limits || !gears || !ReadMotor(motor, !options || m.Read<u8>(options + 0x40) != 1, f))
 				return false;
-			f[DialEnd] = static_cast<s32>(motor.most); // the scale has no numbers, and goes to the most that this motor does
+			panel.dialEnd() = static_cast<s32>(motor.most); // the scale has no numbers, and goes to the most that this motor does
 
 			const u32 bottle = m.Object(engine + 0x104), fame = Part(m, r.car, FAME);
-			f[Nitrous] = bottle && m.Read<float>(bottle + 0x10) > 0 ? Full(m.Read<float>(engine + 0xd8)) : -1;
-			f[SlowMotion] = Full(m.Read<float>(r.player + 0x5c));
+			panel.nitrous() = bottle && m.Read<float>(bottle + 0x10) > 0 ? Full(m.Read<float>(engine + 0xd8)) : -1;
+			panel.slowMotion() = Full(m.Read<float>(r.player + 0x5c));
 			// By how much his driving multiplies what he wins.
 			constexpr s32 needed = 1000;
 			const u32 skill = m.Read(r.display + LAST) & SHOWS_FACTOR ? m.Object(SKILL) : 0;
 			const s32 halves = skill ? m.Read<s32>(skill + 8) + 1 : 0, left = m.Read<s32>(skill + 4);
 			if (halves > 0 && halves < 100 && left >= 0 && left <= needed)
 			{
-				f[Factor] = halves;
-				f[Experience] = needed - left;
-				f[ExperienceCap] = needed;
+				panel.factor() = halves;
+				panel.experience() = needed - left;
+				panel.experienceCap() = needed;
 			}
 			// The heat's full steps are written beside the small map, from the first one on, and its rim shows how much of the next one there is.
 			// Below the first one the heat is dark, but not while they are after him.
 			const float heat = fame ? m.Read<float>(fame + 0x40) : 0, least = m.Read(r.display + LAST) & SHOWS_CHASE ? 0.001f : 1;
-			f[Heat] = heat >= least && heat < 20 ? static_cast<s32>(heat * 1000) : 0;
+			panel.heat() = heat >= least && heat < 20 ? static_cast<s32>(heat * 1000) : 0;
 			return true;
 		}
 
 		/// What he has just done well, with the points for it. The game writes it beside the dial, and it goes with the dial.
 		void ReadPraise(const Memory& m, const Records& r, Frame& f)
 		{
+			NeedForSpeedUndercoverFrame panel{f};
 			constexpr Gauge praise = {0x284, 0x5c94d8, SHOWS_FACTOR};
 			constexpr u32 no_message = 0x1744b3; // the name of what the message does while there is none
 			constexpr u32 rows = 3;
@@ -99,8 +102,8 @@ namespace GamePanels
 					continue;
 				if (letter < 0x20 || letter > 0x7e)
 					break;
-				f[Points + BOARD_AT + put / BOARD_NAME * BOARD_SIZE + put % BOARD_NAME / 4] |= s32(letter) << put % 4 * 8;
-				f[Board] = put++ / BOARD_NAME + 1;
+				panel.setLetter(put / BOARD_NAME, put % BOARD_NAME, letter);
+				panel.board() = put++ / BOARD_NAME + 1;
 			}
 		}
 
@@ -146,8 +149,9 @@ namespace GamePanels
 
 		void ReadRace(const Memory& m, const Race& race, Frame& f)
 		{
-			f[Covered] = -1;
-			f[Money] = -1;
+			NeedForSpeedUndercoverFrame panel{f};
+			panel.covered() = -1;
+			panel.money() = -1;
 			if (race.kind < 0)
 				return;
 			if (race.kind < WANTED)
@@ -157,21 +161,21 @@ namespace GamePanels
 			{
 				if (race.cars > 1 && rank >= 1 && rank <= race.cars)
 				{
-					f[Shown] |= SHOWS_RANK;
-					f[Rank] = rank;
-					f[Cars] = race.cars;
+					panel.shown() |= SHOWS_RANK;
+					panel.rank() = rank;
+					panel.cars() = race.cars;
 				}
 				ReadWay(AT, m, race, f);
 			}
 			if (race.kind == TIMED_CIRCUIT)
 			{
 				const float driven = m.Read<float>(race.own + 0x3c) / 100 * m.Read<float>(race.status + 0x1af0);
-				f[Laps] = 0; // the race has a number of them that nobody gets to
-				f[Driven] = driven > 0 && driven < 1e6f ? static_cast<s32>(driven * (f[Miles] ? 3.28084f : 1)) : 0;
+				panel.laps() = 0; // the race has a number of them that nobody gets to
+				panel.driven() = driven > 0 && driven < 1e6f ? static_cast<s32>(driven * (panel.miles() ? 3.28084f : 1)) : 0;
 			}
 			const float bounty = m.Read<float>(race.status + 0x2174);
 			if (bounty > 0 && bounty < 1e8f)
-				f[Money] = static_cast<s32>(bounty);
+				panel.money() = static_cast<s32>(bounty);
 		}
 
 		// ---- The map -------------------------------------------------------------------------------------------------------
@@ -199,14 +203,15 @@ namespace GamePanels
 
 		void ReadMap(const Memory& m, const Records& r, const Race& race, Frame& f)
 		{
+			NeedForSpeedUndercoverFrame panel{f};
 			const std::optional<Car> car = FindCar(m, r.car);
 			if (!car || !SQUARE.Has(car->east, car->north))
 				return;
-			f[Scene] = SCENE;
-			f[East] = SQUARE.East(car->east);
-			f[North] = SQUARE.North(car->north);
-			f[Facing] = car->Facing();
-			f[Turned] = MapTurn(AT, m, FindOptions(m), *car);
+			panel.scene() = SCENE;
+			panel.east() = SQUARE.East(car->east);
+			panel.north() = SQUARE.North(car->north);
+			panel.facing() = car->Facing();
+			panel.turned() = MapTurn(AT, m, FindOptions(m), *car);
 
 			// The colours of the first three rivals, one after the other. Races with more of them have not been seen.
 			constexpr u32 colours[] = {0xff013d, 0xcdfb00, 0xffba16};
@@ -216,14 +221,14 @@ namespace GamePanels
 			};
 			constexpr u32 white[] = {0xffffff};
 			// The police comes first, for they are the ones to look out for.
-			if (f[Chase])
+			if (panel.chase())
 				cars(POLICE, RoadMark::Police, white);
 			cars(ROADBLOCKS, RoadMark::Roadblock, white);
 			if (race.kind == TOLLBOOTH)
 			{
 				ForGates(m, race, [&](s32 number, u32 place) {
 					// The first one is the start and the last one the finish, which has a sign of its own.
-					if (number > f[Gate] && number < f[Gates])
+					if (number > panel.gate() && number < panel.gates())
 						MarkCar(f, SQUARE, WaitingPlace(m, place), RoadMark::Checkpoint, 0xf29010, -1);
 				});
 			}
@@ -233,6 +238,7 @@ namespace GamePanels
 
 		bool Read(const Memory& m, Frame& f)
 		{
+			NeedForSpeedUndercoverFrame panel{f};
 			// It has some gauges in every case while he drives, and none in the menus, films and messages. This is one that stays.
 			constexpr u32 always = 0x20;
 			const std::optional<Records> records = FindPlayer(AT, m);
@@ -244,10 +250,10 @@ namespace GamePanels
 			if (m.Read(records->display + LAST) & SHOWS_CHASE && race.kind != GETAWAY)
 				ReadChase(AT, m, *records, race.kind == PURSUIT_TAG ? 3 : 5, f);
 			// The gauge has only those that are near.
-			if (const u32 police = m.Object(POLICE_MANAGER); f[Chase] && police)
-				f[Police] = std::clamp(m.Read<s32>(police + 0x80), 0, 999);
+			if (const u32 police = m.Object(POLICE_MANAGER); panel.chase() && police)
+				panel.police() = std::clamp(m.Read<s32>(police + 0x80), 0, 999);
 			ReadMap(m, *records, race, f);
-			f[Painted] = f[Scene] ? ReadPainted(AT, m, race, f[Chase] ? 2 : 1) : 0;
+			panel.painted() = panel.scene() ? ReadPainted(AT, m, race, panel.chase() ? 2 : 1) : 0;
 			return true;
 		}
 

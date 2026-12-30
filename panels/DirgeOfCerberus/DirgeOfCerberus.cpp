@@ -3,6 +3,7 @@
 
 // Dirge of Cerberus - Final Fantasy VII, the US disc.
 
+#include "GamePanels/DirgeOfCerberusFrame.h"
 #include "panels/DirgeOfCerberus/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -401,6 +402,7 @@ namespace GamePanels
 
 		void ReadMap(const Memory& m, u32 player, u32 figure, Frame& f)
 		{
+			DirgeOfCerberusFrame panel{f};
 			AreaMap map;
 			const u32 area = Area(m);
 			if (!area || ((m.Read(player + FORBIDDEN[0]) | m.Read(player + FORBIDDEN[1])) & NO_MAP) || !FindMap(m, area, map))
@@ -409,20 +411,20 @@ namespace GamePanels
 			const float back_x = m.Read<float>(figure + FIGURE_BACK), back_z = m.Read<float>(figure + FIGURE_BACK + 8);
 			if (!(std::abs(x) < LONGEST_WAY && std::abs(z) < LONGEST_WAY && std::abs(back_x) < 2 && std::abs(back_z) < 2))
 				return;
-			f[Scene] = static_cast<s32>(m.Read(area) * DIRGE_MAPS + map.number + 1);
-			f[StoryStep] = Step(m, area) + 1;
-			f[East] = InPicture(x - map.x, map.size);
-			f[North] = InPicture(z - map.z, map.size);
-			f[Facing] = static_cast<s32>(std::lround(std::atan2(-back_x, -back_z) * 180 / std::numbers::pi_v<float> + 360)) % 360;
-			f[Nearby] = static_cast<s32>(map.count);
+			panel.scene() = static_cast<s32>(m.Read(area) * DIRGE_MAPS + map.number + 1);
+			panel.storyStep() = Step(m, area) + 1;
+			panel.east() = InPicture(x - map.x, map.size);
+			panel.north() = InPicture(z - map.z, map.size);
+			panel.facing() = static_cast<s32>(std::lround(std::atan2(-back_x, -back_z) * 180 / std::numbers::pi_v<float> + 360)) % 360;
+			panel.nearby() = static_cast<s32>(map.count);
 			for (u32 i = 0; i < map.count; i++)
 			{
 				const auto& [kind, mark_x, mark_z] = map.marks[i];
 				if (!(std::abs(mark_x) < LONGEST_WAY && std::abs(mark_z) < LONGEST_WAY))
 					continue;
-				f[Points + DIRGE_MARKS_AT + i] = static_cast<s32>(static_cast<u32>(kind) << 28 |
-					(static_cast<u32>(InPicture(mark_x - map.x, map.size)) & 0x3fff) << 14 |
-					(static_cast<u32>(InPicture(mark_z - map.z, map.size)) & 0x3fff));
+				panel.setMarkKind(i, static_cast<s32>(kind));
+				panel.setMarkEast(i, InPicture(mark_x - map.x, map.size));
+				panel.setMarkNorth(i, InPicture(mark_z - map.z, map.size));
 			}
 		}
 
@@ -452,6 +454,7 @@ namespace GamePanels
 
 		bool ReadGuns(const Memory& m, u32 guns, u32 in_hand, std::span<const Carried> bag, Frame& f)
 		{
+			DirgeOfCerberusFrame panel{f};
 			std::array<u32, DIRGE_GUNS> kind{};
 			std::array<s32, DIRGE_GUNS> rounds{};
 			const u32 count = in_hand < DIRGE_OWN_GUNS ? DIRGE_OWN_GUNS : DIRGE_GUNS;
@@ -466,11 +469,12 @@ namespace GamePanels
 			}
 			for (u32 g = 0; g < count; g++)
 			{
-				const u32 gun = place(g), at = Points + g * DIRGE_GUN_SIZE;
+				const u32 gun = place(g);
 				for (u32 slot = 0; slot < DIRGE_SLOTS; slot++)
-					f[at + slot / 3] |= ItemNumber(m, m.Read(gun + slot * SLOT_SIZE)) << (slot % 3 * 10);
+					panel.setAttachment(g, slot, ItemNumber(m, m.Read(gun + slot * SLOT_SIZE)));
 				const s16 holds = m.Read<s16>(gun + GUN_HOLDS);
-				f[at + 2] = static_cast<s32>(u32(u16(rounds[g])) << 16 | u16(holds));
+				panel.setRounds(g, rounds[g]);
+				panel.setHolds(g, holds);
 
 				// What is left for a gun is what he carries without the rounds that are in his guns.
 				const u32 flags = m.Read(gun + GUN_FLAGS), form = m.Read(gun + GUN_FORM);
@@ -480,14 +484,16 @@ namespace GamePanels
 				for (u32 other = 0; other < count; other++)
 					left -= (flags & ONLY_OWN_ROUNDS ? other == g : kind[other] == kind[g]) ? std::max(rounds[other], 0) : 0;
 				left = flags & ENDLESS ? -1 : std::clamp(left, 0, MOST);
-				const u32 shape = flags & ONLY_OWN_ROUNDS ? 4 : flags & ENDLESS ? 5 : (form >> 5 & 3) << 4 | (form >> 2 & 7);
-				f[at + 3] = static_cast<s32>(u32(u16(left)) << 16 | shape);
+				panel.setRemaining(g, left);
+				panel.setGunFrame(g, flags & ONLY_OWN_ROUNDS ? 4 : flags & ENDLESS ? 5 : form >> 2 & 7);
+				panel.setBarrel(g, flags & (ONLY_OWN_ROUNDS | ENDLESS) ? 0 : form >> 5 & 3);
 			}
 			return true;
 		}
 
 		bool ReadDirge(const Memory& m, Frame& f)
 		{
+			DirgeOfCerberusFrame panel{f};
 			const u32 display = m.Object(DISPLAY), persons = m.Object(PERSONS);
 			if (!display || m.Read(display + 0x34) != DISPLAY_CLASS || !persons)
 				return false;
@@ -505,25 +511,25 @@ namespace GamePanels
 			if (!places || !first_gun)
 				return false;
 
-			f[Capacity] = m.Read<s16>(person + MOST_HEALTH);
-			f[Health] = m.Read<s16>(person + HEALTH);
-			f[MagicCap] = m.Read<s16>(person + MOST_MAGIC);
-			f[Magic] = m.Read<s16>(person + MAGIC);
-			if (f[Capacity] <= 0 || f[Capacity] > MOST || f[Health] < 0 || f[Health] > f[Capacity] || f[MagicCap] < 0 ||
-				f[MagicCap] > MOST || f[Magic] < 0 || f[Magic] > f[MagicCap])
+			panel.capacity() = m.Read<s16>(person + MOST_HEALTH);
+			panel.health() = m.Read<s16>(person + HEALTH);
+			panel.magicCap() = m.Read<s16>(person + MOST_MAGIC);
+			panel.magic() = m.Read<s16>(person + MAGIC);
+			if (panel.capacity() <= 0 || panel.capacity() > MOST || panel.health() < 0 || panel.health() > panel.capacity() || panel.magicCap() < 0 ||
+				panel.magicCap() > MOST || panel.magic() < 0 || panel.magic() > panel.magicCap())
 				return false;
-			f[Ailments] = m.Read<u8>(person + AILMENTS);
+			panel.ailments() = m.Read<u8>(person + AILMENTS);
 			if (const s32 materia = m.Read<u8>(display + MATERIA); materia > 0 && materia <= MATERIA_KINDS)
 			{
-				f[Materia] = materia;
-				f[MateriaLevel] = std::min<s32>(m.Read<u8>(display + MATERIA_LEVEL) + 1, MATERIA_LEVELS);
+				panel.materia() = materia;
+				panel.materiaLevel() = std::min<s32>(m.Read<u8>(display + MATERIA_LEVEL) + 1, MATERIA_LEVELS);
 			}
-			f[Chain] = std::clamp(m.Read<s32>(display + CHAIN), 0, MOST_CHAIN);
+			panel.chain() = std::clamp(m.Read<s32>(display + CHAIN), 0, MOST_CHAIN);
 
 			const u32 stage = m.Object(STAGE);
 			if (stage && (m.Read<u64>(stage + STAGE_KIND) >> KIND_SHIFT & KIND_BITS) == KIND_ONLY_MAP)
 			{
-				f[Selected] = -1;
+				panel.selected() = -1;
 				ReadMap(m, player, figure, f);
 				return true;
 			}
@@ -540,12 +546,12 @@ namespace GamePanels
 			const u32 in_hand = m.Read(guns) & 0xf;
 			if (in_hand >= GUN_PLACES || !ReadGuns(m, first_gun, in_hand, carried, f))
 				return false;
-			f[Selected] = static_cast<s32>(std::min(in_hand, DIRGE_OWN_GUNS));
+			panel.selected() = static_cast<s32>(std::min(in_hand, DIRGE_OWN_GUNS));
 
 			// What he can use comes first, as in the game's own list.
 			const s32 chosen = m.Read<s16>(bag);
-			f[Chosen] = -1;
-			f[BagCap] = m.Read<s16>(bag + BAG_ROOM);
+			panel.chosen() = -1;
+			panel.bagCap() = m.Read<s16>(bag + BAG_ROOM);
 			for (const bool to_use : {true, false})
 			{
 				for (u32 i = 0; i < PLACE_COUNT; i++)
@@ -554,34 +560,42 @@ namespace GamePanels
 					const s32 number = (c.item >> 16 == KIND_TO_USE) == to_use ? ItemNumber(m, c.item) : 0;
 					if (!number)
 						continue;
-					f[Bagged]++;
-					if (f[BagRows] == static_cast<s32>(DIRGE_ROWS))
+					panel.bagged()++;
+					if (panel.bagRows() == static_cast<s32>(DIRGE_ROWS))
 						continue;
 					if (chosen == static_cast<s32>(i))
-						f[Chosen] = f[BagRows];
-					f[Points + DIRGE_ROWS_AT + f[BagRows]++] = c.count << 16 | (c.state & FITTED ? DIRGE_FITTED : 0) | number;
+						panel.chosen() = panel.bagRows();
+					const u32 row = panel.bagRows()++;
+					panel.setCount(row, c.count);
+					panel.setFitted(row, c.state & FITTED);
+					panel.setItem(row, number);
 				}
 			}
 
 			const u32 record = m.Object(RECORD), counters = m.Object(COUNTERS);
 			if (!record || !counters)
 				return false;
-			f[Money] = m.Read<s32>(record + 8);
-			f[Level] = m.Read<u16>(record + 0xe);
-			f[Experience] = m.Read<s32>(record + 0x10);
-			f[ExperienceCap] = m.Read<s32>(record + 0x40);
+			panel.money() = m.Read<s32>(record + 8);
+			panel.level() = m.Read<u16>(record + 0xe);
+			panel.experience() = m.Read<s32>(record + 0x10);
+			panel.experienceCap() = m.Read<s32>(record + 0x40);
 			const auto counter = [&](u32 number) { return m.Read<s32>(counters + FIRST_COUNTER + number * 4); };
-			f[Killchains] = counter(KILLCHAINS);
+			panel.killchains() = counter(KILLCHAINS);
 			// The game works it out when its page opens and keeps that one, which is old by the next shot.
 			const s64 shots = counter(SHOTS), hits = counter(HITS);
-			f[Accuracy] = shots <= 0 || hits <= 0 ? 0 : hits >= shots ? 100 : static_cast<s32>(std::clamp<s64>(hits * 100 / shots, 1, 99));
-			f[Criticals] = counter(CRITICALS);
+			panel.accuracy() = shots <= 0 || hits <= 0 ? 0 : hits >= shots ? 100 : static_cast<s32>(std::clamp<s64>(hits * 100 / shots, 1, 99));
+			panel.criticals() = counter(CRITICALS);
 			if (const s32 chapter = counter(CHAPTER); chapter > 0 && chapter < static_cast<s32>(CHAPTER_COUNT))
-				f[Chapter] = static_cast<s32>(TASK_COUNT) + chapter;
+				panel.chapter() = static_cast<s32>(TASK_COUNT) + chapter;
 			for (const auto& [name, now, most] : TASKS)
 			{
 				if (const s32 task = counter(name); task > 0 && task < static_cast<s32>(TASK_COUNT))
-					f[Points + DIRGE_TASKS_AT + f[Tasks]++] = task << 24 | std::clamp(counter(now), 0, 0xfff) << 12 | std::clamp(counter(most), 0, 0xfff);
+				{
+					const u32 index = panel.tasks()++;
+					panel.setTask(index, task);
+					panel.setDone(index, std::clamp(counter(now), 0, 0xfff));
+					panel.setTotal(index, std::clamp(counter(most), 0, 0xfff));
+				}
 			}
 			ReadMap(m, player, figure, f);
 			return true;

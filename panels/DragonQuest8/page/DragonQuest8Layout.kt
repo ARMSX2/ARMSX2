@@ -8,21 +8,20 @@ internal enum class Ailment { Paralysed, Asleep, Confused, Envenomated, Poisoned
 
 /** One of the [Field.Members] of the party in Dragon Quest VIII, which its reader keeps in place of the positions. */
 internal class Member(v: GamePanelFrame, index: Int) {
-    private val at = Field.Points.ordinal + index * SIZE
-    private val more = v.values[at + 6]
-    val name = v.text(index * SIZE, 3)
-    val health = v.pointX(index * SIZE + 3)
-    val mostHealth = v.pointY(index * SIZE + 3)
-    val magic = v.pointX(index * SIZE + 4)
-    val mostMagic = v.pointY(index * SIZE + 4)
+    private val panel = DragonQuest8Frame(v)
+    val name = panel.name(index)
+    val health = panel.health(index)
+    val mostHealth = panel.mostHealth(index)
+    val magic = panel.magic(index)
+    val mostMagic = panel.mostMagic(index)
 
     /** The experience that is missing for the next level, or 0 at the last. */
-    val toNext = v.values[at + 5]
-    val level = more and 0xff
+    val toNext = panel.toNext(index)
+    val level = panel.level(index)
 
     /** What tension adds, as the game says it: 0, 5, 20, 50 or 100. */
-    val tension = TENSION[more ushr 8 and 0xff]
-    val ailments = Ailment.entries.filter { more ushr 16 + it.ordinal and 1 != 0 }
+    val tension = TENSION[panel.tension(index)]
+    val ailments = Ailment.entries.filter { panel.ailments(index) ushr it.ordinal and 1 != 0 }
 
     companion object {
         const val SIZE = 7
@@ -32,8 +31,8 @@ internal class Member(v: GamePanelFrame, index: Int) {
 
 /** One of the kinds of [Field.Foes] in a fight of Dragon Quest VIII, after the characters. */
 internal class FoeKind(v: GamePanelFrame, index: Int) {
-    val name = v.text(AT + index * SIZE, 6)
-    val count = v.values[Field.Points.ordinal + AT + index * SIZE + 6]
+    val name = DragonQuest8Frame(v).foeName(index)
+    val count = DragonQuest8Frame(v).foeCount(index)
 
     companion object {
         const val AT = 28

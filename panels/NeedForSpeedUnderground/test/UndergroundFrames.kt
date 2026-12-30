@@ -15,7 +15,7 @@ internal object UndergroundFrames : PanelFrames {
             frame(*nitrous, Field.Shown to 0, Field.Scene to 1003),
             frame(*nitrous, Field.Shown to 7),
         ).onEach { v ->
-            v.put(RoadSign.COURSE_AT, "A course with a long name 12")
+            v.put(21, "A course with a long name 12")
             for (i in 0 until 6) v.put(28 + 6 * i, "Player 12345").put(32 + 6 * i, if (i == 3) 599999 else -599999, i / 5)
         },
     )

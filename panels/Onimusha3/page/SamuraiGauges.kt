@@ -101,7 +101,7 @@ internal class SamuraiGauges : GameGauges() {
         if (since < 0) since = now
         val before = waiting
         waiting = now - since < WAIT_MS
-        menu = v[Field.InMenu] != 0
+        menu = Onimusha3Frame(v).inMenu != 0
         return waiting != before
     }
 
@@ -162,7 +162,7 @@ internal class SamuraiGauges : GameGauges() {
 
     override fun Pen.draw(v: GamePanelFrame) {
         if (empty(pictures)) return
-        val hero = (v[Field.Scene] ushr 8).coerceIn(ARMS.indices)
+        val hero = Onimusha3Frame(v).hero.coerceIn(ARMS.indices)
         val k = grow(3.05f, 3.4f)
         val upper = top + 59 * k + 6f
         val things = things(v)
@@ -178,15 +178,16 @@ internal class SamuraiGauges : GameGauges() {
 
     /** The game's gauge out of its pieces. Its bars grow in the game, and here they always have the same length. */
     private fun Pen.gauge(v: GamePanelFrame, hero: Int, x: Float, y: Float, k: Float) {
+        val panel = Onimusha3Frame(v)
         val long = 226
         fun piece(px: Int, py: Int, w: Int, h: Int, u: Int, t: Int, tw: Int = w, th: Int = h) =
             cut("frame", u, t, tw, th, x + px * k, y + py * k, w * k, h * k)
         val simple = hero >= 2
         val barY = if (simple) 27 else 21
-        val life = share(v[Field.Health], v[Field.Capacity])
-        val magic = share(v[Field.Magic], v[Field.MagicCap])
-        val changed = v[Field.Triggered] != 0
-        val level = share(v[Field.Experience], v[Field.ExperienceCap])
+        val life = share(panel.health, panel.capacity)
+        val magic = share(panel.magic, panel.magicCap)
+        val changed = panel.triggered != 0
+        val level = share(panel.experience, panel.experienceCap)
         box(x + 46 * k, y + (barY - 2) * k, (long - 46) * k, (if (simple) 9 else 14) * k, PIT, 0f)
         box(x + 72 * k, y + 37 * k, 68 * k, 4 * k, PIT, 0f)
         if (simple) {
@@ -214,22 +215,22 @@ internal class SamuraiGauges : GameGauges() {
         bar(x + 74 * k, y + 38 * k, 65 * k * level, 2.4f * k, RED_SOULS)
         if (changed) {
             // The two bars become one, for the time that he stays so.
-            val left = share(v[Field.Tension], v[Field.TensionCap])
+            val left = share(panel.tension, panel.tensionCap)
             box(x + 47 * k, y + 20 * k, (long - 47) * k, 11 * k, PIT, 0f)
             bar(x + 48 * k, y + 20.5f * k, (long - 48) * k * left, 10 * k, CHANGED)
         } else {
             bar(x + 48 * k, y + (if (simple) 27f else 20.5f) * k, (long - 48) * k * life, 5 * k, LIFE)
         }
         if (!simple) {
-            val element = elementOf(v[Field.Held])
+            val element = elementOf(panel.held)
             if (!changed) bar(x + 48 * k, y + 28.5f * k, (long - 48) * k * magic, 3 * k, STONES[element])
             if (!picture(if (changed) VIOLET else "$STONE$element", x + 20 * k, y + 16 * k, 18 * k, 18 * k)) disc(x + 29 * k, y + 25 * k, 8.4f * k, if (changed) CHANGED else STONES[element])
             for ((i, at) in SOULS.withIndex()) {
-                if (i >= v[Field.Orbs] && !changed) break
+                if (i >= panel.orbs && !changed) break
                 if (!cut("signs", 166, 3, 8, 8, x + at.first * k, y + at.second * k, 8 * k, 8 * k)) disc(x + (at.first + 4) * k, y + (at.second + 4) * k, 4 * k, PURPLE)
             }
         }
-        write("${v[Field.Level]}", x + 153 * k, y + 36.5f * k, 12 * k, IVORY, CENTER, 22 * k)
+        write("${panel.level}", x + 153 * k, y + 36.5f * k, 12 * k, IVORY, CENTER, 22 * k)
     }
 
     /** The game's bars are a little lighter in the middle than at their edges. */
@@ -244,8 +245,9 @@ internal class SamuraiGauges : GameGauges() {
 
     /** What the place on the map is called, as it stands there, or the clock when there is so much time only. */
     private fun Pen.title(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
-        val seconds = v[Field.TimeLeft] / 100
-        if (v[Field.TimeLeft] >= 0) {
+        val panel = Onimusha3Frame(v)
+        val seconds = panel.timeLeft / 100
+        if (panel.timeLeft >= 0) {
             write("${seconds / 60}:${"%02d".format(Locale.ROOT, seconds % 60)}", x + w / 2, y + h * .12f, h * .8f, if (seconds >= 60) IVORY else LAST_MINUTE, CENTER, w)
             return
         }
@@ -256,9 +258,9 @@ internal class SamuraiGauges : GameGauges() {
     // ---- The map ----
 
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = Onimusha3Frame(v)
         val form = formOf(pictures)
-        val states = v.values[POINTS]
-        fun state(room: Int) = states ushr room * 2 and 3
+        fun state(room: Int) = Onimusha3Frame(v).roomState(room)
         val here = form.rooms.indices.firstOrNull { state(it) == 3 }
         canvas.save()
         canvas.clipRect(x, y, x + w, y + h)
@@ -274,8 +276,8 @@ internal class SamuraiGauges : GameGauges() {
             val whole = min((w - 60f) / ((right - left) * DOT), (h - 60f) / (low - high)).coerceAtMost(2.6f)
             val k = if (near) max(whole * 1.8f, 3f) else whole
             val room = here?.let { form.rooms[it] }
-            val hisX = room?.let { it.x + v[Field.East] * it.across } ?: ((left + right) / 2)
-            val hisY = room?.let { it.y + v[Field.North] * it.down } ?: ((high + low) / 2)
+            val hisX = room?.let { it.x + panel.east * it.across } ?: ((left + right) / 2)
+            val hisY = room?.let { it.y + panel.north * it.down } ?: ((high + low) / 2)
             val middleX = if (near) hisX else (left + right) / 2
             val middleY = if (near) hisY else (high + low) / 2
             val toX = x + w / 2 - middleX * DOT * k
@@ -302,7 +304,7 @@ internal class SamuraiGauges : GameGauges() {
                 val atX = toX + hisX * DOT * k
                 val atY = toY + hisY * k
                 canvas.save()
-                canvas.rotate(v[Field.Facing].toFloat(), atX, atY)
+                canvas.rotate(panel.facing.toFloat(), atX, atY)
                 if (!cut("sheet0", 0, 0, 13, 30, atX - 6.5f * size, atY - 24 * size, 13 * size, 30 * size)) disc(atX, atY, 12f, FLAME)
                 canvas.restore()
             }
@@ -319,13 +321,14 @@ internal class SamuraiGauges : GameGauges() {
     private fun elementOf(held: Int) = ELEMENTS[held] ?: 0
 
     private fun Pen.arms(v: GamePanelFrame, hero: Int, x: Float, y: Float, w: Float, h: Float) {
+        val panel = Onimusha3Frame(v)
         val mine = ARMS[hero]
-        val held = mine.firstOrNull { it.number == v[Field.Held] }
-        val others = mine.filter { it !== held && v.values[ARM + it.slot] and 1 != 0 }
+        val held = mine.firstOrNull { it.number == panel.held }
+        val others = mine.filter { it !== held && panel.owned(it.slot) }
         // The arrows or the grenades have a line of their own at the lower end.
-        val shot = v[Field.Special].coerceIn(0, GRENADES)
+        val shot = panel.special.coerceIn(0, GRENADES)
         val first = if (shot == GRENADES) GRENADES else 1
-        val shots = if (shot == 0) emptyList() else (first..if (shot == GRENADES) shot else shot.coerceAtLeast(5)).filter { it == shot || v.values[SHOT + it - 1] > 0 }
+        val shots = if (shot == 0) emptyList() else (first..if (shot == GRENADES) shot else shot.coerceAtLeast(5)).filter { it == shot || panel.shots(it - 1) > 0 }
         val line = if (shots.isEmpty()) 0f else 92f
         val big = (h - line) * if (others.size > 6) .36f else .44f
         plate(x, y, w, big)
@@ -341,21 +344,21 @@ internal class SamuraiGauges : GameGauges() {
             val above = y + h - line + 4f
             if (kind == shot && shots.size > 1) plate(left, above, step - 4f, line - 4f)
             icon("arms", if (kind == GRENADES) 4 else 15 + kind, left, above + 2f, step - 4f, line - 8f)
-            val count = if (kind == shot) v[Field.Clip] else v.values[SHOT + kind - 1]
+            val count = if (kind == shot) panel.clip else panel.shots(kind - 1)
             if (count >= 0 || !cut("frame", 137, 3, 14, 10, left + step - 66f, above + line - 48f, 56f, 40f)) write(if (count < 0) "-" else "$count", left + step - 10f, above + line - 48f, 38f, IVORY, RIGHT)
         }
     }
 
     /** A weapon with how far it has got and, when it has an element, the magic that is in it. */
     private fun Pen.arm(v: GamePanelFrame, arm: Arm, x: Float, y: Float, w: Float, h: Float, size: Float) {
-        val state = v.values[ARM + arm.slot]
-        val level = state ushr 1 and 7
+        val panel = Onimusha3Frame(v)
+        val level = panel.armLevel(arm.slot)
         val magic = elementOf(arm.number) != 0
-        val held = arm.number == v[Field.Held]
+        val held = arm.number == panel.held
         if (!icon("arms", arm.icon + min(level, arm.levels - 1), x, y, w, h - 12f)) disc(x + w / 2, y + h / 2, h * .2f, BRONZE)
         if (arm.levels > 1) write("Lv${level + 1}", x + 4f, y + h - 14f - size, size, IVORY)
         if (!magic) return
-        val left = share(if (held) v[Field.Magic] else state ushr 4, v[Field.MagicCap])
+        val left = share(if (held) panel.magic else panel.armMagic(arm.slot), panel.magicCap)
         box(x + 4f, y + h - 9f, w - 8f, 7f, PIT, 0f)
         box(x + 4f, y + h - 9f, (w - 8f) * left, 7f, STONES[elementOf(arm.number)], 0f)
     }
@@ -364,9 +367,21 @@ internal class SamuraiGauges : GameGauges() {
 
     // ---- The things ----
 
-    private fun things(v: GamePanelFrame) = (0 until THINGS).map { v.values[THING + it] }.takeWhile { it != 0 }
+    private class Thing(val number: Int, val count: Int)
 
-    private fun Pen.things(all: List<Int>, x: Float, y: Float, w: Float, h: Float) {
+    private fun things(v: GamePanelFrame): List<Thing> {
+        val panel = Onimusha3Frame(v)
+        return buildList {
+            for (i in 0 until Onimusha3Frame.ITEMS) {
+                val number = panel.item(i)
+                val count = panel.itemCount(i)
+                if (number == 0 && count == 0) break
+                add(Thing(number, count))
+            }
+        }
+    }
+
+    private fun Pen.things(all: List<Thing>, x: Float, y: Float, w: Float, h: Float) {
         val above = y + 8f
         val high = h - 14f
         val numbers = pictures.numbers("thingnumbers")
@@ -377,9 +392,9 @@ internal class SamuraiGauges : GameGauges() {
         val step = w / most
         for ((i, thing) in shown.withIndex()) {
             val left = x + i * step
-            val cell = numbers?.indexOfFirst { it.toInt() == thing ushr 16 } ?: -1
+            val cell = numbers?.indexOfFirst { it.toInt() == thing.number } ?: -1
             if (cell < 0 || !icon("things", cell, left, above, step - 12f, high)) box(left + 20f, above + 10f, step - 52f, high - 20f, FELT, 12f)
-            if (thing and 0xffff > 1) write("${thing and 0xffff}", left + step - 14f, above + high - 48f, 44f, IVORY, RIGHT)
+            if (thing.count > 1) write("${thing.count}", left + step - 14f, above + high - 48f, 44f, IVORY, RIGHT)
         }
     }
 
@@ -395,12 +410,7 @@ internal class SamuraiGauges : GameGauges() {
         /** How much wider than high a dot of the game's screen is. */
         private const val DOT = 640f / 512f / (480f / 448f)
 
-        private val POINTS = Field.Points.ordinal
-        private val ARM = POINTS + 1
-        private val SHOT = ARM + 21
         private const val GRENADES = 6
-        private val THING = SHOT + GRENADES
-        private const val THINGS = 36
         private val NONE = FloatArray(0)
 
         private const val ICON_WIDTH = 152

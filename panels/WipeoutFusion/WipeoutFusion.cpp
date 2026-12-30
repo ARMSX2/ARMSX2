@@ -4,6 +4,7 @@
 // WipEout Fusion, the US disc. The ships, the race and what the game's own display shows are at fixed addresses. The course
 // is where one pointer leads to: the whole surface on which the ships fly, as triangles, and what lies on it.
 
+#include "GamePanels/WipeoutFusionFrame.h"
 #include "panels/WipeoutFusion/Layout.h"
 #include "GamePanels/ModelPicture.h"
 #include "GamePanels/Panel.h"
@@ -22,7 +23,7 @@ namespace GamePanels
 		// ---- The ships and the race ----
 
 		// The first ship is the player's. A ship has its place in the race here, and its flight in an object of its own inside.
-		constexpr u32 SHIPS = 0x2dbd20, SHIP_SIZE = 0xe90, MOST_SHIPS = 16;
+		constexpr u32 SHIPS = 0x2dbd20, SHIP_SIZE = 0xe90;
 		constexpr u32 FLIGHT = 0x40, SPEED = 0x2d4, SHIELD = 0x3ec, TOP_SPEED = 0x770, FULL_SHIELD = 0x81c;
 		constexpr u32 WEAPON = 0xce4, FLIGHT_POINTER = 0xd80, WHO = 0xda0, STATE = 0xda4, LAP = 0xda8, LAP_BEGAN = 0xdb0;
 		constexpr u32 LAST_LAP = 0xdb4, BEST_LAP = 0xdb8, LAP_LESS = 0xdc0, PAUSED_AT = 0xdc4, LAP_TIMES = 0xdc8, RANK = 0xde8;
@@ -73,18 +74,19 @@ namespace GamePanels
 		/// What the game writes on its display that it takes to win the next medal in a challenge.
 		void ReadAim(const Memory& m, Frame& f)
 		{
+			WipeoutFusionFrame panel{f};
 			const u32 challenge = m.Read(CHALLENGE_GROUP) * 6 + m.Read(CHALLENGE), event = EVENTS + (FIRST_CHALLENGE + challenge) * EVENT_SIZE;
 			if (challenge >= CHALLENGES || m.Read(event) >= std::size(AIMS))
 				return;
 			const WipeoutAim aim = AIMS[m.Read(event)];
 			const auto won = [&](u32 medal) { return (m.Read<u64>(CHALLENGES_WON + medal * 8) >> challenge & 1) != 0; };
-			f[Aim] = static_cast<s32>(aim);
-			f[Medal] = won(2) ? 1 : 0;
+			panel.aim() = static_cast<s32>(aim);
+			panel.medal() = won(2) ? 1 : 0;
 			if (aim == WipeoutAim::Win || won(0) || won(1))
-				f[Medal] = 2;
-			const u32 count = std::min(m.Read(event + MEDALS + f[Medal] * 4), 3599u);
-			f[AimCount] = aim == WipeoutAim::LapTime || aim == WipeoutAim::Time ? count * 1000 : count;
-			f[Eliminated] = std::popcount(m.Read(RACE + ELIMINATED + f[Pilot] * 4));
+				panel.medal() = 2;
+			const u32 count = std::min(m.Read(event + MEDALS + panel.medal() * 4), 3599u);
+			panel.aimCount() = aim == WipeoutAim::LapTime || aim == WipeoutAim::Time ? count * 1000 : count;
+			panel.eliminated() = std::popcount(m.Read(RACE + ELIMINATED + panel.pilot() * 4));
 		}
 
 		s32 LapTimeOr(s32 ms) { return ms > 0 && ms < 36000000 ? ms : NO_TIME; }
@@ -122,11 +124,12 @@ namespace GamePanels
 
 		bool ReadWipeoutFusion(const Memory& m, Frame& f)
 		{
+			WipeoutFusionFrame panel{f};
 			if (!HasDisplay(m) || !FindCourse(m))
 				return false;
 			const u32 place = m.Read<u8>(RACE), course = m.Read<u8>(RACE + 1), ships = m.Read<u8>(RACE + 5);
 			const u8 laps = m.Read<u8>(RACE + 6);
-			if (place >= PLACES || course >= COURSES || !ships || ships > MOST_SHIPS)
+			if (place >= PLACES || course >= COURSES || !ships || ships > WipeoutFusionFrame::SHIPS)
 				return false;
 			const s32 event = m.Read<s32>(EVENT);
 			const bool zone = event == static_cast<s32>(WipeoutEvent::Zone), trial = event == static_cast<s32>(WipeoutEvent::TimeTrial);
@@ -136,61 +139,62 @@ namespace GamePanels
 			if (!(std::abs(speed) < 10000 && top_speed > 1 && top_speed < 10000 && shield < 1000 && shield > -1000 && full >= 1 && full < 1000))
 				return false;
 			// As the game writes them: without what is after the point.
-			f[Speed] = static_cast<s32>(std::max(speed, 0.0f));
-			f[DialEnd] = std::lround(top_speed * WIPEOUT_GAUGE / 93);
-			f[Health] = static_cast<s32>(std::max(shield, 0.0f));
-			f[Capacity] = std::lround(full);
+			panel.speed() = static_cast<s32>(std::max(speed, 0.0f));
+			panel.dialEnd() = std::lround(top_speed * WIPEOUT_GAUGE / 93);
+			panel.health() = static_cast<s32>(std::max(shield, 0.0f));
+			panel.capacity() = std::lround(full);
 			const u32 weapon = m.Read(SHIPS + WEAPON);
 			if (weapon < WEAPONS)
 			{
-				f[Held] = weapon + 1;
-				f[Clip] = std::clamp(m.Read<s32>(SHIPS + ROUNDS), 0, 99);
+				panel.held() = weapon + 1;
+				panel.clip() = std::clamp(m.Read<s32>(SHIPS + ROUNDS), 0, 99);
 			}
-			f[Halted] = m.Read(PAUSED) != 0;
+			panel.halted() = m.Read(PAUSED) != 0;
 
-			f[Event] = event;
-			f[Pilot] = PilotOf(m, SHIPS);
-			f[Scene] = SceneOf(place, course, f[Pilot]);
+			panel.event() = event;
+			panel.pilot() = PilotOf(m, SHIPS);
+			panel.scene() = SceneOf(place, course, panel.pilot());
 			// As the game counts them for its display.
 			for (u32 i = 0; i < ships; i++)
 			{
 				const u32 state = m.Read(SHIPS + i * SHIP_SIZE + STATE);
-				f[Cars] += state & RACING && (event == static_cast<s32>(WipeoutEvent::Challenge) || !(state & NOT_COUNTED));
+				panel.cars() += state & RACING && (event == static_cast<s32>(WipeoutEvent::Challenge) || !(state & NOT_COUNTED));
 			}
-			f[Rank] = m.Read<s32>(SHOWN_RANK);
-			if (f[Rank] < 1 || f[Rank] > static_cast<s32>(ships))
-				f[Rank] = std::clamp(m.Read<s32>(SHIPS + RANK), 1, static_cast<s32>(ships));
-			f[Lap] = m.Read<u8>(SHIPS + LAP);
-			f[Laps] = laps == NO_LAPS ? 0 : laps;
+			panel.rank() = m.Read<s32>(SHOWN_RANK);
+			if (panel.rank() < 1 || panel.rank() > static_cast<s32>(ships))
+				panel.rank() = std::clamp(m.Read<s32>(SHIPS + RANK), 1, static_cast<s32>(ships));
+			panel.lap() = m.Read<u8>(SHIPS + LAP);
+			panel.laps() = laps == NO_LAPS ? 0 : laps;
 			if (event == static_cast<s32>(WipeoutEvent::Challenge))
 				ReadAim(m, f);
-			const auto aim = static_cast<WipeoutAim>(f[Aim]);
+			const auto aim = static_cast<WipeoutAim>(panel.aim());
 			const bool timed = aim == WipeoutAim::LapTime || aim == WipeoutAim::Time, ranked = ships > 1 && !timed && aim != WipeoutAim::Ships;
-			f[Shown] = (ranked ? SHOWS_RANK : 0) | (f[Laps] && !timed ? SHOWS_LAP : 0) | (zone ? 0 : SHOWS_CLOCK | SHOWS_BEST);
-			const s32 now = m.Read<s32>(f[Halted] ? SHIPS + PAUSED_AT : CLOCK);
+			panel.shown() = (ranked ? SHOWS_RANK : 0) | (panel.laps() && !timed ? SHOWS_LAP : 0) | (zone ? 0 : SHOWS_CLOCK | SHOWS_BEST);
+			const s32 now = m.Read<s32>(panel.halted() ? SHIPS + PAUSED_AT : CLOCK);
 			if (aim == WipeoutAim::Time)
-				f[LapTime] = std::clamp(m.Read<s32>(CHALLENGE_CLOCK), 0, 35999999);
-			else if (f[Lap] > 0)
-				f[LapTime] = std::clamp(now - m.Read<s32>(SHIPS + LAP_BEGAN) - m.Read<s32>(SHIPS + LAP_LESS), 0, 35999999);
-			f[LastLap] = LapTimeOr(m.Read<s32>(SHIPS + LAST_LAP));
-			f[BestLap] = LapTimeOr(m.Read<s32>(SHIPS + BEST_LAP));
-			for (u32 i = 0; i < WIPEOUT_MOST_LAPS; i++)
-				f[Points + WIPEOUT_LAPS + i] = s32(i) + 1 < f[Lap] ? LapTimeOr(m.Read<s32>(SHIPS + LAP_TIMES + i * 4)) : NO_TIME;
+				panel.lapTime() = std::clamp(m.Read<s32>(CHALLENGE_CLOCK), 0, 35999999);
+			else if (panel.lap() > 0)
+				panel.lapTime() = std::clamp(now - m.Read<s32>(SHIPS + LAP_BEGAN) - m.Read<s32>(SHIPS + LAP_LESS), 0, 35999999);
+			panel.lastLap() = LapTimeOr(m.Read<s32>(SHIPS + LAST_LAP));
+			panel.bestLap() = LapTimeOr(m.Read<s32>(SHIPS + BEST_LAP));
+			for (u32 i = 0; i < WipeoutFusionFrame::LAP_TIMES; i++)
+				panel.lapTimes(i) = s32(i) + 1 < panel.lap() ? LapTimeOr(m.Read<s32>(SHIPS + LAP_TIMES + i * 4)) : NO_TIME;
 			if (trial)
 			{
 				const s32 record = m.Read<s32>(RECORDS + place * RECORD_PLACE + course * RECORD_COURSE), renewed = m.Read<s32>(NEW_RECORD);
-				f[LapRecord] = LapTimeOr(u32(renewed) < u32(record) ? renewed : record);
+				panel.lapRecord() = LapTimeOr(u32(renewed) < u32(record) ? renewed : record);
 				const u32 medals = EVENTS + (place * COURSES + course) * EVENT_SIZE + MEDALS;
-				constexpr Field fields[] = {BronzeTime, SilverTime, GoldTime};
-				for (u32 i = 0; i < std::size(fields); i++)
-					f[fields[i]] = static_cast<s32>(std::min(m.Read(medals + i * 4), 3599u)) * 1000;
+				const auto time = [&](u32 i) { return static_cast<s32>(std::min(m.Read(medals + i * 4), 3599u)) * 1000; };
+				panel.bronzeTime() = time(0);
+				panel.silverTime() = time(1);
+				panel.goldTime() = time(2);
 			}
 			if (zone)
 			{
-				f[Level] = std::clamp(m.Read<s32>(ZONE_LEVEL), 0, 999);
-				f[Score] = std::clamp(m.Read<s32>(ZONE_SCORE), 0, 999999999);
-				f[Factor] = std::clamp(m.Read<s32>(ZONE_FACTORS + (m.Read(ZONE_FACTOR) & 3) * 4), 0, 99);
-				f[TimeLeft] = std::clamp(m.Read<s32>(ZONE_TIME) - 16 * std::clamp(m.Read<s32>(ZONE_FRAMES), 0, 100000), 0, 999999) / 10;
+				panel.level() = std::clamp(m.Read<s32>(ZONE_LEVEL), 0, 999);
+				panel.score() = std::clamp(m.Read<s32>(ZONE_SCORE), 0, 999999999);
+				panel.factor() = std::clamp(m.Read<s32>(ZONE_FACTORS + (m.Read(ZONE_FACTOR) & 3) * 4), 0, 99);
+				panel.timeLeft() = std::clamp(m.Read<s32>(ZONE_TIME) - 16 * std::clamp(m.Read<s32>(ZONE_FRAMES), 0, 100000), 0, 999999) / 10;
 			}
 
 			for (u32 i = 0; i < ships; i++)
@@ -202,20 +206,22 @@ namespace GamePanels
 					return false;
 				if (!there)
 					continue;
-				const u32 at = Points + f[Nearby]++ * WIPEOUT_SHIP_SIZE;
-				f[at + WIPEOUT_EAST] = std::lround(x * 10);
-				f[at + WIPEOUT_NORTH] = std::lround(z * 10);
+				const u32 at = panel.nearby()++;
+				panel.shipEast(at) = std::lround(x * 10);
+				panel.shipNorth(at) = std::lround(z * 10);
 				const u32 state = m.Read(ship + STATE);
 				// A ship without a shield slows down and burns, and is out of the race some seconds later.
 				const bool out = !(state & RACING) || state & WITHOUT_SHIELD;
-				f[at + WIPEOUT_WHO] = std::clamp(m.Read<s32>(ship + RANK), 0, 99) | PilotOf(m, ship) << 8 | (out ? WIPEOUT_OUT : 0);
+				panel.setShipRank(at, std::clamp(m.Read<s32>(ship + RANK), 0, 99));
+				panel.setShipPilot(at, PilotOf(m, ship));
+				panel.setShipOut(at, out);
 			}
-			f[East] = f[Points + u32(WIPEOUT_EAST)];
-			f[North] = f[Points + u32(WIPEOUT_NORTH)];
+			panel.east() = panel.shipEast(0);
+			panel.north() = panel.shipNorth(0);
 			const float ahead_x = m.Read<float>(SHIPS + 0x20), ahead_z = m.Read<float>(SHIPS + 0x28);
 			if (!(std::abs(ahead_x) <= 2 && std::abs(ahead_z) <= 2))
 				return false;
-			f[Facing] = (std::lround(std::atan2(ahead_x, ahead_z) * 180 / std::numbers::pi_v<float>) + 360) % 360;
+			panel.facing() = (std::lround(std::atan2(ahead_x, ahead_z) * 180 / std::numbers::pi_v<float>) + 360) % 360;
 			return true;
 		}
 

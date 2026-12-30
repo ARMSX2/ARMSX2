@@ -73,14 +73,15 @@ internal abstract class GodOfWarStyle : GameGauges() {
      * down to a line at [bottom]. [emblem] draws what is on the blade's round part. Without the picture there are plain meters.
      */
     protected fun Pen.gauges(v: GamePanelFrame, bottom: Float, emblem: () -> Unit) {
+        val panel = GodOfWarFrame(v)
         val top = at(0f) + BAND
         // The blade is 744 by 279 units and the meter 92 high before they are enlarged.
         val k = min((bottom - top - 28) / 371, grow(1.08f, 1.16f))
         val gap = (bottom - top - 371 * k) / 3
         val bars = listOf(
-            Bar("HEALTH", v[Field.Health], v[Field.Capacity], 0xff8adc3b.toInt()),
-            Bar("MAGIC", v[Field.Magic], v[Field.MagicCap], 0xff4bafff.toInt()),
-            Bar("RAGE", v[Field.Rage], 100, 0xffff880f.toInt()),
+            Bar("HEALTH", panel.health, panel.capacity, 0xff8adc3b.toInt()),
+            Bar("MAGIC", panel.magic, panel.magicCap, 0xff4bafff.toInt()),
+            Bar("RAGE", panel.rage, 100, 0xffff880f.toInt()),
         )
         if ("meter" in pictures) {
             enlarged(k, 46f, 62f, toY = top + gap) {
@@ -96,7 +97,7 @@ internal abstract class GodOfWarStyle : GameGauges() {
         }
         val side = 54 + 744 * k
         line(side, top + 32, side, bottom - 32, 0x99cba161.toInt(), 3f)
-        redOrbs(v[Field.Money], side, top, bottom)
+        redOrbs(panel.money, side, top, bottom)
         line(45f, bottom, 1235f, bottom, Pen.GOLD, 3f)
     }
 
@@ -168,13 +169,14 @@ internal class GodOfWarGauges : GodOfWarStyle() {
     override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Health, Item.Magic, Item.Rage, Item.Money)
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = GodOfWarFrame(v)
         borders()
         val middle = at(489f)
         gauges(v, middle) { inscription("Ω", 142f, 259f, 69f, Pen.GOLD, Pen.CENTER) }
         val y = (middle + at(800f) - BAND) / 2
         val k = grow(1f, 1.12f)
-        enlarged(k, 0f, 615f, 332f, y) { collection("GORGON EYES", "eye", v[Field.Eyes], 0xff9be44e.toInt()) }
-        enlarged(k, 0f, 615f, 948f, y) { collection("PHOENIX FEATHERS", "", v[Field.Feathers], 0xff6acbff.toInt()) }
+        enlarged(k, 0f, 615f, 332f, y) { collection("GORGON EYES", "eye", panel.eyes, 0xff9be44e.toInt()) }
+        enlarged(k, 0f, 615f, 948f, y) { collection("PHOENIX FEATHERS", "", panel.feathers, 0xff6acbff.toInt()) }
     }
 
     /** Six make a set, and each set raises a capacity. It is drawn around the place 0, 615. */

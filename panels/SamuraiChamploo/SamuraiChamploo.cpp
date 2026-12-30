@@ -3,6 +3,7 @@
 
 // Samurai Champloo: Sidetracked, the US disc.
 
+#include "GamePanels/SamuraiChamplooFrame.h"
 #include "panels/SamuraiChamploo/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -96,7 +97,7 @@ namespace GamePanels
 			s32 before = -1, button = CHAMPLOO_START;
 		};
 
-		void ReadMoves(const Memory& m, const Hero& hero, s32 current, s32* out)
+		void ReadMoves(const Memory& m, const Hero& hero, s32 current, SamuraiChamplooFrame panel)
 		{
 			std::vector<Step> steps;
 			for (u32 at = MOVES; steps.size() < CHAMPLOO_MOST_STEPS; at += MOVE_SIZE)
@@ -132,12 +133,16 @@ namespace GamePanels
 						step.button = button;
 				}
 			}
-			out[CHAMPLOO_STEPS] = s32(steps.size());
+			panel.steps() = s32(steps.size());
 			for (size_t i = 0; i < steps.size(); i++)
 			{
 				const Step& step = steps[i];
 				const s32 right = std::clamp(step.x - steps[0].x, 0, 511), down = std::clamp(step.y - steps[0].y, 0, 511);
-				out[CHAMPLOO_STEP + i] = step.button | (step.before + 1) << 3 | right << 9 | down << 18 | (step.move == current) << 27;
+				panel.setButton(i, step.button);
+				panel.setBefore(i, step.before + 1);
+				panel.setStepRight(i, right);
+				panel.setStepDown(i, down);
+				panel.setCurrent(i, step.move == current);
 			}
 		}
 
@@ -186,19 +191,21 @@ namespace GamePanels
 
 		void ReadMap(const Memory& m, Frame& f)
 		{
-			s32* out = &f[Points];
+			SamuraiChamplooFrame panel{f};
 			const float x = m.Read<float>(PLAYER_X), z = m.Read<float>(PLAYER_Z), angle = m.Read<float>(ANGLE);
-			out[CHAMPLOO_MAP] = 1;
-			out[CHAMPLOO_ACROSS] = Fine(SIDE / 2 + (x - m.Read<float>(CENTRE_X)) * MAP_ACROSS);
-			out[CHAMPLOO_DOWN] = Fine(SIDE / 2 + (z - m.Read<float>(CENTRE_Z)) * MAP_DOWN);
-			out[CHAMPLOO_ANGLE] = std::isfinite(angle) ? s32(std::lrint(std::remainder(angle, 6.2831855f) * 57.29578f)) : 0;
+			panel.map() = 1;
+			panel.across() = Fine(SIDE / 2 + (x - m.Read<float>(CENTRE_X)) * MAP_ACROSS);
+			panel.down() = Fine(SIDE / 2 + (z - m.Read<float>(CENTRE_Z)) * MAP_DOWN);
+			panel.angle() = std::isfinite(angle) ? s32(std::lrint(std::remainder(angle, 6.2831855f) * 57.29578f)) : 0;
 			for (u32 i = 0; i < CHAMPLOO_MOST_FOES; i++)
 			{
 				const u32 foe = i * FOE_SIZE;
 				if (!(m.Read(FOE_THERE + foe) & 1))
 					continue;
 				const s32 right = Fine((m.Read<float>(FOE_X + foe) - x) * MARK_ACROSS), down = Fine((m.Read<float>(FOE_Z + foe) - z) * MARK_DOWN);
-				out[CHAMPLOO_FOES + f[Nearby]++] = s32(u32(right) << 16 | (u32(down) & 0xffff));
+				const u32 index = panel.nearby()++;
+				panel.setFoeRight(index, right);
+				panel.setFoeDown(index, down);
 			}
 		}
 
@@ -206,27 +213,27 @@ namespace GamePanels
 
 		bool ReadChamploo(const Memory& m, Frame& f)
 		{
+			SamuraiChamplooFrame panel{f};
 			const u32 windows = m.Object(WINDOWS), player = m.Object(FIGHTERS), purse = m.Object(PURSE);
 			if (!windows || !player || !purse || m.Read(HALTED) || m.Read<u8>(windows + SHOWN) != 1)
 				return false;
 			const auto hero = std::ranges::find_if(HEROES, [&](const Hero& one) { return Word(reinterpret_cast<const u8*>(one.file)) == (m.Read(player + FILE) & 0xffffff); });
 			if (hero == std::end(HEROES))
 				return false;
-			s32* out = &f[Points];
-			ReadMoves(m, *hero, m.Read<s32>(player + MOVE), out);
+			ReadMoves(m, *hero, m.Read<s32>(player + MOVE), panel);
 			// There are none while the game loads.
-			if (!out[CHAMPLOO_STEPS])
+			if (!panel.steps())
 				return false;
-			out[CHAMPLOO_HERO] = s32(hero - HEROES);
-			out[CHAMPLOO_HEALTH] = Share(m.Read<float>(windows + HEALTH));
-			out[CHAMPLOO_WEAPON] = Share(m.Read<float>(windows + WEAPON));
-			out[CHAMPLOO_TENSION] = Share(m.Read<float>(windows + TENSION));
-			out[CHAMPLOO_GOLD] = std::clamp(m.Read<s32>(purse + GOLD), 0, 999999);
-			out[CHAMPLOO_COINS] = std::clamp(m.Read<s32>(windows + COINS), 0, 999999);
-			out[CHAMPLOO_TRICK] = std::clamp(m.Read<s32>(windows + TRICK), 0, 999999);
-			out[CHAMPLOO_SECONDS] = std::clamp(m.Read<s32>(windows + SECONDS), 0, 999);
-			f[Scene] = Stamp(m);
-			if (m.Read<u8>(windows + MAP_SHOWN) == 1 && f[Scene] != 1)
+			panel.hero() = s32(hero - HEROES);
+			panel.health() = Share(m.Read<float>(windows + HEALTH));
+			panel.weapon() = Share(m.Read<float>(windows + WEAPON));
+			panel.tension() = Share(m.Read<float>(windows + TENSION));
+			panel.gold() = std::clamp(m.Read<s32>(purse + GOLD), 0, 999999);
+			panel.coins() = std::clamp(m.Read<s32>(windows + COINS), 0, 999999);
+			panel.trick() = std::clamp(m.Read<s32>(windows + TRICK), 0, 999999);
+			panel.seconds() = std::clamp(m.Read<s32>(windows + SECONDS), 0, 999);
+			panel.scene() = Stamp(m);
+			if (m.Read<u8>(windows + MAP_SHOWN) == 1 && panel.scene() != 1)
 				ReadMap(m, f);
 			return true;
 		}

@@ -142,7 +142,7 @@ internal class OkamiGauges : GameGauges() {
         gauges(v, top + 4f, head - 8f)
         val from = top + head
         val foot = grow(112f, 124f)
-        val rows = (min(4, v[Field.Goals]) + 1) / 2
+        val rows = (min(4, OkamiFrame(v).goals) + 1) / 2
         val journal = if (rows > 1) grow(104f, 112f) else grow(62f, 66f)
         val mapHeight = bottom - foot - journal - 12f - from
         when (over) {
@@ -216,35 +216,36 @@ internal class OkamiGauges : GameGauges() {
     }
 
     private fun Pen.gauges(v: GamePanelFrame, y: Float, h: Float) {
+        val panel = OkamiFrame(v)
         val half = h / 2
-        row(v[Field.Health], v[Field.Capacity], SUN, EDGE, SPLIT - EDGE - 12f, half) { at, size, full ->
+        row(panel.health, panel.capacity, SUN, EDGE, SPLIT - EDGE - 12f, half) { at, size, full ->
             filled("sun", at, y + (half - size) / 2, size, full, plain = VERMILION)
         }
         val middle = y + half * 1.5f
         // The game has another pot for the artifact that fills it by itself.
-        val pot = if ((0 until IN_USE).any { v[Field.Weapons] ushr it * 8 and 0xff == GOLDEN_POT }) "goldpot" else "inkpot"
-        val inkEnd = row(v[Field.Magic], v[Field.MagicCap], INK_POT, EDGE, 470f, half) { at, size, full ->
+        val pot = if ((0 until OkamiFrame.IN_USE).any { panel.artifact(it) == GOLDEN_POT }) "goldpot" else "inkpot"
+        val inkEnd = row(panel.magic, panel.magicCap, INK_POT, EDGE, 470f, half) { at, size, full ->
             filled("gourd", at, middle - size / 2, size, full, INK)
             picture(pot, at, middle - size / 2, size, size)
         }
         // What the wolf has eaten. The game has a number for the pouch that comes after the full ones.
-        val eyes = row(v[Field.Stamina], v[Field.StaminaCap], POUCH, inkEnd + 30f, 190f, half) { at, size, full ->
+        val eyes = row(panel.stamina, panel.staminaCap, POUCH, inkEnd + 30f, 190f, half) { at, size, full ->
             filled("eye", at, middle - size / 2, size, full, plain = OCHRE)
         }
-        if (v[Field.StaminaCap] > 0) write("${if (v[Field.Stamina] > 0) (v[Field.Stamina] - 1) % POUCH + 1 else 0}", eyes + 10f, middle, half * .42f, room = SPLIT - eyes - 20f, digits = true)
+        if (panel.staminaCap > 0) write("${if (panel.stamina > 0) (panel.stamina - 1) % POUCH + 1 else 0}", eyes + 10f, middle, half * .42f, room = SPLIT - eyes - 20f, digits = true)
 
         val x = SPLIT + 16f
         val w = WIDTH - EDGE - x
         val digit = half * .5f
         val yen = if (pictures.part(canvas, "yen", 0, 0, 32, 32, x, y + half / 2 - half * .4f, half * .7f, half * .8f, INK)) half * .74f else write("Yen", x, y + half / 2, 20f) + 12f
         // Demon fangs, the money of some traders, at the right edge.
-        val fangs = write("${v[Field.Special]}", x + w, y + half / 2, digit, align = RIGHT, room = w * .24f, digits = true)
+        val fangs = write("${panel.special}", x + w, y + half / 2, digit, align = RIGHT, room = w * .24f, digits = true)
         val fang = half * .66f
         picture("fang", x + w - fangs - fang - 4f, y + (half - fang) / 2, fang, fang)
-        write("${v[Field.Money]}", x + yen, y + half / 2, digit, room = w - yen - fangs - fang - 22f, digits = true)
+        write("${panel.money}", x + yen, y + half / 2, digit, room = w - yen - fangs - fang - 22f, digits = true)
         val praise = if (picture("praise", x - 6f, middle - half * .46f, half * .92f, half * .92f)) half * .96f else write("Praise", x, middle, 20f) + 12f
-        write("${v[Field.Experience]}", x + praise, middle, digit, room = w / 2 - max(praise, half), digits = true)
-        val beads = write("${v[Field.Orbs]}/${v[Field.OrbsCap]}", x + w, middle, digit, align = RIGHT, room = w / 2 - half, digits = true)
+        write("${panel.experience}", x + praise, middle, digit, room = w / 2 - max(praise, half), digits = true)
+        val beads = write("${panel.orbs}/${panel.orbsCap}", x + w, middle, digit, align = RIGHT, room = w / 2 - half, digits = true)
         pictures.cell(canvas, "icons", BEADS, ICON_COLUMNS, 64, 64, x + w - beads - half * .96f, middle - half * .46f, half * .92f, half * .92f)
     }
 
@@ -265,13 +266,14 @@ internal class OkamiGauges : GameGauges() {
     }
 
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = OkamiFrame(v)
         val title = grow(52f, 60f)
-        scroll(names.getOrNull(ITEMS + v[Field.Chapter] - 1)?.takeIf { v[Field.Chapter] > 0 } ?: "Nippon", x + 90f, y + 3f, w - 180f, title - 6f)
+        scroll(names.getOrNull(ITEMS + panel.chapter - 1)?.takeIf { panel.chapter > 0 } ?: "Nippon", x + 90f, y + 3f, w - 180f, title - 6f)
         val from = y + title + 4f
         val high = h - title - 4f
         if (!picture("sheet", x, from, w, high)) box(x, from, w, high, 0xffefe2c6.toInt(), 8f)
         val dungeon = "line0" in pictures
-        if (v[Field.Scene] == 0 || area.isEmpty() || !(dungeon || pictures.hasStreets)) {
+        if (panel.scene == 0 || area.isEmpty() || !(dungeon || pictures.hasStreets)) {
             // There is nothing to see of a map, or not yet.
             val size = min(w, high) * .8f
             if (!discToCome || "wolfdisc" in pictures) picture("wolfdisc", x + (w - size) / 2, from + (high - size) / 2, size, size)
@@ -283,8 +285,8 @@ internal class OkamiGauges : GameGauges() {
         val inW = w - 28f
         val inH = high - 28f
         val unit = area[0].unit
-        val px = v[Field.East] / unit
-        val py = -v[Field.North] / unit
+        val px = panel.east / unit
+        val py = -panel.north / unit
         val left = area.minOf { it.left }
         val top = area.minOf { it.top }
         val right = area.maxOf { it.right }
@@ -295,7 +297,7 @@ internal class OkamiGauges : GameGauges() {
             val seen = room / k
             return if (seen >= last - first) (first + last - seen) / 2 else (at - seen / 2).coerceIn(first, last - seen)
         }
-        val here = v[Field.Indoors] == 0
+        val here = panel.indoors == 0
         val winX = edge(if (here) px else (left + right) / 2, inW, left, right)
         val winY = edge(if (here) py else (top + bottom) / 2, inH, top, bottom)
         canvas.save()
@@ -303,25 +305,25 @@ internal class OkamiGauges : GameGauges() {
         if (dungeon) parts(v) { name, part, color -> picture(name, inX + (part.x - winX) * k, inY + (part.y - winY) * k, part.w * k, part.h * k, color) }
         else picture("map", inX + (area[0].x - winX) * k, inY + (area[0].y - winY) * k, area[0].w * k, area[0].h * k)
         if (!dungeon) ways(v, unit, inX, inY, inW, inH) { ax, ay -> inX + (ax - winX) * k to inY + (ay - winY) * k }
-        for (i in 0 until v[Field.Nearby].coerceIn(0, MARKS)) {
-            val bits = v.values[Field.Points.ordinal + i]
-            val at = inX + ((bits shl 4 shr 18) * MARK_UNIT / unit - winX) * k
-            val down = inY + ((bits shl 18 shr 18) * MARK_UNIT / unit - winY) * k
+        for (i in 0 until panel.nearby.coerceIn(0, OkamiFrame.MARKS)) {
+            val at = inX + (panel.markX(i) * MARK_UNIT / unit - winX) * k
+            val down = inY + (panel.markZ(i) * MARK_UNIT / unit - winY) * k
             // One close to the edge is drawn whole.
-            if (at in inX..inX + inW && down in inY..inY + inH) mark(bits ushr 28, at.coerceIn(inX + RING, inX + inW - RING), down.coerceIn(inY + RING, inY + inH - RING))
+            if (at in inX..inX + inW && down in inY..inY + inH) mark(panel.markKind(i), at.coerceIn(inX + RING, inX + inW - RING), down.coerceIn(inY + RING, inY + inH - RING))
         }
-        if (here) wolf(inX + (px - winX) * k, inY + (py - winY) * k, v[Field.Facing] - 180f)
+        if (here) wolf(inX + (px - winX) * k, inY + (py - winY) * k, panel.facing - 180f)
         canvas.restore()
         sign(x + w - 78f, from + high - 78f, 60f, plus = !near)
     }
 
     /** The parts of a dungeon that the wolf has been in, and the lines of all of it once its map is found. */
     private fun parts(v: GamePanelFrame, draw: (String, Part, Int) -> Unit) {
+        val panel = OkamiFrame(v)
         for ((i, part) in area.withIndex()) {
-            val seen = v.values[Field.Points.ordinal + SEEN_AT + (part.seen and 63) / 32] ushr (part.seen and 31) and 1 != 0
-            if (seen) draw(if (part.number == v[Field.Room]) "here$i" else "floor$i", part, 0)
+            val seen = panel.seen(part.seen and 63)
+            if (seen) draw(if (part.number == panel.room) "here$i" else "floor$i", part, 0)
         }
-        if (v[Field.RoomsShown] != 0) for ((i, part) in area.withIndex()) draw("line$i", part, 0xff2a2018.toInt())
+        if (panel.roomsShown != 0) for ((i, part) in area.withIndex()) draw("line$i", part, 0xff2a2018.toInt())
     }
 
     /** Where the ways out of the place lead to, as far as the wolf has been there. */
@@ -330,7 +332,7 @@ internal class OkamiGauges : GameGauges() {
         for (at in 0..ways.size - WAY step WAY) {
             val number = ways[at + 1].toInt()
             val name = names.getOrNull(ITEMS + ways[at].toInt()).orEmpty()
-            if (name.isEmpty() || v.values[Field.Points.ordinal + BEEN_AT + (number and 63) / 32] ushr (number and 31) and 1 == 0) continue
+            if (name.isEmpty() || !OkamiFrame(v).visited(number and 63)) continue
             val (px, py) = place(ways[at + 2] / unit, ways[at + 3] / unit)
             if (px < x || px > x + w || py < y || py > y + h) continue
             val half = pictures.width(LETTERS, name) * WAY_LETTER / CAPITAL / 2 + 12f
@@ -385,7 +387,7 @@ internal class OkamiGauges : GameGauges() {
     // ---- The techniques ----
 
     private fun Pen.techniques(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
-        val learnt = (0 until TECHNIQUES).filter { v[Field.Powers] ushr it and 1 != 0 }
+        val learnt = (0 until OkamiFrame.TECHNIQUES).filter { OkamiFrame(v).learned(it) }
         // As long as they are few they are larger.
         val across = if (learnt.size <= 8) 2 else 3
         val cw = floor(w / across)
@@ -413,7 +415,7 @@ internal class OkamiGauges : GameGauges() {
     }
 
     private fun Pen.lesson(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
-        if (v[Field.Powers] ushr lesson and 1 == 0) {
+        if (!OkamiFrame(v).learned(lesson)) {
             // The game has been loaded again from before it was learnt.
             over = Over.Nothing
             map(v, x, y, w, h)
@@ -432,7 +434,7 @@ internal class OkamiGauges : GameGauges() {
     // ---- What there is to do ----
 
     private fun listed(v: GamePanelFrame): List<Int> =
-        List(v[Field.Goals].coerceIn(0, GOALS)) { v.values[Field.Points.ordinal + GOALS_AT + it] }
+        List(OkamiFrame(v).goals.coerceIn(0, OkamiFrame.GOALS)) { OkamiFrame(v).goal(it) }
 
     private fun title(number: Int): String = goals.getOrNull(number)?.first ?: "Log Book"
 
@@ -490,8 +492,9 @@ internal class OkamiGauges : GameGauges() {
 
     private fun Pen.instruments(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
         val pair = w * .7f / 2
-        for ((i, field) in listOf(Field.Held, Field.Equipped).withIndex()) {
-            val number = v[field]
+        val panel = OkamiFrame(v)
+        for (i in 0..1) {
+            val number = if (i == 0) panel.held else panel.equipped
             val at = x + i * pair
             if (number !in 1..INSTRUMENTS) continue
             if (!pictures.cell(canvas, "icons", FIRST_INSTRUMENT + number - 1, ICON_COLUMNS, 64, 64, at, y + (h - 92f) / 2, 92f, 92f))
@@ -505,8 +508,8 @@ internal class OkamiGauges : GameGauges() {
                 write(words.last(), at + 98f, y + h / 2 + 18f, 22f, room = pair - 104f)
             }
         }
-        for (i in 0 until IN_USE) {
-            val item = v[Field.Weapons] ushr i * 8 and 0xff
+        for (i in 0 until OkamiFrame.IN_USE) {
+            val item = OkamiFrame(v).artifact(i)
             val icon = ARTIFACTS[item] ?: continue
             val size = w * .1f - 4f
             pictures.cell(canvas, "icons", icon, ICON_COLUMNS, 64, 64, x + w * .7f + i * w * .1f + 2f, y + (h - size) / 2, size, size)
@@ -530,13 +533,7 @@ internal class OkamiGauges : GameGauges() {
         const val SUN = 300
         const val INK_POT = 0x3c00
         const val POUCH = 200
-        const val TECHNIQUES = 15
-        const val IN_USE = 3
-        const val MARKS = 16
         const val MARK_UNIT = 4f
-        const val SEEN_AT = MARKS
-        const val GOALS_AT = SEEN_AT + 2
-        const val GOALS = 5
         const val PARTS = 9
         const val ITEMS = 0xd0
         const val NAME = 12
@@ -544,7 +541,6 @@ internal class OkamiGauges : GameGauges() {
         const val PART = 11
         const val RING = 30f
         const val WAY = 6
-        const val BEEN_AT = GOALS_AT + GOALS
 
         /** The names on the map: their letters, and how far from their places they are for a pixel of the game's own. */
         const val WAY_LETTER = 19.5f

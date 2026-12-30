@@ -6,6 +6,8 @@
 #pragma once
 
 #include "GamePanels/NeedForSpeed.h"
+#include "GamePanels/PursuitFrame.h"
+#include "GamePanels/RaceFrame.h"
 
 #include <bit>
 #include <initializer_list>
@@ -185,13 +187,14 @@ namespace GamePanels::NeedForSpeed
 
 	inline bool ReadMotor(const Motor& motor, bool miles, Frame& f)
 	{
+		RoadFrame panel{f};
 		const auto& [speed, revs, most, red, gear] = motor;
 		if (!(speed < 300) || !(revs >= 0 && revs < 20000) || !(red > 0 && red <= most) || !(most < 20000) || gear < 0 || gear > 9)
 			return false;
-		f[Miles] = miles;
-		f[Speed] = static_cast<s32>(speed * (miles ? METRES_TO_MILES : METRES_TO_KILOMETRES));
-		f[Gear] = gear == 0 ? 0 : gear == 1 ? NEUTRAL : gear - 1;
-		f[Revs] = static_cast<s32>(revs);
+		panel.miles() = miles;
+		RaceFrame{f}.speed() = static_cast<s32>(speed * (miles ? METRES_TO_MILES : METRES_TO_KILOMETRES));
+		panel.gear() = gear == 0 ? 0 : gear == 1 ? NEUTRAL : gear - 1;
+		panel.revs() = static_cast<s32>(revs);
 		return true;
 	}
 
@@ -299,30 +302,32 @@ namespace GamePanels::NeedForSpeed
 	/// The gates of some races, the laps, or how much of the way there is behind him.
 	inline void ReadWay(const Later& at, const Memory& m, const Race& race, Frame& f)
 	{
+		PursuitFrame panel{f};
 		const bool traps = race.kind == SPEED_TRAPS, gates = race.kind == TOLLBOOTH || traps;
 		const s32 all = traps ? m.Read<s32>(race.status + at.state.traps) : gates ? m.Read<s32>(race.status + at.state.gates) + 1 : race.laps;
 		const s32 done = m.Read<s32>(race.own + (traps ? at.drivers.trap : gates ? at.drivers.gate : at.drivers.lap));
 		const s32 passed = done + (traps ? 0 : gates ? HasArrived(at, m, race.own) : 1);
 		if (gates && all > 0 && all < 100 && passed >= 0)
 		{
-			f[Gate] = std::min(passed, all);
-			f[Gates] = all;
+			panel.gate() = std::min(passed, all);
+			panel.gates() = all;
 		}
 		else if (!gates && race.laps > 1 && passed >= 1)
 		{
-			f[Shown] |= SHOWS_LAP;
-			f[Lap] = std::min(passed, race.laps);
-			f[Laps] = race.laps;
+			RaceFrame{f}.shown() |= SHOWS_LAP;
+			RaceFrame{f}.lap() = std::min(passed, race.laps);
+			RaceFrame{f}.laps() = race.laps;
 		}
 		else if (!gates)
 		{
-			f[Covered] = static_cast<s32>(std::lround(CoveredBy(at, m, race.own)));
+			panel.covered() = static_cast<s32>(std::lround(CoveredBy(at, m, race.own)));
 		}
 	}
 
 	/// In a race against the clock it is what is left, with the seconds that he got at the gates.
 	inline void ReadTime(const Later& at, const Memory& m, const Race& race, bool may_be_limited, Frame& f)
 	{
+		RaceFrame panel{f};
 		constexpr u32 time_limit = 0x7585f041;
 		const std::optional<u32> limited = may_be_limited ? FindWord(m, EventOf(m, race), time_limit) : std::nullopt;
 		const float limit = limited ? std::bit_cast<float>(*limited) : 0;
@@ -330,31 +335,32 @@ namespace GamePanels::NeedForSpeed
 									   Seconds(at, m, race.own + at.drivers.clock);
 		if (!(time < 36000))
 			return;
-		f[Shown] |= SHOWS_CLOCK;
-		f[LapTime] = std::lround(std::max(time, 0.0f) * 1000);
+		panel.shown() |= SHOWS_CLOCK;
+		panel.lapTime() = std::lround(std::max(time, 0.0f) * 1000);
 	}
 
 	/// The drivers by their places. What is beside a name is the time to him, or what the game has for a driver in other races.
 	template <typename Beside, typename Mark>
 	void ReadTable(const Later& at, const Memory& m, const Race& race, Frame& f, const Beside& beside, const Mark& mark)
 	{
-		for (s32 place = 1; place <= race.cars && f[Board] < BOARD_ROWS; place++)
+		RoadFrame panel{f};
+		for (s32 place = 1; place <= race.cars && panel.board() < BOARD_ROWS; place++)
 		{
 			for (s32 i = 0; i < race.cars; i++)
 			{
 				const u32 driver = race.status + DRIVERS + i * at.drivers.size;
 				if (m.Read<s32>(driver + 0x34) != place)
 					continue;
-				s32* to = &f[Points + BOARD_AT + f[Board]++ * BOARD_SIZE];
-				CopyName(m, driver + at.drivers.name, to);
-				to[BOARD_OWN] = driver == race.own ? 1 : mark(driver);
+				const u32 slot = panel.board()++;
+				CopyName(m, driver + at.drivers.name, f, slot);
+				panel.owner(slot) = driver == race.own ? 1 : mark(driver);
 				if (m.Read(driver + at.drivers.out) & at.drivers.out_bits)
 				{
-					to[BOARD_GAP] = BOARD_NO_GAP;
+					panel.gap(slot) = BOARD_NO_GAP;
 				}
 				else if (const std::optional<s32> value = beside(driver))
 				{
-					to[BOARD_GAP] = *value;
+					panel.gap(slot) = *value;
 				}
 				else
 				{
@@ -363,7 +369,7 @@ namespace GamePanels::NeedForSpeed
 					const s32 hundredth = part >= 0 && part <= 100 ? static_cast<s32>(part) : 0;
 					const u32 time = at.drivers.times + hundredth * 4;
 					const float gap = hundredth ? m.Read<float>(driver + time) - m.Read<float>(race.own + time) : 0;
-					to[BOARD_GAP] = std::abs(gap) < 3600 ? static_cast<s32>(std::lround(gap * 1000)) : BOARD_NO_GAP;
+					panel.gap(slot) = std::abs(gap) < 3600 ? static_cast<s32>(std::lround(gap * 1000)) : BOARD_NO_GAP;
 				}
 				break;
 			}
@@ -375,6 +381,7 @@ namespace GamePanels::NeedForSpeed
 	/// [hold] is how long they need beside him before they have him, in seconds.
 	inline void ReadChase(const Later& at, const Memory& m, const Records& r, float hold, Frame& f)
 	{
+		PursuitFrame panel{f};
 		const u32 driver = Part(m, r.car, at.driver), chase = driver ? m.Object(driver + 0xec) : 0;
 		const float time = m.Read<float>(chase + at.chase.time), backup = m.Read<float>(chase + at.chase.backup);
 		const float held = m.Read<float>(chase + at.chase.held), lost = m.Read<float>(chase + at.chase.lost), near = m.Read<float>(chase + at.chase.near);
@@ -386,14 +393,14 @@ namespace GamePanels::NeedForSpeed
 			return;
 		const bool cooldown = !(held > 0.03f) && (lost >= 0.05f || near <= -1);
 		const float caught = held > 0.03f ? near + (1 - near) * std::min(held / hold, 1.0f) : near;
-		f[Chase] = cooldown ? ROAD_COOLDOWN : ROAD_CHASE;
-		f[ChaseTime] = std::lround(time * 1000);
-		f[Police] = all;
-		f[Wrecked] = wrecked;
-		f[Backup] = backup > 0 && backup < 3600 ? static_cast<s32>(backup * 1000) : 0;
-		f[Caught] = cooldown ? -1000 : std::clamp(static_cast<s32>(caught * 1000), -1000, 1000);
+		RoadFrame{f}.chase() = cooldown ? ROAD_COOLDOWN : ROAD_CHASE;
+		panel.chaseTime() = std::lround(time * 1000);
+		panel.police() = all;
+		panel.wrecked() = wrecked;
+		panel.backup() = backup > 0 && backup < 3600 ? static_cast<s32>(backup * 1000) : 0;
+		panel.caught() = cooldown ? -1000 : std::clamp(static_cast<s32>(caught * 1000), -1000, 1000);
 		if (cooldown && whole > 0 && left >= 0)
-			f[Hidden] = static_cast<s32>(std::clamp(1 - left / whole, 0.0f, 1.0f) * 1000);
+			panel.hidden() = static_cast<s32>(std::clamp(1 - left / whole, 0.0f, 1.0f) * 1000);
 	}
 
 	// ---- The map -------------------------------------------------------------------------------------------------------------
@@ -434,9 +441,10 @@ namespace GamePanels::NeedForSpeed
 	/// Marks something with its direction, or -1 for one without.
 	inline void MarkCar(Frame& f, const Square& square, const Car& c, RoadMark kind, u32 colour, s32 heading)
 	{
-		if (!square.Has(c.east, c.north) || f[Nearby] >= static_cast<s32>(HEADING_COUNT))
+		RoadFrame panel{f};
+		if (!square.Has(c.east, c.north) || panel.nearby() >= static_cast<s32>(HEADING_COUNT))
 			return;
-		f[Points + HEADING_AT + f[Nearby]] = heading;
+		panel.heading(panel.nearby()) = heading;
 		AddMark(f, HEADING_COUNT, square, c.east, c.north, kind, colour, 0);
 	}
 

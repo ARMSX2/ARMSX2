@@ -109,7 +109,7 @@ internal class DanteGauges : GameGauges() {
         if (since < 0) since = now
         val before = waiting
         waiting = now - since < WAIT_MS
-        menu = v[Field.InMenu] != 0
+        menu = DevilMayCryFrame(v).inMenu != 0
         return waiting != before
     }
 
@@ -185,7 +185,7 @@ internal class DanteGauges : GameGauges() {
         val belt = at(684f)
         life(v, at(2f), 1.86f * min(tall, 1.2f))
         orbs(v, at(18f))
-        if (v[Field.FoeCapacity] > 0) foe(v, at(118f), line - at(118f) - 6f) else mission(v, at(118f), line - at(118f) - 6f)
+        if (DevilMayCryFrame(v).foeCapacity > 0) foe(v, at(118f), line - at(118f) - 6f) else mission(v, at(118f), line - at(118f) - 6f)
         brush(LEFT, line, 838f)
         if (moves) moves(v, LEFT, line + 8f, SPLIT - LEFT, belt - line - 20f) else map(v, LEFT, line + 8f, SPLIT - LEFT, belt - line - 20f)
         signs(v, LEFT + 6f, belt - 20f)
@@ -196,11 +196,12 @@ internal class DanteGauges : GameGauges() {
 
     /** The game's own bar with the head of a dragon, and a rune for each 120 of the devil trigger below it. Its length is always the same here. */
     private fun Pen.life(v: GamePanelFrame, y: Float, k: Float) {
+        val panel = DevilMayCryFrame(v)
         val x = 6f
         val from = x + 62f * k
         val end = 836f
-        val most = v[Field.Capacity].coerceAtLeast(1)
-        val part = v[Field.Health].coerceIn(0, most).toFloat() / most
+        val most = panel.capacity.coerceAtLeast(1)
+        val part = panel.health.coerceIn(0, most).toFloat() / most
         val color = if (part > .5f) LIFE else if (part > .25f) HALF else LOW
         box(from, y + 14f * k, end - from, 12f * k, BLACK, 0f)
         if (part > 0 && !cut(STRIP, from, y + 14.5f * k, (end - from) * part, 11f * k, color)) box(from, y + 14.5f * k, (end - from) * part, 11f * k, color, 4f)
@@ -213,14 +214,14 @@ internal class DanteGauges : GameGauges() {
             label("VITALITY", x, y + 25f * k, CAPTION, SILVER, bold = true, width = 54f * k)
         }
 
-        val runes = (v[Field.MagicCap] / RUNE).coerceIn(0, RUNES)
+        val runes = (panel.magicCap / RUNE).coerceIn(0, RUNES)
         val size = 34f * k
         val step = (end - x - 74f * k) / RUNES
-        val glow = ARM_COLOURS[v[Field.Held].coerceIn(ARM_COLOURS.indices)]
+        val glow = ARM_COLOURS[panel.held.coerceIn(ARM_COLOURS.indices)]
         for (i in 0 until runes) {
             val at = x + 74f * k + i * step
             val top = y + 29f * k
-            val filled = (v[Field.Magic] - i * RUNE).coerceIn(0, RUNE).toFloat() / RUNE
+            val filled = (panel.magic - i * RUNE).coerceIn(0, RUNE).toFloat() / RUNE
             val solid = RUNE_PLACES[RUNES + i]
             if (!pictures.part(canvas, "runes", solid.first, solid.second, solid.first + 35, solid.second + 35, at, top, size, size, UNLIT)) {
                 disc(at + size / 2, top + size / 2, size * .3f, UNLIT)
@@ -239,7 +240,7 @@ internal class DanteGauges : GameGauges() {
 
     private fun Pen.orbs(v: GamePanelFrame, y: Float) {
         val h = 62f * min(tall, 1.2f)
-        val start = number("${v[Field.Money]}", RIGHT_EDGE, y + 6f, h, 318f)
+        val start = number("${DevilMayCryFrame(v).money}", RIGHT_EDGE, y + 6f, h, 318f)
         if (!cut(RED_ORB, start - h * .86f, y - 4f, h * .78f, h * 1.24f)) disc(start - h * .5f, y + h * .6f, h * .3f, CRIMSON)
     }
 
@@ -250,18 +251,19 @@ internal class DanteGauges : GameGauges() {
             picture("task", RIGHT_EDGE - TASK.w * task, y + (h - TASK.h * task) / 2, TASK.w * task, TASK.h * task)
             return
         }
-        val card = v[Field.Scene] and 0xff
+        val card = DevilMayCryFrame(v).card
         label(if (card >= 43) "SECRET MISSION" else "MISSION ${if (card <= 20) card - 15 else min(card - 16, 23)}", LEFT, y + h * .7f, 56f, SILVER, bold = true)
     }
 
     /** The one with a bar of its own, under its name from the game's files once these have it. */
     private fun Pen.foe(v: GamePanelFrame, y: Float, h: Float) {
-        val name = FOES[v[Field.Foe]]
+        val panel = DevilMayCryFrame(v)
+        val name = FOES[panel.foe]
         val high = min(60f * tall, h * .5f)
         if (name != null && !cut(name.letters, LEFT, y, name.letters.w * high / name.letters.h, high, SILVER))
             label(name.name, LEFT, y + high * .8f, 44f, SILVER, bold = true)
-        val most = v[Field.FoeCapacity]
-        val part = v[Field.FoeHealth].coerceIn(0, most).toFloat() / most
+        val most = panel.foeCapacity
+        val part = panel.foeHealth.coerceIn(0, most).toFloat() / most
         // The game has half of the frame and draws it twice, once turned over.
         val wide = RIGHT_EDGE - LEFT
         val half = wide / 2
@@ -281,20 +283,21 @@ internal class DanteGauges : GameGauges() {
 
     /** What shows for a while only: the clock, what a secret mission counts, and the word for his fighting. They end at [low]. */
     private fun Pen.signs(v: GamePanelFrame, x: Float, low: Float) {
+        val panel = DevilMayCryFrame(v)
         var y = low
-        val left = v[Field.TimeLeft]
+        val left = panel.timeLeft
         if (left >= 0) {
             val seconds = left / 100
             y -= 76f
             val text = "%02d:%02d".format(Locale.US, seconds / 60, seconds % 60)
             number(text, x + text.length * 76f * FIGURE, y, 76f)
         }
-        if (v[Field.Tally] >= 0) {
+        if (panel.tally >= 0) {
             y -= 64f
-            val text = "${v[Field.Tally]}"
+            val text = "${panel.tally}"
             number(text, x + text.length * 60f * FIGURE, y, 60f)
         }
-        val word = STYLES.getOrNull(v[Field.Style] - 1) ?: return
+        val word = STYLES.getOrNull(panel.style - 1) ?: return
         val k = 1.6f
         val w = word.second.w * k
         val h = word.second.h * k
@@ -304,17 +307,18 @@ internal class DanteGauges : GameGauges() {
     // ---- The map ----
 
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = DevilMayCryFrame(v)
         onTap(x, y, w, h, holds = false) { near = !near }
-        val floor = v[Field.Storey]
-        val known = v[Field.Room] >= 0
-        val stage = v[Field.Scene] ushr 8 and 7
+        val floor = panel.storey
+        val known = panel.room >= 0
+        val stage = panel.stage
         if (known && rooms.isNotEmpty()) {
             canvas.save()
             // The names of the floors have the right edge.
             val room = w - FLOOR_LIST
             canvas.clipRect(x, y, x + room, y + h)
-            val here = v[Field.East] / 10f
-            val there = v[Field.North] / 10f
+            val here = panel.east / 10f
+            val there = panel.north / 10f
             val left = rooms.minOf { it.x }
             val top = rooms.minOf { it.y }
             val right = rooms.maxOf { it.x2 }
@@ -324,7 +328,7 @@ internal class DanteGauges : GameGauges() {
             val toX = if (near) x + room / 2 - here * k else x + room / 2 - (left + right) / 2 * k
             val toY = if (near) y + h / 2 - there * k else y + h / 2 - (top + low) / 2 * k
             for (far in 9 downTo 1) for (it in rooms) if (it.floor == floor + far || it.floor == floor - far) piece(it, k, toX, toY, false, false)
-            for (it in rooms) if (it.floor == floor) piece(it, k, toX, toY, true, it.room == v[Field.Room])
+            for (it in rooms) if (it.floor == floor) piece(it, k, toX, toY, true, it.room == panel.room)
             for (door in doors) if (door.floor == floor) {
                 val locked = door.kind and 1 != 0 && !isOpen(v, door.lock)
                 val color = if (!locked) DOOR_OPEN else if (door.kind == 3) DOOR_RED else DOOR_GREEN
@@ -333,7 +337,7 @@ internal class DanteGauges : GameGauges() {
                     toX + (door.x + door.across * size) * k, toY + (door.y + door.down * size) * k, color, 9f)
             }
             goal(v, k, toX, toY, floor)
-            player(toX + here * k, toY + there * k, v[Field.Facing].toFloat())
+            player(toX + here * k, toY + there * k, panel.facing.toFloat())
             canvas.restore()
         }
         // What the place is called, and its floors with the one he is on.
@@ -364,11 +368,11 @@ internal class DanteGauges : GameGauges() {
     }
 
     private fun Pen.goal(v: GamePanelFrame, k: Float, toX: Float, toY: Float, floor: Int) {
-        val at = Field.Points.ordinal + GOAL
-        val its = v.values[at + 2]
+        val panel = DevilMayCryFrame(v)
+        val its = panel.goalFloor
         if (its == NO_GOAL) return
-        val x = toX + v.values[at] * k
-        val y = toY + v.values[at + 1] * k
+        val x = toX + panel.goalX * k
+        val y = toY + panel.goalY * k
         // On another floor it is only a ring, as the game has its light on its own floor only.
         if (its == floor) {
             disc(x, y, 26f, 0x3cffe9a0)
@@ -400,14 +404,15 @@ internal class DanteGauges : GameGauges() {
     // ---- The arms and the moves ----
 
     private fun Pen.arms(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = DevilMayCryFrame(v)
         val half = h / 2
-        val arm = v[Field.Held]
-        val gun = GUN_OF.getOrElse(v[Field.Equipped]) { -1 }
+        val arm = panel.held
+        val gun = GUN_OF.getOrElse(panel.equipped) { -1 }
         arm(ARMS.getOrNull(arm), x, y, w, half)
         onTap(x, y, w, half, holds = false) { moves = !moves }
         if (gun >= 0) arm(GUNS[gun], x, y + half, w, half) else arm(null, x, y + half, w, half)
         // What else he can choose in the menu.
-        val others = (0..8).filter { v[Field.Weapons] ushr it and 1 != 0 && it != gun && it != ARM_ITEMS + arm }
+        val others = (0..8).filter { panel.weapons ushr it and 1 != 0 && it != gun && it != ARM_ITEMS + arm }
         val blades = others.mapNotNull { ARMS.getOrNull(it - ARM_ITEMS) }
         small(blades, x, y + half - 64f, w)
         small(others.filter { it < ARM_ITEMS }.map { GUNS[it] }, x, y + h - 64f, w)
@@ -440,10 +445,11 @@ internal class DanteGauges : GameGauges() {
 
     /** What he can do with the devil arm in his hand, with the buttons, as the game's menu has it. */
     private fun Pen.moves(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = DevilMayCryFrame(v)
         onTap(x, y, w, h, holds = false) { moves = false }
         // The other one with Alastor has all that belongs to it.
-        val held = if (v[Field.Held] == 4) 1 else v[Field.Held]
-        val known = MOVES.filter { (it.arm < 0 || it.arm == held) && (it.bit < 0 || v[Field.Powers] ushr it.bit and 1 != 0) }
+        val held = if (panel.held == 4) 1 else panel.held
+        val known = MOVES.filter { (it.arm < 0 || it.arm == held) && (it.bit < 0 || panel.powers ushr it.bit and 1 != 0) }
         val shown = known.filter { move -> known.none { it.better == move } }
         val columns = if (shown.size > 5) 2 else 1
         val rows = (shown.size + columns - 1) / columns
@@ -484,12 +490,12 @@ internal class DanteGauges : GameGauges() {
     // ---- The bag ----
 
     private fun Pen.bag(v: GamePanelFrame, y: Float, h: Float) {
-        val at = Field.Points.ordinal
+        val panel = DevilMayCryFrame(v)
         val icon = min(h, 112f)
         val step = 150f
         for ((i, thing) in BAG.withIndex()) {
             val x = LEFT + i * step
-            val count = v.values[at + thing.first]
+            val count = panel.itemCount(thing.first)
             // The blue orb is there in four parts.
             val cut = if (thing.first == BLUE_ORB) BLUE_ORBS[count.coerceIn(1, 4) - 1] else thing.second
             val size = icon * .78f
@@ -500,7 +506,7 @@ internal class DanteGauges : GameGauges() {
             if (count == 0) label(text, x + step - 14f, top + size * .76f, 42f, FAINT, RIGHT, bold = true)
             else number(text, x + step - 14f, top + size * .3f, 46f, step - size + 8f)
         }
-        val keys = (0 until KEYS_MOST).map { v.values[at + KEYS + it] }.takeWhile { it != 0 }.mapNotNull { KEY_CUTS[it] }
+        val keys = (0 until DevilMayCryFrame.KEYS).map { panel.key(it) }.takeWhile { it != 0 }.mapNotNull { KEY_CUTS[it] }
         if (keys.isEmpty()) return
         val from = LEFT + BAG.size * step + 14f
         val room = RIGHT_EDGE - from
@@ -522,7 +528,7 @@ internal class DanteGauges : GameGauges() {
 
         /** Whether the door with this number of a lock has been opened. */
         fun isOpen(v: GamePanelFrame, lock: Int): Boolean =
-            lock in 0 until 64 && v.values[Field.Points.ordinal + LOCKS + lock / 32] and (Int.MIN_VALUE ushr lock % 32) != 0
+            lock in 0 until 64 && DevilMayCryFrame(v).doorLocks(lock / 32) and (Int.MIN_VALUE ushr lock % 32) != 0
 
         private const val LEFT = 14f
         private const val SPLIT = 846f
@@ -531,10 +537,6 @@ internal class DanteGauges : GameGauges() {
 
         private const val PIECE = 12
         private const val DOOR = 7
-        private const val GOAL = 6
-        private const val LOCKS = 9
-        private const val KEYS = 11
-        private const val KEYS_MOST = 16
         private const val NO_GOAL = -100
         private const val BLUE_ORB = 5
 

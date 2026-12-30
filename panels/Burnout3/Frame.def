@@ -1,0 +1,14 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 speed Speed
+s32 nearby Nearby
+s32 boost Boost
+s32 factor Factor
+
+// The five rivals, in decimetres relative to the player's car.
+s16 right[5] Points+0:16 1
+s16 down[5] Points+0:0 1
+s32 core Points+5
+s32 edge Points+6
+s32 over Points+7

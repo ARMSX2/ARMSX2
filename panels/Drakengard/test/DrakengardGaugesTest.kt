@@ -47,24 +47,29 @@ class DrakengardGaugesTest {
     @Test fun namesTheWeaponAndSaysWhatItNeeds() {
         assertEquals(listOf("88 / 100", "Caim's Sword", "Lv. 1", "2 / 200", "Level 1"), page().words())
         assertEquals(listOf("88 / 100", "Caim's Sword", "Lv. 4", "Level 1"), page({
-            it.put(DrakengardGauges.WEAPON_LEVEL, 4)
-            it.put(DrakengardGauges.WEAPON_NEEDS, 0)
+            it.put(DrakengardOffsets.WEAPON_LEVEL, 4)
+            it.put(DrakengardOffsets.WEAPON_NEEDS, 0)
         }).words())
-        assertEquals("nothing in his hand", listOf("88 / 100", "Level 1"), page({ it.put(DrakengardGauges.WEAPON_LEVEL, 0) }).words())
+        assertEquals("nothing in his hand", listOf("88 / 100", "Level 1"), page({ it.put(DrakengardOffsets.WEAPON_LEVEL, 0) }).words())
     }
 
     @Test fun aPlaceIsAPartOfTheMap() {
-        val spot = DrakengardGauges.Spot(8192 shl 16 or (16384 shl 1) or 1)
+        fun decode(word: Int): DrakengardGauges.Spot {
+            val v = GamePanelFrame()
+            v.values[DrakengardOffsets.CROWD] = word
+            return DrakengardGauges.Spot(DrakengardFrame(v), 0)
+        }
+        val spot = decode(8192 shl 16 or (16384 shl 1) or 1)
         assertEquals(.25f, spot.right, .001f)
         assertEquals(.5f, spot.down, .001f)
         assertTrue(spot.target)
-        assertEquals(false, DrakengardGauges.Spot(8192 shl 16 or (16384 shl 1)).target)
+        assertEquals(false, decode(8192 shl 16 or (16384 shl 1)).target)
     }
 
     @Test fun hasAMarkForEverySoldier() {
         fun marks(count: Int, target: Int) = page({ v ->
             v.values[Field.Nearby.ordinal] = count
-            for (i in 0 until count) v.values[DrakengardGauges.CROWD + i] = 9000 shl 16 or (9000 shl 1) or target
+            for (i in 0 until count) v.values[DrakengardOffsets.CROWD + i] = 9000 shl 16 or (9000 shl 1) or target
         }).shapes.size
         val none = marks(0, 0)
         // A unit test of Android has no real pictures, and then only the glow is to be seen.
@@ -74,14 +79,14 @@ class DrakengardGaugesTest {
         assertEquals(none + GamePanelFrame.CROWD_COUNT * (drawn + 1), marks(GamePanelFrame.CROWD_COUNT, 1))
         assertEquals("he is beside the map", none - drawn, page({
             it.values[Field.Nearby.ordinal] = 0
-            it.put(DrakengardGauges.HERO, -1)
+            it.put(DrakengardOffsets.HERO, -1)
         }).shapes.size)
     }
 
     @Test fun beadsLightUpOneAfterAnother() {
         fun lit(health: Int, magic: Int) = page({
-            it.put(DrakengardGauges.HEALTH, health)
-            it.put(DrakengardGauges.MAGIC, magic)
+            it.put(DrakengardOffsets.HEALTH, health)
+            it.put(DrakengardOffsets.MAGIC, magic)
         }).shapes.size
         val dark = lit(0, 0)
         assertEquals(listOf(1, 1, 2, 10), listOf(1, 10, 11, 100).map { lit(it, 0) - dark })
@@ -91,10 +96,10 @@ class DrakengardGaugesTest {
     @Test fun everythingFitsOnThePage() {
         for (height in listOf(800f, 896f, 1048f)) {
             val pen = page({
-                it.put(DrakengardGauges.KILLS, 99999)
-                it.put(DrakengardGauges.CHAIN, 999)
-                it.put(DrakengardGauges.HEALTH, 9999)
-                it.put(DrakengardGauges.MOST_HEALTH, 9999)
+                it.put(DrakengardOffsets.KILLS, 99999)
+                it.put(DrakengardOffsets.CHAIN, 999)
+                it.put(DrakengardOffsets.HEALTH, 9999)
+                it.put(DrakengardOffsets.MOST_HEALTH, 9999)
             }, height)
             assertTrue(pen.shapes.all { it.left >= pen.left && it.right <= pen.right && it.top >= pen.top && it.bottom <= pen.bottom })
             assertTrue(pen.texts.all { it.left >= pen.left && it.right <= pen.right })
@@ -111,10 +116,23 @@ class DrakengardGaugesTest {
             val values = intArrayOf(16384 shl 16 or (28000 shl 1), 3535, 88, 100, 4, 10, 8, 2, 1, 11, 1, 2, 200)
             for ((i, value) in values.withIndex()) v.put(i, value)
             for ((i, letter) in "Caim's Sword".withIndex())
-                v.values[Field.Points.ordinal + DrakengardGauges.WEAPON_NAME + i / 4] += letter.code shl i % 4 * 8
+                v.values[Field.Points.ordinal + DrakengardOffsets.WEAPON_NAME + i / 4] += letter.code shl i % 4 * 8
             v.values[Field.Nearby.ordinal] = 2
-            v.values[DrakengardGauges.CROWD] = 16000 shl 16 or (20000 shl 1)
-            v.values[DrakengardGauges.CROWD + 1] = 17000 shl 16 or (18000 shl 1) or 1
+            v.values[DrakengardOffsets.CROWD] = 16000 shl 16 or (20000 shl 1)
+            v.values[DrakengardOffsets.CROWD + 1] = 17000 shl 16 or (18000 shl 1) or 1
         }
     }
+}
+
+private object DrakengardOffsets {
+    val CROWD = Field.Points.ordinal + GamePanelFrame.POINT_COUNT
+    const val HERO = 0
+    const val HEALTH = 2
+    const val MOST_HEALTH = 3
+    const val MAGIC = 4
+    const val CHAIN = 6
+    const val KILLS = 7
+    const val WEAPON_LEVEL = 10
+    const val WEAPON_NEEDS = 12
+    const val WEAPON_NAME = 13
 }

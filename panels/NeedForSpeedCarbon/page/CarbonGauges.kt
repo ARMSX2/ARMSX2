@@ -69,7 +69,7 @@ internal class CarbonGauges : GameGauges() {
 
     override val changing get() = 3 * GamePanelNative.DISC_PART shl 1
 
-    override fun painted(v: GamePanelFrame) = v[Field.Painted]
+    override fun painted(v: GamePanelFrame) = NeedForSpeedCarbonFrame(v).painted
 
     override fun stays(name: String) = name == "signs" || name == "instruments" || name == "crew" || name == "letters" || name == "digits"
 
@@ -82,20 +82,21 @@ internal class CarbonGauges : GameGauges() {
     override fun Pen.ground() = canvas.drawColor(GROUND)
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = NeedForSpeedCarbonFrame(v)
         map(v)
         val upper = at(EDGE)
         val lower = at(800f - EDGE)
         val dial = grow(DIAL_HEIGHT, DIAL_HEIGHT + 60f)
         dial(v, lower - dial)
         var y = upper
-        val racing = v[Field.Shown] != 0
-        if (v[Field.Chase] != 0) y = chase(v, y, !racing)
+        val racing = panel.shown != 0
+        if (panel.chase != 0) y = chase(v, y, !racing)
         y = race(v, y)
-        if (v[Field.Heat] > 0) y = heat(v, y)
+        if (panel.heat > 0) y = heat(v, y)
         // With the police behind him in a race there is only room for his own place.
         when {
-            v[Field.Board] > 0 && v[Field.Chase] != 0 -> row("POSITION", "${v[Field.Rank]}", "${v[Field.Cars]}", y)
-            v[Field.Board] > 0 -> table(v, y, lower - dial - GAP)
+            panel.board > 0 && panel.chase != 0 -> row("POSITION", "${panel.rank}", "${panel.cars}", y)
+            panel.board > 0 -> table(v, y, lower - dial - GAP)
             else -> legend(v, y, lower - dial - GAP)
         }
     }
@@ -150,13 +151,14 @@ internal class CarbonGauges : GameGauges() {
     // ---- The map -----------------------------------------------------------------------------------------------------
 
     private fun Pen.map(v: GamePanelFrame) {
+        val panel = NeedForSpeedCarbonFrame(v)
         val y = at(EDGE)
         val h = at(800f - EDGE) - y
-        if (v[Field.Scene] == 0) {
+        if (panel.scene == 0) {
             write(TEXTS, "NO MAP", LEFT + MAP_WIDTH / 2, y + h / 2 + 16f, 44f, DIM, CENTER)
             return
         }
-        val signs = List(v[Field.Nearby]) { RoadSign(v, it) }
+        val signs = List(panel.nearby) { RoadSign(v, it) }
         with(roads) { views(v, signs, LEFT, y, MAP_WIDTH, h, MAP_WIDTH * 2.6f) }
         // The dots that the game has around its own.
         fill(DARK_TEAL)
@@ -174,13 +176,14 @@ internal class CarbonGauges : GameGauges() {
 
     /** A stopwatch and the time, and below them the laps or the gates or how far he has come. Returns where they end. */
     private fun Pen.race(v: GamePanelFrame, from: Float): Float {
+        val panel = NeedForSpeedCarbonFrame(v)
         var y = from
-        if (RaceText.shows(v, RaceText.CLOCK)) y = large(TIMER, NeedForSpeedGauges.time(v[Field.LapTime]), y)
-        if (RaceText.shows(v, RaceText.POINTS)) y = large(POINTS, number(v[Field.Score]), y)
+        if (RaceText.shows(v, RaceText.CLOCK)) y = large(TIMER, NeedForSpeedGauges.time(panel.lapTime), y)
+        if (RaceText.shows(v, RaceText.POINTS)) y = large(POINTS, number(panel.score), y)
         val (name, value, of) = when {
-            v[Field.Gates] > 0 -> Triple(if (RaceText.shows(v, RaceText.SPEEDS)) "SPEEDTRAP" else "CHECKPOINT", "${v[Field.Gate]}", "${v[Field.Gates]}")
-            RaceText.shows(v, RaceText.LAP) -> Triple("LAP", "${v[Field.Lap]}", "${v[Field.Laps]}")
-            v[Field.Covered] >= 0 -> Triple("COMPLETE", "${v[Field.Covered]}%", "")
+            panel.gates > 0 -> Triple(if (RaceText.shows(v, RaceText.SPEEDS)) "SPEEDTRAP" else "CHECKPOINT", "${panel.gate}", "${panel.gates}")
+            RaceText.shows(v, RaceText.LAP) -> Triple("LAP", "${panel.lap}", "${panel.laps}")
+            panel.covered >= 0 -> Triple("COMPLETE", "${panel.covered}%", "")
             else -> return y
         }
         y = row(name, value, of, y + 4f)
@@ -227,7 +230,7 @@ internal class CarbonGauges : GameGauges() {
      * time to him, his points, or the sum of his speeds.
      */
     private fun Pen.table(v: GamePanelFrame, y: Float, end: Float) {
-        val rows = v[Field.Board]
+        val rows = NeedForSpeedCarbonFrame(v).board
         val h = ((end - y) / rows).coerceAtMost(66f)
         val size = (h * .84f).coerceAtMost(46f)
         for (i in 0 until rows) {
@@ -252,21 +255,22 @@ internal class CarbonGauges : GameGauges() {
 
     /** What the police are doing: since when, how many of them, and whether they are about to have him or to lose him. */
     private fun Pen.chase(v: GamePanelFrame, from: Float, withTime: Boolean): Float {
-        var y = if (withTime) large(TIMER, NeedForSpeedGauges.time(v[Field.ChaseTime]), from) + 6f else from
+        val panel = NeedForSpeedCarbonFrame(v)
+        var y = if (withTime) large(TIMER, NeedForSpeedGauges.time(panel.chaseTime), from) + 6f else from
         val h = 60f
         instrument(COPS, COLUMN + 34f, y + h / 2, 72f, TEAL)
         band(COLUMN + 76f, y + 5f, 140f, h - 10f, GREY_BAR)
-        write(TEXTS, "${v[Field.Police]}", COLUMN + 138f, y + 49f, 56f, TEAL, CENTER, width = 96f)
+        write(TEXTS, "${panel.police}", COLUMN + 138f, y + 49f, 56f, TEAL, CENTER, width = 96f)
         instrument(WRECKED, COLUMN + WIDTH - 34f, y + h / 2, 72f, TEAL)
         band(COLUMN + WIDTH - 216f, y + 5f, 140f, h - 10f, GREY_BAR, toLeft = true)
-        write(TEXTS, "${v[Field.Wrecked]}", COLUMN + WIDTH - 138f, y + 49f, 56f, TEAL, CENTER, width = 96f)
+        write(TEXTS, "${panel.wrecked}", COLUMN + WIDTH - 138f, y + 49f, 56f, TEAL, CENTER, width = 96f)
         y += h + 16f
-        if (v[Field.Chase] == RoadChase.Cooldown.ordinal) {
-            bar(COLUMN, y, WIDTH, 36f, v[Field.Hidden] / 1000f, TEAL, DARK_TEAL)
+        if (panel.chase == RoadChase.Cooldown.ordinal) {
+            bar(COLUMN, y, WIDTH, 36f, panel.hidden / 1000f, TEAL, DARK_TEAL)
             write(TEXTS, "COOLDOWN", COLUMN + WIDTH, y + 78f, 46f, TEAL, RIGHT)
         } else {
             // Red on the left when they are about to have him, and green on the right when he is about to be gone.
-            val caught = v[Field.Caught] / 1000f
+            val caught = panel.caught / 1000f
             val middle = COLUMN + WIDTH / 2
             val half = WIDTH / 2 - 28f
             band(COLUMN, y, half, 36f, DARK_RED, toLeft = true)
@@ -278,9 +282,9 @@ internal class CarbonGauges : GameGauges() {
             write(TEXTS, "EVADE", COLUMN + WIDTH - 2f, y + 78f, 46f, if (caught < 0) GREEN else DIM, RIGHT)
         }
         y += 92f
-        if (v[Field.Backup] > 0) {
+        if (panel.backup > 0) {
             write(TEXTS, "BACKUP", COLUMN + 2f, y + 42f, 46f, ORANGE)
-            write(TEXTS, NeedForSpeedGauges.time(v[Field.Backup]), COLUMN + WIDTH, y + 42f, 52f, ORANGE, RIGHT)
+            write(TEXTS, NeedForSpeedGauges.time(panel.backup), COLUMN + WIDTH, y + 42f, 52f, ORANGE, RIGHT)
             y += 56f
         }
         return y
@@ -297,11 +301,12 @@ internal class CarbonGauges : GameGauges() {
 
     /** How much the police want him: the whole steps beside the flame, and how much of the next one there is. */
     private fun Pen.heat(v: GamePanelFrame, y: Float): Float {
-        val steps = v[Field.Heat] / 1000
+        val panel = NeedForSpeedCarbonFrame(v)
+        val steps = panel.heat / 1000
         sign(FLAME, COLUMN + 30f, y + 32f, 72f, TEAL)
         val w = write(TEXTS, "x$steps", COLUMN + 64f, y + 52f, 54f, TEAL)
         band(COLUMN + 84f + w, y + 14f, WIDTH - 84f - w, 36f, DARK_TEAL)
-        val part = v[Field.Heat] % 1000 / 1000f
+        val part = panel.heat % 1000 / 1000f
         canvas.save()
         canvas.clipRect(COLUMN + 84f + w, y, COLUMN + 84f + w + (WIDTH - 84f - w) * part, y + 60f)
         band(COLUMN + 84f + w, y + 14f, WIDTH - 84f - w, 36f, TEAL)
@@ -311,10 +316,11 @@ internal class CarbonGauges : GameGauges() {
 
     /** What there is on the map, while there is room for it. */
     private fun Pen.legend(v: GamePanelFrame, from: Float, end: Float) {
+        val panel = NeedForSpeedCarbonFrame(v)
         var y = from
-        if (v[Field.Money] >= 0) {
+        if (panel.money >= 0) {
             write(TEXTS, "CASH", COLUMN + 6f, y + 48f, 42f, DIM)
-            write(TEXTS, number(v[Field.Money]), COLUMN + WIDTH, y + 52f, 58f, TEAL, RIGHT, width = WIDTH - 130f)
+            write(TEXTS, number(panel.money), COLUMN + WIDTH, y + 52f, 58f, TEAL, RIGHT, width = WIDTH - 130f)
             y += 68f
             dots(y)
             y += 18f
@@ -340,7 +346,7 @@ internal class CarbonGauges : GameGauges() {
 
     // ---- The dial ----------------------------------------------------------------------------------------------------
 
-    private fun unit(v: GamePanelFrame) = if (v[Field.Miles] != 0) "MPH" else "KM/H"
+    private fun unit(v: GamePanelFrame) = if (NeedForSpeedCarbonFrame(v).miles != 0) "MPH" else "KM/H"
 
     private fun Pen.arc(x: Float, y: Float, radius: Float, from: Float, to: Float, color: Int, width: Float) {
         if (to <= from) return
@@ -361,10 +367,11 @@ internal class CarbonGauges : GameGauges() {
     private fun angle(at: Float) = (71f - 77f * at) * .017453292f
 
     private fun Pen.dial(v: GamePanelFrame, top: Float) {
+        val panel = NeedForSpeedCarbonFrame(v)
         val h = at(800f - EDGE) - top
-        val end = v[Field.DialEnd].coerceAtLeast(1000)
-        val revs = (v[Field.Revs].toFloat() / end).coerceIn(0f, 1f)
-        val red = (v[Field.RedLine].toFloat() / end).coerceIn(0f, 1f)
+        val end = panel.dialEnd.coerceAtLeast(1000)
+        val revs = (panel.revs.toFloat() / end).coerceIn(0f, 1f)
+        val red = (panel.redLine.toFloat() / end).coerceIn(0f, 1f)
         val over = revs >= red
         val x = COLUMN + 228f
         val y = top + h - 200f
@@ -377,28 +384,28 @@ internal class CarbonGauges : GameGauges() {
         for (i in 1..end / 1000) {
             val a = angle(i * 1000f / end)
             if (i % 2 == 0) {
-                write(TEXTS, "$i", x + (RADIUS + 44f) * cos(a), y + (RADIUS + 44f) * sin(a) + 13f, 38f, if (i * 1000 >= v[Field.RedLine]) RED else TEAL, CENTER)
+                write(TEXTS, "$i", x + (RADIUS + 44f) * cos(a), y + (RADIUS + 44f) * sin(a) + 13f, 38f, if (i * 1000 >= panel.redLine) RED else TEAL, CENTER)
             }
             disc(x + (RADIUS + 23f) * cos(a), y + (RADIUS + 23f) * sin(a), 3.5f, TEAL)
         }
 
         // The bars, each in front of its sign. What he cannot use now is dark, as in the game.
-        for ((i, icon, value) in listOf(Triple(0, BOTTLE, v[Field.Nitrous]), Triple(1, WATCH, v[Field.SlowMotion]))) {
+        for ((i, icon, value) in listOf(Triple(0, BOTTLE, panel.nitrous), Triple(1, WATCH, panel.slowMotion))) {
             val middle = top + 26f + i * 56f
             bar(COLUMN + 4f, middle - 13f, 236f, 26f, value / 1000f, TEAL, if (value < 0) GREY_BAR else DARK_TEAL)
             instrument(icon, COLUMN + 278f, middle, 68f, if (value < 0) GREY else TEAL)
         }
-        if (v[Field.Crew] >= 0) {
+        if (panel.crew >= 0) {
             val middle = top + 26f + 2 * 56f
-            bar(COLUMN + 4f, middle - 13f, 236f, 26f, v[Field.Crew] / 1000f, GREEN, DARK_GREEN)
-            sign(v[Field.Wingman] - 1, COLUMN + 278f, middle, 60f, GREEN, "crew", 3, 128)
+            bar(COLUMN + 4f, middle - 13f, 236f, 26f, panel.crew / 1000f, GREEN, DARK_GREEN)
+            sign(panel.wingman - 1, COLUMN + 278f, middle, 60f, GREEN, "crew", 3, 128)
         }
 
         val base = top + h - 44f
-        write(TEXTS, NeedForSpeedGauges.gear(v[Field.Gear]), COLUMN + 30f, base, 58f, if (over) RED else TEAL, RIGHT)
+        write(TEXTS, NeedForSpeedGauges.gear(panel.gear), COLUMN + 30f, base, 58f, if (over) RED else TEAL, RIGHT)
         instrument(COG, COLUMN + 56f, base - 21f, 56f, if (over) RED else TEAL)
         // The places that the number does not need have a dark 8, as in the game.
-        val speed = "${v[Field.Speed]}"
+        val speed = "${panel.speed}"
         val wide = write(NUMBERS, speed, COLUMN + 264f, base, 96f, TEXT, RIGHT)
         write(NUMBERS, "888".drop(speed.length), COLUMN + 264f - wide - 10f, base, 96f, SHADOW, RIGHT)
         write(TEXTS, unit(v), COLUMN + 174f, base + 42f, 42f, DIM, CENTER)

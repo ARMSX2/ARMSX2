@@ -3,6 +3,7 @@
 
 // Sly Cooper and the Thievius Raccoonus (US) and Sly Raccoon (Europe).
 
+#include "GamePanels/SlyCooperFrame.h"
 #include "panels/SlyCooper/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -95,10 +96,11 @@ namespace GamePanels
 			const auto add = [&](s32 sign, s32 value, s32 most) {
 				if (count >= THIEF_EXTRAS)
 					return;
-				s32* const extra = &f[Points + THIEF_EXTRAS_AT + count++ * THIEF_EXTRA_SIZE];
-				extra[0] = sign;
-				extra[1] = value;
-				extra[2] = most;
+				SlyCooperFrame panel{f};
+				panel.extraSign(count) = sign;
+				panel.extraValue(count) = value;
+				panel.extraMost(count) = most;
+				count++;
 			};
 			for (u32 i = 0; i < std::size(EXTRAS); i++)
 			{
@@ -140,6 +142,7 @@ namespace GamePanels
 		/// Fills in what is done in each world, and how much of the whole game that is, as the pause menu shows it.
 		void ReadWorlds(const Program& p, const Memory& m, u32 saved, Frame& f)
 		{
+			SlyCooperFrame panel{f};
 			u32 done = 0, all = 0;
 			const auto count = [&](bool is_done) {
 				done += is_done;
@@ -151,18 +154,21 @@ namespace GamePanels
 				const bool middle = m.Read(world + LEVEL_SIZE) & THIEF_VISITED;
 				const bool gate = middle && flags & m.Read(p.gates + w * 4);
 				const auto amount = [&](u32 at) { return u32(std::clamp(m.Read<s32>(world + at), 0, 99)); };
-				f[Points + THIEF_WORLDS_AT + w - 1] = s32((flags & THIEF_KNOWN) | (gate ? THIEF_GATE : 0) | amount(WORLD_KEYS) << 8 |
-														   amount(WORLD_VAULTS) << 16 | amount(WORLD_SPRINTS) << 24);
+				panel.setKnown(w - 1, flags & THIEF_KNOWN);
+				panel.setGate(w - 1, gate);
+				panel.setKeys(w - 1, amount(WORLD_KEYS));
+				panel.setVaults(w - 1, amount(WORLD_VAULTS));
+				panel.setSprints(w - 1, amount(WORLD_SPRINTS));
 				count(flags & WORLD_WON);
 				for (u32 l = 0; l < THIEF_LEVELS; l++)
 				{
 					const u32 level = world + l * LEVEL_SIZE, state = m.Read(level) & (THIEF_VISITED | THINGS);
-					u32& value = reinterpret_cast<u32&>(f[Points + (w - 1) * THIEF_LEVELS + l]);
-					value = state;
+					const u32 index = (w - 1) * THIEF_LEVELS + l;
+					panel.setEarned(index, state);
 					if (state & THIEF_SPRINT)
-						value |= BestTime(m.Read<float>(level + LEVEL_BEST)) * THIEF_BEST;
+						panel.setBest(index, BestTime(m.Read<float>(level + LEVEL_BEST)));
 					if (IsOpen(w, l, state & THIEF_VISITED, middle, gate))
-						value |= THIEF_OPEN;
+						panel.setOpen(index, true);
 				}
 			}
 			for (u32 row = 0; row < LEVEL_ROWS; row++)
@@ -171,8 +177,9 @@ namespace GamePanels
 				const u32 w = number >> 8, l = number & 0xff;
 				if (w < 1 || w > THIEF_WORLDS || l >= THIEF_LEVELS)
 					continue;
-				u32& value = reinterpret_cast<u32&>(f[Points + (w - 1) * THIEF_LEVELS + l]);
-				value |= has * THIEF_HAS;
+				const u32 index = (w - 1) * THIEF_LEVELS + l;
+				panel.setOffered(index, panel.offered(index) | has);
+				const u32 value = panel.earned(index);
 				count(value & THIEF_VISITED);
 				for (const u32 thing : {THIEF_KEY, THIEF_VAULT, THIEF_SPRINT})
 				{
@@ -181,12 +188,13 @@ namespace GamePanels
 				}
 			}
 			if (done)
-				f[Progress] = std::max<s32>(done * 100 / all, 1);
+				panel.progress() = std::max<s32>(done * 100 / all, 1);
 		}
 
 		template <const Program& p>
 		bool ReadSlyCooper(const Memory& m, Frame& f)
 		{
+			SlyCooperFrame panel{f};
 			const u32 level = m.Object(p.level), saved = m.Object(p.progress), screen = m.Read(p.screen);
 			if (!level || !saved || m.Read(p.leaving) != 0 || screen < PLAYING || screen > MAP_OPEN || m.Read(p.stopped) & IN_FILM ||
 				m.Read(p.place) == ON_TITLE)
@@ -195,27 +203,27 @@ namespace GamePanels
 			const u32 world = m.Read(saved + 0x19d8), room = m.Read(saved + 0x19dc);
 			if (world > THIEF_WORLDS || room >= THIEF_LEVELS)
 				return false;
-			f[Scene] = world || room != HIDEOUT ? world : THIEF_HIDEOUT;
-			f[Room] = room;
+			panel.scene() = world || room != HIDEOUT ? world : THIEF_HIDEOUT;
+			panel.room() = room;
 
-			f[Lives] = m.Read<s32>(saved + 0x19e0);
-			f[Charms] = m.Read<s32>(saved + 0x19e4);
-			f[Money] = m.Read<s32>(saved + 0x19e8);
-			f[Bottles] = m.Read<s32>(saved + WORLD + world * WORLD_SIZE + room * LEVEL_SIZE + LEVEL_BOTTLES);
-			f[BottlesCap] = m.Read<s32>(level + 0x2300);
-			if (f[Lives] < 0 || f[Lives] > 999 || f[Charms] < 0 || f[Charms] > 9 || f[Money] < 0 || f[Money] > 9999 ||
-				f[BottlesCap] < 0 || f[BottlesCap] > 999 || f[Bottles] < 0 || f[Bottles] > f[BottlesCap])
+			panel.lives() = m.Read<s32>(saved + 0x19e0);
+			panel.charms() = m.Read<s32>(saved + 0x19e4);
+			panel.money() = m.Read<s32>(saved + 0x19e8);
+			panel.bottles() = m.Read<s32>(saved + WORLD + world * WORLD_SIZE + room * LEVEL_SIZE + LEVEL_BOTTLES);
+			panel.bottlesCap() = m.Read<s32>(level + 0x2300);
+			if (panel.lives() < 0 || panel.lives() > 999 || panel.charms() < 0 || panel.charms() > 9 || panel.money() < 0 || panel.money() > 9999 ||
+				panel.bottlesCap() < 0 || panel.bottlesCap() > 999 || panel.bottles() < 0 || panel.bottles() > panel.bottlesCap())
 				return false;
 
 			if (!m.Read(level + 0x2354))
-				f[Money] = -1;
+				panel.money() = -1;
 
 			// The moves on the triangle button: the player has them out of the vaults, and a level can forbid some.
 			const u32 learned = m.Read(saved + 0x19f0) & m.Read(level + 0x235c);
 			for (u32 i = 0; i < THIEF_MOVES; i++)
-				f[Powers] |= learned & m.Read(p.moves + i * 4) ? 1 << i : 0;
+				panel.setLearned(i, (learned & m.Read(p.moves + i * 4)) != 0);
 			const s32 chosen = m.Read<s32>(p.chosen);
-			f[Selected] = chosen >= 0 && chosen < THIEF_MOVES && f[Powers] >> chosen & 1 ? chosen : -1;
+			panel.selected() = chosen >= 0 && chosen < THIEF_MOVES && panel.learned(chosen) ? chosen : -1;
 
 			ReadWorlds(p, m, saved, f);
 			ReadExtras(p, m, f);

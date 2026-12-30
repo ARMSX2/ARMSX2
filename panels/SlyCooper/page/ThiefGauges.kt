@@ -21,7 +21,7 @@ internal class ThiefGauges : GameGauges() {
     /** The letters: among them are the coin, which each world has its own of, and the icons of what only one level counts. */
     override val changing: Int get() = LETTERS_PART
 
-    override fun painted(v: GamePanelFrame): Int = v[Field.Scene] * 16 + v[Field.Room] + 1
+    override fun painted(v: GamePanelFrame): Int = SlyCooperFrame(v).scene * 16 + SlyCooperFrame(v).room + 1
 
     /** Whether the map takes all of the page. */
     private var large = false
@@ -44,7 +44,7 @@ internal class ThiefGauges : GameGauges() {
     }
 
     /** The world that the page is about, or 0 in Paris and for all worlds. */
-    private fun shown(v: GamePanelFrame): Int = if (v[Field.Scene] == HIDEOUT) chosen else v[Field.Scene].coerceIn(0, WORLDS)
+    private fun shown(v: GamePanelFrame): Int = if (SlyCooperFrame(v).scene == HIDEOUT) chosen else SlyCooperFrame(v).scene.coerceIn(0, WORLDS)
 
     /** The large map has no room for the counters, so the game shows them again. */
     override fun draws(pictures: Pictures): Set<Item> =
@@ -59,7 +59,7 @@ internal class ThiefGauges : GameGauges() {
     override fun Pen.draw(v: GamePanelFrame) {
         val world = shown(v)
         when {
-            v[Field.Scene] == HIDEOUT && world == 0 -> hideout(v)
+            SlyCooperFrame(v).scene == HIDEOUT && world == 0 -> hideout(v)
             world == 0 -> paris(v)
             large -> largeMap(v, world)
             else -> world(v, world)
@@ -70,15 +70,16 @@ internal class ThiefGauges : GameGauges() {
 
     /** The map with the list of its levels beside it, and below them the counters and the moves. */
     private fun Pen.world(v: GamePanelFrame, world: Int) {
+        val panel = SlyCooperFrame(v)
         // None is chosen where he cannot do any, such as in a car.
-        val moves = v[Field.Selected] in MOVES.indices
+        val moves = panel.selected in MOVES.indices
         val rows = if (moves && high) 2 else 1
         val head = top + EDGE + HEAD + GAP
         val mapHigh = min(bottom - EDGE - rows * (STRIP + GAP) - head, MOST_MAP * 3 / 4)
         val mapWide = mapHigh * 4 / 3
         header(v, world)
         map(v, world, EDGE, head, mapWide, mapHigh, plates = false)
-        onTap(EDGE, head, mapWide, mapHigh, holds = false) { if (v[Field.Scene] == HIDEOUT) chosen = 0 else large = true }
+        onTap(EDGE, head, mapWide, mapHigh, holds = false) { if (panel.scene == HIDEOUT) chosen = 0 else large = true }
         val list = EDGE + mapWide + GAP
         levels(v, world, list, head, RIGHT_EDGE - list, mapHigh)
 
@@ -170,7 +171,7 @@ internal class ThiefGauges : GameGauges() {
 
     /** How much of the game is done, as in the pause menu. */
     private fun Pen.percent(v: GamePanelFrame) {
-        val text = "${v[Field.Progress]}%"
+        val text = "${SlyCooperFrame(v).progress}%"
         digits(text, RIGHT_EDGE - digitsWide(text, HEAD), top + EDGE, HEAD)
     }
 
@@ -216,7 +217,7 @@ internal class ThiefGauges : GameGauges() {
             words(name(world - 1) ?: "WORLD $world", x + PAD, y + h / 2 - HEAD / 2, HEAD, FAINT, w - 2 * PAD)
         }
         if (marks && places != null) {
-            val here = if (v[Field.Scene] == world) v[Field.Room] else -1
+            val here = if (SlyCooperFrame(v).scene == world) SlyCooperFrame(v).room else -1
             // The mask comes last, above all others.
             for (i in (0 until LEVELS).sortedBy { it == here }) {
                 val level = Level(v, world, i)
@@ -261,8 +262,9 @@ internal class ThiefGauges : GameGauges() {
 
     /** The levels that the game's map has now, with what is to get in each: in two lines while there are few. */
     private fun Pen.levels(v: GamePanelFrame, world: Int, x: Float, y: Float, w: Float, h: Float) {
+        val panel = SlyCooperFrame(v)
         panel(x, y, w, h)
-        val here = if (v[Field.Scene] == world) v[Field.Room] else -1
+        val here = if (panel.scene == world) panel.room else -1
         val shown = (0 until LEVELS).filter { it == here || Level(v, world, it).open }
         val tall = shown.size <= LEVELS / 2
         val row = (h - 16) / if (tall) (LEVELS + 1) / 2 else LEVELS
@@ -289,9 +291,9 @@ internal class ThiefGauges : GameGauges() {
 
     /** A number beside the game's icon for it. */
     private open class Counter(val icon: String, val shape: Float, val caption: String, val text: String, val rest: String = "") {
-        class Coins(v: GamePanelFrame) : Counter("coin", 93f / 62, "COINS", "${v[Field.Money]}")
-        class Lives(v: GamePanelFrame) : Counter("sly", 92f / 62, "LIVES", "${v[Field.Lives]}")
-        class Bottles(v: GamePanelFrame) : Counter("bottle", 93f / 62, "CLUES", "${v[Field.Bottles]}", "/${v[Field.BottlesCap]}")
+        class Coins(v: GamePanelFrame) : Counter("coin", 93f / 62, "COINS", "${SlyCooperFrame(v).money}")
+        class Lives(v: GamePanelFrame) : Counter("sly", 92f / 62, "LIVES", "${SlyCooperFrame(v).lives}")
+        class Bottles(v: GamePanelFrame) : Counter("bottle", 93f / 62, "CLUES", "${SlyCooperFrame(v).bottles}", "/${SlyCooperFrame(v).bottlesCap}")
         class Clock(tenths: Int) : Counter("own_T", 91f / 62, "TIME", if (tenths < 100) "${tenths / 10}.${tenths % 10}" else time(tenths))
         class Boss(val left: Int, lives: Int) : Counter("boss$lives", 1.3f, "BOSS", "")
         class Health(val left: Int, val of: Int) : Counter("own_s", 1f, "", "")
@@ -300,12 +302,14 @@ internal class ThiefGauges : GameGauges() {
 
     /** What the level counts, as the game does: some have no coins or no clues, and some have things of their own. */
     private fun shownCounters(v: GamePanelFrame): List<Counter> = buildList {
-        if (v[Field.Money] >= 0) add(Counter.Coins(v))
+        val panel = SlyCooperFrame(v)
+        if (panel.money >= 0) add(Counter.Coins(v))
         add(Counter.Lives(v))
-        if (v[Field.BottlesCap] > 0) add(Counter.Bottles(v))
+        if (panel.bottlesCap > 0) add(Counter.Bottles(v))
         for (i in 0 until EXTRAS) {
-            val at = Field.Points.ordinal + EXTRAS_AT + i * EXTRA_SIZE
-            val (sign, value, most) = v.values.slice(at until at + EXTRA_SIZE)
+            val sign = panel.extraSign(i)
+            val value = panel.extraValue(i)
+            val most = panel.extraMost(i)
             when (sign) {
                 0 -> break
                 CLOCK -> add(Counter.Clock(value))
@@ -375,7 +379,7 @@ internal class ThiefGauges : GameGauges() {
         if (counter.rest.isNotEmpty()) digits(counter.rest, at, y, size * .62f, gold = true)
         // The game has them hanging on his bag. He can carry two.
         if (counter is Counter.Lives) for (i in 0 until MOST_CHARMS) {
-            horseshoe(at + size * (.32f + i * .42f), y + size * .5f, size * .17f, i < v[Field.Charms])
+            horseshoe(at + size * (.32f + i * .42f), y + size * .5f, size * .17f, i < SlyCooperFrame(v).charms)
         }
     }
 
@@ -392,6 +396,7 @@ internal class ThiefGauges : GameGauges() {
 
     /** The moves he can choose with L2 and R2, and the one that the triangle button does now. */
     private fun Pen.moves(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float, columns: Int) {
+        val panel = SlyCooperFrame(v)
         panel(x, y, w, h)
         val button = min(h * .3f, 48f)
         val shape = 36f / 32
@@ -400,11 +405,11 @@ internal class ThiefGauges : GameGauges() {
         if (!picture("r2", x + PAD + button * shape + 8, head, button * shape, button)) {
             label("R2", x + PAD + button * shape + 8, head + button * .75f, button * .7f, LIGHT)
         }
-        val held = v[Field.Selected]
+        val held = panel.selected
         val from = x + w - PAD - wordsWide(MOVES[held], button) - button - 10
         if (!picture("triangle", from, head, button, button)) disc(from + button / 2, head + button / 2, button / 2, GREEN)
         words(MOVES[held], from + button + 10, head, button, YELLOW)
-        val own = MOVES.indices.filter { v[Field.Powers] shr it and 1 != 0 }
+        val own = MOVES.indices.filter { panel.learned(it) }
         val rows = (MOVES.size + columns - 1) / columns
         val cellWide = (w - 2 * PAD) / columns
         val cells = head + button + 6
@@ -499,20 +504,28 @@ internal class ThiefGauges : GameGauges() {
 
     /** One of the levels, as GamePanels::ThiefLevel describes it. */
     private class Level(v: GamePanelFrame, world: Int, number: Int) {
-        private val bits = v.values[Field.Points.ordinal + (world - 1) * LEVELS + number]
-        val visited get() = bits and 1 != 0
-        val open get() = bits and 0x100 != 0
-        val best get() = bits ushr 16
-        fun has(thing: Thing) = bits and (thing.bit shl 4) != 0
-        fun got(thing: Thing) = bits and thing.bit != 0
+        private val index = (world - 1) * LEVELS + number
+        private val earned = SlyCooperFrame(v).earned(index)
+        private val offered = SlyCooperFrame(v).offered(index)
+        val visited get() = earned and 1 != 0
+        val open = SlyCooperFrame(v).open(index)
+        val best = SlyCooperFrame(v).best(index)
+        fun has(thing: Thing) = offered and thing.bit != 0
+        fun got(thing: Thing) = earned and thing.bit != 0
     }
 
     /** One of the worlds, as GamePanels::ThiefWorld describes it. */
     private class World(v: GamePanelFrame, world: Int) {
-        private val bits = v.values[Field.Points.ordinal + WORLDS * LEVELS + world - 1]
-        val known get() = bits and 1 != 0
-        val gate get() = bits and 2 != 0
-        fun got(thing: Thing) = bits ushr 8 * (thing.ordinal + 1) and 0xff
+        val known = SlyCooperFrame(v).known(world - 1)
+        val gate = SlyCooperFrame(v).gate(world - 1)
+        private val keys = SlyCooperFrame(v).keys(world - 1)
+        private val vaults = SlyCooperFrame(v).vaults(world - 1)
+        private val sprints = SlyCooperFrame(v).sprints(world - 1)
+        fun got(thing: Thing) = when (thing) {
+            Thing.Key -> keys
+            Thing.Vault -> vaults
+            Thing.Sprint -> sprints
+        }
     }
 
     companion object {
@@ -534,9 +547,7 @@ internal class ThiefGauges : GameGauges() {
         private const val NAME = 6 // numbers of four characters each
         private const val MOST_CHARMS = 2
         private const val ICON_HIGH = 62f // of the game's pictures
-        private const val EXTRAS_AT = WORLDS * LEVELS + WORLDS
         private const val EXTRAS = 4
-        private const val EXTRA_SIZE = 3
         private const val CLOCK = 'T'.code
         private const val BOSS = 'z'.code
         private const val HEALTH = 's'.code

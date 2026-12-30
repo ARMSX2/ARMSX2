@@ -3,6 +3,7 @@
 
 // Dragon Ball Z: Budokai Tenkaichi 3 and Dragon Ball Z: Sparking! Meteor.
 
+#include "GamePanels/TenkaichiFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -31,6 +32,7 @@ namespace GamePanels
 		template <const Program& p>
 		bool ReadFight(const Memory& m, Frame& f)
 		{
+			TenkaichiFrame panel{f};
 			const u32 bars = Gauges(m, p);
 			if (!bars || !(m.Read(m.Object(p.display) + 0x30) & 1) || (m.Read(p.pause) & 0x100))
 				return false;
@@ -44,11 +46,11 @@ namespace GamePanels
 				const u32 fighter = m.Object(column + 0x1f0), face = m.Read(fighter + 12);
 				if (!fighter || face > 255 || health > 100000 || trail > 100000 || ki > 100000 || stock > 700000)
 					return false;
-				f[Scene] |= face << (8 * side);
-				f[side ? FoeHealth : Health] = health;
-				f[Points + side] = trail;
-				f[Points + 2 + side] = ki;
-				f[Points + 4 + side] = stock;
+				panel.scene() |= face << (8 * side);
+				(side ? panel.foeHealth() : panel.health()) = health;
+				panel.trail(side) = trail;
+				panel.ki(side) = ki;
+				panel.stock(side) = stock;
 			}
 			return true;
 		}

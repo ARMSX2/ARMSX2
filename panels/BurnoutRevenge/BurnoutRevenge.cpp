@@ -3,6 +3,7 @@
 
 // Burnout Revenge, the single-player timed run with a medal to beat.
 
+#include "GamePanels/BurnoutRevengeFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -64,6 +65,7 @@ namespace GamePanels
 		template <u32 D>
 		bool ReadRevenge(const Memory& m, Frame& f)
 		{
+			BurnoutRevengeFrame panel{f};
 			constexpr u32 speed = D + 0x1c03ac0, goal = D + 0x1c049e0, boost = D + 0x1c02bf0;
 			constexpr u32 driver = D + 0x1ed8070, car = D + 0x1dd2490;
 			if (!TimedRun<D>(m) || !m.Read<u8>(D + 0x1bfe7bb) || m.Read<u8>(D + 0x1c0f906) ||
@@ -83,8 +85,8 @@ namespace GamePanels
 			const float metres = m.Read<float>(speed + 0x3c);
 			if (!(metres >= 0 && metres < 250 && std::abs(metres - m.Read<float>(car + 0xac)) < 3))
 				return false;
-			f[Miles] = m.Read(D + 0x4efee4) < 2;
-			f[Speed] = static_cast<s32>(metres * (f[Miles] ? 2.2369363f : 3.6000001f));
+			panel.miles() = m.Read(D + 0x4efee4) < 2;
+			panel.speed() = static_cast<s32>(metres * (panel.miles() ? 2.2369363f : 3.6000001f));
 
 			// The clock returns zero until the first timing point. The target changes from gold to silver to bronze.
 			const u32 event = m.Object(D + 0x54b8e8);
@@ -99,17 +101,17 @@ namespace GamePanels
 			if (!(target > 0 && target < 6000) || !label || m.Object(label + 0x28) != goal + 0x44 + medal * 32)
 				return false;
 			const s32 whole = static_cast<s32>(seconds);
-			f[LapTime] = whole * 1000 + static_cast<s32>((seconds - whole) * 100) * 10;
-			f[Medal] = medal;
-			f[AimCount] = std::lround(target * 1000);
+			panel.lapTime() = whole * 1000 + static_cast<s32>((seconds - whole) * 100) * 10;
+			panel.medal() = medal;
+			panel.aimCount() = std::lround(target * 1000);
 
 			// Read the animated fill, which can lag behind the amount the car has.
 			const float fill = m.Read<float>(boost + 0x528);
 			const u32 factor = m.Read<u8>(boost + 0x53c);
 			if (factor < 1 || factor > 4 || !(fill >= 0 && fill <= 1))
 				return false;
-			f[Boost] = std::lround(fill * 1000);
-			f[Factor] = factor;
+			panel.boost() = std::lround(fill * 1000);
+			panel.factor() = factor;
 			return true;
 		}
 

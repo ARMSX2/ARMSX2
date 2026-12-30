@@ -3,6 +3,7 @@
 
 // Metal Gear Solid 3: Snake Eater and Subsistence.
 
+#include "GamePanels/SnakeEaterFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -40,25 +41,26 @@ namespace GamePanels
 		template <const Program& P>
 		bool ReadSnakeEater(const Memory& m, Frame& f)
 		{
+			SnakeEaterFrame panel{f};
 			const u32 player = m.Object(P.player);
 			if (!player || !m.Object(P.gauges) || !m.Read(P.active))
 				return false;
-			f[Health] = m.Read<s16>(player + P.life);
-			f[Capacity] = m.Read<s16>(player + P.life + 2);
-			f[Stamina] = m.Read<s16>(player + P.stamina);
-			f[StaminaCap] = m.Read<s16>(player + P.stamina + 2);
-			if (f[Health] < 0 || f[Capacity] <= 0 || f[Health] > f[Capacity] || f[Stamina] < 0 ||
-				f[StaminaCap] <= 0 || f[Stamina] > f[StaminaCap])
+			panel.health() = m.Read<s16>(player + P.life);
+			panel.capacity() = m.Read<s16>(player + P.life + 2);
+			panel.stamina() = m.Read<s16>(player + P.stamina);
+			panel.staminaCap() = m.Read<s16>(player + P.stamina + 2);
+			if (panel.health() < 0 || panel.capacity() <= 0 || panel.health() > panel.capacity() || panel.stamina() < 0 ||
+				panel.staminaCap() <= 0 || panel.stamina() > panel.staminaCap())
 				return false;
-			f[Uniform] = m.Read<s8>(player + P.clothes);
-			f[Face] = m.Read<s8>(player + P.clothes + 1);
+			panel.uniform() = m.Read<s8>(player + P.clothes);
+			panel.face() = m.Read<s8>(player + P.clothes + 1);
 			// -101 when the game shows no index: an area without the gauge, the gauge switched off (0x44), a radio call or
 			// the survival viewer (the status bit the gauge tests before it draws).
 			const u32 gauge = FindGauge(m, P.camouflage_ring, CAMOUFLAGE_GAUGE);
 			const bool covered = (m.Read(P.status) | m.Read(P.status + 4)) & 8;
 			const bool shown = gauge && !m.Read(gauge + 0x44) && !covered;
 			const s32 tenths = m.Read<s32>(P.active + 4);
-			f[Camo] = shown && tenths >= -1000 && tenths <= 1000 ? tenths / 10 : -101;
+			panel.camo() = shown && tenths >= -1000 && tenths <= 1000 ? tenths / 10 : -101;
 			return true;
 		}
 

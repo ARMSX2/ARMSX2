@@ -24,12 +24,13 @@ internal class WarriorWithinGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val life = v[Field.Health]
-        val full = v[Field.Capacity].coerceAtLeast(1)
-        val sand = v[Field.Magic]
-        val tanks = v[Field.MagicCap]
-        val time = v[Field.TimeLeft]
-        val active = v[Field.Shown] != 0
+        val panel = WarriorWithinFrame(v)
+        val life = panel.health
+        val full = panel.capacity.coerceAtLeast(1)
+        val sand = panel.magic
+        val tanks = panel.magicCap
+        val time = panel.timeLeft
+        val active = panel.shown != 0
         val blue = if (life * 4 <= full) RED else BLUE
         val white = if (active) GREEN else IVORY
 

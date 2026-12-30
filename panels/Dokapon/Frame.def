@@ -1,0 +1,24 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 money Money
+s32 condition Condition
+s32 scene Scene
+s32 rank Rank
+s32 members Members
+s32 level Level
+s32 day Day
+
+s32 week Points+0
+s32 stat[4] Points+1
+u2 change[5] Points+5
+
+// The player taking a turn comes first.
+const PLAYERS 4
+const ROW 14
+s32 portrait[PLAYERS] Points+8 ROW
+s32 playerLevel[PLAYERS] Points+9 ROW
+s32 bar[PLAYERS] Points+10 ROW
+text playerName[PLAYERS] Points+11 ROW 11

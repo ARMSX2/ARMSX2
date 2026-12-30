@@ -10,14 +10,27 @@ import org.junit.Test
 import java.io.File
 
 class MagnaGaugesTest {
+    private companion object {
+        const val MEMBER = 2
+        const val FIGHTS = 1 shl 24
+        const val TEXT_AT = 22
+        const val TEXT_SIZE = 6
+        const val MARK_AT = 28
+        const val FIGHTER_AT = MARK_AT
+        const val FIGHTER = 11
+        const val NAME = 5
+        const val KNOWN = 1 shl 7
+        const val CHOSEN = 1 shl 8
+    }
+
     private val gauges = MagnaGauges()
 
     private fun member(who: Int, level: Int, health: Int, most: Int, fights: Boolean = true, gained: Int = 0) =
-        listOf(who or (level shl 8) or (gained shl 16) or (if (fights) MagnaGauges.FIGHTS else 0), most shl 16 or health)
+        listOf(who or (level shl 8) or (gained shl 16) or (if (fights) FIGHTS else 0), most shl 16 or health)
 
     private fun frame(vararg values: Pair<Field, Int>, place: String = "", members: List<List<Int>> = emptyList()) = GamePanelFrame().also { v ->
         for ((f, value) in values) v.values[f.ordinal] = value
-        place.forEachIndexed { i, c -> v.values[Field.Points.ordinal + MagnaGauges.TEXT_AT + i / 4] += c.code shl i % 4 * 8 }
+        place.forEachIndexed { i, c -> v.values[Field.Points.ordinal + TEXT_AT + i / 4] += c.code shl i % 4 * 8 }
         members.flatten().forEachIndexed { i, value -> v.values[Field.Points.ordinal + i] = value }
         v.values[Field.Members.ordinal] = members.size
     }
@@ -34,22 +47,22 @@ class MagnaGaugesTest {
         val header = File(generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, path).isFile }, path).readText()
         val numbers = Regex("(MAGNA_\\w+) = ([^,;]+)").findAll(header).associate { it.groupValues[1] to it.groupValues[2] }
         assertEquals("${MagnaGauges.MEMBERS}", numbers["MAGNA_MEMBERS"])
-        assertEquals("${MagnaGauges.MEMBER}", numbers["MAGNA_PERSON_SIZE"])
+        assertEquals("${MEMBER}", numbers["MAGNA_PERSON_SIZE"])
         assertEquals("MAGNA_MEMBERS * MAGNA_PERSON_SIZE", numbers["MAGNA_TEXT_AT"])
-        assertEquals(MagnaGauges.MEMBERS * MagnaGauges.MEMBER, MagnaGauges.TEXT_AT)
-        assertEquals("${MagnaGauges.TEXT_SIZE}", numbers["MAGNA_TEXT_SIZE"])
+        assertEquals(MagnaGauges.MEMBERS * MEMBER, TEXT_AT)
+        assertEquals("${TEXT_SIZE}", numbers["MAGNA_TEXT_SIZE"])
         assertEquals("MAGNA_TEXT_AT + MAGNA_TEXT_SIZE", numbers["MAGNA_MARK_AT"])
-        assertEquals(MagnaGauges.TEXT_AT + MagnaGauges.TEXT_SIZE, MagnaGauges.MARK_AT)
+        assertEquals(TEXT_AT + TEXT_SIZE, MARK_AT)
         assertEquals("${MagnaGauges.MARKS}", numbers["MAGNA_MARKS"])
         assertEquals("${MagnaGauges.FACES}", numbers["MAGNA_FACES"])
         assertEquals("1 << 24", numbers["MAGNA_FIGHTS"])
         assertEquals("MAGNA_MARK_AT", numbers["MAGNA_FIGHTER_AT"])
-        assertEquals(MagnaGauges.MARK_AT, MagnaGauges.FIGHTER_AT)
-        assertEquals("${MagnaGauges.FIGHTER}", numbers["MAGNA_FIGHTER_SIZE"])
-        assertEquals("${MagnaGauges.NAME}", numbers["MAGNA_NAME_SIZE"])
+        assertEquals(MARK_AT, FIGHTER_AT)
+        assertEquals("${FIGHTER}", numbers["MAGNA_FIGHTER_SIZE"])
+        assertEquals("${NAME}", numbers["MAGNA_NAME_SIZE"])
         assertEquals(listOf("1 << 4", "1 << 7", "1 << 8"), listOf("MAGNA_CROSS", "MAGNA_KNOWN", "MAGNA_CHOSEN").map { numbers[it] })
-        assertEquals(listOf(1 shl 7, 1 shl 8), listOf(MagnaGauges.KNOWN, MagnaGauges.CHOSEN))
-        assertEquals(1 shl 24, MagnaGauges.FIGHTS)
+        assertEquals(listOf(1 shl 7, 1 shl 8), listOf(KNOWN, CHOSEN))
+        assertEquals(1 shl 24, FIGHTS)
         val letters = MagnaGauges.LETTERS.sheet.characters
         assertEquals((' '..'~').joinToString(""), letters)
         assertTrue("MAGNA_LETTERS = \"${letters.replace("\\", "\\\\").replace("\"", "\\\"")}\"" in header)
@@ -83,16 +96,16 @@ class MagnaGaugesTest {
     }
 
     private fun GamePanelFrame.fighter(i: Int, skill: Int, name: String, style: String) = also {
-        val at = Field.Points.ordinal + MagnaGauges.FIGHTER_AT + i * MagnaGauges.FIGHTER
+        val at = Field.Points.ordinal + FIGHTER_AT + i * FIGHTER
         it.values[at] = skill
-        for ((text, from) in listOf(name to at + 1, style to at + 1 + MagnaGauges.NAME)) text.forEachIndexed { k, c -> it.values[from + k / 4] += c.code shl k % 4 * 8 }
+        for ((text, from) in listOf(name to at + 1, style to at + 1 + NAME)) text.forEachIndexed { k, c -> it.values[from + k / 4] += c.code shl k % 4 * 8 }
     }
 
     @Test fun aFightHasBothSidesAndEachFighter() {
         val v = frame(
             Field.InFight to 1, Field.MagnaLead to 1000, Field.MagnaLeadCost to 1000, Field.MagnaFoeLead to 250, Field.MagnaFoeLeadCost to 411,
             members = listOf(calintz, eonis, serina),
-        ).fighter(0, 4 or 16 or MagnaGauges.KNOWN or MagnaGauges.CHOSEN, "Azure Blade", "Ten'en Hisho").fighter(1, 0, "", "Healing")
+        ).fighter(0, 4 or 16 or KNOWN or CHOSEN, "Azure Blade", "Ten'en Hisho").fighter(1, 0, "", "Healing")
         val pen = drawn(v)
         for (text in listOf("E", "P", "Calintz", "337/337", "Ten'en Hisho", "Azure Blade", "Eonis", "60/301", "Healing")) assertTrue(text, pen.has(text))
         assertFalse("only those who fight", pen.has("Serina"))

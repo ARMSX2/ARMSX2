@@ -4,6 +4,7 @@
 // Need for Speed: Carbon: the US disc and its Collector's Edition, and three European ones. All programs have the same code, and their values and
 // the functions of their objects at other addresses.
 
+#include "GamePanels/NeedForSpeedCarbonFrame.h"
 #include "GamePanels/NeedForSpeedLater.h"
 
 #include <array>
@@ -105,22 +106,23 @@ namespace GamePanels
 
 		bool ReadCar(const Guest& m, const Records& r, Frame& f)
 		{
+			NeedForSpeedCarbonFrame panel{f};
 			const u32 body = Part(m, r.car, BODY), engine = Part(m, r.car, ENGINE), gears = Part(m, r.car, GEARS);
 			const u32 limits = engine ? m.Object(engine + 0x120) : 0, profile = FindProfile(m);
 			const Motor motor = {std::abs(m.Read<float>(body + 0xa8)), m.Read<float>(engine + 0x14c), m.Read<float>(limits + 0x54),
 				m.Read<float>(limits + 0x58), m.Read<s32>(gears + 0x74)};
 			if (!body || !limits || !gears || !ReadMotor(motor, !profile || m.Read<u8>(profile + 0x24218) != 1, f))
 				return false;
-			f[DialEnd] = motor.most <= 8000 ? 8000 : 10000; // the game has a picture for each
-			f[RedLine] = std::min(static_cast<s32>(motor.red), f[DialEnd]);
+			panel.dialEnd() = motor.most <= 8000 ? 8000 : 10000; // the game has a picture for each
+			panel.redLine() = std::min(static_cast<s32>(motor.red), panel.dialEnd());
 
 			const u32 bottle = m.Object(engine + 0x100);
-			f[Nitrous] = bottle && m.Read<float>(bottle + 0x10) > 0 ? Full(m.Read<float>(engine + 0xd8)) : -1;
-			f[SlowMotion] = Full(m.Read<float>(r.player + 0x5c));
+			panel.nitrous() = bottle && m.Read<float>(bottle + 0x10) > 0 ? Full(m.Read<float>(engine + 0xd8)) : -1;
+			panel.slowMotion() = Full(m.Read<float>(r.player + 0x5c));
 			// Its full steps are written beside the gauge, which shows how much of the next one there is. In a race it is dark.
 			const u32 fame = Part(m, r.car, FAME), gauge = Find(m, r.display, m.at.heat);
 			const float heat = fame && gauge && m.Read(gauge + 0x28) ? m.Read<float>(fame + 0x40) : 0;
-			f[Heat] = heat > 0 && heat < 20 ? static_cast<s32>(heat * 1000) : 0;
+			panel.heat() = heat > 0 && heat < 20 ? static_cast<s32>(heat * 1000) : 0;
 			return true;
 		}
 
@@ -133,14 +135,15 @@ namespace GamePanels
 
 		void ReadCrew(const Guest& m, const Records& r, Frame& f)
 		{
-			f[Crew] = -1;
+			NeedForSpeedCarbonFrame panel{f};
+			panel.crew() = -1;
 			const u32 wingman = FindWingman(m, r), mind = wingman ? Part(m, wingman, MIND) : 0;
 			const float ready = mind ? m.Read<float>(mind + 0x84) : -1;
 			const u32 kind = m.Read(mind + 0x90);
 			if (ready >= 0 && ready <= 1 && kind >= 2 && kind <= 4) // the game has a sign for these
 			{
-				f[Crew] = static_cast<s32>(ready * 1000);
-				f[Wingman] = kind - 1;
+				panel.crew() = static_cast<s32>(ready * 1000);
+				panel.wingman() = kind - 1;
 			}
 		}
 
@@ -157,6 +160,7 @@ namespace GamePanels
 		/// In a drift he is alone on the road. The game has a tree of the drivers with their points, by their numbers, of which his is 0.
 		void ReadPoints(const Guest& m, Frame& f)
 		{
+			NeedForSpeedCarbonFrame panel{f};
 			struct Entry
 			{
 				u32 number, at;
@@ -178,52 +182,53 @@ namespace GamePanels
 			std::ranges::sort(entries, [](const Entry& a, const Entry& b) { return a.points != b.points ? a.points > b.points : a.number < b.number; });
 			for (const Entry& e : entries)
 			{
-				if (f[Board] == BOARD_ROWS)
+				if (panel.board() == BOARD_ROWS)
 					break;
-				s32* to = &f[Points + BOARD_AT + f[Board]++ * BOARD_SIZE];
-				CopyName(m, e.at + 0x4c, to);
-				to[BOARD_GAP] = std::clamp(e.points, 0, 99999999);
-				to[BOARD_OWN] = e.number == 0;
+				const u32 slot = panel.board()++;
+				CopyName(m, e.at + 0x4c, f, slot);
+				panel.gap(slot) = std::clamp(e.points, 0, 99999999);
+				panel.owner(slot) = e.number == 0;
 				if (e.number != 0)
 					continue;
-				f[Shown] |= SHOWS_POINTS | SHOWS_RANK;
-				f[Score] = to[BOARD_GAP];
-				f[Rank] = f[Board];
-				f[Cars] = static_cast<s32>(entries.size());
+				panel.shown() |= SHOWS_POINTS | SHOWS_RANK;
+				panel.score() = panel.gap(slot);
+				panel.rank() = panel.board();
+				panel.cars() = static_cast<s32>(entries.size());
 			}
 		}
 
 		void ReadRace(const Guest& m, const Race& race, Frame& f)
 		{
-			f[Covered] = -1;
+			NeedForSpeedCarbonFrame panel{f};
+			panel.covered() = -1;
 			if (race.kind < 0 || race.kind == CHALLENGE)
 				return;
 			// In some of them the game takes away what else he could use, and has its bars dark.
 			if (race.kind >= DRIFT && race.kind <= CANYON)
-				f[SlowMotion] = -1;
+				panel.slowMotion() = -1;
 			if ((race.kind >= CANYON && race.kind <= PURSUIT_KNOCKOUT) || !m.Read(race.race + 0x24))
-				f[Nitrous] = -1;
+				panel.nitrous() = -1;
 			if (race.kind == DRIFT || race.kind == CANYON_DRIFT)
 				ReadPoints(m, f);
 			const float sum = m.Read<float>(race.own + SUM);
 			if (race.kind == CANYON && sum >= 0 && sum < 1e8f)
 			{
-				f[Shown] |= SHOWS_POINTS;
-				f[Score] = static_cast<s32>(sum);
+				panel.shown() |= SHOWS_POINTS;
+				panel.score() = static_cast<s32>(sum);
 			}
 			const s32 rank = m.Read<s32>(race.own + 0x34);
-			const bool has_table = race.cars > 1 && !(f[Shown] & SHOWS_POINTS);
+			const bool has_table = race.cars > 1 && !(panel.shown() & SHOWS_POINTS);
 			if (has_table && rank >= 1 && rank <= race.cars)
 			{
-				f[Shown] |= SHOWS_RANK;
-				f[Rank] = rank;
-				f[Cars] = race.cars;
+				panel.shown() |= SHOWS_RANK;
+				panel.rank() = rank;
+				panel.cars() = race.cars;
 			}
 			ReadWay(m.at.places, m, race, f);
 			const bool traps = race.kind == SPEED_TRAPS;
 			if (traps)
-				f[Shown] |= SHOWS_SPEEDS;
-			if (!(f[Shown] & SHOWS_POINTS))
+				panel.shown() |= SHOWS_SPEEDS;
+			if (!(panel.shown() & SHOWS_POINTS))
 				ReadTime(m.at.places, m, race, race.kind == TOLLBOOTH, f);
 			if (!has_table)
 				return;
@@ -232,7 +237,7 @@ namespace GamePanels
 				const float speeds = m.Read<float>(driver + SUM); // in kilometres an hour
 				if (!traps || !(speeds >= 0 && speeds < 99999))
 					return {};
-				return std::lround(speeds * (f[Miles] ? METRES_TO_MILES / METRES_TO_KILOMETRES : 1));
+				return std::lround(speeds * (panel.miles() ? METRES_TO_MILES / METRES_TO_KILOMETRES : 1));
 			};
 			ReadTable(m.at.places, m, race, f, beside, [&](u32 driver) { return m.Read(driver + 0x2c) == m.Read(race.own + 0x2c) ? BOARD_CREW : 0; });
 		}
@@ -268,24 +273,25 @@ namespace GamePanels
 
 		void ReadMap(const Guest& m, const Records& r, const Race& race, Frame& f)
 		{
+			NeedForSpeedCarbonFrame panel{f};
 			const std::optional<Car> car = FindCar(m, r.car);
 			const s32 region = car ? FindRegion(car->east, car->north) : 0;
 			if (!region)
 				return;
 			const Square square = REGIONS[region - 1].InWorld();
-			f[Scene] = region;
-			f[East] = square.East(car->east);
-			f[North] = square.North(car->north);
-			f[Facing] = car->Facing();
+			panel.scene() = region;
+			panel.east() = square.East(car->east);
+			panel.north() = square.North(car->north);
+			panel.facing() = car->Facing();
 			const u32 profile = FindProfile(m);
-			f[Turned] = MapTurn(m.at.places, m, profile ? profile + 0x241d8 : 0, *car);
+			panel.turned() = MapTurn(m.at.places, m, profile ? profile + 0x241d8 : 0, *car);
 
 			const u32 wingman = FindWingman(m, r);
 			const auto cars = [&](u32 number, RoadMark kind, u32 colour) {
 				ForCars(m.at.places, m, number, [&](u32 body, const Car& c) { MarkCar(f, square, c, kind, body == wingman ? 0x9bff41 : colour, c.Facing()); });
 			};
 			// The police comes first, for they are the ones to look out for.
-			if (f[Chase])
+			if (panel.chase())
 				cars(POLICE, RoadMark::Police, 0x4f7dff);
 			cars(ROADBLOCKS, RoadMark::Roadblock, 0xffffff);
 			if (race.kind < 0)
@@ -297,14 +303,16 @@ namespace GamePanels
 		/// What he owns is in the menu only. Without a race he is in his career.
 		s32 ReadMoney(const Guest& m, const Race& race, const Frame& f)
 		{
+			NeedForSpeedCarbonView panel{f};
 			const u32 profile = FindProfile(m);
 			const s32 money = m.Read<s32>(profile + 0x24354);
-			return profile && race.kind == NO_RACE && !f[Chase] && money >= 0 ? money : -1;
+			return profile && race.kind == NO_RACE && !panel.chase() && money >= 0 ? money : -1;
 		}
 
 		template <const Program& P>
 		bool Read(const Memory& memory, Frame& f)
 		{
+			NeedForSpeedCarbonFrame panel{f};
 			const Guest m{memory, P};
 			const std::optional<Records> records = FindPlayer(m.at.places, m);
 			// It has some gauges in every case while he drives, and none in the menus, films and messages.
@@ -317,8 +325,8 @@ namespace GamePanels
 				ReadChase(m.at.places, m, *records, race.kind == PURSUIT_TAG ? 3 : 5, f);
 			ReadCrew(m, *records, f);
 			ReadMap(m, *records, race, f);
-			f[Money] = ReadMoney(m, race, f);
-			f[Painted] = f[Scene] ? ReadPainted(m.at.places, m, race, f[Scene]) : 0;
+			panel.money() = ReadMoney(m, race, f);
+			panel.painted() = panel.scene() ? ReadPainted(m.at.places, m, race, panel.scene()) : 0;
 			return true;
 		}
 

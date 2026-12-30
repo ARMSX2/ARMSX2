@@ -20,15 +20,15 @@ internal class HalfLifeGauges : GameGauges() {
 
     /** What he has for a weapon. A number below 0 is none at all. */
     private class Rounds(v: GamePanelFrame, weapon: Int) {
-        private val bits = v.values[Field.Points.ordinal + weapon]
-        val loaded = bits shr 16
-        val spare = bits.toShort().toInt()
-        val most = v.values[Field.Points.ordinal + WEAPONS + weapon]
+        val loaded = HalfLifeFrame(v).loaded(weapon)
+        val spare = HalfLifeFrame(v).spare(weapon)
+        val most = HalfLifeFrame(v).most(weapon)
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = HalfLifeFrame(v)
         // The game goes by these for its colour, too.
-        val health = v[Field.Health]
+        val health = panel.health
         val color = if (health > 25) ORANGE else RED
         val row = at(110f)
         part("cross", 44f, row - 48, 96f, 96f, color)
@@ -36,7 +36,7 @@ internal class HalfLifeGauges : GameGauges() {
         box(438f, row - 60, 5f, 120f, DIM, 0f)
 
         // The suit fills up from below.
-        val suit = v[Field.Armour]
+        val suit = panel.armour
         val full = 116f * suit.coerceIn(0, 100) / 100
         part("nosuit", 474f, row - 58, 116f, 116f, ORANGE)
         canvas.save()
@@ -53,11 +53,11 @@ internal class HalfLifeGauges : GameGauges() {
 
     /** The rounds of the weapon in his hand: those in it, those he has for it, and the others it fires. */
     private fun Pen.inHand(v: GamePanelFrame, row: Float) {
-        val weapon = v[Field.Selected]
+        val weapon = HalfLifeFrame(v).selected
         if (weapon == 0) return
         val rounds = Rounds(v, weapon)
         if (rounds.spare < 0) return
-        val other = v.values[Field.Points.ordinal]
+        val other = HalfLifeFrame(v).alternate
         val y = if (other >= 0) row - 34 else row
         var right = 1236f
         part("rounds$weapon", right - 66, y - 33, 66f, 66f, ORANGE)
@@ -75,9 +75,10 @@ internal class HalfLifeGauges : GameGauges() {
 
     /** One place of the list, which stays dark until he finds the weapon for it. */
     private fun Pen.weapon(v: GamePanelFrame, weapon: Int, x: Float, y: Float) {
+        val panel = HalfLifeFrame(v)
         val high = pick(106f, 128f)
-        val there = v[Field.Weapons] ushr weapon and 1 != 0
-        val chosen = there && v[Field.Selected] == weapon
+        val there = panel.weapons ushr weapon and 1 != 0
+        val chosen = there && panel.selected == weapon
         box(x, y, CELL, high, if (chosen) 0x50ffa018 else if (there) 0x24ffa018 else 0x0effa018, 4f)
         if (!there) return
         if (!part(if (chosen) "chosen$weapon" else "weapon$weapon", x + 4, y + 4, CELL - 8, (CELL - 8) * 45 / 170, ORANGE)) {
@@ -129,7 +130,6 @@ internal class HalfLifeGauges : GameGauges() {
         const val RED = 0xfffa3010.toInt()
         const val GREEN = 0xff40d020.toInt()
 
-        const val WEAPONS = 16
         const val CELL = 228f
 
         /** The weapons by their numbers, in the five columns of the game's own list. */

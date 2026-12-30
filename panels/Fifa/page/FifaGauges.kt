@@ -30,25 +30,24 @@ internal class FifaGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val seconds = v[Field.LapTime] / 1000
+        val panel = FifaFrame(v)
+        val seconds = panel.lapTime / 1000
         val time = "%02d:%02d".format(Locale.ROOT, seconds / 60, seconds % 60)
         label(time, 640f, at(129f), 39f * tall, GOLD, Pen.CENTER, true, 207f)
-        label("${v[Field.Score]}  –  ${v[Field.Goals]}", 640f, at(77f), 76f * tall, WHITE, Pen.CENTER, true, 236f)
+        label("${panel.score}  –  ${panel.goals}", 640f, at(77f), 76f * tall, WHITE, Pen.CENTER, true, 236f)
 
         for (side in 0..1) {
-            val team = GamePanelFrame.POINT_COUNT + side * 192
-            val colour = v.values[Field.Points.ordinal + 23 + side]
+            val colour = panel.colour(side)
             val shirt = 22f + 1020f * side
             val centre = 315f + 650f * side
             box(16f + 1020f * side, at(22f), 228f, 10f * tall, colour, 0f)
-            label(v.utf8(team, 4), 130f + 1020f * side, at(109f), 74f * tall, WHITE, Pen.CENTER, true, 206f)
-            label(v.utf8(team + 4, 12), centre + (1 - 2 * side) * 59, at(92f), 50f * tall, WHITE, Pen.CENTER, true, 248f)
+            label(panel.abbreviation(side), 130f + 1020f * side, at(109f), 74f * tall, WHITE, Pen.CENTER, true, 206f)
+            label(panel.teamName(side), centre + (1 - 2 * side) * 59, at(92f), 50f * tall, WHITE, Pen.CENTER, true, 248f)
             var selected = ""
             for (i in 0..10) {
-                val player = team + (i + 1) * 16
-                val name = v.utf8(player, 15)
-                val number = v.utf8(player + 15, 1)
-                val active = v[Field.Selected] and (1 shl (side * 11 + i)) != 0
+                val name = if (side == 0) panel.homeName(i) else panel.awayName(i)
+                val number = if (side == 0) panel.homeNumber(i) else panel.awayNumber(i)
+                val active = panel.selected and (1 shl (side * 11 + i)) != 0
                 val y = 171f + 48f * i
                 if (active) selected = "$number   $name"
                 if (active || i % 2 == 0) box(shirt - 11f, at(y), 238f, 46f * tall, if (active) GOLD else STRIP, 0f)
@@ -63,19 +62,19 @@ internal class FifaGauges : GameGauges() {
             }
             box(16f + 635f * side, at(719f), 613f, 68f * tall, STRIP, 0f)
             box(16f + 1228f * side, at(719f), 20f, 68f * tall, colour, 0f)
-            label(selected.ifEmpty { v.utf8(team + 4, 12) }, 323f + 634f * side, at(768f), 42f * tall,
+            label(selected.ifEmpty { panel.teamName(side) }, 323f + 634f * side, at(768f), 42f * tall,
                 if (selected.isEmpty()) SILVER else GOLD, Pen.CENTER, true, 550f)
         }
         // Draw the ball and highlighted players above overlapping markers.
         for (highlighted in listOf(false, true)) {
             for (i in 0..21) {
-                if ((v[Field.Selected] and (1 shl i) != 0) != highlighted) continue
+                if ((panel.selected and (1 shl i) != 0) != highlighted) continue
                 val x = east(v, i)
                 val y = south(v, i)
                 if (highlighted) disc(x, y, 23f, GOLD)
                 disc(x, y, 17f, NIGHT)
                 disc(x, y, 14f, WHITE)
-                disc(x, y, 12f, v.values[Field.Points.ordinal + 23 + i / 11])
+                disc(x, y, 12f, panel.colour(i / 11))
             }
         }
         val x = east(v, 22)
@@ -87,8 +86,8 @@ internal class FifaGauges : GameGauges() {
         }
     }
 
-    private fun east(v: GamePanelFrame, i: Int) = 640f + v.pointX(i).coerceIn(-1000, 1000) * .371f
-    private fun Pen.south(v: GamePanelFrame, i: Int) = at(434f + v.pointY(i).coerceIn(-1000, 1000) * .247f)
+    private fun east(v: GamePanelFrame, i: Int) = 640f + FifaFrame(v).right(i).coerceIn(-1000, 1000) * .371f
+    private fun Pen.south(v: GamePanelFrame, i: Int) = at(434f + FifaFrame(v).down(i).coerceIn(-1000, 1000) * .247f)
 
     private companion object {
         const val NIGHT = 0xff0c1720.toInt()

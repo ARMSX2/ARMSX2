@@ -8,6 +8,7 @@
 // symbol is at a fixed address and leads to everything here, and symbols, types and names are compared before anything is
 // believed. Jak 3 has nearly the same program as Jak II, so one reader does for both, with the places of each.
 
+#include "GamePanels/JakFrame.h"
 #include "panels/Jak/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -414,7 +415,7 @@ namespace GamePanels
 				all += (all.empty() ? "" : "\n") + line;
 			}
 			for (size_t i = 0; i < all.size(); i++)
-				f[Points + JAK_TEXT + i / 4] |= static_cast<s32>(u32(u8(all[i])) << i % 4 * 8);
+				JakFrame{f}.missions()[i / 4] |= static_cast<s32>(u32(u8(all[i])) << i % 4 * 8);
 		}
 
 		/// The loaded level that the player is in, by the game's own rule: first the one it shows from inside, then the one of
@@ -576,12 +577,13 @@ namespace GamePanels
 		/// has shows only as far as that reaches.
 		void ReadMarks(const Heap& m, const Map& map, const Body& player, Frame& f)
 		{
+			JakFrame panel{f};
 			const u32 small = m.Object(m.p.minimap), marks = small ? m.Of(small + m.p.marks, m.p.minimap_type) : 0;
 			if (!marks)
 				return;
 			const float fade = m.Read<float>(small + 0xdc), zoom = m.p.light ? m.Read<float>(small + 0x124) * m.Read<float>(small + 0x110) : m.Read<float>(small + 0xd4) * 16384;
 			const float reach = fade > 0 && fade <= 1 && zoom > 1000 && zoom < 1e5f ? 50 * zoom : 0;
-			f[Radar] = static_cast<s32>(std::lround(reach * map.scale * 100));
+			panel.radar() = static_cast<s32>(std::lround(reach * map.scale * 100));
 
 			u32 regions = 0;
 			if (m.p.light)
@@ -596,7 +598,7 @@ namespace GamePanels
 			for (const bool wanted : {true, false})
 			{
 				u32 mark = m.Object(marks + 0x14);
-				for (int i = 0; mark && i < 100 && f[Nearby] < s32(JAK_MARK_COUNT); i++, mark = m.Object(mark))
+				for (int i = 0; mark && i < 100 && panel.nearby() < s32(JAK_MARK_COUNT); i++, mark = m.Object(mark))
 				{
 					const u32 kind = m.Object(mark + m.p.mark_class);
 					const u32 flags = !kind ? 0 : m.p.light ? m.Read(kind + 0x10) : m.Read<u16>(kind + 0x10);
@@ -618,19 +620,27 @@ namespace GamePanels
 					const auto [right, down] = map.Place(player.x + x, player.z + z);
 					if (!(std::abs(right) < map.width / 2 && std::abs(down) < map.height / 2))
 						continue;
-					const u32 at = Points + JAK_MARKS + 2 * f[Nearby]++;
-					f[at] = static_cast<s32>(u32(u16(std::lround(right * 16))) << 16 | u16(std::lround(down * 16)));
+					const u32 index = panel.nearby()++;
+					panel.setMarkX(index, std::lround(right * 16));
+					panel.setMarkY(index, std::lround(down * 16));
 					// The game's colours are twice as bright as they say.
 					u32 color = m.Read(kind + 0x20), rgb = 0;
 					for (int c = 0; c < 3; c++, color >>= 8)
 						rgb = rgb << 8 | std::min((color & 255) * 2, 255u);
 					// The small map has no fields of view while he is in a vehicle. One is a quarter of a disc.
-					if ((flags & GUARD) && !f[Vehicle])
-						f[at + 1] = static_cast<s32>((rgb >> 20 & 15) << 28 | (rgb >> 12 & 15) << 24 | (rgb >> 4 & 15) << 20 | Heading(map, body) << 8 | JAK_MARK_CONE |
-													 std::clamp<s32>(std::lround(56.6f * METRE * map.scale), 0, 127));
+					if ((flags & GUARD) && !panel.vehicle())
+					{
+						panel.setCone(index, true);
+						panel.setConeColour(index, (rgb >> 12 & 0xf00) | (rgb >> 8 & 0xf0) | (rgb >> 4 & 15));
+						panel.setHeading(index, Heading(map, body));
+						panel.setLength(index, std::clamp<s32>(std::lround(56.6f * METRE * map.scale), 0, 127));
+					}
 					else
-						f[at + 1] = static_cast<s32>(rgb << 8 | (beyond ? JAK_MARK_BEYOND : 0) |
-													 (flags & RACER ? 6 : std::min<u32>(m.Read<u8>(kind + 0x18), 5) + std::min<u32>(m.Read<u8>(kind + 0x19), 5) * 6));
+					{
+						panel.setColour(index, rgb);
+						panel.setBeyond(index, beyond);
+						panel.setSign(index, flags & RACER ? 6 : std::min<u32>(m.Read<u8>(kind + 0x18), 5) + std::min<u32>(m.Read<u8>(kind + 0x19), 5) * 6);
+					}
 				}
 			}
 		}
@@ -647,6 +657,7 @@ namespace GamePanels
 
 		bool ReadJak(const Memory& memory, const Program& p, Frame& f)
 		{
+			JakFrame panel{f};
 			const Heap m{memory, p};
 			if (m.Read(p.nil - 1) != p.nil || m.Read(p.mode) != p.game || m.Read(p.menu) != p.nil)
 				return false;
@@ -664,22 +675,22 @@ namespace GamePanels
 			const float health = m.Read<float>(fact + 0x4c), most = m.Read<float>(fact + 0x50);
 			if (!(most >= 1 && most <= 16 && health >= 0 && health <= most))
 				return false;
-			f[Health] = static_cast<s32>(health);
-			f[Capacity] = static_cast<s32>(most);
+			panel.health() = static_cast<s32>(health);
+			panel.capacity() = static_cast<s32>(most);
 			const auto count = [&](u32 field, float limit) {
 				const float value = m.Read<float>(info + field);
 				return value >= 0 && value <= limit ? static_cast<s32>(value) : -1;
 			};
-			f[Gems] = count(p.gems, 99999);
-			f[Orbs] = count(p.orbs, 9999);
+			panel.gems() = count(p.gems, 99999);
+			panel.orbs() = count(p.orbs, 9999);
 			// The gauge is full at 100, and rounds as the game does.
 			const auto eco = [&](u32 field) {
 				const float value = m.Read<float>(info + field);
 				return value >= 0 && value < 10000 ? std::min(static_cast<s32>(value + 0.5f), 100) : -1;
 			};
-			f[DarkEco] = eco(p.dark);
-			f[LightEco] = p.light ? eco(p.dark + 8) : 0;
-			if (f[Gems] < 0 || f[Orbs] < 0 || f[DarkEco] < 0 || f[LightEco] < 0)
+			panel.darkEco() = eco(p.dark);
+			panel.lightEco() = p.light ? eco(p.dark + 8) : 0;
+			if (panel.gems() < 0 || panel.orbs() < 0 || panel.darkEco() < 0 || panel.lightEco() < 0)
 				return false;
 
 			const u64 features = m.Read<u64>(info + p.features), secrets = m.Read<u64>(info + p.secrets);
@@ -707,37 +718,38 @@ namespace GamePanels
 				}
 				if (!(rounds >= 0 && rounds <= 1000))
 					return false;
-				f[Points + kind] = static_cast<s32>(u32(rounds) << 16 | limit);
+				panel.setRounds(kind, static_cast<u32>(rounds));
+				panel.setLimit(kind, limit);
 				for (int i = 0; i < (p.light ? 3 : 1); i++)
-					f[Guns] |= has(k.bit + i) ? 1 << (kind * 3 + i) : 0;
+					panel.guns() |= has(k.bit + i) ? 1 << (kind * 3 + i) : 0;
 			}
 			// What he has in his hands. The number of the gun stays when he puts it away.
 			constexpr u32 with_gun = 1 << 19, with_dark = 1 << 22;
 			const u32 focus = m.Read(target + 0xc4), gun = m.Of(target + p.target_gun, p.gun_type);
 			const s32 held = gun ? m.Read<s32>(gun + 0x40) : 0;
-			f[Selected] = -1;
+			panel.selected() = -1;
 			if (p.light ? held >= 26 && held <= 37 : held >= 1 && held <= 4)
 			{
 				constexpr s8 order[] = {0, 3, 0, 6, 9}; // Jak II: yellow, red, blue, dark
-				f[Held] = p.light ? held - 26 + 1 : order[held] + 1;
-				f[Selected] = focus & with_gun ? f[Held] - 1 : -1;
+				panel.held() = p.light ? held - 26 + 1 : order[held] + 1;
+				panel.selected() = focus & with_gun ? panel.held() - 1 : -1;
 			}
-			f[Powers] = static_cast<s32>(p.light ? features >> 40 & 0x7ff : (features >> 13 & 1) | (features >> 22 & 15) << 1);
-			f[Changed] = (focus & with_dark ? 1 : 0) | (p.light && focus >> 23 & 1 ? 2 : 0);
-			f[Wanted] = m.Read(info + p.wanted) == p.nil + 4;
-			f[Vehicle] = focus >> 20 & 1;
-			f[Condition] = f[Boost] = -1;
-			if (p.light && f[Vehicle])
+			panel.powers() = static_cast<s32>(p.light ? features >> 40 & 0x7ff : (features >> 13 & 1) | (features >> 22 & 15) << 1);
+			panel.changed() = (focus & with_dark ? 1 : 0) | (p.light && focus >> 23 & 1 ? 2 : 0);
+			panel.wanted() = m.Read(info + p.wanted) == p.nil + 4;
+			panel.vehicle() = focus >> 20 & 1;
+			panel.condition() = panel.boost() = -1;
+			if (p.light && panel.vehicle())
 			{
 				// The game shows these two with some vehicles only.
 				const u32 pilot = m.Of(target + 0x984, p.pilot_type);
 				const float left = m.Read<float>(info + 0x2f8);
 				if (pilot && m.Process(pilot + 0x12c) && left >= 0)
-					f[Condition] = static_cast<s32>(std::lround(std::min(left, 1.0f) * 100));
+					panel.condition() = static_cast<s32>(std::lround(std::min(left, 1.0f) * 100));
 				if (pilot && m.Process(pilot + 0x134))
 				{
-					f[Boost] = std::clamp(m.Read<s32>(info + 0x2a0), 0, 3);
-					f[Charging] = !(m.Read<float>(info + 0x31c) >= 1);
+					panel.boost() = std::clamp(m.Read<s32>(info + 0x2a0), 0, 3);
+					panel.charging() = !(m.Read<float>(info + 0x31c) >= 1);
 				}
 			}
 
@@ -748,21 +760,21 @@ namespace GamePanels
 			if (!player.Read(m, control))
 				return false;
 			const Map map = FindMap(m, story, info, features);
-			f[Unexplored] = -1;
+			panel.unexplored() = -1;
 			if (map.number < 0)
 				return true;
 			const auto [right, down] = map.Place(player.x, player.z);
-			f[Scene] = map.number + 1;
+			panel.scene() = map.number + 1;
 			// Beside the map he stays at its edge.
-			f[East] = static_cast<s32>(std::lround(std::clamp(right, -map.width / 2, map.width / 2) * 100));
-			f[North] = static_cast<s32>(std::lround(std::clamp(-down, -map.height / 2, map.height / 2) * 100));
-			f[Facing] = Heading(map, player);
-			f[Turned] = MapTurn(m, map);
-			f[Unexplored] = 0;
+			panel.east() = static_cast<s32>(std::lround(std::clamp(right, -map.width / 2, map.width / 2) * 100));
+			panel.north() = static_cast<s32>(std::lround(std::clamp(-down, -map.height / 2, map.height / 2) * 100));
+			panel.facing() = Heading(map, player);
+			panel.turned() = MapTurn(m, map);
+			panel.unexplored() = 0;
 			if (const u32 seen = !p.light && !map.city ? SeenOf(m, map.number) : 0)
 			{
 				for (u32 i = 0; i < SEEN_BYTES; i += 8)
-					f[Unexplored] += 64 - std::popcount(m.Read<u64>(seen + i));
+					panel.unexplored() += 64 - std::popcount(m.Read<u64>(seen + i));
 			}
 			ReadMarks(m, map, player, f);
 			return true;

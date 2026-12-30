@@ -20,25 +20,26 @@ internal class PaRappaGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val versus = v[Field.Members] == 2
+        val panel = PaRappaFrame(v)
+        val versus = panel.members == 2
         val upper = at(208f)
         val lower = at(590f)
         rotated(-1.5f, 640f, upper) {
             if (versus) {
-                counter(upper, ORANGE, "1P", v.values[Field.Points.ordinal + 1])
-                points(upper, v[Field.Score], v[Field.Shown] and 1 != 0)
+                counter(upper, ORANGE, "1P", panel.counter(0))
+                points(upper, panel.score, panel.shown and 1 != 0)
             } else {
                 counter(upper, VIOLET, "RATING")
-                rating(upper, v[Field.Rank])
+                rating(upper, panel.rank)
             }
         }
         rotated(1.5f, 640f, lower) {
             if (versus) {
-                counter(lower, GREEN, "2P", v.values[Field.Points.ordinal + 2])
-                points(lower, v[Field.Points], v[Field.Shown] and 2 != 0)
+                counter(lower, GREEN, "2P", panel.counter(1))
+                points(lower, panel.secondScore, panel.shown and 2 != 0)
             } else {
                 counter(lower, VIOLET, "SCORE")
-                points(lower, v[Field.Score], v[Field.Shown] and 1 != 0)
+                points(lower, panel.score, panel.shown and 1 != 0)
             }
         }
     }

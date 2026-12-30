@@ -3,6 +3,7 @@
 
 // Manhunt 2, the US and European discs. The radar is read as the game itself draws it: who is on it, in which shape and colour, and how faded.
 
+#include "GamePanels/Manhunt2Frame.h"
 #include "panels/Manhunt2/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -74,13 +75,18 @@ namespace GamePanels
 
 		// ---- The radar ----
 
-		void PutMark(Frame& f, s32 place, u32 shape, u32 colour, u32 light, u32 turn)
+		void PutMark(Frame& f, float right, float down, u32 shape, u32 colour, u32 light, u32 turn)
 		{
-			if (f[Nearby] >= s32(CROWD_COUNT / MANHUNT_MARK_SIZE) || !light)
+			Manhunt2Frame panel{f};
+			if (panel.nearby() >= Manhunt2Frame::MARKS || !light)
 				return;
-			s32* out = &f[Crowd + f[Nearby]++ * MANHUNT_MARK_SIZE];
-			out[0] = place;
-			out[1] = s32(turn << 17 | light << 9 | colour << 4 | shape);
+			const u32 i = panel.nearby()++;
+			panel.setRight(i, std::lround(right * 10000));
+			panel.setDown(i, std::lround(down * 10000));
+			panel.setShape(i, shape);
+			panel.setColour(i, colour);
+			panel.setLight(i, light);
+			panel.setTurn(i, turn);
 		}
 
 		struct Spot
@@ -180,7 +186,7 @@ namespace GamePanels
 				const auto [right, up] = Turn((s.x - player.x) / far, (s.z - player.z) / far);
 				const auto [look_right, look_up] = Turn(s.look_x, s.look_z);
 				const u32 degrees = shape == MANHUNT_ARROW || shape == MANHUNT_COPTER ? u32(std::lround(std::atan2(look_right, look_up) * 57.29578f) + 360) % 360 : 0;
-				PutMark(f, Point(right * 10000, -up * 10000), shape, colour, light, degrees);
+				PutMark(f, right, -up, shape, colour, light, degrees);
 			}
 
 			void Add(u32 who)
@@ -291,7 +297,7 @@ namespace GamePanels
 			const float w = m.Read<float>(globals + RADAR_SIZE), h = m.Read<float>(globals + RADAR_SIZE + 4);
 			const auto put = [&](float right, float down, float radius, u32 light) {
 				if (std::abs(right) < 3 && std::abs(down) < 3 && radius > 0 && radius < 100)
-					PutMark(f, Point(right * 10000, down * 10000), MANHUNT_NOISE, 0, std::min(light, 255u), std::lround(radius * 10));
+					PutMark(f, right, down, MANHUNT_NOISE, 0, std::min(light, 255u), std::lround(radius * 10));
 			};
 			for (u32 i = 0; i < MOST_NOISES && w > 0 && h > 0; i++)
 			{
@@ -370,21 +376,21 @@ namespace GamePanels
 
 		void ReadWeapon(const Memory& m, u32 globals, u32 self, Frame& f)
 		{
+			Manhunt2Frame panel{f};
 			const u32 hand = m.Read(globals + IN_HAND), carries = m.Object(self + CARRIES), list = carries ? m.Object(carries + CARRIED) : 0;
 			const u32 item = list && hand < SLOTS + 1 ? m.Object(list + hand * 4) : 0, unit = item ? m.Object(item + UNIT) : 0;
 			const u32 picture = WeaponPicture(m, globals);
 			Texture texture = {"weapon", 64, 64, 4, Layout::Upload, 0, 0};
 			if (!unit || m.Read(unit + WEAPON_KIND) == NOTHING || !Describe(m, picture, texture))
 				return;
-			f[Scene] = s32(Checksum(m.bytes.subspan(picture + PICTURE_NAME, 16)) | 1);
-			s32* out = &f[Points];
-			out[MANHUNT_SLOT] = hand;
+			panel.scene() = s32(Checksum(m.bytes.subspan(picture + PICTURE_NAME, 16)) | 1);
+			panel.slot() = hand;
 			const u32 rounds = m.Object(item + ROUNDS), type = rounds ? m.Object(rounds) : 0;
-			out[MANHUNT_HAS_ROUNDS] = type && m.Read(type) == FIRES;
-			if (out[MANHUNT_HAS_ROUNDS])
+			panel.hasRounds() = type && m.Read(type) == FIRES;
+			if (panel.hasRounds())
 			{
-				out[MANHUNT_LOADED] = std::min(m.Read(rounds + LOADED), MOST_ROUNDS);
-				out[MANHUNT_SPARE] = std::min(m.Read(rounds + SPARE), MOST_ROUNDS);
+				panel.loaded() = std::min(m.Read(rounds + LOADED), MOST_ROUNDS);
+				panel.spare() = std::min(m.Read(rounds + SPARE), MOST_ROUNDS);
 			}
 		}
 
@@ -413,11 +419,11 @@ namespace GamePanels
 			const float ahead = std::hypot(eye.look_x, eye.look_z);
 			if ((!bar && !radar && !weapon) || !(ahead > 0.0001f))
 				return false;
-			s32* out = &f[Points];
-			out[MANHUNT_SHOWS_BAR] = bar;
-			out[MANHUNT_SHOWS_RADAR] = radar;
-			out[MANHUNT_HEALTH] = std::clamp<s32>(std::lround(health * 1000 / float(most)), health > 0 ? 1 : 0, 1000);
-			out[MANHUNT_LOOK] = m.Read(p.globals + IS_HUNTED) || m.Read<u8>(p.globals + FLIES_ALARMED) ? 1 : m.Read(p.globals + IS_HIDDEN) ? 2 : 0;
+			Manhunt2Frame panel{f};
+			panel.showsBar() = bar;
+			panel.showsRadar() = radar;
+			panel.health() = std::clamp<s32>(std::lround(health * 1000 / float(most)), health > 0 ? 1 : 0, 1000);
+			panel.look() = m.Read(p.globals + IS_HUNTED) || m.Read<u8>(p.globals + FLIES_ALARMED) ? 1 : m.Read(p.globals + IS_HIDDEN) ? 2 : 0;
 			if (radar)
 			{
 				ReadNoises(m, p.globals, f);

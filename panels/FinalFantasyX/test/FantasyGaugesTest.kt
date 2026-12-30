@@ -18,6 +18,13 @@ import org.junit.Test
 import java.io.File
 
 class FantasyGaugesTest {
+    private companion object {
+        const val MEMBER_SIZE = 6
+        const val REST = 7 * MEMBER_SIZE
+        const val PLACE_SIZE = 8
+        const val FOE_SIZE = 4
+    }
+
     private val gauges = PanelGame.FinalFantasyX.gauges!!()
 
     private fun frame(vararg values: Pair<Field, Int>) = GamePanelFrame().also { for ((f, v) in values) it.values[f.ordinal] = v }
@@ -37,19 +44,19 @@ class FantasyGaugesTest {
         assertEquals(State.entries.map { it.name }, names("FantasyEffect"))
         assertEquals(Form.entries.map { it.name }, names("FantasyMark"))
         assertEquals(Badge.entries.map { it.name }, names("FantasyBadge"))
-        assertEquals(FantasyGauges.REST, value("FANTASY_PARTY").toInt() * Member.SIZE)
-        assertEquals("${FantasyGauges.PLACE_SIZE}", value("FANTASY_PLACE_SIZE"))
+        assertEquals(REST, value("FANTASY_PARTY").toInt() * MEMBER_SIZE)
+        assertEquals("${PLACE_SIZE}", value("FANTASY_PLACE_SIZE"))
         assertEquals("${FantasyGauges.TURNS}", value("FANTASY_TURNS"))
         assertEquals("${Mark.UNIT.toInt()}", value("FANTASY_MARK_UNIT"))
         assertEquals("${Turn.FOES}", value("FANTASY_FOE_COUNT"))
-        assertEquals("${Turn.FOE_SIZE}", value("FANTASY_FOE_SIZE"))
+        assertEquals("${FOE_SIZE}", value("FANTASY_FOE_SIZE"))
     }
 
     @Test fun aMemberIsUnpacked() {
         val states = (1 shl State.Poison.ordinal) or (1 shl State.Haste.ordinal) or (7 shl 25)
         val late = (1 shl State.Doom.ordinal - State.Scan.ordinal) or (1 shl State.Defend.ordinal - State.Scan.ordinal) or 1
         val v = frame(Field.Members to 2).put(
-            Member.SIZE, *letters("Kimahri"), 99999 or (100 shl 17) or (99 shl 24) or Int.MIN_VALUE, 99999 or (late shl 17), (9999 shl 16) or 9999, states)
+            MEMBER_SIZE, *letters("Kimahri"), 99999 or (100 shl 17) or (99 shl 24) or Int.MIN_VALUE, 99999 or (late shl 17), (9999 shl 16) or 9999, states)
         val member = Member(v, 1)
         assertEquals("Kimahri", member.name)
         assertEquals(99999, member.health)
@@ -66,16 +73,16 @@ class FantasyGaugesTest {
 
     @Test fun aNameCanHaveAccents() {
         val v = frame(Field.InFight to 1).put(0, *letters("ZoéüÀb"))
-            .put(FantasyGauges.REST, 0x8110).put(FantasyGauges.REST + 6, *letters("Épée"))
+            .put(REST, 0x8110).put(REST + 6, *letters("Épée"))
         assertEquals("ZoéüÀb", Member(v, 0).name)
         assertEquals("Épée", Turn(v, 0).foe)
     }
 
     @Test fun aTurnHasTheGamesMark() {
         val v = frame(Field.InFight to 1)
-            .put(FantasyGauges.REST, 1 or (0x8110 shl 16), 0x8201 or (0x8323 shl 16), 0x810f or (10 shl 16), 19)
-            .put(FantasyGauges.REST + 6, *letters("Garm"))
-            .put(FantasyGauges.REST + 10, *letters("Sinspawn Ammes"))
+            .put(REST, 1 or (0x8110 shl 16), 0x8201 or (0x8323 shl 16), 0x810f or (10 shl 16), 19)
+            .put(REST + 6, *letters("Garm"))
+            .put(REST + 10, *letters("Sinspawn Ammes"))
         val turns = List(8) { Turn(v, it) }
         assertEquals(listOf("face1", "letter", "boss", "part", "letter", "aeon", "face19"), turns.take(7).map { it.mark })
         assertEquals(listOf(null, "Garm", "Sinspawn Ammes", "", "", null, null), turns.take(7).map { it.foe })
@@ -85,7 +92,7 @@ class FantasyGaugesTest {
 
     @Test fun aMarkIsUnpacked() {
         val v = frame(Field.Nearby to 2).put(
-            FantasyGauges.REST + FantasyGauges.PLACE_SIZE, (2 shl 28) or (2 shl 26) or ((-3 and 0x1fff) shl 13) or 4095, (15 shl 28) or (4000 shl 13) or (-4096 and 0x1fff))
+            REST + PLACE_SIZE, (2 shl 28) or (2 shl 26) or ((-3 and 0x1fff) shl 13) or 4095, (15 shl 28) or (4000 shl 13) or (-4096 and 0x1fff))
         val goal = Mark(v, 0)
         assertEquals(2, goal.colour)
         assertEquals(Form.Goal, goal.form)

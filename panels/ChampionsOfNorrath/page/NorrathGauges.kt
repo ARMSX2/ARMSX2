@@ -49,6 +49,7 @@ internal class NorrathGauges : SnowblindGauges() {
 
     /** His name above the game's own gauges, and their numbers below them. Returns where the next thing can begin. */
     private fun Pen.status(v: GamePanelFrame, x: Float, y: Float, w: Float): Float {
+        val panel = ChampionsOfNorrathFrame(v)
         val k = w / 148f
         write(word(0), x + 62f * k, y + 24f, 50f, PALE, CENTER, 330f)
         val from = y + 22f
@@ -58,9 +59,9 @@ internal class NorrathGauges : SnowblindGauges() {
             disc(x + 126.5f * k, from + 30.5f * k, 21f * k, 0xff4a4226.toInt())
         }
         val bars = listOf(
-            Bar("red", 19f, 8f, share(v[Field.Health], v[Field.Capacity]), 0xffd2552a.toInt()),
-            Bar("green", 29f, 6f, share(v[Field.Experience], v[Field.ExperienceCap]), 0xff6ea03a.toInt()),
-            Bar("blue", 37f, 8f, share(v[Field.Magic], v[Field.MagicCap]), 0xff7fb4d6.toInt()),
+            Bar("red", 19f, 8f, share(panel.health, panel.capacity), 0xffd2552a.toInt()),
+            Bar("green", 29f, 6f, share(panel.experience, panel.experienceCap), 0xff6ea03a.toInt()),
+            Bar("blue", 37f, 8f, share(panel.magic, panel.magicCap), 0xff7fb4d6.toInt()),
         )
         for (bar in bars) {
             val at = from + bar.y * k
@@ -75,18 +76,18 @@ internal class NorrathGauges : SnowblindGauges() {
         }
         val cx = x + 126.5f * k
         val cy = from + 30.5f * k
-        val learning = v[Field.Learning] != 0
+        val learning = panel.learning != 0
         if (learning) {
             stroke(LEAF, 7f)
             canvas.drawCircle(cx, cy, 15f * k, paint)
         }
-        write("${v[Field.Level]}", cx, cy, 58f, if (learning) LEAF else PALE, CENTER, 24f * k)
+        write("${panel.level}", cx, cy, 58f, if (learning) LEAF else PALE, CENTER, 24f * k)
         if (learning) picture("levelup", cx - 30f, cy + 14f * k, 60f, 60f)
 
         val size = grow(46f, 54f)
         val first = from + 57f * k + size * .2f
-        write("${v[Field.Health]}/${v[Field.Capacity]}", x + w * .25f, first, size, EMBER, CENTER, w * .46f)
-        write("${v[Field.Magic]}/${v[Field.MagicCap]}", x + w * .74f, first, size, SKY, CENTER, w * .46f)
+        write("${panel.health}/${panel.capacity}", x + w * .25f, first, size, EMBER, CENTER, w * .46f)
+        write("${panel.magic}/${panel.magicCap}", x + w * .74f, first, size, SKY, CENTER, w * .46f)
         toNext(v, x, w, first + size * .94f, size * .97f)
 
         // The place of the experience is left free on the last level, so that nothing moves.
@@ -103,22 +104,21 @@ internal class NorrathGauges : SnowblindGauges() {
         val k = min(w / 150f, h / 160f)
         val cx = x + w / 2
         val cy = y + h / 2
-        fun slot(i: Int) = (v.values[Field.Points.ordinal + i / 4] ushr i % 4 * 8) and 0xff
+        val panel = ChampionsOfNorrathFrame(v)
         for (i in 0 until SLOTS) {
             val angle = Math.toRadians(i * 45.0)
             val sx = cx + sin(angle).toFloat() * 60f * k
             val sy = cy - cos(angle).toFloat() * 60f * k
             disc(sx, sy, 15f * k, 0xa0100c06.toInt())
-            val skill = slot(i)
+            val skill = panel.skill(i)
             if (skill > 0 && !pictures.cell(canvas, "skills", skill, COLUMNS, 32, 32, sx - 16f * k, sy - 16f * k, 32f * k, 32f * k))
                 disc(sx, sy, 13f * k, BRONZE)
         }
         picture("book", cx - 83f * k, cy - 82f * k, 166f * k, 164f * k)
-        val buttons = v.values[Field.Points.ordinal + BUTTONS_AT]
         for (i in 0..1) {
-            val place = (buttons ushr i * 16 and 0xff) - 1
-            val button = BUTTONS.getOrNull(buttons ushr i * 16 + 8 and 0xff) ?: continue
-            if (place !in 0 until SLOTS || slot(place) == 0) continue
+            val place = panel.controls(2 * i) - 1
+            val button = BUTTONS.getOrNull(panel.controls(2 * i + 1)) ?: continue
+            if (place !in 0 until SLOTS || panel.skill(place) == 0) continue
             val angle = Math.toRadians(place * 45.0)
             val side = 21f * k
             val bx = cx + sin(angle).toFloat() * 31f * k
@@ -158,9 +158,8 @@ internal class NorrathGauges : SnowblindGauges() {
     }
 
     private companion object {
-        const val SLOTS = 8
+        const val SLOTS = ChampionsOfNorrathFrame.SLOTS
         const val COLUMNS = 8
-        const val BUTTONS_AT = 2
 
         val BUTTONS = listOf("circle", "triangle", "square", "cross", "left", "right", "up", "down", "L1", "L2", "R1", "R2")
 

@@ -4,6 +4,7 @@
 // Gran Turismo 4, the US and European discs. One pointer at a fixed address leads to everything about a race; the other places are
 // offsets into the game's own objects.
 
+#include "GamePanels/GranTurismo4Frame.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
@@ -30,7 +31,7 @@ namespace GamePanels
 		constexpr Program US = {{0x3beeb4, 0x92220000}, {0x39fc9c, 0x0c0efb9e}, {0x5fdfe0, 0x8c621cb4}};
 		constexpr Program EUROPE = {{0x3bf1ac, 0x92220000}, {0x39ff94, 0x0c0efc5c}, {0x5fdfe0, 0x8c621cb4}};
 
-		constexpr u32 MAX_CARS = 6;
+		constexpr u32 MAX_CARS = GranTurismo4Frame::MAX_CARS;
 
 		// Offsets into the dashboard object. PARTS has a bit for each part of the display that is drawn, CHOSEN the parts
 		// the game itself wants drawn. INSTRUMENTS points to the speed, gear, revs, pedals and warning lights of the view.
@@ -118,6 +119,7 @@ namespace GamePanels
 		/// Every car on the track map, the player's first. False when one of them is not where a car can be.
 		bool ReadCars(const Memory& m, const Race& r, u32 player, Frame& f)
 		{
+			GranTurismo4Frame panel{f};
 			const float map_x = m.Read<float>(r.map + 0x18), map_z = m.Read<float>(r.map + 0x1c);
 			const float scale = m.Read<float>(r.map + 0x20);
 			const float angle = m.Read<float>(r.map + 0x24) * (std::numbers::pi_v<float> / 180);
@@ -147,9 +149,10 @@ namespace GamePanels
 					return false;
 				const std::optional<double> car_way = way(physics);
 				const double gap = car_way && player_way ? (*car_way - *player_way) * 100 : INFINITY;
-				const u32 at = Points + 2 * f[Nearby]++;
-				f[at] = Point(right, down);
-				f[at + 1] = std::abs(gap) < 2e9 ? static_cast<s32>(std::lround(gap)) : NO_GAP;
+				const u32 at = panel.nearby()++;
+				panel.setRight(at, std::lround(right));
+				panel.setDown(at, std::lround(down));
+				panel.gap(at) = std::abs(gap) < 2e9 ? static_cast<s32>(std::lround(gap)) : NO_GAP;
 				return true;
 			};
 			if (!add(player_physics))
@@ -171,6 +174,7 @@ namespace GamePanels
 	template <const Program& program>
 	static bool ReadGranTurismo4(const Memory& m, Frame& f)
 	{
+		GranTurismo4Frame panel{f};
 		const std::optional<Race> race = FindRace(m, program);
 		if (!race || !IsDriving(m, *race))
 			return false;
@@ -182,55 +186,59 @@ namespace GamePanels
 
 		// What the dashboard shows, as it last prepared it.
 		const u32 d = race->dashboard;
-		const auto shows = [&](u32 offset, RaceDisplay what) { f[Shown] |= m.Read<u8>(d + offset) ? what : 0; };
+		const auto shows = [&](u32 offset, RaceDisplay what) { panel.shown() |= m.Read<u8>(d + offset) ? what : 0; };
 		shows(0x1398, SHOWS_RANK);
 		if (!m.Read<u8>(d + 0x3a))
 			shows(0x1300, SHOWS_LAP);
 		shows(0x15f8, SHOWS_CLOCK);
 		shows(0x1588, SHOWS_LAST);
 		shows(0x14a8, SHOWS_BEST);
-		f[Rank] = m.Read<s32>(d + 0x13b0);
-		f[Cars] = race->count;
-		f[Lap] = m.Read<s32>(d + 0x1368);
-		f[Laps] = m.Read<s32>(d + 0x136c);
-		f[LapTime] = Time(m, d + 0x1664);
-		f[LastLap] = Time(m, d + 0x15f4);
-		f[BestLap] = Time(m, d + 0x1514);
+		panel.rank() = m.Read<s32>(d + 0x13b0);
+		panel.cars() = race->count;
+		panel.lap() = m.Read<s32>(d + 0x1368);
+		panel.laps() = m.Read<s32>(d + 0x136c);
+		panel.lapTime() = Time(m, d + 0x1664);
+		panel.lastLap() = Time(m, d + 0x15f4);
+		panel.bestLap() = Time(m, d + 0x1514);
 		if (const auto times = TimesToBeat(m, d))
-			std::copy(times->begin(), times->end(), &f[GoldTime]);
-		if (((f[Shown] & SHOWS_RANK) && (f[Rank] < 1 || f[Rank] > f[Cars])) ||
-			((f[Shown] & SHOWS_LAP) && (f[Lap] < 0 || f[Lap] > 9999 || f[Laps] < 0 || f[Laps] > 9999)))
+		{
+			panel.goldTime() = (*times)[0];
+			panel.silverTime() = (*times)[1];
+			panel.bronzeTime() = (*times)[2];
+		}
+		if (((panel.shown() & SHOWS_RANK) && (panel.rank() < 1 || panel.rank() > panel.cars())) ||
+			((panel.shown() & SHOWS_LAP) && (panel.lap() < 0 || panel.lap() > 9999 || panel.laps() < 0 || panel.laps() > 9999)))
 			return false;
 
 		// What the car does, up to two fields ahead of the picture.
 		const float speed = m.Read<float>(physics + 0x6c8), revs = m.Read<float>(physics + 0x738);
 		const float throttle = m.Read<float>(physics + 0x58c), brake = m.Read<float>(physics + 0x590);
-		f[Gear] = m.Read<u8>(physics + 0x624);
+		panel.gear() = m.Read<u8>(physics + 0x624);
 		if (!(speed > -1 && speed < 1000 && revs >= 0 && revs < 100000 && throttle >= 0 && throttle <= 1 &&
 				brake >= 0 && brake <= 1) ||
-			f[Gear] > 15)
+			panel.gear() > 15)
 			return false;
-		f[Miles] = m.Read(SPEED_UNIT) == 1;
-		f[Speed] = static_cast<s32>(std::max(0.0f, speed) * 3.6 * (f[Miles] ? 0.62139 : 1) + 0.5);
-		f[Revs] = std::lround(revs);
-		f[RedLine] = m.Read<u8>(specification + 0x1074) * 100;
-		f[DialEnd] = m.Read<u8>(specification + 0x1075) * 1000;
-		f[Throttle] = Hundredths(throttle);
-		f[Brake] = Hundredths(brake);
+		panel.miles() = m.Read(SPEED_UNIT) == 1;
+		panel.speed() = static_cast<s32>(std::max(0.0f, speed) * 3.6 * (panel.miles() ? 0.62139 : 1) + 0.5);
+		panel.revs() = std::lround(revs);
+		panel.redLine() = m.Read<u8>(specification + 0x1074) * 100;
+		panel.dialEnd() = m.Read<u8>(specification + 0x1075) * 1000;
+		panel.throttle() = Hundredths(throttle);
+		panel.brake() = Hundredths(brake);
 		const float boost = m.Read<float>(physics + 0x60c);
 		if (m.Read<float>(specification + 0x230) != 0 && std::abs(boost) < 100)
 		{
-			f[Turbo] = 1;
-			f[Boost] = Hundredths(boost);
+			panel.turbo() = 1;
+			panel.boost() = Hundredths(boost);
 		}
 		const float fuel = m.Read<float>(physics + 0x5d4), tank = m.Read<float>(physics + 0x5d0);
 		if (tank > 0 && tank < 10000 && fuel >= 0 && fuel <= tank)
 		{
-			f[Fuel] = Hundredths(fuel);
-			f[Tank] = Hundredths(tank);
+			panel.fuel() = Hundredths(fuel);
+			panel.tank() = Hundredths(tank);
 		}
-		f[Halted] = m.Read(race->race + 0xcd8) != 0;
-		f[Scene] = SceneOf(m, *race);
+		panel.halted() = m.Read(race->race + 0xcd8) != 0;
+		panel.scene() = SceneOf(m, *race);
 		return ReadCars(m, *race, car, f);
 	}
 

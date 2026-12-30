@@ -29,7 +29,7 @@ class UndergroundGaugesTest {
         .put(46, "Lee").put(50, Int.MIN_VALUE, 0).also { it.values[Field.Board.ordinal] = 4 }
 
     @Test fun aRaceHasItsCourseItsTimesAndTheTable() {
-        val pen = page(board(frame(*race, Field.Shown to 23)).put(RoadSign.COURSE_AT, "A Street"))
+        val pen = page(board(frame(*race, Field.Shown to 23)).put(21, "A Street"))
         for (text in listOf("A Street", "1", "/3", "Laps", "2", "nd", "/4", "1:23.45", "0:00.00", "1:", "Scott", "-1.25", "Me", "Ann", "+0.37", "Lee", "OUT", "101", "MPH", "3"))
             assertTrue(text, pen.has(text))
         assertFalse("no bottle", pen.has("N2O"))
@@ -73,7 +73,7 @@ class UndergroundGaugesTest {
 
     @Test fun whatIsNearTurnsWithTheCar() {
         val v = frame(*race, Field.Turned to -300, Field.Facing to 32, Field.Nearby to 1)
-        v.put(0, (3000 shl 16) or 1000, RoadMark.Rival.ordinal).put(RoadSign.HEADING_AT, 100)
+        v.put(0, (3000 shl 16) or 1000, RoadMark.Rival.ordinal).put(14, 100)
         assertEquals("all of the course", listOf(0f, 32f, 100f), page(v).turns.sorted())
         gauges.tapped(v, 300f, 400f)
         assertEquals("the streets, he and the other", listOf(-30f, 2f, 70f), page(v).turns.sorted())

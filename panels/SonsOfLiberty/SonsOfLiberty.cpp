@@ -3,6 +3,7 @@
 
 // Metal Gear Solid 2: Sons of Liberty and Substance.
 
+#include "GamePanels/SonsOfLibertyFrame.h"
 #include "panels/SonsOfLiberty/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -103,10 +104,11 @@ namespace GamePanels
 		}
 
 		/// One weapon or item: its name, how many he has and at most, or 0 where the game shows no count.
-		void AddGear(const Memory& m, s32* to, u32 name, u32 left, u32 most)
+		void AddGear(const Memory& m, SonsOfLibertyFrame panel, u32 index, u32 name, u32 left, u32 most)
 		{
-			AddName(m, to, m.Read(name));
-			to[GEAR_SIZE - 1] = left << 16 | most;
+			AddName(m, panel.gearName(index), m.Read(name));
+			panel.setLeft(index, left);
+			panel.setMost(index, most);
 		}
 
 		/// The game has another picture for a weapon with a suppressor, and for the edge of the blade that he uses.
@@ -129,6 +131,7 @@ namespace GamePanels
 
 		bool ReadGear(const Memory& m, const Edition& e, u32 game, Frame& f)
 		{
+			SonsOfLibertyFrame panel{f};
 			const u32 weapon = m.Read<u16>(game + 0xfc), item = m.Read<u16>(game + 0xfe);
 			if (weapon >= WEAPON_COUNT || item >= ITEM_COUNT)
 				return false;
@@ -136,17 +139,17 @@ namespace GamePanels
 				const u32 counts = m.Object(e.gear + COUNTS + which * 4);
 				return counts ? m.Read<u16>(counts + number * 2) : 0;
 			};
-			f[Held] = WeaponPicture(weapon, m.Read<u16>(game + 0x10c));
-			f[Equipped] = item == UNIFORM && (m.Read<u16>(game + 0x10c) & 0x40) ? FIRST_ITEM + ITEM_COUNT : item ? FIRST_ITEM + item : 0;
+			panel.held() = WeaponPicture(weapon, m.Read<u16>(game + 0x10c));
+			panel.equipped() = item == UNIFORM && (m.Read<u16>(game + 0x10c) & 0x40) ? FIRST_ITEM + ITEM_COUNT : item ? FIRST_ITEM + item : 0;
 			const u32 weapon_bits = m.Read(e.gear + WEAPON_BITS + weapon * 4), item_bits = m.Read(e.gear + ITEM_BITS + item * 4);
 			constexpr u32 has_magazine = 8, no_count = 0x8000, no_item_count = 8;
 			if (weapon)
-				AddGear(m, &f[Points], e.gear + weapon * 4, count(0, weapon), weapon_bits & no_count ? 0 : count(1, weapon));
+				AddGear(m, panel, 0, e.gear + weapon * 4, count(0, weapon), weapon_bits & no_count ? 0 : count(1, weapon));
 			if (weapon_bits & has_magazine)
 			{
-				f[Clip] = std::max(m.Read<s32>(e.magazine + 4), 0);
-				f[Magazine] = std::clamp(m.Read<s32>(e.magazine), 0, 999);
-				f[Clip] = std::min(f[Clip], f[Magazine]);
+				panel.clip() = std::max(m.Read<s32>(e.magazine + 4), 0);
+				panel.magazine() = std::clamp(m.Read<s32>(e.magazine), 0, 999);
+				panel.clip() = std::min(panel.clip(), panel.magazine());
 			}
 			// The game writes the level of the card, and how many dog tags there are.
 			constexpr u32 card = 18, dog_tags = 33;
@@ -154,7 +157,7 @@ namespace GamePanels
 			{
 				const u32 most = count(3, item);
 				const bool counts = item != card && item != dog_tags && most != 1 && !(item_bits & no_item_count);
-				AddGear(m, &f[Points + GEAR_SIZE], e.gear + ITEM_NAMES + item * 4, count(2, item), counts ? most : 0);
+				AddGear(m, panel, 1, e.gear + ITEM_NAMES + item * 4, count(2, item), counts ? most : 0);
 			}
 			return true;
 		}
@@ -172,33 +175,34 @@ namespace GamePanels
 		/// that counts. The others are his grip, and the life of someone he fights or has to look after.
 		void ReadGauges(const Memory& m, const Edition& e, u32 life, Frame& f)
 		{
+			SonsOfLibertyFrame panel{f};
 			constexpr u16 hidden = 1, weak = 0x10, has_breath = 0x20;
-			f[Weak] = (m.Read<u16>(life + 0x26) & weak) != 0;
+			panel.weak() = (m.Read<u16>(life + 0x26) & weak) != 0;
 			if (m.Read<u16>(life + 0x26) & has_breath)
 			{
 				if (const std::optional<s32> breath = GaugeValue(m, life + 0x28))
 				{
-					f[Breath] = *breath;
-					f[BreathCap] = 1000;
+					panel.breath() = *breath;
+					panel.breathCap() = 1000;
 				}
 			}
 			constexpr int longest = 16;
 			u32 gauge = m.Object(e.gauges);
-			for (int i = 0; i < longest && gauge && f[Others] < static_cast<s32>(MOST_OTHERS); i++, gauge = m.Object(gauge + 0x3c))
+			for (int i = 0; i < longest && gauge && panel.others() < static_cast<s32>(MOST_OTHERS); i++, gauge = m.Object(gauge + 0x3c))
 			{
 				if (gauge == life || (m.Read<u16>(gauge + 0x26) & hidden))
 					continue;
 				const std::optional<s32> value = GaugeValue(m, gauge + 0x18);
 				if (!value)
 					continue;
-				s32* const to = &f[Points + OTHERS_AT + f[Others]++ * OTHER_SIZE];
-				AddName(m, to, gauge);
-				to[GEAR_SIZE - 1] = *value;
+				const u32 index = panel.others()++;
+				AddName(m, panel.gaugeName(index), gauge);
+				panel.level(index) = *value;
 				// Red, green and blue are four bytes apart.
 				for (u32 end = 0; end < 2; end++)
 				{
 					const u32 color = gauge + 0x49 + end;
-					to[GEAR_SIZE + end] = m.Read<u8>(color) << 16 | m.Read<u8>(color + 4) << 8 | m.Read<u8>(color + 8);
+					(end ? panel.fullColour(index) : panel.emptyColour(index)) = m.Read<u8>(color) << 16 | m.Read<u8>(color + 4) << 8 | m.Read<u8>(color + 8);
 				}
 			}
 		}
@@ -250,11 +254,10 @@ namespace GamePanels
 			return true;
 		}
 
-		/// A place on the radar and ten bits of something else.
-		s32 Pack(Spot at, u32 bits)
+		void Place(SonsOfLibertyFrame panel, u32 index, Spot at)
 		{
-			const auto part = [](float v) { return u32(std::lround(v / RADAR_STEP)) & 0x7ff; };
-			return static_cast<s32>(part(at.x) << 21 | part(at.z) << 10 | bits);
+			panel.setRight(index, std::lround(at.x / RADAR_STEP));
+			panel.setDown(index, std::lround(at.z / RADAR_STEP));
 		}
 
 		/// A longer list of marks is none.
@@ -263,11 +266,12 @@ namespace GamePanels
 		/// The marks of the radar are the game's own list, which it keeps whether the radar shows or not.
 		void ReadMarks(const Memory& m, const Edition& e, u32 radar, const View& view, u32 mode, Frame& f)
 		{
+			SonsOfLibertyFrame panel{f};
 			constexpr u16 in_use = 1, has_cone = 2, makes_noise = 4, own_length = 8, leads = 0x10, sensed = 0x100, always = 0x200;
 			constexpr u32 people = 8, things = 0x10, ways = 0x10000;
 			const s32 turned = m.Read<s16>(radar + 0x742);
 			u32 mark = m.Object(e.marks);
-			for (int i = 0; i < MOST_MARKS && mark && f[Nearby] < static_cast<s32>(MOST_BLIPS); i++, mark = m.Object(mark))
+			for (int i = 0; i < MOST_MARKS && mark && panel.nearby() < static_cast<s32>(MOST_BLIPS); i++, mark = m.Object(mark))
 			{
 				const u16 bits = m.Read<u16>(mark + 4), kind = m.Read<u16>(mark + 10);
 				const u32 place = m.Object(mark + 0x20);
@@ -280,7 +284,9 @@ namespace GamePanels
 					if ((bits & leads) && (mode & ways))
 					{
 						const float x = at.x / ACROSS * WIDTH, z = at.z / e.along * e.height, length = std::hypot(x, z);
-						f[Points + BLIPS_AT + f[Nearby]++ * BLIP_SIZE] = Pack({x / length * ACROSS, z / length * e.along}, BLIP_AWAY);
+						const u32 index = panel.nearby()++;
+						Place(panel, index, {x / length * ACROSS, z / length * e.along});
+						panel.setAway(index, true);
 					}
 					continue;
 				}
@@ -296,11 +302,19 @@ namespace GamePanels
 					angle = 1;
 				const bool cone = (bits & has_cone) && angle && angle <= 16 && std::abs(level) <= 1 && (!(bits & sensed) ? mode & people : mode & things);
 				const float length = bits & own_length ? m.Read<float>(mark + 0x14) : 6000;
-				s32* const to = &f[Points + BLIPS_AT + f[Nearby]++ * BLIP_SIZE];
-				to[0] = Pack(at, kind | (bits & sensed ? BLIP_FOUND : bits & always ? BLIP_ALWAYS : 0) | (elsewhere ? BLIP_ELSEWHERE : 0) |
-									(bits & makes_noise ? BLIP_NOISE : 0) | (cone ? BLIP_SEES : 0));
-				to[1] = static_cast<s32>(((m.Read<u16>(mark + 6) + turned) & 0xfff) | angle << 12 |
-										 (length > 0 && length < 50000 ? u32(length / RADAR_STEP) : 0) << 18);
+				const u32 index = panel.nearby()++;
+				Place(panel, index, at);
+				panel.setKind(index, kind);
+				panel.setFound(index, bits & sensed);
+				panel.setAlways(index, !(bits & sensed) && (bits & always));
+				panel.setElsewhere(index, elsewhere);
+				panel.setHeard(index, bits & makes_noise);
+				panel.setSees(index, cone);
+				panel.setDirection(index, m.Read<u16>(mark + 6) + turned);
+				panel.setAngle(index, angle);
+				// The old encoding includes the high two bits of an out-of-range angle in the length.
+				const u32 reach = length > 0 && length < 50000 ? u32(length / RADAR_STEP) : 0;
+				panel.setReach(index, reach | (angle >> 6));
 			}
 		}
 
@@ -340,16 +354,16 @@ namespace GamePanels
 		/// Doors and other walls that move or go away are not part of the map's own data.
 		void ReadDoors(const Memory& m, const Edition& e, const View& view, Frame& f)
 		{
+			SonsOfLibertyFrame panel{f};
 			const Map map = FindMap(m, e);
-			const u32 first = Points + BLIPS_AT + f[Nearby] * BLIP_SIZE;
-			const s32 room = (Crowd - first) / BLIP_SIZE;
+			const s32 room = SonsOfLibertyFrame::RECORDS - panel.nearby();
 			constexpr int longest = 512;
 			constexpr u32 not_drawn = 0x808, locked = 0x2000000;
 			for (u32 part = 0; part < map.count; part++)
 			{
-				const u32 list = f[RoomsShown] >> part & 1 ? m.Object(map.parts + part * PART_SIZE + 0x58) : 0;
+				const u32 list = panel.roomsShown() >> part & 1 ? m.Object(map.parts + part * PART_SIZE + 0x58) : 0;
 				u32 wall = list && m.Read(list + 12) ? m.Object(list) : 0;
-				for (int i = 0; i < longest && wall && f[Doors] < room; i++, wall = m.Object(wall + 4))
+				for (int i = 0; i < longest && wall && panel.doors() < room; i++, wall = m.Object(wall + 4))
 				{
 					const u32 bits = m.Read(wall);
 					if (bits & not_drawn)
@@ -361,16 +375,20 @@ namespace GamePanels
 					if (!Clip(a, b, e.along))
 						continue;
 					const bool elsewhere = OnOtherFloor(ends[1], float(ends[1]) + ends[3], view.y) && OnOtherFloor(ends[5], float(ends[5]) + ends[7], view.y);
-					s32* const to = &f[first + f[Doors]++ * BLIP_SIZE];
-					to[0] = Pack(a, (bits & locked ? WALL_LOCKED : 0) | (elsewhere ? WALL_ELSEWHERE : 0));
-					to[1] = Pack(b, 0);
+					const u32 index = panel.nearby() + panel.doors()++;
+					Place(panel, index, a);
+					panel.setLocked(index, bits & locked);
+					panel.setDoorElsewhere(index, elsewhere);
+					panel.setEndRight(index, std::lround(b.x / RADAR_STEP));
+					panel.setEndDown(index, std::lround(b.z / RADAR_STEP));
 				}
 			}
 		}
 
 		void ReadRadar(const Memory& m, const Edition& e, u32 game, Frame& f)
 		{
-			f[Phase] = m.Read<u16>(game + 0x112);
+			SonsOfLibertyFrame panel{f};
+			panel.phase() = m.Read<u16>(game + 0x112);
 			const u32 radar = FindTask(m, e, "radar.c");
 			if (!radar)
 				return;
@@ -379,36 +397,37 @@ namespace GamePanels
 			constexpr u32 walls = 2, marks = 0x1c;
 			if (phase > static_cast<u32>(AlertPhase::Jammed) || (phase ? !mode : !(mode & (walls | marks))))
 				return;
-			f[Phase] = phase;
+			panel.phase() = phase;
 			// The bar below the word for the phase.
 			if (const u32 bar = m.Object(radar + 0x708))
 			{
 				const float width = m.Read<float>(bar + 0x84) / 120;
 				if (width >= 0 && width <= 1)
-					f[Alarm] = std::lround(width * 1000);
+					panel.alarm() = std::lround(width * 1000);
 			}
 			const float x = m.Read<float>(e.centre), y = m.Read<float>(e.centre + 4), z = m.Read<float>(e.centre + 8);
 			if (!(std::abs(x) < 1e6f && std::abs(y) < 1e6f && std::abs(z) < 1e6f))
 				return;
 			const s32 turned = m.Read<s16>(radar + 0x742) & 0xfff;
 			const float angle = turned * std::numbers::pi_v<float> / 2048;
-			f[Radar] = RADAR_ON | (mode & walls ? RADAR_WALLS : 0u) | (mode & marks ? RADAR_MARKS : 0u);
-			f[East] = std::lround(x);
-			f[North] = -std::lround(z);
-			f[Height] = std::lround(y);
-			f[Facing] = turned;
+			panel.radar() = RADAR_ON | (mode & walls ? RADAR_WALLS : 0u) | (mode & marks ? RADAR_MARKS : 0u);
+			panel.east() = std::lround(x);
+			panel.north() = -std::lround(z);
+			panel.height() = std::lround(y);
+			panel.facing() = turned;
 			const View view = {x, y, z, std::sin(angle), std::cos(angle)};
 			if (mode & marks)
 				ReadMarks(m, e, radar, view, mode, f);
 			if (mode & walls)
 			{
-				f[RoomsShown] = PartsShown(m, e);
+				panel.roomsShown() = PartsShown(m, e);
 				ReadDoors(m, e, view, f);
 			}
 		}
 
 		bool ReadPlay(const Memory& m, Frame& f, const Edition& e)
 		{
+			SonsOfLibertyFrame panel{f};
 			const u32 saved = m.Object(e.game), game = saved + e.more, player = m.Object(e.player);
 			// The windows for weapons and items stop the game as well, but his gauges stay.
 			constexpr u32 window = 4, no_gauges = 8, film = 0x40000000;
@@ -416,13 +435,13 @@ namespace GamePanels
 				m.Read(e.ending + 4) || ((m.Read(e.status + 8) | m.Read(e.status + 12)) & no_gauges) ||
 				((m.Read(e.status) | m.Read(e.status + 4)) & film))
 				return false;
-			f[Health] = m.Read<s16>(game + 0xf2);
-			f[Capacity] = m.Read<s16>(game + 0xf4);
-			if (f[Health] < 0 || f[Capacity] <= 0 || f[Capacity] > 9999 || f[Health] > f[Capacity] || !ReadGear(m, e, game, f))
+			panel.health() = m.Read<s16>(game + 0xf2);
+			panel.capacity() = m.Read<s16>(game + 0xf4);
+			if (panel.health() < 0 || panel.capacity() <= 0 || panel.capacity() > 9999 || panel.health() > panel.capacity() || !ReadGear(m, e, game, f))
 				return false;
 			// A number made from the name of the area, and where its map is and how large: missions can share an area.
 			const Map map = FindMap(m, e);
-			f[Scene] = static_cast<s32>((m.Read(game + 0xb4) ^ map.parts >> 2 ^ m.Read<u16>(map.parts + 0x50) << 16) & 0x7fffffff);
+			panel.scene() = static_cast<s32>((m.Read(game + 0xb4) ^ map.parts >> 2 ^ m.Read<u16>(map.parts + 0x50) << 16) & 0x7fffffff);
 			ReadGauges(m, e, player + LIFE, f);
 			ReadRadar(m, e, game, f);
 			return true;

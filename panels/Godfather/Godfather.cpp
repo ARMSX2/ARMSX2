@@ -3,6 +3,7 @@
 
 // The Godfather: The Game, the US and European discs.
 
+#include "GamePanels/GodfatherFrame.h"
 #include "panels/Godfather/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -15,14 +16,11 @@ namespace GamePanels
 {
 	namespace
 	{
-		// What stands where in Points, and how much of it there is.
 		constexpr u32 FAMILY_COUNT = 5, FAMILY_WEAPONS = 11, FAMILY_MARKS = 15;
-		constexpr u32 FAMILY_AT = 0, CARRIED_AT = 5, MARKS_AT = 16;
-		static_assert(MARKS_AT + FAMILY_MARKS * 3 <= POINT_COUNT);
-		constexpr s32 HOODS = 11;
 
 		constexpr u32 GAME_STATE = 0x5c0640, PLAYING = 16;
 		constexpr u32 CAMERAS = 0x5994cc, DISPLAY = 0x5994d0, PLAYERS = 0x59a260, WALLET = 0x59a264, STATISTICS = 0x59978c;
+		constexpr s32 HOODS = 11;
 		constexpr u32 FAMILIES = 0x59b71c, NEIGHBORHOODS = 0x59a25c, MISSIONS = 0x59a258;
 
 		// The game's display: why it is away, its texts, and some of its parts.
@@ -218,6 +216,7 @@ namespace GamePanels
 
 		bool ReadGodfather(const Memory& m, Frame& f)
 		{
+			GodfatherFrame panel{f};
 			const u32 display = m.Object(DISPLAY), player = PlayerOf(m), root = display ? m.Object(display + ROOT) : 0;
 			const u32 map = display ? m.Object(display + SMALL_MAP) : 0, health = display ? m.Object(display + HEALTH_BAR) : 0;
 			const u32 healing = display ? m.Object(display + HEALING_BAR) : 0, way = player ? m.Object(player + 0x6c) : 0;
@@ -232,56 +231,57 @@ namespace GamePanels
 			if (!gauges || !corner)
 				return false;
 			// The script of a mission takes some of it away.
-			f[Shown] = (IsThere(m, PartOf(m, gauges, "hudcontrol_playerhealth")) ? FAMILY_GAUGES : 0) | (IsThere(m, corner) ? FAMILY_MAP : 0);
-			f[Capacity] = m.Read<s32>(health + BAR_FULL);
-			f[Health] = m.Read<s32>(health + BAR_VALUE);
-			f[Healing] = m.Read<s32>(healing + BAR_VALUE);
-			if (f[Capacity] <= 0 || f[Capacity] > 100000 || f[Health] < 0 || f[Health] > f[Capacity])
+			panel.shown() = (IsThere(m, PartOf(m, gauges, "hudcontrol_playerhealth")) ? FAMILY_GAUGES : 0) | (IsThere(m, corner) ? FAMILY_MAP : 0);
+			panel.capacity() = m.Read<s32>(health + BAR_FULL);
+			panel.health() = m.Read<s32>(health + BAR_VALUE);
+			panel.healing() = m.Read<s32>(healing + BAR_VALUE);
+			if (panel.capacity() <= 0 || panel.capacity() > 100000 || panel.health() < 0 || panel.health() > panel.capacity())
 				return false;
-			f[Healing] = std::clamp(f[Healing], f[Health], f[Capacity]);
-			f[Money] = m.Read<s32>(wallet + 0x1c);
+			panel.healing() = std::clamp(panel.healing(), panel.health(), panel.capacity());
+			panel.money() = m.Read<s32>(wallet + 0x1c);
 
 			constexpr u32 LEVEL = 0xc96ba6eb, RESPECT = 0x2ee9cb06, LEVEL_LINE = 0x7394b51c, WHOLE_CITY = 0x41b35eff;
 			// The number of stripes on his shield. The highest rank has as many as the one before it.
-			f[Rank] = std::clamp(m.Read<s32>(player + 0x1094), 0, 5) + (Statistic(m, WHOLE_CITY) > 0 ? 1 : 0);
+			panel.rank() = std::clamp(m.Read<s32>(player + 0x1094), 0, 5) + (Statistic(m, WHOLE_CITY) > 0 ? 1 : 0);
 			const float level = Statistic(m, LEVEL), from = PointsFor(m, LEVEL_LINE, level - 1), to = PointsFor(m, LEVEL_LINE, level);
-			f[Level] = level >= 0 && level < 1000 ? static_cast<s32>(level) : 0;
-			f[Progress] = to > from ? static_cast<s32>(std::clamp((Statistic(m, RESPECT) - from) / (to - from), 0.0f, 1.0f) * 1000) : 1000;
+			panel.level() = level >= 0 && level < 1000 ? static_cast<s32>(level) : 0;
+			panel.progress() = to > from ? static_cast<s32>(std::clamp((Statistic(m, RESPECT) - from) / (to - from), 0.0f, 1.0f) * 1000) : 1000;
 
 			// His place on the map, in sixteenths of its pixels.
 			const float x = m.Read<float>(map + HERE), z = m.Read<float>(map + HERE + 8);
 			if (!(std::abs(x) < 10000 && std::abs(z) < 10000))
 				return false;
-			f[East] = static_cast<s32>((x * MAP_SCALE + MAP_X) * 16);
-			f[North] = static_cast<s32>((z * MAP_SCALE + MAP_Y) * 16);
+			panel.east() = static_cast<s32>((x * MAP_SCALE + MAP_X) * 16);
+			panel.north() = static_cast<s32>((z * MAP_SCALE + MAP_Y) * 16);
 			const float right = m.Read<float>(way + 0x30), down = m.Read<float>(way + 0x38);
-			f[Facing] = std::isfinite(right) && std::isfinite(down) ? static_cast<s32>(std::lround(std::atan2(right, -down) * 57.29578f)) : 0;
+			panel.facing() = std::isfinite(right) && std::isfinite(down) ? static_cast<s32>(std::lround(std::atan2(right, -down) * 57.29578f)) : 0;
 
 			// The small map has at its top what the camera looks at. The game works that out when it draws the map, which it does not while
 			// the panel has it.
 			const u32 camera = m.Object(m.Object(m.Object(CAMERAS) + 0xc) + 4);
-			f[Turned] = camera ? TurnToward(m.Read<float>(camera + 0x30), -m.Read<float>(camera + 0x38)) : KEEPS_TURN;
+			panel.turned() = camera ? TurnToward(m.Read<float>(camera + 0x30), -m.Read<float>(camera + 0x38)) : KEEPS_TURN;
 
-			f[Room] = m.Read<s32>(hoods + 0x3d0);
-			if (f[Room] < 0 || f[Room] >= HOODS)
-				f[Room] = -1;
+			panel.room() = m.Read<s32>(hoods + 0x3d0);
+			if (panel.room() < 0 || panel.room() >= HOODS)
+				panel.room() = -1;
 			// What the police think of him has five signs beside the small map, and there is a bar while they are after him.
 			for (const std::string_view sign : {"CrimewatchLevel1", "CrimewatchLevel2", "CrimewatchLevel3", "CrimewatchLevel4", "CrimewatchLevel5"})
-				f[Heat] += IsThere(m, PartOf(m, corner, sign));
+				panel.heat() += IsThere(m, PartOf(m, corner, sign));
 			const u32 chase = PartOf(m, corner, "pursuit_meter"), full = chase ? m.Read(chase + BAR_FULL) : 0;
-			f[Chase] = IsThere(m, chase) && full ? static_cast<s32>(std::min<u64>(u64(m.Read(chase + BAR_VALUE)) * 1000 / full, 1000)) : -1;
-			f[Indoors] = IsThere(m, PartOf(m, corner, "Venue_Name"));
+			panel.chase() = IsThere(m, chase) && full ? static_cast<s32>(std::min<u64>(u64(m.Read(chase + BAR_VALUE)) * 1000 / full, 1000)) : -1;
+			panel.indoors() = IsThere(m, PartOf(m, corner, "Venue_Name"));
 
 			for (u32 i = 0; i < FAMILY_COUNT; i++)
 			{
 				const u32 family = families + 0x60 + i * 0x18;
-				f[Points + FAMILY_AT + i] = LevelOf(m, families + 0x10, m.Read<float>(family)) | (m.Read<float>(family + 0xc) > 0 ? 1 << 8 : 0);
+				panel.setVendetta(i, LevelOf(m, families + 0x10, m.Read<float>(family)));
+				panel.setActive(i, m.Read<float>(family + 0xc) > 0);
 			}
 
-			f[Held] = m.Read<u8>(display + WEAPON);
-			f[Clip] = std::clamp(m.Read<s32>(display + ROUNDS), 0, 99);
-			f[Reserve] = std::clamp(m.Read<s32>(display + SPARE), 0, 999);
-			f[Selected] = -1;
+			panel.held() = m.Read<u8>(display + WEAPON);
+			panel.clip() = std::clamp(m.Read<s32>(display + ROUNDS), 0, 99);
+			panel.reserve() = std::clamp(m.Read<s32>(display + SPARE), 0, 999);
+			panel.selected() = -1;
 			for (u32 place = 0; place < FAMILY_WEAPONS; place++)
 			{
 				const u32 weapon = WeaponAt(m, player, place);
@@ -291,25 +291,29 @@ namespace GamePanels
 				const bool gun = m.Read<u8>(weapon + 0xd8) == 1;
 				const u32 count = std::min(gun && store && kind < 8 ? m.Read(weapon + 0x1e8) + m.Read(store + kind * 4) :
 															   m.Read(player + CARRIED + 0x18 + place * CARRIED_SIZE), 0xffffu);
-				f[Points + CARRIED_AT + place] = number | count << 8 | (gun ? 1 << 24 : 0) | 1 << 25;
-				if (number && static_cast<s32>(number) == f[Held])
-					f[Selected] = place;
+				panel.setWeaponNumber(place, number);
+				panel.setCount(place, count);
+				panel.setGun(place, gun);
+				panel.setCarried(place, true);
+				if (number && static_cast<s32>(number) == panel.held())
+					panel.selected() = place;
 			}
 
 			u32 marks = 0, stamp = 0;
 			ReadMarks(m, map, true, [&](const Mark& mark) {
 				if (marks >= FAMILY_MARKS)
 					return;
-				const u32 at = Points + MARKS_AT + marks++ * 3;
-				f[at] = static_cast<s32>(mark.x * 16) << 16 | static_cast<s32>(mark.y * 16);
-				f[at + 1] = mark.cut;
-				f[at + 2] = mark.color;
+				panel.setMarkX(marks, static_cast<s32>(mark.x * 16));
+				panel.setMarkY(marks, static_cast<s32>(mark.y * 16));
+				panel.cut(marks) = mark.cut;
+				panel.colour(marks) = mark.color;
+				marks++;
 			});
-			f[Nearby] = marks;
+			panel.nearby() = marks;
 			ReadMarks(m, map, false, [&](const Mark& mark) { stamp = Checksum({reinterpret_cast<const u8*>(&mark), sizeof(mark)}, stamp); });
 			for (const Line& line : ReadTexts(m, display, player))
 				stamp = Checksum({reinterpret_cast<const u8*>(line.text), sizeof(line.text)}, stamp);
-			f[Words] = stamp >> 1 | 1;
+			panel.wordCount() = stamp >> 1 | 1;
 			return true;
 		}
 

@@ -4,6 +4,7 @@
 // Midnight Club 3: DUB Edition, two revisions of the US disc, and its Remix with one more city, on the US and the European disc. What the
 // panel shows follows the functions that draw the game's own display, and their conditions.
 
+#include "GamePanels/MidnightClub3Frame.h"
 #include "panels/MidnightClub3/Layout.h"
 #include "GamePanels/NeedForSpeed.h"
 
@@ -141,6 +142,7 @@ namespace GamePanels
 
 		bool ReadCar(const Memory& m, const Records& r, Frame& f)
 		{
+			MidnightClub3Frame panel{f};
 			const u32 car = m.Object(r.vehicle + 4), engine = car ? m.Object(car + 0x10) : 0, gears = car ? m.Object(car + 0x14) : 0;
 			const u32 body = m.Object(r.vehicle + 0x10), kind = body ? m.Object(body + 0xc) : 0, needle = m.Object(r.display + SPEEDOMETER);
 			if (!engine || !gears || !kind)
@@ -153,34 +155,34 @@ namespace GamePanels
 			if (!Is(speed, 0, 300) || !Is(revs, -100, 30000) || !Is(most, 1000, 30000) || !Is(red, 500, 30000) || !Is(scale, 0.001f, 0.02f) ||
 				!(damage >= 0) || !(withstands > 0) || gear < 0 || gear > 8)
 				return false;
-			f[Miles] = 1;
-			f[Speed] = static_cast<s32>(speed * METRES_TO_MILES);
-			f[Dial] = static_cast<s32>(std::lround(1 / scale));
-			f[Gear] = gear == 0 ? 0 : gear == 1 ? NEUTRAL : gear - 1;
-			f[Revs] = std::max(0, static_cast<s32>(revs));
-			f[RedLine] = static_cast<s32>(std::lround(red));
-			f[DialEnd] = static_cast<s32>(std::lround(most));
-			f[Condition] = 100 - static_cast<s32>(std::min(damage / withstands, 1.0f) * 100);
+			panel.miles() = 1;
+			panel.speed() = static_cast<s32>(speed * METRES_TO_MILES);
+			panel.dial() = static_cast<s32>(std::lround(1 / scale));
+			panel.gear() = gear == 0 ? 0 : gear == 1 ? NEUTRAL : gear - 1;
+			panel.revs() = std::max(0, static_cast<s32>(revs));
+			panel.redLine() = static_cast<s32>(std::lround(red));
+			panel.dialEnd() = static_cast<s32>(std::lround(most));
+			panel.condition() = 100 - static_cast<s32>(std::min(damage / withstands, 1.0f) * 100);
 
 			// The bottles of nitrous, of which the display shows five at the most and in some races none.
 			const u32 bottles = m.Object(car + 0x180);
 			const s32 all = bottles ? std::min<s32>(m.Read<s16>(bottles + 0xe), 5) : 0, left = bottles ? m.Read<s16>(bottles + 0x12) : 0;
 			if (all > 0 && !(m.Read<u16>(car + 0x14c) & 8))
 			{
-				f[Magazine] = all;
-				f[Clip] = std::clamp(left, 0, all);
+				panel.magazine() = all;
+				panel.clip() = std::clamp(left, 0, all);
 				const float rest = m.Read<float>(bottles + 0x1c); // of the one that he is using
 				if (m.Read<u8>(bottles + 0x20) && Is(rest, 0, 1))
-					f[Nitrous] = Thousandths(rest);
+					panel.nitrous() = Thousandths(rest);
 			}
 
 			// What drives him forward for a moment: the slipstream of another car, or the wheels that he lets spin before he starts.
 			const u32 slipstream = m.Object(car + 0x184);
 			const float spin = m.Read<float>(car + 0x150), behind = slipstream ? m.Read<float>(slipstream + 0x24) : 0;
 			if (slipstream && spin == 0 && Is(behind, 0, 100))
-				f[Boost] = Thousandths(behind);
+				panel.boost() = Thousandths(behind);
 			else if (m.Read<s8>(car + 0x14e) > 0 && Is(spin, 0, 100))
-				f[Turbo] = 1, f[Boost] = Thousandths(spin);
+				panel.turbo() = 1, panel.boost() = Thousandths(spin);
 
 			// He earns the special move bit by bit and keeps up to five of them.
 			const s32 special = m.Read<s32>(r.player + 0x11c), kept = m.Read<s32>(r.player + 0xf4);
@@ -188,11 +190,11 @@ namespace GamePanels
 			if (special >= 0 && special < 3 && kept >= 0 && Is(next, 0, 100))
 			{
 				constexpr u32 in_use = 3;
-				f[Style] = special + 1;
-				f[Special] = std::min(kept, 5);
-				f[Adrenaline] = Thousandths(next);
+				panel.style() = special + 1;
+				panel.special() = std::min(kept, 5);
+				panel.adrenaline() = Thousandths(next);
 				if (m.Read(r.player + 0x118) == in_use)
-					f[Raging] = 1 + (Is(rest, 0, 1) ? Thousandths(rest) : 0);
+					panel.raging() = 1 + (Is(rest, 0, 1) ? Thousandths(rest) : 0);
 			}
 			return true;
 		}
@@ -234,11 +236,12 @@ namespace GamePanels
 
 		bool ReadRace(const Program& at, const Memory& m, const Records& r, Frame& f)
 		{
+			MidnightClub3Frame panel{f};
 			const u32 kind = m.Read(r.race + 0x10), clock = m.Object(at.clock), own = r.race + 0x98;
 			if (kind >= KINDS)
 				return false;
-			f[Event] = kind;
-			f[LapTime] = f[LastLap] = f[BestLap] = f[TimeLeft] = NO_TIME;
+			panel.event() = kind;
+			panel.lapTime() = panel.lastLap() = panel.bestLap() = panel.timeLeft() = NO_TIME;
 			if (!HasCheckpoints(kind))
 				return true;
 			const s32 gates = m.Read<s32>(r.race + GATES), laps = kind == FRENZY ? 0 : m.Read<s32>(r.race + LAPS), rank = m.Read<s32>(own + 0x10);
@@ -247,41 +250,41 @@ namespace GamePanels
 				return true;
 			const auto time = [&](float seconds) { return Is(seconds, 0, 36000) ? static_cast<s32>(seconds * 1000) : NO_TIME; };
 			const float now = m.Read<u8>(own) ? m.Read<float>(own + 0xc) : m.Read<float>(clock + 0xc);
-			f[LapTime] = time(now);
+			panel.lapTime() = time(now);
 			if (m.Read<u8>(r.race + 0x690))
-				f[TimeLeft] = time(m.Read<float>(own + 8));
-			f[Shown] |= SHOWS_CLOCK;
+				panel.timeLeft() = time(m.Read<float>(own + 8));
+			panel.shown() |= SHOWS_CLOCK;
 			if (kind != AUTOCROSS && cars > 1 && rank >= 1 && rank <= cars)
 			{
-				f[Shown] |= SHOWS_RANK;
-				f[Rank] = rank;
-				f[Cars] = cars;
+				panel.shown() |= SHOWS_RANK;
+				panel.rank() = rank;
+				panel.cars() = cars;
 			}
 			if (laps > 1)
 			{
-				f[Shown] |= SHOWS_LAP;
-				f[Laps] = laps;
-				f[Lap] = std::clamp(laps - std::max(left - 1, 0), 1, laps);
-				f[LastLap] = time(now - m.Read<float>(own + 0x18));
+				panel.shown() |= SHOWS_LAP;
+				panel.laps() = laps;
+				panel.lap() = std::clamp(laps - std::max(left - 1, 0), 1, laps);
+				panel.lastLap() = time(now - m.Read<float>(own + 0x18));
 			}
 			// Alone on a closed course he has a time to beat, and each lap's is on the display.
 			const u32 times = kind == AUTOCROSS ? m.Object(r.display + LAP_TIMES) : 0;
 			const float target = m.Read<float>(r.race + 0x12e0);
 			if (times)
 			{
-				f[GoldTime] = std::max(time(target), 0);
+				panel.goldTime() = std::max(time(target), 0);
 				for (s32 i = 0; i < std::min(laps, 5); i++)
-					f[Points + BOARD_AT + i] = i == f[Lap] - 1 ? f[LastLap] : std::max(time(m.Read<float>(times + 0xc0 + i * 4)), 0);
+					panel.lapHistory(i) = i == panel.lap() - 1 ? panel.lastLap() : std::max(time(m.Read<float>(times + 0xc0 + i * 4)), 0);
 			}
-			f[Gates] = gates;
+			panel.gates() = gates;
 			if (IsInOrder(kind))
-				f[Gate] = std::clamp<s32>(next, 0, gates);
+				panel.gate() = std::clamp<s32>(next, 0, gates);
 			for (u32 i = 0; i < 64 && IsAnyOrder(kind); i++)
 			{
 				if (static_cast<s32>(i) < gates && m.Read(own + 0x48 + i / 32 * 4) >> i % 32 & 1)
 				{
-					f[i < 32 ? Beaten : Unexplored] |= 1u << i % 32;
-					f[Gate]++;
+					(i < 32 ? panel.beaten() : panel.unexplored()) |= 1u << i % 32;
+					panel.gate()++;
 				}
 			}
 			return true;
@@ -342,23 +345,25 @@ namespace GamePanels
 		/// Adds a car to the marks. Where it heads is in a list of its own.
 		void MarkCar(Frame& f, const Square& map, const Spot& spot, RoadMark kind, u32 colour)
 		{
-			const s32 before = f[Nearby];
+			MidnightClub3Frame panel{f};
+			const s32 before = panel.nearby();
 			NeedForSpeed::AddMark(f, HEADING_COUNT, map, spot.east, spot.north, kind, colour, 0);
-			if (f[Nearby] > before)
-				f[Points + HEADING_AT + before] = spot.facing;
+			if (panel.nearby() > before)
+				panel.heading(before) = spot.facing;
 		}
 
 		/// The policemen who are after him, and where all are that the map shows.
 		void ReadPolice(const Program& at, const Memory& m, const Records& r, const Square& map, Frame& f)
 		{
+			MidnightClub3Frame panel{f};
 			const s32 count = std::min(m.Read<s32>(at.police), 16);
 			for (s32 i = 0; i < count; i++)
 			{
 				const u32 one = m.Object(at.police_cars + i * 4), doing = one ? m.Read(one + 0x1c0) : 0;
 				if ((doing != 6 && doing != 7) || m.Read(one + 0x218) != r.player)
 					continue;
-				f[Police]++;
-				f[Chase] = ROAD_CHASE;
+				panel.police()++;
+				panel.chase() = ROAD_CHASE;
 				const u32 driver = m.Object(one + 0xc), its = driver ? m.Object(driver + 0x24) : 0;
 				if (const std::optional<Spot> spot = FindVehicle(m, its))
 					MarkCar(f, map, *spot, RoadMark::Police, 0xd4251e);
@@ -368,6 +373,7 @@ namespace GamePanels
 		/// The table of a race, and the others on the map.
 		void ReadRacers(const Program& at, const Memory& m, const Records& r, const Square& map, Frame& f)
 		{
+			MidnightClub3Frame panel{f};
 			const u32 racers = m.Object(at.racers);
 			const s32 count = CountRacers(at, m);
 			std::array<s32, MOST_RACERS + 1> by_rank{};
@@ -378,17 +384,17 @@ namespace GamePanels
 					if (const std::optional<Spot> spot = FindVehicle(m, m.Object(other + 0x14)))
 						MarkCar(f, map, *spot, RoadMark::Rival, 0x66b6d5);
 				}
-				const u32 entry = f[Shown] & SHOWS_RANK ? FindEntry(m, r.race, i) : 0;
+				const u32 entry = panel.shown() & SHOWS_RANK ? FindEntry(m, r.race, i) : 0;
 				const s32 rank = entry ? m.Read<s32>(entry + 0x10) : 0;
 				if (rank >= 1 && rank <= MOST_RACERS)
 					by_rank[rank] = i + 1;
 			}
-			for (s32 rank = 1; rank <= count && f[Board] < BOARD_ROWS; rank++)
+			for (s32 rank = 1; rank <= count && panel.board() < BOARD_ROWS; rank++)
 			{
 				const u32 entry = by_rank[rank] ? FindEntry(m, r.race, by_rank[rank] - 1) : 0;
 				if (!entry)
 					continue;
-				s32* row = &f[Points + BOARD_AT + f[Board]++ * BOARD_SIZE];
+				const u32 slot = panel.board()++;
 				// The players' records have their names in them, and those of the others lead to them.
 				const u32 name = m.Read(entry + 0x58) == at.player_entry ? entry + 0x64 : m.Object(entry + 0x5c);
 				for (u32 c = 0; name && c < BOARD_NAME; c++)
@@ -396,10 +402,10 @@ namespace GamePanels
 					const u16 letter = m.Read<u16>(name + c * 2);
 					if (letter < 0x20 || letter > 0x7e)
 						break;
-					row[c / 4] |= s32(letter) << c % 4 * 8;
+					panel.setLetter(slot, c, letter);
 				}
-				row[BOARD_GAP] = BOARD_NO_GAP; // the game says nowhere how far they are from each other
-				row[BOARD_OWN] = by_rank[rank] == 1;
+				panel.gap(slot) = BOARD_NO_GAP; // the game says nowhere how far they are from each other
+				panel.owner(slot) = by_rank[rank] == 1;
 			}
 		}
 
@@ -497,16 +503,17 @@ namespace GamePanels
 		/// Changes whenever another picture is needed for the map, the course or the places.
 		s32 ReadPainted(const Program& at, const Memory& m, const Records& r, u32 city, const Frame& f)
 		{
+			MidnightClub3View panel{f};
 			u32 sum = 2166136261u;
 			const auto add = [&](u32 value) { sum = (sum ^ value) * 16777619u; };
 			add(FindMapPicture(at, m, r));
-			add(f[Event]);
+			add(panel.event());
 			for (const u32 dial : {SPEEDOMETER, TACHOMETER}) // they differ between cars
 			{
 				const u32 part = m.Object(r.display + dial);
 				add(part ? m.Read(part + 0x38) : 0);
 			}
-			if (HasCheckpoints(f[Event]))
+			if (HasCheckpoints(panel.event()))
 			{
 				add(m.Read(r.race + GATES));
 				add(m.Read(r.race + GATE_LIST));
@@ -529,19 +536,20 @@ namespace GamePanels
 
 		void ReadMap(const Program& at, const Memory& m, const Records& r, Frame& f)
 		{
+			MidnightClub3Frame panel{f};
 			u32 city = 0;
 			const std::optional<Borders> borders = FindCity(at, m, r, city);
 			const std::optional<Spot> spot = FindVehicle(m, r.vehicle);
 			if (!borders || !spot)
 				return;
 			const Square map = SquareOf(*borders);
-			f[Scene] = city + 1;
-			f[East] = map.East(spot->east);
-			f[North] = map.North(spot->north);
-			f[Facing] = spot->facing;
-			f[Turned] = KeepsNorthUp(at, m) ? 0 : spot->turned;
-			f[Painted] = ReadPainted(at, m, r, city, f);
-			if (!HasCheckpoints(f[Event]))
+			panel.scene() = city + 1;
+			panel.east() = map.East(spot->east);
+			panel.north() = map.North(spot->north);
+			panel.facing() = spot->facing;
+			panel.turned() = KeepsNorthUp(at, m) ? 0 : spot->turned;
+			panel.painted() = ReadPainted(at, m, r, city, f);
+			if (!HasCheckpoints(panel.event()))
 				ReadTarget(at, m, r, city, map, f);
 			ReadPolice(at, m, r, map, f);
 			ReadRacers(at, m, r, map, f);
@@ -550,13 +558,14 @@ namespace GamePanels
 		template <const Program& at>
 		bool Read(const Memory& m, Frame& f)
 		{
+			MidnightClub3Frame panel{f};
 			const std::optional<Records> r = FindPlayer(at, m);
 			if (!r || !ReadCar(m, *r, f) || !ReadRace(at, m, *r, f))
 				return false;
 			ReadMap(at, m, *r, f);
 			// The map in the menu of the career says how much he has.
 			const u32 career = m.Read(at.game_mode) == CAREER_MODE ? m.Object(at.career) : 0, record = career ? m.Object(career + 0xc) : 0;
-			f[Money] = record ? std::max(m.Read<s32>(record + at.cash), 0) : -1;
+			panel.money() = record ? std::max(m.Read<s32>(record + at.cash), 0) : -1;
 			return true;
 		}
 

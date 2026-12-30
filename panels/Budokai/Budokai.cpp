@@ -3,6 +3,7 @@
 
 // Dragon Ball Z: Budokai 3
 
+#include "GamePanels/BudokaiFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -30,6 +31,7 @@ namespace GamePanels
 
 		bool ReadBudokai(const Memory& m, Frame& f)
 		{
+			BudokaiFrame panel{f};
 			if (!ShowingGauges(m))
 				return false;
 
@@ -47,11 +49,11 @@ namespace GamePanels
 				const u32 ki = m.Read(player + 0x10), threshold = m.Read(player + 0x14);
 				if (!full || full > 7000 || health > full || damage > 7000 || ki > 7000 || threshold > 7000)
 					return false;
-				f[side ? FoeHealth : Health] = health;
-				f[side ? FoeCapacity : Capacity] = full;
-				f[Points + side] = damage > 0 ? damage : 0;
-				f[Points + 2 + side] = ki;
-				f[Points + 4 + side] = threshold / 1000;
+				(side ? panel.foeHealth() : panel.health()) = health;
+				(side ? panel.foeCapacity() : panel.capacity()) = full;
+				panel.damage(side) = damage > 0 ? damage : 0;
+				panel.ki(side) = ki;
+				panel.threshold(side) = threshold / 1000;
 
 				// The status icon changes colour and opacity during the transition between states.
 				const u32 icon = m.Object(SIDE + 0x64 * side + 0x4c);
@@ -68,13 +70,13 @@ namespace GamePanels
 							return false;
 						colour |= static_cast<u32>(channel * 255 + 0.5f) << SHIFTS[i];
 					}
-					f[Points + 6 + side] = static_cast<s32>(colour);
+					panel.statusColour(side) = static_cast<s32>(colour);
 				}
 				const u32 end = m.Object(SIDE + 0x64 * side + 8);
 				if (end && (m.Read(end + 4) & 1))
-					f[Points + 8 + side] = m.Read<u16>(end + 0x18);
+					panel.medal(side) = m.Read<u16>(end + 0x18);
 				const u32 portrait = m.Read<u8>(PORTRAIT + side * 0x60);
-				f[Scene] |= (m.Read<u8>(player) | (portrait << 8)) << (side * 16);
+				panel.scene() |= (m.Read<u8>(player) | (portrait << 8)) << (side * 16);
 			}
 			return true;
 		}

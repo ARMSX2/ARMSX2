@@ -3,6 +3,7 @@
 
 // Kung Fu Panda, the US disc.
 
+#include "GamePanels/KungFuPandaFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -56,6 +57,7 @@ namespace GamePanels
 
 		bool ReadPanda(const Memory& m, Frame& f)
 		{
+			KungFuPandaFrame panel{f};
 			// The video and loading paths bypass the drawing of the world. Only mode 2 draws the
 			// single-player gauges. Mode 3 (journal) leaves the whole display and the player alive.
 			const u32 loading = m.Object(UI + 0x3c);
@@ -80,10 +82,10 @@ namespace GamePanels
 			const s32 coins = m.Read<s32>(hud + 0x120);
 			if (show > 1 || (show && (coins < 0 || coins != m.Read<s32>(0x6a6b20))))
 				return false;
-			f[Health] = static_cast<s32>(life);
-			f[Energy] = static_cast<s32>(chi);
-			f[Money] = show ? coins : -1;
-			f[Scene] = m.Read(ring.portrait + 0x10);
+			panel.health() = static_cast<s32>(life);
+			panel.energy() = static_cast<s32>(chi);
+			panel.money() = show ? coins : -1;
+			panel.scene() = m.Read(ring.portrait + 0x10);
 			return true;
 		}
 

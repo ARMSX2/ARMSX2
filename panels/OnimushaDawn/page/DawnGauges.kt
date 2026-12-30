@@ -114,22 +114,23 @@ internal class DawnGauges : GameGauges() {
 
     /** The game's marker for a hero lies on the map with the ring at the place, and the arrow points ahead. */
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = OnimushaDawnFrame(v)
         canvas.save()
         canvas.clipRect(x, y, x + w, y + h)
         box(x, y, w, h, PIT, 0f)
-        val known = v[Field.Scene] and NO_MAP != NO_MAP && "ground" in pictures
+        val known = panel.scene and NO_MAP != NO_MAP && "ground" in pictures
         if (known) {
             val whole = h / PAPER_HEIGHT
             val k = if (near) whole * 2 else whole
             val (hisX, hisY) = place(v, 0)
-            val sees = v.values[HERO + 4] and 1 != 0
+            val sees = OnimushaDawnFrame(v).visible(0)
             val toX = if (near && sees) (x + w / 2 - hisX * DOT * k).coerceIn(x + w - PAPER_RIGHT * DOT * k, x - PAPER_LEFT * DOT * k) else x + w / 2 - (PAPER_LEFT + PAPER_WIDTH / 2f) * DOT * k
             val toY = if (near && sees) (y + h / 2 - hisY * k).coerceIn(y + h - PAPER_HEIGHT * k, y) else y + h / 2 - PAPER_HEIGHT * k / 2
             cut("ground", 0, 0, 512, PAPER_HEIGHT, toX, toY, 512 * DOT * k, PAPER_HEIGHT * k)
             fill(UNSEEN)
             // What they have not been to is darker, row by row, and neighbours together.
             for (row in 0 until ROWS) {
-                val seen = v.values[POINTS + row]
+                val seen = OnimushaDawnFrame(v).visited(row)
                 var from = 0
                 while (from < ROWS) {
                     if (seen ushr from and 1 != 0) { from++; continue }
@@ -140,14 +141,13 @@ internal class DawnGauges : GameGauges() {
                 }
             }
             for (who in listOf(1, 0)) {
-                val look = v.values[HERO + who * HERO_SIZE + 4]
-                if (look and 1 == 0) continue
+                if (!OnimushaDawnFrame(v).visible(who)) continue
                 val (atX, atY) = place(v, who)
                 val px = toX + atX * DOT * k
                 val py = toY + atY * k
                 val size = 2.6f
                 canvas.save()
-                canvas.rotate((look ushr 1 and 511).toFloat(), px, py)
+                canvas.rotate(OnimushaDawnFrame(v).bearing(who).toFloat(), px, py)
                 if (!cut("marks", 0, if (who == 0) 0 else 32, 13, 29, px - 6.5f * size, py - 24 * size, 13 * size, 29 * size)) disc(px, py, 12f, if (who == 0) FLAME else ICE)
                 canvas.restore()
             }
@@ -157,22 +157,22 @@ internal class DawnGauges : GameGauges() {
         canvas.restore()
         if (!known) return
         // The name stands above the map when there is room, and else on its upper edge.
-        if (v[Field.Destination] != 0) name(v[Field.Destination], x + 10f, if (y - top > 50f) (top + y - 44f) / 2 else y + 6f, 44f, w - 20f, middle = true)
+        if (panel.destination != 0) name(panel.destination, x + 10f, if (y - top > 50f) (top + y - 44f) / 2 else y + 6f, 44f, w - 20f, middle = true)
         onTap(x, y, w, h, holds = false) { near = !near }
     }
 
-    private fun place(v: GamePanelFrame, who: Int) = v.values[HERO + who * HERO_SIZE + 4].let { (it ushr 10 and 2047) / 4f to (it ushr 21) / 4f }
+    private fun place(v: GamePanelFrame, who: Int) = OnimushaDawnFrame(v).let { it.mapX(who) / 4f to it.mapY(who) / 4f }
 
     // ---- The heroes ----
 
     /** In the scene the two stand as the game has them, whoever is played, so that a change needs no other pictures. */
-    private fun slot(v: GamePanelFrame, which: Int) = v[Field.Held] and 1 xor which
-    private fun who(v: GamePanelFrame, which: Int) = v[Field.Scene] ushr (6 + slot(v, which) * 9) and 7
-    private fun arm(v: GamePanelFrame, which: Int) = v[Field.Scene] ushr (9 + slot(v, which) * 9) and 63
+    private fun slot(v: GamePanelFrame, which: Int) = OnimushaDawnFrame(v).held and 1 xor which
+    private fun who(v: GamePanelFrame, which: Int) = OnimushaDawnFrame(v).scene ushr (6 + slot(v, which) * 9) and 7
+    private fun arm(v: GamePanelFrame, which: Int) = OnimushaDawnFrame(v).scene ushr (9 + slot(v, which) * 9) and 63
 
     private fun Pen.hero(v: GamePanelFrame, which: Int, x: Float, y: Float, w: Float, h: Float) {
         val who = who(v, which).coerceAtMost(FACES.lastIndex)
-        val at = HERO + which * HERO_SIZE
+        val panel = OnimushaDawnFrame(v)
         box(x, y, w, h, FELT, 8f)
         val (faceX, faceY) = FACES[who]
         val faceWide = min((h - 16f) * 52 / 78, w * .28f)
@@ -187,15 +187,15 @@ internal class DawnGauges : GameGauges() {
         cut("titles", 4, 5 + who * 49, 102, 40, x + 12f, y + 6f + faceHigh - titleHigh, title, titleHigh)
         // The level, and what is missing for the next one.
         val line = 54f
-        val level = v.values[at + 3] and 255
+        val level = panel.level(which)
         write(if (level >= 100) "LV MAX" else "LV $level", left, y + 8f, 44f, IVORY, most = if (level >= 100) wide else 104f)
-        val next = v.values[at + 5]
+        val next = panel.next(which)
         if (next > 0) write("NEXT $next", x + w - 12f, y + 13f, 36f, DIM, RIGHT, wide - 112f)
 
         val arms = min(h * .36f, 104f)
         val step = (h - line - arms - 14f) / 3
         for (i in 0 until 3) {
-            val value = v.values[at + i]
+            val value = panel.gauge(which, i)
             val full = value ushr 16
             if (full == 0) continue
             val some = (value and 0xffff).coerceAtMost(full)
@@ -215,9 +215,9 @@ internal class DawnGauges : GameGauges() {
         if (!icon("arms", slot(v, which), left, low, iconWide, arms - 6f)) disc(left + iconWide / 2, low + arms / 2, arms * .3f, BRONZE)
         val room = wide - iconWide - 8f
         name(number, left + iconWide + 8f, low + arms * .02f, arms * .46f, room)
-        val better = v.values[at + 3] ushr 8 and 255
+        val better = panel.weaponLevel(which)
         write(if (better >= MOST_BETTER) "LV MAX" else "LV $better", left + iconWide + 8f, low + arms * .46f, 42f, IVORY, most = room - 48f)
-        cut("stones", (v.values[at + 3] ushr 16 and 7) * STONE_WIDTH, 0, STONE_WIDTH, STONE_HEIGHT, x + w - 52f, low + arms * .46f - 2f, 40f, 46f)
+        cut("stones", panel.element(which) * STONE_WIDTH, 0, STONE_WIDTH, STONE_HEIGHT, x + w - 52f, low + arms * .46f - 2f, 40f, 46f)
     }
 
     /** The game's bars are a little lighter in the middle than at their edges. */
@@ -231,7 +231,7 @@ internal class DawnGauges : GameGauges() {
 
     /** What the other hero is told to do: the direction of the pad that says so on its colour, and the words. */
     private fun Pen.order(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
-        val order = v[Field.Style].coerceIn(ORDERS.indices)
+        val order = OnimushaDawnFrame(v).style.coerceIn(ORDERS.indices)
         val (color, sign) = ORDERS[order]
         box(x, y, h * 1.9f, h, color, 10f)
         if (!cut("cross", sign * 23, 59, 21, 25, x + h * .95f - h * .42f, y + 3f, h * .84f, h - 6f)) disc(x + h * .95f, y + h / 2, h * .3f, PIT)
@@ -242,6 +242,7 @@ internal class DawnGauges : GameGauges() {
 
     /** The game's own gauge for the souls, and the purse of its menu below it. */
     private fun Pen.souls(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = OnimushaDawnFrame(v)
         val high = h * .5f
         val k = min(high / 21, w / 134)
         val left = x + (w - 133 * k) / 2
@@ -249,20 +250,20 @@ internal class DawnGauges : GameGauges() {
         box(left + 5 * k, above + 2 * k, 84 * k, 6 * k, PIT, 0f)
         box(left + 92 * k, above + 2 * k, 36 * k, 16 * k, PIT, 0f)
         cut("frame${slot(v, 0)}", 106, 18, 133, 20, left, above, 133 * k, 20 * k)
-        bar(left + 7 * k, above + 2.2f * k, 80 * k * v[Field.Experience].coerceIn(0, 1000) / 1000, 3 * k, RED_SOULS)
-        write("${v[Field.Orbs]}", left + 110 * k, above + 3 * k, 13 * k, IVORY, CENTER, 30 * k)
+        bar(left + 7 * k, above + 2.2f * k, 80 * k * panel.experience.coerceIn(0, 1000) / 1000, 3 * k, RED_SOULS)
+        write("${panel.orbs}", left + 110 * k, above + 3 * k, 13 * k, IVORY, CENTER, 30 * k)
 
         val line = y + high
         val sign = min(h - high - 8f, 54f)
         val wide = sign * 85 / 20
         cut("signs", 8, 115, 72, 22, x + 4f, line + 4f, wide * 72 / 85, sign)
         cut("signs", 80, 115, 16, 22, x + w - sign * .75f - 6f, line + 4f, sign * .75f, sign)
-        write("${v[Field.Money]}", x + w - sign * .75f - 16f, line + 4f, sign, IVORY, RIGHT, w - wide - sign)
+        write("${panel.money}", x + w - sign * .75f - 16f, line + 4f, sign, IVORY, RIGHT, w - wide - sign)
     }
 
     // ---- The things ----
 
-    private fun things(v: GamePanelFrame) = (0 until THINGS).map { v.values[THING + it / 2] ushr it % 2 * 16 and 0xffff }.takeWhile { it != 0 }
+    private fun things(v: GamePanelFrame) = (0 until OnimushaDawnFrame.SUPPLIES).map { OnimushaDawnFrame(v).supply(it) }.takeWhile { it != 0 }
 
     private fun Pen.things(all: List<Int>, x: Float, y: Float, w: Float, h: Float) {
         val above = y + 8f
@@ -298,12 +299,7 @@ internal class DawnGauges : GameGauges() {
         private const val PART_WIDTH = 16
         private const val PART_HEIGHT = 14
 
-        private val POINTS = Field.Points.ordinal
         private const val ROWS = 32
-        private val HERO = POINTS + ROWS
-        private const val HERO_SIZE = 6
-        private val THING = HERO + 2 * HERO_SIZE
-        private const val THINGS = 40
         private const val NO_MAP = 63
         private const val NOBODY = 5
         private const val SUPPLIES = 0x900

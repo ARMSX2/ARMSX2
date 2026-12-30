@@ -1,0 +1,14 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 scene Scene
+s32 health Health
+s32 foeHealth FoeHealth
+s32 capacity Capacity
+s32 foeCapacity FoeCapacity
+
+s32 damage[2] Points+0
+s32 ki[2] Points+2
+s32 threshold[2] Points+4
+s32 statusColour[2] Points+6
+s32 medal[2] Points+8

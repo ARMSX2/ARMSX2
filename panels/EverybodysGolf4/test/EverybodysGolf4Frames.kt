@@ -9,6 +9,6 @@ internal object EverybodysGolf4Frames : PanelFrames {
 
     override fun arranged() = listOf<Pair<PanelGame, List<GamePanelFrame>>>(
         PanelGame.EverybodysGolf4 to listOf(EverybodysGolf4GaugesTest.tee(), EverybodysGolf4GaugesTest.flight(), EverybodysGolf4GaugesTest.putt()),
-        PanelGame.HotShotsGolfFore to listOf(EverybodysGolf4GaugesTest.tee(), EverybodysGolf4GaugesTest.flight(), EverybodysGolf4GaugesTest.putt(EverybodysGolf4Gauges.LEFT_UNIT to 6)),
+        PanelGame.HotShotsGolfFore to listOf(EverybodysGolf4GaugesTest.tee(), EverybodysGolf4GaugesTest.flight(), EverybodysGolf4GaugesTest.putt(EverybodysGolf4Offsets.LEFT_UNIT to 6)),
     )
 }

@@ -3,6 +3,7 @@
 
 // Sly 3: Honor Among Thieves, the US and European discs.
 
+#include "GamePanels/Sly3Frame.h"
 #include "panels/Sly3/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -55,7 +56,7 @@ namespace GamePanels
 		// ---- The game's texts ----
 
 		/// Writes the text with this number to a place in Points, one byte per letter. Nothing for -1 and for a number without a text.
-		void Write(const Program& p, const Memory& m, s32 number, Frame& f, u32 at, u32 size)
+		void Write(const Program& p, const Memory& m, s32 number, s32* out, u32 size)
 		{
 			const u32 count = std::min(m.Read(p.globals + 0x47a2d4), 4000u), table = m.Object(p.globals + 0x47a2d8);
 			u32 row = 0;
@@ -75,7 +76,7 @@ namespace GamePanels
 					letter = '"';
 				if (letter < 0x20 || (letter > 0x7e && !(p.latin1 && letter >= 0xa0 && letter <= 0xff)))
 					letter = ' ';
-				f[Points + at + i / 4] |= letter << i % 4 * 8;
+				out[i / 4] |= letter << i % 4 * 8;
 			}
 		}
 
@@ -85,7 +86,7 @@ namespace GamePanels
 		constexpr u32 THIEVES[] = {0x35bc10, 0x352788, 0x35dc50, 0x3646c8, 0x35e930};
 
 		/// The number and the price of the gadget on a button, and its name. The game's table has a row for each gadget.
-		s32 ReadGadget(const Program& p, const Memory& m, u32 slot, Frame& f, u32 name)
+		s32 ReadGadget(const Program& p, const Memory& m, u32 slot, s32* name)
 		{
 			constexpr s32 count = 67;
 			const s32 gadget = m.Read<s32>(slot);
@@ -96,7 +97,7 @@ namespace GamePanels
 			// 1 works while its button is held and 2 at once. The others are not for a button.
 			if ((kind != 1 && kind != 2) || price < 0 || price > 100)
 				return 0;
-			Write(p, m, m.Read<s32>(row + 28), f, name, SLY_GADGET_SIZE);
+			Write(p, m, m.Read<s32>(row + 28), name, SLY_GADGET_SIZE);
 			return gadget | price << 8 | (kind == 1 ? 1 << 16 : 0);
 		}
 
@@ -118,21 +119,23 @@ namespace GamePanels
 		/// What he has to do now: the goals of the job that are open and have a text. The game's own page of help lists them.
 		void ReadGoals(const Program& p, const Memory& m, u32 job, Frame& f)
 		{
+			Sly3Frame panel{f};
 			u32 goal = Object(m, job + 0x54, p.classes + GOAL_CLASS);
-			for (int i = 0; goal && i < 100 && f[Goals] < s32(SLY_LINE_COUNT); i++, goal = Object(m, goal + 0x74, p.classes + GOAL_CLASS))
+			for (int i = 0; goal && i < 100 && panel.goals() < s32(SLY_LINE_COUNT); i++, goal = Object(m, goal + 0x74, p.classes + GOAL_CLASS))
 			{
 				const s32 state = m.Read<s32>(goal + 0x44), text = m.Read<s32>(goal + 0x4c);
 				if ((state == 1 || state == 2) && text >= 0)
-					Write(p, m, text, f, SLY_LINES + f[Goals]++ * SLY_LINE_SIZE, SLY_LINE_SIZE);
+					Write(p, m, text, panel.goal(panel.goals()++), SLY_LINE_SIZE);
 			}
 		}
 
 		/// The waypoints that the game shows for a while when the player asks for them with L3, for this character.
 		void ReadWaypoints(const Program& p, const Memory& m, u32 job, u32 character, Frame& f)
 		{
+			Sly3Frame panel{f};
 			const auto add = [&](SlyMark mark, s32 kind) {
 				u32 waypoint = Object(m, p.globals + WAYPOINTS, p.classes + WAYPOINT_CLASS);
-				for (int i = 0; waypoint && i < 500 && f[Nearby] < s32(SLY_MARK_COUNT); i++, waypoint = Object(m, waypoint + 0x20, p.classes + WAYPOINT_CLASS))
+				for (int i = 0; waypoint && i < 500 && panel.nearby() < s32(SLY_MARK_COUNT); i++, waypoint = Object(m, waypoint + 0x20, p.classes + WAYPOINT_CLASS))
 				{
 					std::array<float, 3> place;
 					if (!(m.Read<u8>(waypoint + 0x2f) & 1) || m.Read<s32>(waypoint + 0x130) != kind ||
@@ -144,12 +147,13 @@ namespace GamePanels
 						const u32 goal = Object(m, waypoint + 0x140, p.classes + GOAL_CLASS), starts = goal ? Object(m, goal + 0x6c, p.classes + JOB_CLASS) : 0;
 						if (!starts)
 							continue;
-						if (f[Goals] < s32(SLY_LINE_COUNT))
-							Write(p, m, m.Read<s32>(starts + 0x60), f, SLY_LINES + f[Goals]++ * SLY_LINE_SIZE, SLY_LINE_SIZE);
+						if (panel.goals() < s32(SLY_LINE_COUNT))
+							Write(p, m, m.Read<s32>(starts + 0x60), panel.goal(panel.goals()++), SLY_LINE_SIZE);
 					}
-					const u32 at = Points + f[Nearby]++ * 2;
-					f[at] = Point(place[0], place[1]);
-					f[at + 1] = static_cast<s32>(mark);
+					const u32 index = panel.nearby()++;
+					panel.setMarkEast(index, std::lround(place[0]));
+					panel.setMarkNorth(index, std::lround(place[1]));
+					panel.markKind(index) = static_cast<s32>(mark);
 				}
 			};
 			if (job)
@@ -168,6 +172,7 @@ namespace GamePanels
 		template <const Program& p>
 		bool ReadSly3(const Memory& m, Frame& f)
 		{
+			Sly3Frame panel{f};
 			const u32 player = m.Object(p.classes + PLAYER);
 			if (m.Read(p.classes + STOPPED) != 0 || m.Read(p.globals + LEAVING) != 0)
 				return false;
@@ -176,34 +181,36 @@ namespace GamePanels
 			// The game's own gauge has a state: 1 is away and 2 on the screen.
 			if (thief == std::end(THIEVES) || !gauge || m.Read(gauge + 0x48) != 2)
 				return false;
-			f[Thief] = static_cast<s32>(thief - std::begin(THIEVES));
+			panel.thief() = static_cast<s32>(thief - std::begin(THIEVES));
 
-			f[Health] = m.Read<s32>(player + 0x16c);
-			f[Capacity] = m.Read<s32>(player + 0x170);
-			f[Magic] = m.Read<s32>(player + 0x174);
-			f[MagicCap] = m.Read<s32>(player + 0x178);
-			f[Money] = m.Read<s32>(p.globals + COINS);
-			if (f[Capacity] <= 0 || f[Capacity] > 1000 || f[Health] < 0 || f[Health] > f[Capacity] || f[MagicCap] <= 0 ||
-				f[MagicCap] > 1000 || f[Magic] < 0 || f[Magic] > f[MagicCap] || f[Money] < 0 || f[Money] > 999999)
+			panel.health() = m.Read<s32>(player + 0x16c);
+			panel.capacity() = m.Read<s32>(player + 0x170);
+			panel.magic() = m.Read<s32>(player + 0x174);
+			panel.magicCap() = m.Read<s32>(player + 0x178);
+			panel.money() = m.Read<s32>(p.globals + COINS);
+			if (panel.capacity() <= 0 || panel.capacity() > 1000 || panel.health() < 0 || panel.health() > panel.capacity() || panel.magicCap() <= 0 ||
+				panel.magicCap() > 1000 || panel.magic() < 0 || panel.magic() > panel.magicCap() || panel.money() < 0 || panel.money() > 999999)
 				return false;
-			for (u32 i = 0; i < 3; i++)
-				f[GadgetL1 + i] = ReadGadget(p, m, player + 0x1250 + i * 12, f, SLY_GADGETS + i * SLY_GADGET_SIZE);
+			const auto gadget = [&](u32 i) { return ReadGadget(p, m, player + 0x1250 + i * 12, panel.gadgetName(i)); };
+			panel.gadgetL1() = gadget(0);
+			panel.gadgetL2() = gadget(1);
+			panel.gadgetR2() = gadget(2);
 
 			std::array<float, 3> place;
 			const u32 body = m.Object(player + 0x50);
 			const float east = m.Read<float>(body + 0x40), north = m.Read<float>(body + 0x44);
 			if (!ReadPlace(m, player, place) || !(std::abs(east) <= 1.01f) || !(std::abs(north) <= 1.01f))
 				return false;
-			f[East] = static_cast<s32>(place[0]);
-			f[North] = static_cast<s32>(place[1]);
-			f[Facing] = (static_cast<s32>(std::lround(std::atan2(east, north) * 57.29578f)) + 360) % 360;
+			panel.east() = static_cast<s32>(place[0]);
+			panel.north() = static_cast<s32>(place[1]);
+			panel.facing() = (static_cast<s32>(std::lround(std::atan2(east, north) * 57.29578f)) + 360) % 360;
 			const u32 area = m.Read(p.globals + AREA);
-			f[Scene] = HasMap(area) ? area : 0;
+			panel.scene() = HasMap(area) ? area : 0;
 
 			const u32 job = Object(m, p.globals + JOB, p.classes + JOB_CLASS);
 			if (job)
 			{
-				Write(p, m, m.Read<s32>(job + 0x60), f, SLY_JOB, SLY_JOB_SIZE);
+				Write(p, m, m.Read<s32>(job + 0x60), panel.job(), SLY_JOB_SIZE);
 				ReadGoals(p, m, job, f);
 			}
 			ReadWaypoints(p, m, job, m.Read(player + 0x164), f);

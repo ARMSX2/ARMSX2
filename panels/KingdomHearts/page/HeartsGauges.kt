@@ -69,25 +69,24 @@ internal class HeartsGauges : GameGauges() {
 
     /** One of the party as the reading has him. */
     private class Member(v: GamePanelFrame, val place: Int) {
-        private val values = IntArray(MEMBER_SIZE) { v.values[Field.Points.ordinal + MEMBERS_AT + place * MEMBER_SIZE + it] }
-        val health = values[0] ushr 16
-        val capacity = values[0] and 0xffff
-        val magic = values[1] ushr 16
-        val magicCap = values[1] and 0xffff
-        val who = values[2] and 0xff
-        val face = values[2] ushr 8 and 0xf
-        val level = values[2] ushr 16
-        val charge = values[3]
-        val next = values[4]
-        val strength = values[5] ushr 16
-        val defence = values[5] and 0xffff
-        val weapon = values[6] and 0xff
-        val worn = list(7)
-        val items = list(9)
-        val low = values[2] and DANGER != 0
+        private val panel = KingdomHeartsFrame(v)
+        val health = panel.health(place)
+        val capacity = panel.capacity(place)
+        val magic = panel.magic(place)
+        val magicCap = panel.magicCap(place)
+        val who = panel.who(place)
+        val face = panel.face(place)
+        val level = panel.level(place)
+        val charge = panel.charge(place)
+        val next = panel.next(place)
+        val strength = panel.strength(place)
+        val defence = panel.defence(place)
+        val weapon = panel.weapon(place)
+        val low = panel.low(place)
 
         /** The things in the places of a list, without the empty places. */
-        private fun list(at: Int): List<Int> = List(SLOTS) { values[at + it / 4] ushr it % 4 * 8 and 0xff }.filter { it != 0 }
+        val worn = List(SLOTS) { panel.worn(place, it) }.filter { it != 0 }
+        val items = List(SLOTS) { panel.item(place, it) }.filter { it != 0 }
     }
 
     override fun draws(pictures: Pictures): Set<Item> = setOf(Item.Health, Item.Magic, Item.Party, Item.Foe)
@@ -107,7 +106,7 @@ internal class HeartsGauges : GameGauges() {
 
     override fun Pen.draw(v: GamePanelFrame) {
         read(pictures)
-        val party = (0 until PARTY).filter { v[Field.Members] ushr it and 1 != 0 }.map { Member(v, it) }
+        val party = (0 until PARTY).filter { KingdomHeartsFrame(v).present(it) }.map { Member(v, it) }
         val sora = party.firstOrNull() ?: return
         val shown = party.firstOrNull { it.place == whose } ?: sora
         val head = grow(92f, 118f)
@@ -183,17 +182,17 @@ internal class HeartsGauges : GameGauges() {
 
     /** The name of the room and of the world, as in the head of the game's menu, and between them the one he is after. */
     private fun Pen.heading(v: GamePanelFrame, y: Float, h: Float) {
+        val panel = KingdomHeartsFrame(v)
         band(y, h)
         line(left, y + h, right, y + h, GLOW, 4f)
         val middle = y + h / 2
         box(EDGE + 6f, middle - h * .26f, 5f, h * .52f, ORANGE, 0f)
         box(EDGE + 16f, middle - h * .26f, 5f, h * .52f, ORANGE, 0f)
-        val place = String(CharArray(PLACE_SIZE * 4) { (v.values[Field.Points.ordinal + it / 4] ushr it % 4 * 8 and 0xff).toChar() })
-        write(place.substringBefore('\u0000').trim(), EDGE + 38f, middle, h * .38f, ORANGE, room = 560f)
+        write(panel.place.trim(), EDGE + 38f, middle, h * .38f, ORANGE, room = 560f)
         val title = h * .92f
         picture("title", WIDTH - EDGE - title * TITLE_WIDE, y + h * .04f, title * TITLE_WIDE, title)
         val until = WIDTH - EDGE - title * TITLE_WIDE - 20f
-        if (v[Field.FoeCapacity] > 0) foe(v[Field.FoeHealth], v[Field.FoeCapacity], SPLIT - 96f, until, middle, h * .46f)
+        if (panel.foeCapacity > 0) foe(panel.foeHealth, panel.foeCapacity, SPLIT - 96f, until, middle, h * .46f)
     }
 
     /**
@@ -230,15 +229,17 @@ internal class HeartsGauges : GameGauges() {
 
     /** His munny, and what the journal counts: the marks of each trinity that they have learned, and the puppies. */
     private fun Pen.counts(v: GamePanelFrame, y: Float, h: Float) {
+        val panel = KingdomHeartsFrame(v)
         band(y, h)
         line(left, y, right, y, GLOW, 4f)
         val middle = y + h / 2 + 2f
         if (!sign(MUNNY, EDGE + 46f, middle + 2f, 22f, RUST)) write("munny", EDGE + 4f, middle, 20f, RUST)
-        digits("${v[Field.Money]}", EDGE + 312f, middle, 30f)
+        digits("${panel.money}", EDGE + 312f, middle, 30f)
 
         val found = List(TRINITIES.size) {
-            val value = v.values[Field.Points.ordinal + TRINITIES_AT + it]
-            if (value == 0) "" else "${value ushr 16}/${value and 0xffff}"
+            val count = panel.found(it)
+            val total = panel.total(it)
+            if (count == 0 && total == 0) "" else "$count/$total"
         }
         val widths = found.map { MARK + if (it.isEmpty()) 0f else 8f + width(it, 24f) }
         val first = EDGE + 336f
@@ -252,7 +253,7 @@ internal class HeartsGauges : GameGauges() {
         }
         val paw = sign(PAW, end + 30f, middle, 34f, RUST)
         write("Puppies", end + if (paw) 50f else 14f, middle, 24f, TEAL)
-        write("${v[Field.Secrets]}/${v[Field.SecretsCap]}", WIDTH - EDGE - 2f, middle, 24f, TEXT, RIGHT, 122f)
+        write("${panel.secrets}/${panel.secretsCap}", WIDTH - EDGE - 2f, middle, 24f, TEXT, RIGHT, 122f)
     }
 
     /** A mark of the ground in its colour, as the journal has it, or three rounds without the disc's pictures. */
@@ -458,11 +459,12 @@ internal class HeartsGauges : GameGauges() {
         var at = y
         if (!whole) {
             window("SHORTCUT", null, SHORTCUT, 0xff64442e.toInt(), 0xffd08848.toInt(), x, at, w, head, row, lines) { i, ry ->
-                val value = v.values[Field.Points.ordinal + SHORTCUTS_AT + i]
-                val color = if (value and READY != 0) TEXT else FAINT
+                val shortcuts = KingdomHeartsFrame(v)
+                val value = shortcuts.shortcut(i)
+                val color = if (shortcuts.ready(i)) TEXT else FAINT
                 val button = if (value == 0) FAINT else BUTTON_COLOURS[i]
                 if (!sign(BUTTONS[i], x + 48f, ry, row * .5f, button)) write("△□✕".substring(i, i + 1), x + 48f, ry, letters(row), button, CENTER)
-                write(if (value == 0) "---" else names.getOrElse(value and 0xffff) { "" }, x + 84f, ry, letters(row), color, room = w - 120f)
+                write(if (value == 0) "---" else names.getOrElse(shortcuts.spell(i)) { "" }, x + 84f, ry, letters(row), color, room = w - 120f)
             }
             at += head + row * lines + gap
         }
@@ -562,17 +564,9 @@ internal class HeartsGauges : GameGauges() {
         private const val EDGE = 24f
         private const val SPLIT = 736f
 
-        // The values in Points, as Layout.h has them.
-        private const val PARTY = 3
-        private const val PLACE_SIZE = 6
-        private const val SHORTCUTS_AT = 6
+        private const val PARTY = KingdomHeartsFrame.PARTY
         private const val SHORTCUTS = 3
-        private const val READY = 0x10000
-        private const val DANGER = 0x1000
-        private const val MEMBERS_AT = 9
-        private const val MEMBER_SIZE = 11
-        private const val SLOTS = 8
-        private const val TRINITIES_AT = MEMBERS_AT + PARTY * MEMBER_SIZE
+        private const val SLOTS = KingdomHeartsFrame.SLOTS
         private const val FIRST_ITEM = 30
         private const val NAME_SIZE = 6
 

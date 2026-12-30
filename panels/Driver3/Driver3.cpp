@@ -3,6 +3,7 @@
 
 // Driv3r, the US disc.
 
+#include "GamePanels/Driver3Frame.h"
 #include "panels/Driver3/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -122,6 +123,7 @@ namespace GamePanels
 		/// Fills in the marks that the game has on its small map now.
 		void ReadMarks(const Memory& m, const Display& display, const City& city, Frame& f)
 		{
+			Driver3Frame panel{f};
 			// The number of a mark's kind. The police have the way they look with them, and the game gives them another picture while they are
 			// after him.
 			constexpr u32 POLICE = 3, WANTED = 4, GOAL = 5, FIRST = 0x2f0, SIZE = 0x30, MOST = 16;
@@ -136,9 +138,11 @@ namespace GamePanels
 				if (std::max(std::abs(east), std::abs(north)) > 32000)
 					continue;
 				const DriverMark is = kind == GOAL ? DriverMark::Goal : kind == WANTED || look & 1 ? DriverMark::Chasing : DriverMark::Police;
-				f[Points + f[Nearby] * MARKER_SIZE] = Point(east, north);
-				f[Points + f[Nearby] * MARKER_SIZE + 1] = static_cast<s32>(is) << 16 | (is == DriverMark::Goal ? 0 : Direction(turned));
-				f[Nearby]++;
+				panel.setMarkEast(panel.nearby(), std::lround(east));
+				panel.setMarkNorth(panel.nearby(), std::lround(north));
+				panel.setMarkKind(panel.nearby(), static_cast<s32>(is));
+				panel.setMarkTurn(panel.nearby(), is == DriverMark::Goal ? 0 : Direction(turned));
+				panel.nearby()++;
 			}
 		}
 
@@ -158,29 +162,30 @@ namespace GamePanels
 
 		bool ReadDriver(const Memory& m, Frame& f)
 		{
+			Driver3Frame panel{f};
 			const Display display(m);
 			const u32 mission = m.Object(0x3dc27c);
 			if (!display || !display.Drawn() || !mission || m.Read(mission) != 0x3776b8)
 				return false;
 
 			const u32 values = display.values;
-			f[Capacity] = 1000;
-			f[Health] = Thousandths(m.Read<float>(values + 0x10));
-			f[Heat] = Thousandths(m.Read<float>(values + 0x14));
+			panel.capacity() = 1000;
+			panel.health() = Thousandths(m.Read<float>(values + 0x10));
+			panel.heat() = Thousandths(m.Read<float>(values + 0x14));
 			const s32 damage = Thousandths(m.Read<float>(values + 0x18));
-			if (f[Health] < 0 || f[Heat] < 0 || damage < 0)
+			if (panel.health() < 0 || panel.heat() < 0 || damage < 0)
 				return false;
-			f[Condition] = 1000 - damage;
+			panel.condition() = 1000 - damage;
 
 			const auto shows = [&](Widget widget, DriverDisplay bit) { return display.Shows(widget) ? bit : 0; };
-			f[Shown] = shows(Widget::Health, DRIVER_HEALTH) | shows(Widget::Felony, DRIVER_FELONY) | shows(Widget::Damage, DRIVER_DAMAGE) |
+			panel.shown() = shows(Widget::Health, DRIVER_HEALTH) | shows(Widget::Felony, DRIVER_FELONY) | shows(Widget::Damage, DRIVER_DAMAGE) |
 					   shows(Widget::Clock, DRIVER_CLOCK);
 
-			f[Miles] = display.Shows(Widget::Miles);
-			if (f[Miles] || display.Shows(Widget::Kilometres))
+			panel.miles() = display.Shows(Widget::Miles);
+			if (panel.miles() || display.Shows(Widget::Kilometres))
 			{
-				f[Vehicle] = 1;
-				f[Speed] = std::clamp(m.Read<s32>(values + 0x34), 0, 999);
+				panel.vehicle() = 1;
+				panel.speed() = std::clamp(m.Read<s32>(values + 0x34), 0, 999);
 			}
 
 			// The kind is -1 with nothing in his hands, and then the rounds are those of the last one.
@@ -188,20 +193,20 @@ namespace GamePanels
 			const s32 weapon = m.Read<s32>(values + 0x38);
 			if (weapon >= 0 && weapon < WEAPONS && display.Group(WEAPON_GROUP))
 			{
-				f[Held] = weapon + 1;
-				f[Clip] = std::clamp(m.Read<s32>(values + 0x3c), 0, NO_END);
+				panel.held() = weapon + 1;
+				panel.clip() = std::clamp(m.Read<s32>(values + 0x3c), 0, NO_END);
 				const s32 spare = m.Read<s32>(values + 0x40);
-				f[Reserve] = m.Read(values + 0x48) == 1 ? -1 : std::clamp(spare, 0, 9999);
+				panel.reserve() = m.Read(values + 0x48) == 1 ? -1 : std::clamp(spare, 0, 9999);
 			}
 
-			if (f[Shown] & DRIVER_CLOCK)
+			if (panel.shown() & DRIVER_CLOCK)
 			{
 				const s32 minutes = m.Read<s32>(values + 0x54), seconds = m.Read<s32>(values + 0x58), rest = m.Read<s32>(values + 0x5c);
 				if (minutes < 0 || minutes > 99 || seconds < 0 || seconds > 59 || rest < 0 || rest > 99)
 					return false;
-				f[TimeLeft] = (minutes * 60 + seconds) * 100 + rest;
+				panel.timeLeft() = (minutes * 60 + seconds) * 100 + rest;
 				if (m.Read(values + 0x50))
-					f[TimeLeft] = -f[TimeLeft];
+					panel.timeLeft() = -panel.timeLeft();
 			}
 
 			// What a mission adds: how somebody else is, or how far away. The game shows one or two of them.
@@ -218,15 +223,15 @@ namespace GamePanels
 			for (const Meter& meter : METERS)
 			{
 				const s32 level = display.Shows(meter.widget) ? Thousandths(m.Read<float>(values + meter.value)) : -1;
-				if (level < 0 || f[DriverMeters] == DRIVER_METERS)
+				if (level < 0 || panel.driverMeters() == DRIVER_METERS)
 					continue;
-				f[DriverFirst + f[DriverMeters]] = static_cast<s32>(meter.is) << 16 | level;
-				ReadName(m, display, meter.name, &f[Points + DRIVER_NAMES_AT + f[DriverMeters] * DRIVER_NAME_SIZE]);
-				f[DriverMeters]++;
+				(panel.driverMeters() == 0 ? panel.firstMeter() : panel.secondMeter()) = static_cast<s32>(meter.is) << 16 | level;
+				ReadName(m, display, meter.name, panel.meterName(panel.driverMeters()));
+				panel.driverMeters()++;
 			}
 
 			// Around the map a light goes back and forth between red and blue while the police are after him.
-			f[Chase] = m.Read(display.map + 0x2c8) != 0;
+			panel.chase() = m.Read(display.map + 0x2c8) != 0;
 
 			// The number stands for the city by day and by night.
 			const u32 city = (m.Read(mission + 0x14) + 1) / 2;
@@ -237,14 +242,14 @@ namespace GamePanels
 			if (city < 1 || city > std::size(CITIES) || !Within(x, -5000, 5000) || !Within(z, -5000, 5000) || !Within(turned, -100, 100))
 				return true;
 			const City& map = CITIES[city - 1];
-			f[Scene] = city;
-			f[East] = std::lround((x - map.x) * 10);
-			f[North] = std::lround((map.z - z) * 10);
-			f[Facing] = Direction(turned);
+			panel.scene() = city;
+			panel.east() = std::lround((x - map.x) * 10);
+			panel.north() = std::lround((map.z - z) * 10);
+			panel.facing() = Direction(turned);
 			// The small map turns with whatever it follows, which has the map's first place, and it goes on there while the map is hidden.
 			const float top = m.Read<float>(display.map + 0x610);
-			f[Turned] = TurnToward(std::sin(top), -std::cos(top));
-			f[Shown] |= DRIVER_MAP;
+			panel.turned() = TurnToward(std::sin(top), -std::cos(top));
+			panel.shown() |= DRIVER_MAP;
 			ReadMarks(m, display, map, f);
 			return true;
 		}

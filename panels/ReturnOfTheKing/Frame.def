@@ -1,0 +1,19 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// Gandalf, Aragorn, Gimli, Sam, Legolas, Frodo, Pippin, Merry, Faramir
+s32 hero Points+0
+// a staff, Aragorn's sword, an axe, a bow, another sword, and those of Sam, Faramir, Merry and Pippin, or -1
+s32 weapon Points+1
+// in thousandths, like the next two
+s32 health Points+2
+// how much of the ring is full, for hitting without being hit
+s32 momentum Points+3
+// how much of the way to the next level is done
+s32 experience Points+4
+// or whatever else he can throw or shoot, or -1
+s32 arrows Points+5
+// or -1
+s32 points Points+6
+// for the next level, or -1
+s32 needed Points+7

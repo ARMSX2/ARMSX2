@@ -23,7 +23,7 @@ internal class PersonaGauges : GameGauges() {
     /** The pictures go by the hero's persona, because of the one of it, and the cells of the map by the floor. */
     override val ofScene: Int get() = GamePanelNative.DISC_PART
     override val changing: Int get() = GamePanelNative.DISC_PART shl 1
-    override fun painted(v: GamePanelFrame): Int = v[Field.Mapped]
+    override fun painted(v: GamePanelFrame): Int = Persona4Frame(v).mapped
     override fun stays(name: String): Boolean = name != "persona" && name != "cells"
 
     override fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> = buildMap {
@@ -57,9 +57,10 @@ internal class PersonaGauges : GameGauges() {
     private var mapped = 0
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        val panel = Persona4Frame(v)
         val before = place to mapped
-        place = v[Field.PersonaPlace]
-        mapped = v[Field.Mapped]
+        place = panel.personaPlace
+        mapped = panel.mapped
         return before != place to mapped
     }
 
@@ -95,21 +96,16 @@ internal class PersonaGauges : GameGauges() {
     private fun cells(pictures: Pictures): FloatArray? =
         pictures.numbers("cells")?.takeIf { it.size == (1 + ROWS) * COLUMNS && it[0].toInt() == mapped }
 
-    private fun GamePanelFrame.word(at: Int): Int = values[Field.Points.ordinal + at]
-    private fun GamePanelFrame.half(at: Int, index: Int): Int = word(at + index / 2) ushr index % 2 * 16 and 0xffff
-
     private class Member(val who: Int, val level: Int, val health: Int, val healthCap: Int, val spirit: Int, val spiritCap: Int, val states: Int)
 
-    private fun members(v: GamePanelFrame): List<Member> = List(v[Field.Members].coerceIn(0, 4)) {
-        val states = v.word(it * 3 + 2)
-        Member(
-            states ushr 21 and 15, states ushr 25, v.word(it * 3) ushr 16, v.word(it * 3) and 0xffff,
-            v.word(it * 3 + 1) ushr 16, v.word(it * 3 + 1) and 0xffff, states and 0x1fffff,
-        )
+    private fun members(v: GamePanelFrame): List<Member> {
+        val panel = Persona4Frame(v)
+        return List(panel.members.coerceIn(0, Persona4Frame.PARTY)) {
+            Member(panel.who(it), panel.level(it), panel.health(it), panel.healthCap(it), panel.spirit(it), panel.spiritCap(it), panel.states(it))
+        }
     }
 
-    private fun place(v: GamePanelFrame): String =
-        String(CharArray(28) { (v.word(PLACE + it / 4) ushr it % 4 * 8 and 0xff).toChar() }).substringBefore('\u0000')
+    private fun place(v: GamePanelFrame) = Persona4Frame(v).place
 
     // ---- Shapes ----
 
@@ -187,6 +183,7 @@ internal class PersonaGauges : GameGauges() {
     // ---- The page ----
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = Persona4Frame(v)
         val head = grow(84f, 104f)
         val strip = grow(108f, 124f)
         head(v, top + 8f, head - 8f)
@@ -194,7 +191,7 @@ internal class PersonaGauges : GameGauges() {
         val until = bottom - 10f
         val side = SIDE
         val party = members(v)
-        val town = v[Field.PersonaPlace] == TOWN
+        val town = panel.personaPlace == TOWN
         if (town) {
             val rows = min(party.size * grow(94f, 110f), (until - from) * .5f)
             virtues(v, side, from, WIDTH - EDGE - side, until - from - rows - 10f)
@@ -204,23 +201,24 @@ internal class PersonaGauges : GameGauges() {
         }
 
         val w = side - GAP - EDGE
-        val open = personas || (v[Field.PersonaPlace] == DUNGEON && v[Field.Mapped] == 0) || (town && links(v).isEmpty())
+        val open = personas || (panel.personaPlace == DUNGEON && panel.mapped == 0) || (town && links(v).isEmpty())
         // Without a map and without links there is nothing else to show, and so no way back. And with few enemies there is room for
         // what the hero's persona can do, which then is the way to the others.
-        val few = v[Field.PersonaPlace] == FIGHT && v[Field.Nearby] <= 2 && !open
+        val few = panel.personaPlace == FIGHT && panel.nearby <= 2 && !open
         val only = (open && !personas) || few
         val h = until - from - if (only) 0f else strip + 10f
         when {
             open -> personas(v, EDGE, from, w, h, stock = true)
             town -> links(v, EDGE, from, w, h)
-            v[Field.PersonaPlace] == FIGHT -> foes(v, EDGE, from, w, h)
+            panel.personaPlace == FIGHT -> foes(v, EDGE, from, w, h)
             else -> map(v, EDGE, from, w, h)
         }
         if (only) return
-        strip(v, EDGE, until - strip, w, strip, if (!open) null else if (town) "slink" else if (v[Field.PersonaPlace] == FIGHT) "ENEMIES" else "MAP")
+        strip(v, EDGE, until - strip, w, strip, if (!open) null else if (town) "slink" else if (panel.personaPlace == FIGHT) "ENEMIES" else "MAP")
     }
 
     private fun Pen.head(v: GamePanelFrame, y: Float, h: Float) {
+        val panel = Persona4Frame(v)
         val middle = y + h / 2
         // The name of the place, on the game's plate. On the map of the town there is none.
         val place = place(v)
@@ -233,17 +231,17 @@ internal class PersonaGauges : GameGauges() {
         window(EDGE + 526f, y, 240f, h)
         val yen = sign("yen", EDGE + 544f, middle, h * .56f, YELLOW)
         if (yen == 0f) write("Y", EDGE + 548f, middle, h * .34f, YELLOW)
-        write("%,d".format(Locale.US, v[Field.Money]), EDGE + 744f, middle, h * .38f, align = RIGHT, room = 152f)
+        write("%,d".format(Locale.US, panel.money), EDGE + 744f, middle, h * .38f, align = RIGHT, room = 152f)
 
         val x = SIDE - 26f
         window(x, y, WIDTH - EDGE - x, h)
         var right = WIDTH - EDGE - 24f
-        val weather = v[Field.Weather]
+        val weather = panel.weather
         if (weather >= 0) {
             val size = h * .78f
             if (picture("weather$weather", right - size, middle - size / 2, size, size)) right -= size + 10f
         }
-        val day = v[Field.Day]
+        val day = panel.day
         if (day < 0) return
         val (month, date, weekday) = calendar(day and 0x1ff)
         val color = if (day and HOLIDAY != 0) PINK else if (weekday == 6) SKY else WHITE
@@ -251,7 +249,7 @@ internal class PersonaGauges : GameGauges() {
         val at = x + 32f + wrote + 10f
         val named = sign("day$weekday", at, middle, h * .5f, color, room = 72f)
         if (named == 0f) write(WEEKDAYS[weekday], at, middle, h * .32f, color)
-        val time = v[Field.TimeOfDay]
+        val time = panel.timeOfDay
         if (time < 0) return
         val room = right - at - 58f
         val cut = CUTS.getValue("time$time")
@@ -270,11 +268,12 @@ internal class PersonaGauges : GameGauges() {
     // ---- The party ----
 
     private fun Pen.party(v: GamePanelFrame, members: List<Member>, x: Float, y: Float, w: Float, h: Float, small: Boolean) {
+        val panel = Persona4Frame(v)
         val each = min(h / max(1, members.size), if (small) h else grow(200f, 236f))
         for ((i, member) in members.withIndex()) {
             val at = y + i * each
             // Whose turn it is stands out, where the game has a ring around the face.
-            val turn = v[Field.PersonaPlace] == FIGHT && v[Field.Selected] == i
+            val turn = panel.personaPlace == FIGHT && panel.selected == i
             if (small) row(member, x, at, w, each - 8f) else card(member, x, at, w, each - 10f, turn)
         }
     }
@@ -340,18 +339,19 @@ internal class PersonaGauges : GameGauges() {
     // ---- The map ----
 
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = Persona4Frame(v)
         tile(x, y, w, h, DARK)
         canvas.save()
         canvas.clipRect(x, y, x + w, y + h)
         val cells = cells(pictures)
         fun seen(column: Int, row: Int) = column in 0 until COLUMNS && row in 0 until ROWS &&
-            v.word(EXPLORED + row / 2) ushr (row % 2 * 16 + column) and 1 != 0
+            panel.explored(row) ushr column and 1 != 0
         fun ways(column: Int, row: Int) = cells?.get((1 + row) * COLUMNS + column)?.toInt()
             ?: STEPS.foldIndexed(0) { i, all, step -> if (seen(column + step.first, row + step.second)) all or (1 shl i) else all }
 
         // All that he has seen, and some room around it.
-        val px = v[Field.East] / 100f
-        val py = -v[Field.North] / 100f
+        val px = panel.east / 100f
+        val py = -panel.north / 100f
         var left = px
         var right = px
         var upper = py
@@ -407,19 +407,19 @@ internal class PersonaGauges : GameGauges() {
 
         val size = (k * 1.15f).coerceIn(48f, 72f)
         if (cells != null && cells[1] > 0 && seen(cells[1].toInt() - 1, cells[2].toInt() - 1)) mark("stairs", ox + cells[1] * k, oy + cells[2] * k, size, WHITE)
-        fun each(at: Int, count: Int, name: String, color: Int) {
+        fun each(count: Int, name: String, color: Int, position: (Int) -> Int) {
             for (i in 0 until count) {
-                val packed = v.half(at, i) - 1
+                val packed = position(i) - 1
                 if (packed < 0) continue
                 val row = COLUMNS * PARTS
                 mark(name, ox + (packed % row + .5f) / PARTS * k, oy + (packed / row + .5f) / PARTS * k, size, color)
             }
         }
-        each(CHESTS, 8, "chest", GOLD)
-        each(PEOPLE, 2, "person", GREEN)
-        each(SHADOWS, 15, "shadow", RED)
+        each(8, "chest", GOLD) { panel.chest(it) }
+        each(2, "person", GREEN) { panel.person(it) }
+        each(15, "shadow", RED) { panel.shadow(it) }
         canvas.save()
-        canvas.rotate(v[Field.Facing].toFloat(), ox + px * k, oy + py * k)
+        canvas.rotate(panel.facing.toFloat(), ox + px * k, oy + py * k)
         if (!mark("hero", ox + px * k, oy + py * k, size * 1.25f, 0)) arrow(ox + px * k, oy + py * k, size)
         canvas.restore()
         canvas.restore()
@@ -490,7 +490,8 @@ internal class PersonaGauges : GameGauges() {
     // ---- The enemies ----
 
     private fun Pen.foes(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
-        val count = v[Field.Nearby].coerceIn(0, 8)
+        val panel = Persona4Frame(v)
+        val count = panel.nearby.coerceIn(0, Persona4Frame.FOES)
         // With one or two enemies there is also room for what the hero's persona can do.
         val each = if (count > 2) min(h / count, grow(214f, 240f)) else min((h - grow(400f, 470f)) / max(1, count), grow(240f, 300f))
         if (count <= 2) {
@@ -501,19 +502,18 @@ internal class PersonaGauges : GameGauges() {
             onTap(x, from, w, y + h - from, holds = false) { personas = true }
         }
         for (i in 0 until count) {
-            val word = v.word(FOES + i * 3)
-            val affinities = v.word(FOES + i * 3 + 1)
+            val affinities = panel.affinities(i)
             val at = y + i * each
             val high = each - 10f
             window(x, at, w, high)
-            val foe = entry(pictures, "foes", word and 0x1ff)
-            val level = word ushr 9 and 0x7f
+            val foe = entry(pictures, "foes", panel.foeKind(i))
+            val level = panel.foeLevel(i)
             // Half of it for the name and the other for the elements, as long as there is room for both.
             val flat = each < 130f
             val line = at + if (flat) high / 2 else high * .2f
             val capital = min(30f, high * .3f)
             val named = write(foe?.name.orEmpty(), x + 44f, line, capital, room = if (flat) 236f else 400f)
-            val states = STATES.filter { v.word(FOES + i * 3 + 2) ushr it.bit and 1 != 0 }
+            val states = STATES.filter { panel.foeStates(i) ushr it.bit and 1 != 0 }
             val right = x + w - 44f
             if (!flat) {
                 val number = write(if (level > 0) "$level" else "?", right, line, capital, align = RIGHT)
@@ -550,8 +550,9 @@ internal class PersonaGauges : GameGauges() {
 
     /** What the hero's persona can do, and with [stock] the others that he carries. */
     private fun Pen.personas(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float, stock: Boolean) {
+        val panel = Persona4Frame(v)
         window(x, y, w, h)
-        val others = if (stock) List(12) { v.word(STOCK + it) }.filter { it != 0 } else emptyList()
+        val others = if (stock) (0 until Persona4Frame.STOCK).filter { panel.persona(it) != 0 } else emptyList()
         val rows = (others.size + 1) / 2
         val row = grow(52f, 60f)
         val below = y + h - rows * row - if (stock) 16f else 6f
@@ -559,7 +560,7 @@ internal class PersonaGauges : GameGauges() {
 
         // One column leaves the persona's picture free, but many others take the height for it.
         val columns = if (stock && rows <= 3) 1 else 2
-        val current = entry(pictures, "personas", v[Field.Scene])
+        val current = entry(pictures, "personas", panel.scene)
         val picture = min(upper * .98f, w * .56f)
         picture("persona", x + w - picture - 12f, y + (upper - picture) / 2, picture, picture)
         val head = if (columns == 1) grow(146f, 170f) else grow(118f, 140f)
@@ -569,11 +570,11 @@ internal class PersonaGauges : GameGauges() {
         val arcana = sign(arcana(current?.numbers?.get(0) ?: 0), at, middle, 30f)
         if (arcana > 0f) at += arcana + 22f
         at += write("Lv", at, middle + 2f, 21f, YELLOW) + 8f
-        at += write("${v[Field.PersonaLevel]}", at, middle, 28f) + 24f
+        at += write("${panel.personaLevel}", at, middle, 28f) + 24f
         at += write("NEXT", at, middle + 2f, 20f, YELLOW) + 8f
-        write("${v[Field.Missing]}", at, middle + 1f, 25f)
+        write("${panel.missing}", at, middle + 1f, 25f)
 
-        val skills = List(8) { v.half(SKILLS, it) }.filter { it != 0 }
+        val skills = List(8) { panel.skill(it) }.filter { it != 0 }
         val lines = 8 / columns
         val step = min(grow(50f, 60f), (upper - head - 4f) / lines)
         val wide = if (columns == 1) w * .56f else (w - 52f) / 2
@@ -595,15 +596,16 @@ internal class PersonaGauges : GameGauges() {
         for ((i, persona) in others.withIndex()) {
             val px = x + 20f + i % 2 * (half + 6f)
             val line = below + (i / 2 + .5f) * row
-            val used = persona and IN_USE != 0
+            val used = panel.inUse(persona)
             shape(px, line - row * .43f, half - 6f, row * .86f, 6f, if (used) YELLOW else ROW)
-            write("${persona ushr 9 and 0x7f}", px + 66f, line, row * .46f, if (used) DARK else YELLOW, RIGHT)
-            write(entry(pictures, "personas", persona and 0x1ff)?.name.orEmpty(), px + 84f, line, row * .46f, if (used) DARK else WHITE, room = half - 112f)
+            write("${panel.stockLevel(persona)}", px + 66f, line, row * .46f, if (used) DARK else YELLOW, RIGHT)
+            write(entry(pictures, "personas", panel.kind(persona))?.name.orEmpty(), px + 84f, line, row * .46f, if (used) DARK else WHITE, room = half - 112f)
         }
     }
 
     /** The persona he has now, and a way to all that the game has about it. With [closes] it leads back to what was there before. */
     private fun Pen.strip(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float, closes: String?) {
+        val panel = Persona4Frame(v)
         window(x, y, w, h)
         onTap(x, y, w, h, holds = false) { personas = !personas }
         val middle = y + h / 2
@@ -613,15 +615,15 @@ internal class PersonaGauges : GameGauges() {
             if (sign(closes, x + 40f, middle, h * .5f) == 0f) write(if (closes == "slink") "S.LINK" else closes, x + 44f, middle, h * .32f)
             return
         }
-        val current = entry(pictures, "personas", v[Field.Scene])
+        val current = entry(pictures, "personas", panel.scene)
         val word = sign("wordpersona", x + 34f, middle, h * .34f)
         val at = x + 52f + if (word > 0f) word else write("PERSONA", x + 34f, middle, h * .22f)
         write(current?.name.orEmpty(), at, y + h * .3f, h * .25f, room = w - 190f - (at - x))
         val lv = write("Lv", at, y + h * .72f, h * .2f, YELLOW) + 8f
-        val level = write("${v[Field.PersonaLevel]}", at + lv, y + h * .72f, h * .25f)
+        val level = write("${panel.personaLevel}", at + lv, y + h * .72f, h * .25f)
         val next = at + lv + level + 24f
         val wrote = write("NEXT", next, y + h * .72f, h * .19f, YELLOW) + 8f
-        write("${v[Field.Missing]}", next + wrote, y + h * .72f, h * .24f, room = x + w - 140f - next - wrote)
+        write("${panel.missing}", next + wrote, y + h * .72f, h * .24f, room = x + w - 140f - next - wrote)
     }
 
     private fun Pen.chevron(x: Float, y: Float, size: Float, back: Boolean) {
@@ -638,7 +640,7 @@ internal class PersonaGauges : GameGauges() {
 
     private class Link(val arcana: Int, val rank: Int, val reversed: Boolean, val broken: Boolean)
 
-    private fun links(v: GamePanelFrame): List<Link> = List(21) { v.half(LINKS, it) }.filter { it != 0 }
+    private fun links(v: GamePanelFrame): List<Link> = List(21) { Persona4Frame(v).link(it) }.filter { it != 0 }
         .map { Link(it and 31, it ushr 5 and 15, it and 0x200 != 0, it and 0x400 != 0) }.sortedBy { it.arcana }
 
     private fun Pen.links(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
@@ -682,7 +684,7 @@ internal class PersonaGauges : GameGauges() {
 
     private fun Pen.virtues(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
         window(x, y, w, h)
-        val ranks = List(5) { v.word(VIRTUES) ushr it * 4 and 15 }
+        val ranks = List(5) { Persona4Frame(v).virtue(it) }
         val radius = min(h * .33f, w * .27f)
         val cx = x + w / 2
         val cy = y + h * .53f
@@ -736,23 +738,10 @@ internal class PersonaGauges : GameGauges() {
         const val DUNGEON = 2
         const val FIGHT = 3
 
-        // Where things are in the frame's points; see Layout.h.
-        const val SKILLS = 12
-        const val STOCK = 16
-        const val PLACE = 28
-        const val REST = 35
-        const val EXPLORED = REST
-        const val CHESTS = REST + 12
-        const val SHADOWS = CHESTS + 4
-        const val PEOPLE = SHADOWS + 8
-        const val FOES = REST
-        const val VIRTUES = REST
-        const val LINKS = REST + 1
         const val COLUMNS = 16
         const val ROWS = 24
         const val PARTS = 13
         const val HOLIDAY = 1 shl 9
-        const val IN_USE = 1 shl 16
 
         /** The numbers of a row in the tables of names: three, and the name. */
         const val ENTRY = 10

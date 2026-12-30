@@ -32,7 +32,7 @@ internal class RatchetGauges : GameGauges() {
     /** The map, which is the first of the game's pictures in memory. */
     override val changing get() = GamePanelNative.DISC_PART shl 1
 
-    override fun painted(v: GamePanelFrame): Int = v[Field.Unexplored] + 1
+    override fun painted(v: GamePanelFrame): Int = RatchetClank3Frame(v).unexplored + 1
 
     /**
      * The map comes with the ground he has seen in white and the rest of it in grey, which the game darkens too. The icons
@@ -56,7 +56,8 @@ internal class RatchetGauges : GameGauges() {
     override fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> = larger.of(textures)
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
-        if (v[Field.Selected] >= 0) last = Gun(v, v[Field.Selected]).number
+        val panel = RatchetClank3Frame(v)
+        if (panel.selected >= 0) last = Gun(v, panel.selected).number
         return false
     }
 
@@ -73,11 +74,12 @@ internal class RatchetGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = RatchetClank3Frame(v)
         nanotech(v)
         bolts(v)
         map(v)
-        val guns = List(v[Field.Weapons]) { Gun(v, it) }
-        hand(card(v, guns), v[Field.Held])
+        val guns = List(panel.weapons) { Gun(v, it) }
+        hand(card(v, guns), panel.held)
         all(guns)
     }
 
@@ -87,7 +89,7 @@ internal class RatchetGauges : GameGauges() {
     /** Without a weapon it is the wrench at least, which he always has. */
     internal fun card(v: GamePanelFrame, guns: List<Gun>): Card {
         val gun = guns.find { it.inHand } ?: guns.find { it.number == last }
-        return Card(gun, v[Field.Held].takeIf { it in OTHERS } ?: WRENCH.takeIf { gun == null })
+        return Card(gun, RatchetClank3Frame(v).held.takeIf { it in OTHERS } ?: WRENCH.takeIf { gun == null })
     }
 
     // ---- The game's gauges ----
@@ -187,45 +189,48 @@ internal class RatchetGauges : GameGauges() {
     }
 
     private fun Pen.nanotech(v: GamePanelFrame) {
+        val panel = RatchetClank3Frame(v)
         val k = mapWidth / nanotechPlate.width
         val x = mapLeft
         val y = start
         plate(nanotechPlate, x, y, k)
-        val most = v[Field.Capacity].coerceAtLeast(1)
-        val full = (v[Field.Health].toFloat() / most).coerceIn(0f, 1f) * 147.5f
+        val most = panel.capacity.coerceAtLeast(1)
+        val full = (panel.health.toFloat() / most).coerceIn(0f, 1f) * 147.5f
         box(x + (22.2f + full) * k, y + 7f * k, (147.5f - full) * k, 24f * k, EMPTY, 0f)
         if (full > 0) lit(x + 22.2f * k, y + 7f * k, full * k, 24f * k)
 
         // At least two digits, as the game has them.
-        val health = "%02d".format(Locale.ROOT, v[Field.Health].coerceIn(0, 999))
+        val health = "%02d".format(Locale.ROOT, panel.health.coerceIn(0, 999))
         gameLabel(health, x + 75f * k, y + 29.3f * k, 20.3f, k, room = 58f, font = DIGITS)
         gameLabel("/$most", x + 105f * k, y + 28.5f * k, 12.6f, k, align = android.graphics.Paint.Align.LEFT, room = 58f, font = NARROW)
 
         gameLabel("EXP", x + 51f * k, y + 51.2f * k, 7.5f, k)
-        val need = v[Field.ExperienceCap]
-        val done = if (need > 0) (v[Field.Experience].toFloat() / need).coerceIn(0f, 1f) else 1f
+        val need = panel.experienceCap
+        val done = if (need > 0) (panel.experience.toFloat() / need).coerceIn(0f, 1f) else 1f
         if (done > 0) box(x + 72.7f * k, y + 45.8f * k, 82f * done * k, 3.8f * k, ICON, 0f)
     }
 
     /** The bolts, and beside them in numbers what the thin line of the gauge above says. */
     private fun Pen.bolts(v: GamePanelFrame) {
+        val panel = RatchetClank3Frame(v)
         val k = pick(2f, 2.3f)
         val w = boltPlate.width * k
         val x = mapLeft + mapWidth - w
         val y = row
         plate(boltPlate, x, y, k)
-        gameLabel("${v[Field.Money]}", x + 95.4f * k, y + 25.4f * k, 12f, k, align = RIGHT, room = 80f)
+        gameLabel("${panel.money}", x + 95.4f * k, y + 25.4f * k, 12f, k, align = RIGHT, room = 80f)
         picture("bolt", x + (122.6f - 18.5f) * k, y + (25.7f - 17f) * k, 37f * k, 34f * k)
 
-        val need = v[Field.ExperienceCap]
+        val need = panel.experienceCap
         val room = mapWidth - w - 24f
         label("NEXT LEVEL", mapLeft + 4f, y + pick(38f, 44f), pick(28f, 32f), DIM, width = room, font = NARROW)
-        label(if (need > 0) "${v[Field.Experience]}/$need" else "MAX", mapLeft + 4f, y + pick(80f, 92f), pick(38f, 44f), CREAM, width = room)
+        label(if (need > 0) "${panel.experience}/$need" else "MAX", mapLeft + 4f, y + pick(80f, 92f), pick(38f, 44f), CREAM, width = room)
     }
 
     // ---- The map ----
 
     private fun Pen.map(v: GamePanelFrame) {
+        val panel = RatchetClank3Frame(v)
         val left = mapLeft
         val top = mapTop
         val right = left + mapWidth
@@ -233,7 +238,7 @@ internal class RatchetGauges : GameGauges() {
         box(left, top, right - left, bottom - top, FRAME, 18f)
         val centre = (left + right) / 2
         val middle = (top + bottom) / 2
-        if (v[Field.Unexplored] < 0) {
+        if (panel.unexplored < 0) {
             label("NO MAP OF THIS AREA", centre, middle + 12f, pick(34f, 40f), DIM, CENTER, width = right - left - 40f)
             return
         }
@@ -248,13 +253,13 @@ internal class RatchetGauges : GameGauges() {
         canvas.clipPath(path)
         // Units to a pixel of the map, and the player's place from the map's centre.
         val k = if (near) pick(3f, 3.4f) else (min(right - left, bottom - top) - 12f) / 512
-        val east = v[Field.East] * k / 100
-        val south = -v[Field.North] * k / 100
+        val east = panel.east * k / 100
+        val south = -panel.north * k / 100
         val x = if (near) centre - east else centre
         val y = if (near) middle - south else middle
         pictures.around(canvas, "area", x, y, k)
         label(I18n.get("secondScreen.gauges.tapZoom"), left + 18f, bottom - 18f, pick(28f, 32f), DIM, width = pick(250f, 330f), font = NARROW)
-        enlarged(pick(1f, 1.2f), x + east, y + south) { arrow(x + east, y + south, v[Field.Facing].toFloat()) }
+        enlarged(pick(1f, 1.2f), x + east, y + south) { arrow(x + east, y + south, panel.facing.toFloat()) }
         canvas.restore()
     }
 

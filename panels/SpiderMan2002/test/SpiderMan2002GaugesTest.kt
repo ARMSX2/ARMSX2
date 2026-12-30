@@ -40,7 +40,7 @@ class SpiderMan2002GaugesTest {
 
     @Test fun theLettersAndWhatIsCountedAreThereTogether() {
         for (height in listOf(800f, 896f, 1048f)) {
-            val pen = page(bombs(SpiderMan2002Gauges.KEYS to 0x3f, SpiderMan2002Gauges.COUNT to 7), height)
+            val pen = page(bombs(SpiderMan2002Offsets.KEYS to 0x3f, SpiderMan2002Offsets.COUNT to 7), height)
             assertEquals(listOf("HEALTH", "WEB", "7", "A", "B", "C", "D"), pen.texts.map { it.text })
             val row = pen.texts.takeLast(4)
             assertTrue("each letter has a place of its own", row.zipWithNext().all { (a, b) -> a.right <= b.left })
@@ -57,30 +57,30 @@ class SpiderMan2002GaugesTest {
 
     @Test fun thePageHasOnlyWhatTheGameShows() {
         fun shapes(vararg other: Pair<Int, Int>) = page(start(*other)).shapes.size
-        val parts = SpiderMan2002Gauges.PARTS
+        val parts = SpiderMan2002Offsets.PARTS
         val whole = shapes()
         assertEquals("the ground of the compass", whole - 1, shapes(parts to 0x11))
         assertEquals("his cell and that of the goal", whole - 2, shapes(parts to 5))
         assertEquals("the clock with its three dots", whole + 4, shapes(parts to 0x35))
         assertEquals("the ground of the sign", whole + 1, shapes(parts to 0x55))
-        assertEquals("the letters", whole + 3, shapes(SpiderMan2002Gauges.KEYS to 0x17))
+        assertEquals("the letters", whole + 3, shapes(SpiderMan2002Offsets.KEYS to 0x17))
         assertEquals(listOf("HEALTH", "WEB"), page(start()).texts.map { it.text })
         assertEquals(emptyList<String>(), page(start(parts to 0x14)).texts.map { it.text })
-        assertEquals("one of nothing is still a number", listOf("HEALTH", "WEB", "0"), page(start(SpiderMan2002Gauges.COUNT to 0)).texts.map { it.text })
+        assertEquals("one of nothing is still a number", listOf("HEALTH", "WEB", "0"), page(start(SpiderMan2002Offsets.COUNT to 0)).texts.map { it.text })
     }
 
     @Test fun whatHasNoPictureYetIsStillThere() {
         val names = ALL - OF_THE_LEVEL
         assertEquals("a foe's bar", page(goblin()).shapes.size + 1, page(goblin(), names = names).shapes.size)
-        val chase = start(SpiderMan2002Gauges.CHASE to 500)
+        val chase = start(SpiderMan2002Offsets.CHASE to 500)
         assertEquals("the bar he is on", page(chase).shapes.size + 1, page(chase, names = names).shapes.size)
         assertTrue(page(bombs(), names = names).texts.any { it.text == "1" })
     }
 
     @Test fun everythingFitsOnThePage() {
-        val first = SpiderMan2002Gauges.FOES_FIRST
-        val full = arrayOf(SpiderMan2002Gauges.COUNT to 999, SpiderMan2002Gauges.TIME to 5999, first to 1, first + 3 to 5, first + 6 to 3)
-        for (height in listOf(800f, 896f, 1048f)) for (v in listOf(start(), goblin(), bombs(), bombs(*full), start(SpiderMan2002Gauges.PARTS to 0x61, *full), start(SpiderMan2002Gauges.CHASE to 1000), start(SpiderMan2002Gauges.KEYS to 0xff))) {
+        val first = SpiderMan2002Offsets.FOES_FIRST
+        val full = arrayOf(SpiderMan2002Offsets.COUNT to 999, SpiderMan2002Offsets.TIME to 5999, first to 1, first + 3 to 5, first + 6 to 3)
+        for (height in listOf(800f, 896f, 1048f)) for (v in listOf(start(), goblin(), bombs(), bombs(*full), start(SpiderMan2002Offsets.PARTS to 0x61, *full), start(SpiderMan2002Offsets.CHASE to 1000), start(SpiderMan2002Offsets.KEYS to 0xff))) {
             val pen = page(v, height)
             assertTrue(pen.shapes.all { it.left >= pen.left && it.right <= pen.right && it.top >= pen.top && it.bottom <= pen.bottom })
             assertTrue(pen.texts.all { it.left >= pen.left && it.right <= pen.right && it.top >= pen.top && it.bottom <= pen.bottom })
@@ -107,4 +107,13 @@ class SpiderMan2002GaugesTest {
         /** One bomb left, and little time. */
         internal fun bombs(vararg other: Pair<Int, Int>) = frame(listOf(117, 1000, 0, 1000, 21, 22, 18, 75, 65280, 1, -1), other)
     }
+}
+
+internal object SpiderMan2002Offsets {
+    const val PARTS = 0
+    const val TIME = 7
+    const val COUNT = 9
+    const val CHASE = 10
+    const val KEYS = 11
+    const val FOES_FIRST = 12
 }

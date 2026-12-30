@@ -5,6 +5,7 @@
 // what it shows, with the places on it that the game has worked out for this frame, and the page takes those: it cannot know more
 // than the compass does.
 
+#include "GamePanels/CallOfDuty3Frame.h"
 #include "panels/CallOfDuty3/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -123,30 +124,35 @@ namespace GamePanels
 		template <const Program& P>
 		void ReadList(const Memory& m, u32 compass, const List& list, Frame& f)
 		{
+			CallOfDuty3Frame panel{f};
 			const float x = m.Read<float>(m.Object(compass + COMPASS_GLASS) + 0x14), y = m.Read<float>(m.Object(compass + COMPASS_GLASS) + 0x18);
 			const float solid = m.Read<float>(compass + COMPASS_SOLID), heading = m.Read<float>(P.data + HEADING);
-			for (u32 i = 0; i < list.count && f[Nearby] < static_cast<s32>(DUTY_MARK_MOST); i++)
+			for (u32 i = 0; i < list.count && panel.nearby() < static_cast<s32>(DUTY_MARK_MOST); i++)
 			{
 				const u32 mark = compass + list.at + i * list.size, flags = list.flags ? m.Read(mark + list.flags) : 0;
 				const float right = m.Read<float>(mark) - x, down = m.Read<float>(mark + 4) - y, seen = m.Read<float>(mark + 8) * solid;
 				if (!m.Read(mark + 0xc) || !(std::fabs(right) < 100) || !(std::fabs(down) < 100) || !(seen > 0) || (&list == &FOES && !(flags & 2)))
 					continue;
-				u32 look = &list == &FOES ? DUTY_FOE : &list == &TANKS ? (flags & 2 ? DUTY_FOE_TANK : DUTY_FRIEND_TANK) : DUTY_FRIEND;
+				const u32 index = panel.nearby()++;
+				u32 kind = &list == &FOES ? DUTY_FOE : &list == &TANKS ? (flags & 2 ? DUTY_FOE_TANK : DUTY_FRIEND_TANK) : DUTY_FRIEND;
 				if (&list == &GOAL_MARKS)
 				{
-					look = m.Read(mark + 0x1c) ? DUTY_GOAL_ABOVE : m.Read(mark + 0x20) ? DUTY_GOAL_BELOW : DUTY_GOAL;
+					kind = m.Read(mark + 0x1c) ? DUTY_GOAL_ABOVE : m.Read(mark + 0x20) ? DUTY_GOAL_BELOW : DUTY_GOAL;
 					// A ring around a new goal grows and fades again and again.
 					const float ring = m.Read<float>(mark + 0x10), wide = m.Read<float>(mark + 0x14);
 					if (m.Read(mark + 0x18) && ring > 0 && wide > 0 && wide < 10)
-						look |= static_cast<u32>(std::min(ring, 1.0f) * 15) << DUTY_RING_SHIFT | static_cast<u32>(wide * 100) << DUTY_TURNED_SHIFT;
+					{
+						panel.setRing(index, static_cast<u32>(std::min(ring, 1.0f) * 15));
+						panel.setAngleOrDiameter(index, static_cast<u32>(wide * 100));
+					}
 				}
 				else if (const float turned = heading - m.Read<float>(mark + 0x14); std::fabs(turned) < 1000 && !(&list == &FRIENDS && flags & 0x20))
-					look |= static_cast<u32>(std::lround(turned + 1080)) % 360 << DUTY_TURNED_SHIFT;
+					panel.setAngleOrDiameter(index, static_cast<u32>(std::lround(turned + 1080)) % 360);
 				// The game does not fade foes: they are there or not.
-				look |= static_cast<u32>(&list == &FOES ? 15 : std::min(seen, 1.0f) * 15) << DUTY_SOLID_SHIFT;
-				s32* put = &f[Points + f[Nearby]++ * DUTY_MARK_SIZE];
-				put[0] = static_cast<s32>(static_cast<u32>(std::lround(right * 16)) << 16 | (static_cast<u32>(std::lround(down * 16)) & 0xffff));
-				put[1] = static_cast<s32>(look);
+				panel.setSolid(index, static_cast<u32>(&list == &FOES ? 15 : std::min(seen, 1.0f) * 15));
+				panel.setRight(index, std::lround(right * 16));
+				panel.setDown(index, std::lround(down * 16));
+				panel.setKind(index, kind);
 			}
 		}
 
@@ -185,25 +191,26 @@ namespace GamePanels
 		template <const Program& P>
 		void ReadWeapons(const Memory& m, u32 gauges, u32 state, Frame& f)
 		{
-			f[Clip] = f[Reserve] = f[Grenades] = f[Special] = -1;
+			CallOfDuty3Frame panel{f};
+			panel.clip() = panel.reserve() = panel.grenades() = panel.special() = -1;
 			const u32 rounds = m.Object(gauges + ROUNDS), grenades = m.Object(gauges + GRENADES);
-			f[Held] = static_cast<s32>(WeaponInHand<P>(m, state));
-			if (const u32 kind = f[Held] ? Kind<P>(m, f[Held]) : 0; kind && rounds && m.Read(rounds) && !m.Read(rounds + 0x20))
+			panel.held() = static_cast<s32>(WeaponInHand<P>(m, state));
+			if (const u32 kind = panel.held() ? Kind<P>(m, panel.held()) : 0; kind && rounds && m.Read(rounds) && !m.Read(rounds + 0x20))
 			{
 				// The game leaves the numbers of the last gun while he throws something or looks through his glasses.
 				const u32 slot = m.Read(kind + 0xb4);
 				if (m.Read(kind + 0xac) != 1 && slot != 7 && (m.Read(kind + 0xb0) != 8 || m.Read(kind + 0x720)))
 				{
-					f[Clip] = std::clamp(m.Read<s32>(rounds + 0x18), -1, 999);
-					f[Reserve] = std::clamp(m.Read<s32>(rounds + 0x1c), -1, 999);
-					f[Magazine] = std::clamp(m.Read<s32>(kind + 0x5c4), 0, 999);
+					panel.clip() = std::clamp(m.Read<s32>(rounds + 0x18), -1, 999);
+					panel.reserve() = std::clamp(m.Read<s32>(rounds + 0x1c), -1, 999);
+					panel.magazine() = std::clamp(m.Read<s32>(kind + 0x5c4), 0, 999);
 				}
 			}
 			if (grenades && m.Read(grenades) && !m.Read(grenades + 0x28))
 			{
-				f[Grenades] = std::clamp(m.Read<s32>(grenades + 0x20), 0, 999);
-				f[Special] = std::clamp(m.Read<s32>(grenades + 0x24), 0, 999);
-				f[Kit] = m.Read(grenades + 0x2c) == 1;
+				panel.grenades() = std::clamp(m.Read<s32>(grenades + 0x20), 0, 999);
+				panel.special() = std::clamp(m.Read<s32>(grenades + 0x24), 0, 999);
+				panel.kit() = m.Read(grenades + 0x2c) == 1;
 			}
 		}
 
@@ -238,6 +245,7 @@ namespace GamePanels
 		template <const Program& P>
 		bool ReadCallOfDuty3(const Memory& m, Frame& f)
 		{
+			CallOfDuty3Frame panel{f};
 			const u32 gauges = m.Object(P.data + GAUGES), moment = m.Object(P.data + MOMENT), player = m.Object(m.Object(P.data + PLAYER) + 4), compass = gauges ? m.Object(gauges + COMPASS) : 0;
 			const u32 state = player ? m.Object(player + PLAYER_STATE) : 0;
 			if (!state || !compass || m.Read(compass + 8) != P.tables + COMPASS_CLASS || !m.Read(P.data + GAUGES_ON) || m.Read(P.data + FILM) ||
@@ -248,16 +256,16 @@ namespace GamePanels
 			// It fades when he stands still for ten seconds. The dial stays on the page then, and what is on it goes, as in the game.
 			const bool there = HasCompass(m, compass), drives = m.Read(P.data + DRIVES_BY_MAP) == 1;
 			const RoadMap map = there && drives ? FindRoadMap<P>(m, gauges) : RoadMap{};
-			f[Radar] = map.packed ? 2 : there && !drives && std::fabs(turned) < 10000 ? 1 : 0;
+			panel.radar() = map.packed ? 2 : there && !drives && std::fabs(turned) < 10000 ? 1 : 0;
 			if (map.packed)
 			{
-				f[Scene] = map.scene;
-				f[East] = static_cast<s32>(std::lround(map.right * DUTY_MAP));
-				f[North] = static_cast<s32>(std::lround(map.down * DUTY_MAP));
+				panel.scene() = map.scene;
+				panel.east() = static_cast<s32>(std::lround(map.right * DUTY_MAP));
+				panel.north() = static_cast<s32>(std::lround(map.down * DUTY_MAP));
 			}
-			if (f[Radar])
+			if (panel.radar())
 			{
-				f[Facing] = static_cast<s32>(std::lround(map.packed ? map.turned * float(1800 / std::numbers::pi) : turned * 10)) % 3600;
+				panel.facing() = static_cast<s32>(std::lround(map.packed ? map.turned * float(1800 / std::numbers::pi) : turned * 10)) % 3600;
 				ReadList<P>(m, compass, GOAL_MARKS, f);
 				if (m.Read(P.data + FOES_SHOWN) == 1)
 					ReadList<P>(m, compass, FOES, f);
@@ -270,32 +278,32 @@ namespace GamePanels
 			const bool seated = m.Read(state + STATE_FLAGS) & FLAG_SEATED;
 			if (seated)
 			{
-				f[Clip] = f[Reserve] = f[Grenades] = f[Special] = -1;
+				panel.clip() = panel.reserve() = panel.grenades() = panel.special() = -1;
 				const u32 gauge = m.Object(gauges + TANK), tank = m.Read(state + STATE_SEAT) == SEAT_OF_TANK ? Object<P>(m, m.Read(player + PLAYER_VEHICLE)) : 0;
 				const s32 whole = tank && m.Read(tank + 0x20c) ? m.Read<s32>(tank + 0x2fc) : 0, left = tank ? m.Read<s32>(tank + 0x2f8) : 0;
 				if (gauge && m.Read(gauge) && whole > 0)
 				{
-					f[Vehicle] = 1;
-					f[Condition] = static_cast<s32>(std::clamp(float(left) / float(whole), 0.0f, 1.0f) * 1000);
+					panel.vehicle() = 1;
+					panel.condition() = static_cast<s32>(std::clamp(float(left) / float(whole), 0.0f, 1.0f) * 1000);
 				}
 			}
 			else
 			{
 				ReadWeapons<P>(m, gauges, state, f);
 				const u32 pose = m.Read(state + STATE_POSE);
-				f[Pose] = pose & 1 ? 3 : pose & 2 ? 2 : 1;
+				panel.pose() = pose & 1 ? 3 : pose & 2 ? 2 : 1;
 			}
 
-			f[Weapons] = static_cast<s32>(seated ? 0 : OtherWeapon<P>(m, state, f[Held]));
-			u32 number = Checksum(m.bytes.subspan((P.data + CHOSEN_WEAPON) & ~3u, 0), f[Held] | f[Weapons] << 8);
+			panel.weapons() = static_cast<s32>(seated ? 0 : OtherWeapon<P>(m, state, panel.held()));
+			u32 number = Checksum(m.bytes.subspan((P.data + CHOSEN_WEAPON) & ~3u, 0), panel.held() | panel.weapons() << 8);
 			const std::vector<Goal> goals = ReadGoals<P>(m);
 			for (size_t i = 0; i < goals.size(); i++)
 			{
 				number = Checksum(m.bytes.subspan(goals[i].at + GOAL_TEXT, DUTY_LINE), number + goals[i].part);
 				const u32 state_of = m.Read(goals[i].at);
-				f[PrimaryDone] |= static_cast<s32>((state_of == 3 ? DUTY_DONE : state_of == 5 ? DUTY_FAILED : state_of == 4 ? DUTY_NOW : 0u) << i * 2);
+				panel.setGoalState(i, state_of == 3 ? DUTY_DONE : state_of == 5 ? DUTY_FAILED : state_of == 4 ? DUTY_NOW : 0u);
 			}
-			f[Goals] = static_cast<s32>(number >> 1 | 1);
+			panel.goals() = static_cast<s32>(number >> 1 | 1);
 			return true;
 		}
 

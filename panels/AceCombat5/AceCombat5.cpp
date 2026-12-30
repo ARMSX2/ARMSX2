@@ -4,6 +4,7 @@
 // Ace Combat 5: The Unsung War, the US disc. The whole game is one program, so its functions and its fixed data stay in
 // place. Everything else is found from one pointer.
 
+#include "GamePanels/AceCombat5Frame.h"
 #include "panels/AceCombat5/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -120,10 +121,15 @@ namespace GamePanels
 			s32 bits;
 
 			float Distance() const { return std::hypot(spot.right, spot.up); }
-			s32 Packed() const
+			void Write(AceCombat5Frame panel, u32 index) const
 			{
-				return static_cast<s32>(u32(std::lround(spot.right)) << 21 | (u32(std::lround(spot.up)) & 0x7ff) << 10 |
-										static_cast<u32>(kind) << 7 | (turn & 15) << 3 | u32(bits));
+				panel.setRight(index, std::lround(spot.right));
+				panel.setUp(index, std::lround(spot.up));
+				panel.setKind(index, static_cast<s32>(kind));
+				panel.setTurn(index, turn);
+				panel.setOnGround(index, bits & SKY_GROUND);
+				panel.setChosen(index, bits & SKY_CHOSEN);
+				panel.setGoal(index, bits & SKY_GOAL);
 			}
 		};
 
@@ -288,7 +294,7 @@ namespace GamePanels
 			Spot middle;
 			float radius;
 
-			s32 Packed() const
+			void Write(AceCombat5Frame panel, u32 index) const
 			{
 				// Of a very large one only the edge nearest to the middle of the radar is kept, on a smaller circle.
 				constexpr float most = 9000;
@@ -298,8 +304,9 @@ namespace GamePanels
 					const float distance = std::hypot(middle.right, middle.up);
 					part *= distance > 0 ? std::max(distance - radius + most, 0.0f) / distance : 0;
 				}
-				return static_cast<s32>(u32(std::lround(middle.right * part)) << 21 | (u32(std::lround(middle.up * part)) & 0x7ff) << 10 |
-										static_cast<u32>(std::lround(std::min(radius, most) / 10)));
+				panel.setRight(index, std::lround(middle.right * part));
+				panel.setUp(index, std::lround(middle.up * part));
+				panel.setRadius(index, std::lround(std::min(radius, most) / 10));
 			}
 		};
 
@@ -366,7 +373,7 @@ namespace GamePanels
 			std::vector<Mark> marks;
 			std::vector<Ring> rings;
 
-			static constexpr size_t ROOM = POINT_COUNT - SKY_MARKS;
+			static constexpr size_t ROOM = AceCombat5Frame::CONTACTS;
 			bool Fits() const { return marks.size() + rings.size() <= ROOM; }
 		};
 
@@ -379,18 +386,19 @@ namespace GamePanels
 
 		void ReadRadar(const Memory& m, const Cockpit& c, Frame& f)
 		{
+			AceCombat5Frame panel{f};
 			const std::optional<View> found = ViewOf(m, c);
 			if (!found)
 				return;
 			const View& view = *found;
 			if (view.map)
 			{
-				f[MapSide] = std::lround(2 * SKY_MAP / view.scale);
-				f[MapEast] = std::lround(view.x);
-				f[MapNorth] = std::lround(-view.z);
+				panel.mapSide() = std::lround(2 * SKY_MAP / view.scale);
+				panel.mapEast() = std::lround(view.x);
+				panel.mapNorth() = std::lround(-view.z);
 			}
-			f[Reach] = std::lround(m.Read<float>(c.display + 0x47c));
-			f[Jammed] = HasSign(m, c, JAMMING, JAMMING);
+			panel.reach() = std::lround(m.Read<float>(c.display + 0x47c));
+			panel.jammed() = HasSign(m, c, JAMMING, JAMMING);
 
 			// The mission's area, which the player must not leave, is a little smaller than what the game has here.
 			constexpr float margin = 4096;
@@ -398,18 +406,20 @@ namespace GamePanels
 				const float value = (m.Read<float>(c.display + at) + inwards - from) * sign * view.scale;
 				return std::isfinite(value) ? static_cast<s32>(std::clamp<float>(value, -SKY_FAR, SKY_FAR)) : SKY_FAR;
 			};
-			f[Points + SKY_BORDER] = side(4, margin, view.x, 1) << 16 | u16(side(0xc, -margin, view.x, 1));
-			f[Points + SKY_BORDER + 1] = side(0x10, -margin, view.z, -1) << 16 | u16(side(8, margin, view.z, -1));
+			panel.setWest(side(4, margin, view.x, 1));
+			panel.setEastEdge(side(0xc, -margin, view.x, 1));
+			panel.setSouth(side(0x10, -margin, view.z, -1));
+			panel.setNorthEdge(side(8, margin, view.z, -1));
 
 			// If there are too many, the marks that are farthest away are left out.
 			Radar radar = RadarOf(m, c, view);
 			std::ranges::stable_sort(radar.marks, {}, &Mark::Distance);
-			f[Rings] = std::min(radar.rings.size(), Radar::ROOM);
-			f[Nearby] = std::min(radar.marks.size(), Radar::ROOM - f[Rings]);
-			for (s32 i = 0; i < f[Nearby]; i++)
-				f[Points + SKY_MARKS + i] = radar.marks[i].Packed();
-			for (s32 i = 0; i < f[Rings]; i++)
-				f[Points + SKY_MARKS + f[Nearby] + i] = radar.rings[i].Packed();
+			panel.rings() = std::min(radar.rings.size(), Radar::ROOM);
+			panel.nearby() = std::min(radar.marks.size(), Radar::ROOM - panel.rings());
+			for (s32 i = 0; i < panel.nearby(); i++)
+				radar.marks[i].Write(panel, i);
+			for (s32 i = 0; i < panel.rings(); i++)
+				radar.rings[i].Write(panel, panel.nearby() + i);
 		}
 
 		/// Where a display has the two pointers of its pictures: the plane, a missile and the special weapon.
@@ -465,6 +475,7 @@ namespace GamePanels
 
 		bool ReadAceCombat5(const Memory& m, Frame& f)
 		{
+			AceCombat5Frame panel{f};
 			const Cockpit c = FindCockpit(m);
 			const u32 type = c.display ? TypeOf(m, c.plane) : 0;
 			if (!type)
@@ -483,45 +494,46 @@ namespace GamePanels
 				!(speed >= 0 && speed < 100000) || !(seconds >= 0 && seconds < 360000) || chosen > 1 || rounds < 0)
 				return false;
 
-			f[Health] = health;
-			f[Capacity] = most;
-			f[East] = std::lround(x);
-			f[North] = std::lround(-z);
+			panel.health() = health;
+			panel.capacity() = most;
+			panel.east() = std::lround(x);
+			panel.north() = std::lround(-z);
 			// The game cuts its numbers off instead of rounding them, and says 360 for north.
 			const float degrees = heading * 180 / PI;
-			f[Facing] = static_cast<s32>(degrees <= 0 ? degrees + 360 : degrees);
+			panel.facing() = static_cast<s32>(degrees <= 0 ? degrees + 360 : degrees);
 			// The option for metric units.
 			const u32 system = m.Object(0x4432ac);
 			const bool metric = m.Read<u8>(system) & 2;
-			f[Miles] = !metric;
-			f[Speed] = static_cast<s32>(speed / 1.3f * (metric ? 1 : 0.621371f));
-			f[Altitude] = static_cast<s32>(y * 400 / 2048 * (metric ? 1 : 3.2808f));
-			f[TimeLeft] = static_cast<s32>(seconds * 100);
+			panel.miles() = !metric;
+			panel.speed() = static_cast<s32>(speed / 1.3f * (metric ? 1 : 0.621371f));
+			panel.altitude() = static_cast<s32>(y * 400 / 2048 * (metric ? 1 : 3.2808f));
+			panel.timeLeft() = static_cast<s32>(seconds * 100);
 			constexpr s32 endless = 10000; // and more
-			f[Clip] = rounds >= endless ? -1 : rounds;
-			f[Reserve] = missiles;
-			f[Special] = special;
-			f[Selected] = chosen;
-			f[Warnings] = m.Read(display + 0x464) & (SKY_MISSILE | SKY_WARNING | SKY_CAUTION | SKY_STALL | SKY_PULL_UP);
+			panel.clip() = rounds >= endless ? -1 : rounds;
+			panel.reserve() = missiles;
+			panel.special() = special;
+			panel.selected() = chosen;
+			panel.warnings() = m.Read(display + 0x464) & (SKY_MISSILE | SKY_WARNING | SKY_CAUTION | SKY_STALL | SKY_PULL_UP);
 
 			// The whole squadron's points.
 			const Squadron own = SquadronAt(m, c, 0);
 			for (u32 i = 0; i < own.count; i++)
-				f[Score] += m.Read(own.members + i * MEMBER + 0x318);
-			f[Arcade] = m.Read<u8>(display + 0x18) == 1;
-			if (f[Arcade])
+				panel.score() += m.Read(own.members + i * MEMBER + 0x318);
+			panel.arcade() = m.Read<u8>(display + 0x18) == 1;
+			if (panel.arcade())
 			{
 				const u32 pilot = m.Object(c.plane + 0x170);
 				for (u32 i = 0; pilot && i < 3; i++)
-					f[Downed] += m.Read<u8>(pilot + 0x2010 + i);
-				f[Targets] = m.Read<u8>(display + 0x20);
+					panel.downed() += m.Read<u8>(pilot + 0x2010 + i);
+				panel.targets() = m.Read<u8>(display + 0x20);
 			}
 			else if (!(m.Read<u8>(display + 0x4da) & 1))
 			{
 				const u8 orders = m.Read<u8>(display + 0x36c + 0x1d);
 				// Without any order the game writes the first one too.
 				const WingOrder order = orders & 1 ? WingOrder::Attack : orders & 2 ? WingOrder::Cover : orders & 4 ? WingOrder::Disperse : WingOrder::Attack;
-				f[Order] = static_cast<s32>(order) | (orders & 0x10 ? static_cast<s32>(WingOrder::SpecialWeapons) : 0);
+				panel.setOrder(static_cast<s32>(order));
+				panel.setSpecialWeapons((orders & 0x10) != 0);
 			}
 
 			// The name of the special weapon.
@@ -530,11 +542,10 @@ namespace GamePanels
 				const u8 letter = m.Read<u8>(display + 0x4e3 + i);
 				if (letter < ' ' || letter > '~')
 					break;
-				f[Points + SKY_NAME + i / 4] |= letter << (i % 4 * 8);
+				panel.weapon()[i / 4] |= letter << (i % 4 * 8);
 			}
 			// Each pylon that still has something says how far it is loaded. They are used in turn.
 			const u32 pylons = std::min<u32>(chosen ? m.Read<u8>(display + 0x4d8) : 2, 4), next = m.Read<u8>(display + 0x126);
-			u32 loaded = 0;
 			for (u32 i = 0; i < 4; i++)
 			{
 				u32 percent = SKY_NO_PYLON;
@@ -544,11 +555,10 @@ namespace GamePanels
 					const float part = m.Read<float>(display + 0x90 + i * 4);
 					percent = has && part > 0 ? std::lround(std::min(part, 1.0f) * 100) : 0;
 				}
-				loaded |= percent << (i * 8);
+				panel.setPylon(i, percent);
 			}
-			f[Points + SKY_PYLONS] = static_cast<s32>(loaded);
 			ReadRadar(m, c, f);
-			f[Scene] = PicturesOf(m, display);
+			panel.scene() = PicturesOf(m, display);
 			return true;
 		}
 		/// The whole world from above. North is up.

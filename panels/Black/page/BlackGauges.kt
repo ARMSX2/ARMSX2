@@ -31,12 +31,13 @@ internal class BlackGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = BlackFrame(v)
         health(v)
         mission(v)
-        val weapons = List(v[Field.Weapons]) { BlackWeapon(v, it) }
+        val weapons = List(panel.weapons) { BlackWeapon(v, it) }
         hand(v, weapons.find { it.inHand })
         other(weapons.find { !it.inHand })
-        grenades(v[Field.Grenades])
+        grenades(panel.grenades)
     }
 
     /** A plate with its lower right corner cut off. */
@@ -72,14 +73,15 @@ internal class BlackGauges : GameGauges() {
 
     /** The game shows no number for it, only a bar of stripes that turns red. */
     private fun Pen.health(v: GamePanelFrame) {
+        val panel = BlackFrame(v)
         plate(first, start, firstWidth, pick(188f, 240f))
         val x = first + 22f
-        val low = v[Field.Health] * 100 <= v[Field.Capacity] * 19
+        val low = panel.health * 100 <= panel.capacity * 19
         label("HEALTH", x, start + pick(40f, 48f), pick(28f, 36f), if (low) RED else GREEN, bold = true)
-        stripes(x, start + pick(56f, 68f), firstWidth - 44f, pick(58f, 80f), STRIPES, stripes(v[Field.Health], v[Field.Capacity]), if (low) RED else LIGHT)
+        stripes(x, start + pick(56f, 68f), firstWidth - 44f, pick(58f, 80f), STRIPES, stripes(panel.health, panel.capacity), if (low) RED else LIGHT)
         label("FIRST AID", x, start + pick(162f, 208f), pick(28f, 36f), GREEN, bold = true)
         for (i in 0 until MOST_KITS) {
-            cross(x + pick(214f, 246f) + i * pick(68f, 80f), start + pick(152f, 196f), pick(24f, 30f), if (i < v[Field.FirstAid]) INK else OFF)
+            cross(x + pick(214f, 246f) + i * pick(68f, 80f), start + pick(152f, 196f), pick(24f, 30f), if (i < panel.firstAid) INK else OFF)
         }
     }
 
@@ -89,19 +91,20 @@ internal class BlackGauges : GameGauges() {
     }
 
     private fun Pen.mission(v: GamePanelFrame) {
+        val panel = BlackFrame(v)
         val y = pick(232f, 158f)
         plate(first, y, firstWidth, end - y)
         val x = first + 22f
         val right = first + firstWidth - 22f
-        label(v.utf8(LEVEL, 8).uppercase(Locale.ROOT), x, y + pick(42f, 52f), pick(32f, 40f), INK, bold = true, width = right - x)
-        label(v.utf8(DIFFICULTY, 6).uppercase(Locale.ROOT), x, y + pick(74f, 90f), pick(24f, 29f), DIM, bold = true, width = right - x)
+        label(panel.levelName.uppercase(Locale.ROOT), x, y + pick(42f, 52f), pick(32f, 40f), INK, bold = true, width = right - x)
+        label(panel.difficulty.uppercase(Locale.ROOT), x, y + pick(74f, 90f), pick(24f, 29f), DIM, bold = true, width = right - x)
         line(x, y + pick(90f, 110f), right, y + pick(90f, 110f), RULE, 2f)
 
         val primary = y + pick(126f, 154f)
         label("PRIMARY OBJECTIVE", x, primary, pick(26f, 30f), GREEN, bold = true)
-        label("${v[Field.PrimaryDone]} DONE", right, primary, pick(26f, 32f), DIM, RIGHT, bold = true)
-        val objective = v.utf8(OBJECTIVE, 16).uppercase(Locale.ROOT)
-        val all = v.pointY(PARTS)
+        label("${panel.primaryDone} DONE", right, primary, pick(26f, 32f), DIM, RIGHT, bold = true)
+        val objective = panel.objective.uppercase(Locale.ROOT)
+        val all = panel.parts
         if (all < 0) {
             // Between two of them, and the text says so.
             label(objective, x, primary + pick(36f, 48f), pick(24f, 28f), DIM, width = right - x)
@@ -109,19 +112,19 @@ internal class BlackGauges : GameGauges() {
             val rows = wrap(objective, if (high) 4 else 3, if (high) 17 else 20)
             val step = pick(40f, 50f)
             rows.forEachIndexed { i, row -> label(row, x, primary + pick(42f, 54f) + i * step, pick(34f, 42f), INK, bold = true, width = right - x) }
-            if (all > 0) label("${v.pointX(PARTS)} / $all", x, primary + pick(44f, 58f) + rows.size * step, pick(34f, 42f), AMBER, bold = true)
+            if (all > 0) label("${panel.part} / $all", x, primary + pick(44f, 58f) + rows.size * step, pick(34f, 42f), AMBER, bold = true)
         }
 
         // The easiest difficulty has none.
-        if (v[Field.SecondaryAll] == 0) return
-        val enough = v[Field.SecondaryDone] >= v[Field.SecondaryWanted]
+        if (panel.secondaryAll == 0) return
+        val enough = panel.secondaryDone >= panel.secondaryWanted
         val rest = pick(580f, 646f)
         line(x, rest - pick(34f, 42f), right, rest - pick(34f, 42f), RULE, 2f)
         label("SECONDARY", x, rest, pick(26f, 30f), GREEN, bold = true)
-        label("${v[Field.SecondaryDone]} / ${v[Field.SecondaryWanted]} NEEDED", right, rest, pick(26f, 32f), if (enough) LIGHT else AMBER, RIGHT, bold = true)
-        KINDS.indices.filter { v.pointY(COUNTS + it) > 0 }.forEachIndexed { i, kind ->
-            val done = v.pointX(COUNTS + kind)
-            val most = v.pointY(COUNTS + kind)
+        label("${panel.secondaryDone} / ${panel.secondaryWanted} NEEDED", right, rest, pick(26f, 32f), if (enough) LIGHT else AMBER, RIGHT, bold = true)
+        KINDS.indices.filter { panel.total(it) > 0 }.forEachIndexed { i, kind ->
+            val done = panel.achieved(kind)
+            val most = panel.total(kind)
             val row = rest + pick(40f, 50f) + i * pick(34f, 45f)
             label(KINDS[kind], x, row, pick(26f, 34f), if (done == most) LIGHT else INK, bold = true)
             label("$done / $most", right, row, pick(28f, 38f), if (done == most) LIGHT else DIM, RIGHT, bold = true)
@@ -144,7 +147,7 @@ internal class BlackGauges : GameGauges() {
             return
         }
         label(weapon.name, x, start + pick(54f, 64f), pick(48f, 58f), INK, bold = true, width = 420f)
-        label(v.utf8(ROUNDS, 6).uppercase(Locale.ROOT), right, start + pick(50f, 60f), pick(26f, 32f), DIM, RIGHT, bold = true, width = pick(250f, 230f))
+        label(BlackFrame(v).rounds.uppercase(Locale.ROOT), right, start + pick(50f, 60f), pick(26f, 32f), DIM, RIGHT, bold = true, width = pick(250f, 230f))
         // Without its picture the bar has the room for it.
         val pictured = gun(weapon, x, start + pick(70f, 84f), right - x, pick(214f, 284f))
         val bar = if (pictured) pick(44f, 60f) else pick(200f, 270f)
@@ -158,7 +161,7 @@ internal class BlackGauges : GameGauges() {
         label("${weapon.spare}", right, low, pick(80f, 104f), if (weapon.spare == 0) RED else AMBER, RIGHT, bold = true, width = pick(150f, 200f))
 
         // How it fires, and what quietens it, where there is a choice.
-        val mode = v.utf8(FIRE_MODE, 7).uppercase(Locale.ROOT)
+        val mode = BlackFrame(v).fireMode.uppercase(Locale.ROOT)
         if (mode.isNotEmpty()) chip(mode, x + pick(300f, 292f), low - pick(96f, 160f), pick(232f, 280f), INK, OFF)
         if (weapon.hasSuppressor) {
             val on = weapon.suppressed
@@ -209,15 +212,6 @@ internal class BlackGauges : GameGauges() {
     }
 
     companion object {
-        /** How the reader fills [Field.Points] after the weapons: BLACK_FIRE_MODE and the others in panels/Black/Layout.h. */
-        const val FIRE_MODE = 14
-        const val ROUNDS = 21
-        const val OBJECTIVE = 27
-        const val LEVEL = 43
-        const val DIFFICULTY = 51
-        const val COUNTS = 57
-        const val PARTS = 62
-
         /** The kinds of secondary objectives, in the reader's order. */
         val KINDS = arrayOf("DESTRUCTION", "BLACKMAIL", "INTEL", "RECON", "ARMAMENT")
 

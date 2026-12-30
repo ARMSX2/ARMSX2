@@ -33,8 +33,9 @@ internal class DragonQuestGauges : GameGauges() {
     private var waiting = false
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
-        if (v[Field.Scene] != scene) {
-            scene = v[Field.Scene]
+        val panel = DragonQuest8Frame(v)
+        if (panel.scene != scene) {
+            scene = panel.scene
             since = now
         }
         val before = waiting
@@ -56,13 +57,14 @@ internal class DragonQuestGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val party = List(v[Field.Members]) { Member(v, it) }
+        val panel = DragonQuest8Frame(v)
+        val party = List(panel.members) { Member(v, it) }
         when {
-            v[Field.Foes] >= 0 -> {
+            panel.foes >= 0 -> {
                 column(party, first, last - first) { member, y, h -> fighter(member, LEFT, y, 820f, h) }
                 foes(v, 876f, first, RIGHT_EDGE - 876f, last - first)
             }
-            v[Field.Scene] != 0 && (waiting || pictures.hasStreets || pictures.numbers("floors") != null) -> {
+            panel.scene != 0 && (waiting || pictures.hasStreets || pictures.numbers("floors") != null) -> {
                 val width = pick(640f, 744f)
                 window(LEFT, first, width, last - first)
                 place(v, LEFT + 24f, first + pick(54f, 62f), width - 48f)
@@ -206,7 +208,7 @@ internal class DragonQuestGauges : GameGauges() {
     private fun Pen.foes(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
         window(x, y, w, h)
         label("ENEMIES", x + 24f, y + pick(54f, 62f), pick(32f, 38f), DIM, bold = true)
-        for (i in 0 until v[Field.Foes]) {
+        for (i in 0 until DragonQuest8Frame(v).foes) {
             val foe = FoeKind(v, i)
             val top = y + pick(84f, 96f) + i * pick(162f, 222f)
             line(x + 24f, top, x + w - 24f, top, OFF, 3f)
@@ -224,8 +226,8 @@ internal class DragonQuestGauges : GameGauges() {
 
     /** Its name, and a sun or a moon. */
     private fun Pen.place(v: GamePanelFrame, x: Float, baseline: Float, w: Float) {
-        val name = v.text(FoeKind.AT, FoeKind.PLACE_SIZE)
-        val night = v[Field.Night] != 0
+        val name = DragonQuest8Frame(v).place
+        val night = DragonQuest8Frame(v).night != 0
         // Without a name the time of day is at the start of the line.
         val right = if (name.isEmpty()) x + 150f else x + w
         val cx = right - 122f
@@ -237,7 +239,8 @@ internal class DragonQuestGauges : GameGauges() {
 
     /** The money in rows of their own, which share the height [h] below the map of a high page. */
     private fun Pen.moneyInRows(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
-        val sums = listOf("GOLD" to v[Field.Money], "IN THE BANK" to v[Field.Bank]).filter { it.first == "GOLD" || it.second > 0 }
+        val panel = DragonQuest8Frame(v)
+        val sums = listOf("GOLD" to panel.money, "IN THE BANK" to panel.bank).filter { it.first == "GOLD" || it.second > 0 }
         sums.forEachIndexed { i, (caption, value) ->
             val baseline = y + h * (i + .5f) / sums.size + 26f
             label(caption, x, baseline, 38f, DIM, bold = true)
@@ -246,12 +249,13 @@ internal class DragonQuestGauges : GameGauges() {
     }
 
     private fun Pen.money(v: GamePanelFrame, x: Float, baseline: Float, w: Float) {
+        val panel = DragonQuest8Frame(v)
         fun sum(caption: String, value: Int, at: Float, align: android.graphics.Paint.Align) {
             label(caption, at, baseline - 52f, pick(25f, 27f), DIM, align, bold = true)
             label("%,d".format(Locale.US, value), at, baseline, 48f, GOLD, align, bold = true, width = w * .48f)
         }
-        sum("GOLD", v[Field.Money], x, android.graphics.Paint.Align.LEFT)
-        if (v[Field.Bank] > 0) sum("IN THE BANK", v[Field.Bank], x + w, RIGHT)
+        sum("GOLD", panel.money, x, android.graphics.Paint.Align.LEFT)
+        if (panel.bank > 0) sum("IN THE BANK", panel.bank, x + w, RIGHT)
     }
 
     // ---- The map ----
@@ -276,11 +280,12 @@ internal class DragonQuestGauges : GameGauges() {
 
     /** The world around him. The page has the four squares of it that meet at the corner which the scene's number stands for. */
     private fun Pen.world(v: GamePanelFrame, x: Float, y: Float, k: Float) {
-        val corner = v[Field.Scene]
-        val east = (v[Field.East] / 10f - WORLD_WEST) / SQUARE - (corner and 15)
-        val south = (-v[Field.North] / 10f - WORLD_NORTH) / SQUARE - (corner shr 4 and 15)
+        val panel = DragonQuest8Frame(v)
+        val corner = panel.scene
+        val east = (panel.east / 10f - WORLD_WEST) / SQUARE - (corner and 15)
+        val south = (-panel.north / 10f - WORLD_NORTH) / SQUARE - (corner shr 4 and 15)
         pictures.around(canvas, "map", x - east * Floor.WIDTH * k, y - south * Floor.HEIGHT * k, k)
-        arrow(x, y, v[Field.Facing].toFloat())
+        arrow(x, y, panel.facing.toFloat())
     }
 
     private fun Pen.floor(v: GamePanelFrame, floors: FloatArray, x: Float, y: Float, w: Float, h: Float) {
@@ -353,19 +358,20 @@ internal class DragonQuestGauges : GameGauges() {
 
         /** Where he is on the maps of a place, if it shows there, and which way he faces, if that means anything. */
         fun position(v: GamePanelFrame, floors: FloatArray, houses: FloatArray): Pair<Spot?, Float?> {
-            val room = v[Field.Room]
+            val panel = DragonQuest8Frame(v)
+            val room = panel.room
             for (i in 0 until houses.size / HOUSE_SIZE) {
                 val at = i * HOUSE_SIZE
                 if (houses[at] == room.toFloat() && floors.isNotEmpty())
                     return Floor(floors, 0).place(houses[at + 1], houses[at + 2], houses[at + 3]) to null
             }
-            val x = v[Field.East] / 10f
-            val y = v[Field.Height] / 10f
-            val z = -v[Field.North] / 10f
+            val x = panel.east / 10f
+            val y = panel.height / 10f
+            val z = -panel.north / 10f
             val floor = (0 until floors.size / Floor.SIZE).map { Floor(floors, it) }.find { it.counts(room, x, y, z) } ?: return null to null
             val here = floor.place(x, y, z) ?: return null to null
             // The map is seen at an angle, so his direction there is where one more step would take him.
-            val angle = v[Field.Facing] * PI.toFloat() / 180
+            val angle = panel.facing * PI.toFloat() / 180
             val there = floor.place(x + sin(angle), y, z - cos(angle)) ?: return here to null
             return here to (atan2(there.x - here.x, here.y - there.y) * 180 / PI.toFloat())
         }

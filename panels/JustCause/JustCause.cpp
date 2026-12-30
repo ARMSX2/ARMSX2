@@ -3,6 +3,7 @@
 
 // Just Cause, US and Europe.
 
+#include "GamePanels/JustCauseFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -68,7 +69,8 @@ namespace GamePanels
 
 		bool Distance(const Memory& m, const Program& p, u32 map, Frame& f)
 		{
-			f[Reach] = -1;
+			JustCauseFrame panel{f};
+			panel.reach() = -1;
 			if (m.Read(map + 0x604) != 4 || !(m.Read(p.goal) | m.Read(p.goal + 4) | m.Read(p.goal + 8)))
 				return true;
 
@@ -95,14 +97,15 @@ namespace GamePanels
 					return false;
 				value = (value < 0 ? 0 : value * 10) + c - '0';
 			}
-			f[Reach] = value;
-			f[Miles] = yards;
+			panel.reach() = value;
+			panel.miles() = yards;
 			return value >= 0;
 		}
 
 		bool Altimeter(const Memory& m, const Program& p, u32 window, Frame& f)
 		{
-			f[Altitude] = -1;
+			JustCauseFrame panel{f};
+			panel.altitude() = -1;
 			if (!Visible(m, window))
 				return true;
 			const u32 list = m.Object(window + 0x40);
@@ -120,14 +123,15 @@ namespace GamePanels
 			const float fill = m.Read<float>(ground + 0x28);
 			if (!(h > 0 && h <= 1 && y >= 0 && y <= h && fill >= 0 && fill <= h))
 				return false;
-			f[Altitude] = std::lround(1000 * (1 - y / h));
-			f[Height] = std::lround(1000 * fill / h);
-			f[Points] = m.Read<u8>(hand + 0x2e);
+			panel.altitude() = std::lround(1000 * (1 - y / h));
+			panel.height() = std::lround(1000 * fill / h);
+			panel.opacity() = m.Read<u8>(hand + 0x2e);
 			return true;
 		}
 
 		bool WantedLevels(const Memory& m, const Program& p, u32 window, Frame& f)
 		{
+			JustCauseFrame panel{f};
 			// The two columns share a strip of cells. Each lit number is an overlay on its empty square.
 			const u32 list = m.Object(window + 0x40);
 			if (!list || m.Read(window + 0x44) != list + 36 * 4)
@@ -151,7 +155,7 @@ namespace GamePanels
 					else if (level >= 0 && Visible(m, number))
 						level = 5 - row;
 				}
-				f[column ? Wanted : Heat] = level;
+				(column ? panel.wanted() : panel.heat()) = level;
 			}
 			return true;
 		}
@@ -159,13 +163,14 @@ namespace GamePanels
 		template <const Program& p>
 		bool ReadJustCause(const Memory& m, Frame& f)
 		{
+			JustCauseFrame panel{f};
 			const u32 world = m.Object(p.gp - 0x6bb8), player = m.Object(world + 0x2c);
 			if (!world || !player || m.Read(player) != p.tables + 0x528 || !m.Object(player + 0x18) ||
 				m.Read<s8>(p.gp - 0x3340) > 0 || (m.Read<u8>(p.gp - 0x333f) && !m.Read<u8>(p.gp - 0x333e)))
 				return false;
 			Display d{};
 			return d.Find(m, p) && Distance(m, p, d.map, f) && Altimeter(m, p, d.altitude, f) &&
-				WantedLevels(m, p, d.factions, f) && (f[Reach] >= 0 || f[Altitude] >= 0 || f[Heat] >= 0 || f[Wanted] >= 0);
+				WantedLevels(m, p, d.factions, f) && (panel.reach() >= 0 || panel.altitude() >= 0 || panel.heat() >= 0 || panel.wanted() >= 0);
 		}
 
 		enum class Art { Objective, Levels, Altimeter, Font };

@@ -1,0 +1,34 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 money Money
+s32 east East
+s32 north North
+s32 facing Facing
+s32 reserve Reserve
+s32 magic Magic
+s32 magicCap MagicCap
+s32 nearby Nearby
+s32 experience Experience
+s32 experienceCap ExperienceCap
+s32 level Level
+s32 burden Burden
+s32 burdenCap BurdenCap
+s32 learning Learning
+s32 view View
+s32 uncovered Uncovered
+s32 area Area
+s32 quests Quests
+s32 wordCount Words
+
+s32 healthPotions HealthPotions
+s32 manaPotions ManaPotions
+
+// Position in sixteenths of a cell, with how much of it is uncovered.
+const MARKS 60
+u4 kind[MARKS] Points+4:28 1
+u4 clear[MARKS] Points+4:24 1
+u12 markEast[MARKS] Points+4:12 1
+u12 markNorth[MARKS] Points+4:0 1

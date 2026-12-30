@@ -3,6 +3,7 @@
 
 // PaRappa the Rapper 2, US and Europe.
 
+#include "GamePanels/PaRappaFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -20,6 +21,7 @@ namespace GamePanels
 		template <const Program& p>
 		bool ReadPaRappa(const Memory& m, Frame& f)
 		{
+			PaRappaFrame panel{f};
 			// Task 5 schedules the digits and the models that carry them. The task's entry point survives its end.
 			const u32 mode = m.Read(p.play + MODE);
 			if ((mode != SINGLE && mode != VERSUS) || m.Read(p.task + 4) != 1 || m.Read(p.task + 0x14) != p.update ||
@@ -32,11 +34,11 @@ namespace GamePanels
 				const u32 position = m.Read(p.counters + 0x50);
 				if (position > 240 || m.Read(p.counters + 4))
 					return false;
-				f[Rank] = position * 96 / 240;
+				panel.rank() = position * 96 / 240;
 			}
 
-			f[Members] = mode == SINGLE ? 1 : 2;
-			for (s32 i = 0; i < f[Members]; i++)
+			panel.members() = mode == SINGLE ? 1 : 2;
+			for (s32 i = 0; i < panel.members(); i++)
 			{
 				const u32 player = p.play + 0x18 + i * 0xb8;
 				const u32 change = m.Read(p.counters + 0x10 + i * 4);
@@ -47,15 +49,15 @@ namespace GamePanels
 				const s64 score = change ? m.Read<s32>(player + 0x18) : m.Read<s64>(player + 0x20);
 				if (change ? score < -9999 || score > 9999 : score < 0 || score > 99999)
 					return false;
-				f[i ? Points : Score] = static_cast<s32>(score);
-				f[Shown] |= change << i;
+				(i ? panel.secondScore() : panel.score()) = static_cast<s32>(score);
+				panel.shown() |= change << i;
 				if (mode == VERSUS)
 				{
 					// The counter's own animation follows the score up to 500 points.
 					const u32 fill = m.Read(p.counters + 0x60 + i * 4);
 					if (fill > 833)
 						return false;
-					f[Points + 1 + i] = fill;
+					panel.counter(i) = fill;
 				}
 			}
 			return true;

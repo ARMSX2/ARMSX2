@@ -3,6 +3,7 @@
 
 // Dokapon Kingdom, the US disc.
 
+#include "GamePanels/DokaponFrame.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
@@ -13,7 +14,6 @@ namespace GamePanels
 	{
 		constexpr u32 PLAYERS = 0x544ad8, STRIDE = 0x2d8, TURN = 0x542864, COUNT = 0x542868;
 		constexpr u32 PORTRAITS = 0x599140, EFFECTS = 0x56de04;
-		constexpr u32 ROW = Points + 8, ROW_SIZE = 14;
 
 		bool OnBoard(const Memory& m)
 		{
@@ -61,6 +61,7 @@ namespace GamePanels
 		// The game adds the equipment after applying the job's bonus. Only then does it apply status effects.
 		bool Player(const Memory& m, Frame& f, u32 slot, u32 row)
 		{
+			DokaponFrame panel{f};
 			const u32 p = PLAYERS + STRIDE * slot;
 			const u32 sex = m.Read(p + 0x64), job = m.Read(p + 0x68), colour = m.Read(p + 0x6c);
 			const u32 level = m.Read<u8>(p + 0x2c9);
@@ -70,10 +71,10 @@ namespace GamePanels
 			const u32 portrait = 1 + 7 * sex + colour;
 			if (m.Read(PORTRAITS + 16 + slot * 4) != portrait)
 				return false;
-			f[Scene] |= portrait << (4 * slot);
+			panel.scene() |= portrait << (4 * slot);
 			const bool dark = m.Read<u8>(p + 0x2b6) != 0;
-			f[row] = slot * 256 + (dark ? 13 + sex : job);
-			f[row + 1] = level;
+			panel.portrait(row) = slot * 256 + (dark ? 13 + sex : job);
+			panel.playerLevel(row) = level;
 			for (u32 i = 0; i < 44; i++)
 			{
 				const u32 letter = m.Read<u8>(p + 0x218 + i);
@@ -81,7 +82,7 @@ namespace GamePanels
 					break;
 				if (letter < 32 || letter > 126 || i == 43)
 					return false;
-				f[row + 3 + i / 4] |= letter << (8 * (i % 4));
+				panel.playerName(row)[i / 4] |= letter << (8 * (i % 4));
 			}
 
 			const u32 weapon = dark ? 65 : m.Read<u8>(p + 0xc2);
@@ -92,7 +93,7 @@ namespace GamePanels
 				return false;
 			const u32 profession = 0x547508 + 3520 * job + 1760 * sex;
 			const s32 hp = m.Read<s16>(p + 0x3c);
-			const bool current = row == ROW;
+			const bool current = row == 0;
 			s32 capacity = 0;
 			for (int stat = 4; stat >= (current ? 0 : 4); stat--)
 			{
@@ -133,20 +134,20 @@ namespace GamePanels
 					capacity = value;
 					if (hp < 0 || hp > capacity)
 						return false;
-					f[row + 2] = 110 * hp / capacity;
+					panel.bar(row) = 110 * hp / capacity;
 				}
 				else
-					f[Points + 1 + stat] = value;
+					panel.stat(stat) = value;
 				if (current)
-					f[Points + 5] |= (value > base ? 1 : value < base ? 2 : 0) << (2 * stat);
+					panel.setChange(stat, value > base ? 1 : value < base ? 2 : 0);
 			}
 			if (current)
 			{
-				f[Level] = level;
-				f[Health] = hp;
-				f[Capacity] = capacity;
-				f[Money] = m.Read<s32>(p + 0x200);
-				if (f[Money] < -999999999 || f[Money] > 999999999)
+				panel.level() = level;
+				panel.health() = hp;
+				panel.capacity() = capacity;
+				panel.money() = m.Read<s32>(p + 0x200);
+				if (panel.money() < -999999999 || panel.money() > 999999999)
 					return false;
 			}
 			return true;
@@ -154,18 +155,19 @@ namespace GamePanels
 
 		bool ReadDokapon(const Memory& m, Frame& f)
 		{
+			DokaponFrame panel{f};
 			const u32 count = m.Read(COUNT), turn = m.Read(TURN);
 			if (!OnBoard(m) || count < 2 || count > 4 || turn >= count)
 				return false;
-			f[Members] = count;
-			f[Day] = m.Read<u8>(0x54287e);
-			f[Points] = m.Read<u8>(0x54287f) ? 999 : m.Read<s16>(0x54287c);
-			f[Condition] = m.Read(0x542c4c) & 0x3e;
-			if (f[Day] > 6 || f[Points] < 1 || f[Points] > 999)
+			panel.members() = count;
+			panel.day() = m.Read<u8>(0x54287e);
+			panel.week() = m.Read<u8>(0x54287f) ? 999 : m.Read<s16>(0x54287c);
+			panel.condition() = m.Read(0x542c4c) & 0x3e;
+			if (panel.day() > 6 || panel.week() < 1 || panel.week() > 999)
 				return false;
 
 			// The turn order and the standings are two different permutations of the player slots.
-			u32 played = 0, ranked = 0, next = ROW + ROW_SIZE;
+			u32 played = 0, ranked = 0, next = 1;
 			for (u32 i = 0; i < count; i++)
 			{
 				const u32 slot = m.Read(0x54286c + 4 * i), place = m.Read(0x573ad8 + 16 * i);
@@ -174,11 +176,11 @@ namespace GamePanels
 				played |= 1u << slot;
 				ranked |= 1u << place;
 				if (place == m.Read(0x54286c + 4 * turn))
-					f[Rank] = i + 1;
-				if (!Player(m, f, slot, i == turn ? ROW : next))
+					panel.rank() = i + 1;
+				if (!Player(m, f, slot, i == turn ? 0 : next))
 					return false;
 				if (i != turn)
-					next += ROW_SIZE;
+					next++;
 			}
 			return true;
 		}

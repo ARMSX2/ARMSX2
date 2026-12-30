@@ -47,29 +47,28 @@ internal class SonicHeroesGauges : GameGauges() {
         team(v, y + (bottom - y - 114 * K) / 2 + 72 * K)
     }
 
-    private fun GamePanelFrame.value(at: Int) = values[Field.Points.ordinal + at]
-
     // ---- Score, time and rings ----
 
     private fun Pen.numbers(v: GamePanelFrame) {
+        val panel = SonicHeroesFrame(v)
         val row = (bottom - top - 2 * MARGIN) * 0.36f
         val y = top + MARGIN
-        val score = "%08d".format(Locale.ROOT, v.value(SCORE))
+        val score = "%08d".format(Locale.ROOT, panel.score)
         caption("SCORE", y)
         val under = y + 58
         plate(under - 8, 94f)
         digits(score, MARGIN, under, 58f)
         // The zeros in front are pale.
-        val pale = score.length - v.value(SCORE).toString().length
+        val pale = score.length - panel.score.toString().length
         if (pale > 0) box(MARGIN, under, pale * 58f, 80f, PLATE and 0xffffff or (0xa0 shl 24), 0f)
         caption("TIME", y + row)
         plate(y + row + 50, 94f)
-        digits(timeOf(v.value(TIME)), MARGIN, y + row + 58, 58f)
+        digits(timeOf(panel.time), MARGIN, y + row + 58, 58f)
         val low = bottom - MARGIN - 124
         caption("RINGS", low - 60)
         plate(low - 6, 136f)
         picture("ring_001", MARGIN - 6, low, 124f, 124f)
-        digits("%03d".format(Locale.ROOT, v.value(RINGS)), MARGIN + 134, low + 2, 100f)
+        digits("%03d".format(Locale.ROOT, panel.rings), MARGIN + 134, low + 2, 100f)
     }
 
     private fun Pen.plate(y: Float, high: Float) = box(MARGIN - 12, y, 484f, high, PLATE, 12f)
@@ -94,10 +93,11 @@ internal class SonicHeroesGauges : GameGauges() {
     private val flames = Paint()
 
     private fun Pen.blast(v: GamePanelFrame, y: Float) {
+        val panel = SonicHeroesFrame(v)
         val left = X - 64 * K
-        val share = v.value(CHARGE) / 1000f
+        val share = panel.charge / 1000f
         picture("sfa_001", left, y, 128 * K, 16 * K)
-        when (v.value(BLAST)) {
+        when (panel.blast) {
             READY -> {
                 picture("sfa_011", X - 16 * K, y + 15 * K, 32 * K, 16 * K)
                 pictures.draw(canvas, "sfa_015", X - 28 * K, y + 15 * K, 16 * K, 16 * K)
@@ -127,8 +127,9 @@ internal class SonicHeroesGauges : GameGauges() {
     // ---- The team, in the game's own places around the middle of the leader's emblem ----
 
     private fun Pen.team(v: GamePanelFrame, y: Float) {
-        val leader = v.value(LEADER).coerceIn(0, 2)
-        flight(v.value(FLIGHT), y)
+        val panel = SonicHeroesFrame(v)
+        val leader = panel.leader.coerceIn(0, 2)
+        flight(panel.flight, y)
         path.rewind()
         path.moveTo(X - 24 * K, y - 45 * K)
         path.lineTo(X + 21 * K, y - 45 * K)
@@ -144,12 +145,13 @@ internal class SonicHeroesGauges : GameGauges() {
     }
 
     private fun Pen.emblem(v: GamePanelFrame, hero: Int, x: Float, y: Float, k: Float, turned: Float) {
+        val panel = SonicHeroesFrame(v)
         val left = x - 31 * k
         val above = y - 28 * k
         canvas.save()
         canvas.rotate(turned, x, y)
         pictures.draw(canvas, PLATES[hero], left, above, 64 * k, 64 * k)
-        for (i in 0 until v.value(LEVEL + hero).coerceIn(0, 3)) {
+        for (i in 0 until panel.level(hero).coerceIn(0, 3)) {
             val (u, down) = DOTS[i]
             fill(0xff8fd0d8.toInt())
             canvas.drawCircle(left + u * k, above + down * k, 3.4f * k, paint)
@@ -158,7 +160,7 @@ internal class SonicHeroesGauges : GameGauges() {
         }
         canvas.restore()
         pictures.draw(canvas, HEADS[hero], left - k, above - k, 64 * k, 64 * k)
-        if (v.value(BLOCKED) shr hero and 1 != 0) pictures.draw(canvas, "nofchg_001", left, above - 3 * k, 64 * k, 64 * k, 0xb4eeeef2.toInt())
+        if (panel.blocked shr hero and 1 != 0) pictures.draw(canvas, "nofchg_001", left, above - 3 * k, 64 * k, 64 * k, 0xb4eeeef2.toInt())
     }
 
     /** The ring with the wing. What is left of the flight shows green through its slot. */
@@ -184,16 +186,6 @@ internal class SonicHeroesGauges : GameGauges() {
     }
 
     internal companion object {
-        const val SCORE = 0
-        const val TIME = 1
-        const val RINGS = 2
-        const val BLAST = 3
-        const val CHARGE = 4
-        const val LEADER = 5
-        const val LEVEL = 6
-        const val BLOCKED = 9
-        const val FLIGHT = 10
-
         const val CHARGING = 0
         const val READY = 1
         const val BURNING = 2

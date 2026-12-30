@@ -30,18 +30,23 @@ class NeedForSpeedGaugesTest {
         assertEquals(listOf("ROAD_NO_CHASE", "ROAD_CHASE", "ROAD_COOLDOWN"), names("enum RoadChase : s32"))
         assertEquals(3, RoadChase.entries.size)
         assertEquals("${RoadSign.MAP.toInt()}", value("ROAD_MAP"))
-        assertEquals("${RoadSign.ROUTE_AT}", value("ROUTE_AT"))
-        assertEquals("${RoadRacer.AT}", value("BOARD_AT"))
-        assertEquals("${RoadRacer.SIZE}", value("BOARD_SIZE"))
+        assertEquals("36", value("ROUTE_AT"))
+        assertEquals("28", value("BOARD_AT"))
+        assertEquals("6", value("BOARD_SIZE"))
         assertEquals(RoadMilestone.entries.map { it.name }, names("enum class RoadMilestone : u32"))
-        assertEquals("${RoadGoal.SIZE}", value("MILESTONE_SIZE"))
-        assertEquals("four rows at the end", RoadGoal.AT, GamePanelFrame.POINT_COUNT - RoadGoal.SIZE * value("MILESTONE_ROWS").toInt())
+        assertEquals("3", value("MILESTONE_SIZE"))
+        assertEquals("four rows at the end", 52, GamePanelFrame.POINT_COUNT - 3 * value("MILESTONE_ROWS").toInt())
         assertEquals("0x40", value("ROAD_GOAL"))
         assertEquals("0x20", value("ROAD_DONE"))
         assertEquals("INT32_MIN", value("BOARD_NO_GAP"))
-        assertEquals("${RoadSign.HEADING_AT}", value("HEADING_AT"))
-        assertEquals("a number for each mark, then the name", RoadSign.COURSE_AT, RoadSign.HEADING_AT + RoadSign.HEADING_AT / 2)
-        assertEquals(RoadRacer.AT, RoadSign.COURSE_AT + RoadSign.COURSE_SIZE)
+        assertEquals("14", value("HEADING_AT"))
+        assertEquals("a number for each mark, then the name", 21, 14 + RoadFrame.HEADINGS)
+        assertEquals("course", NeedForSpeedUndergroundFrame(frame().put(21, 0x72756f63, 0x6573)).course)
+        val board = RoadFrame(frame().put(28, 0x41).put(34, 0x42, 0, 0, 0, -10, 2))
+        assertEquals("A", board.driver(0))
+        assertEquals("B", board.driver(1))
+        assertEquals(-10, board.gap(1))
+        assertEquals(2, board.owner(1))
     }
 
     @Test fun aMarkHasItsPlaceItsColourAndItsKind() {
@@ -91,7 +96,7 @@ class NeedForSpeedGaugesTest {
     }
 
     @Test fun aMilestoneSaysHowFarHeIs() {
-        val v = frame(Field.Milestones to 2).put(RoadGoal.AT, RoadMilestone.Infractions.ordinal or 0x20, 12, 12,
+        val v = frame(Field.Milestones to 2).put(52, RoadMilestone.Infractions.ordinal or 0x20, 12, 12,
             RoadMilestone.Evasion.ordinal, 235_810, 240_000)
         assertTrue(RoadGoal(v, 0).done)
         assertEquals("12 / 12", NeedForSpeedGauges.progress(RoadGoal(v, 0)))

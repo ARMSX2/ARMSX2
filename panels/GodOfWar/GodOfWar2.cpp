@@ -3,6 +3,7 @@
 
 // God of War II, the US disc and the European one. They are two programs with the same code and their values at other addresses.
 
+#include "GamePanels/GodOfWarFrame.h"
 #include "GamePanels/GodOfWarLevel.h"
 
 #include <cmath>
@@ -44,6 +45,7 @@ namespace GamePanels
 		template <const Program& P>
 		bool ReadGodOfWar2(const Memory& m, Frame& f)
 		{
+			GodOfWarFrame panel{f};
 			const float health = m.Read<float>(P.values), capacity = m.Read<float>(P.values + 4);
 			const float magic = m.Read<float>(P.values + 8), magic_cap = m.Read<float>(P.values + 12);
 			const u32 orbs = m.Read(P.values + 24);
@@ -53,16 +55,16 @@ namespace GamePanels
 				!(capacity > 0 && capacity <= 10000 && health >= 0 && health <= capacity) ||
 				!(magic_cap >= 0 && magic_cap <= 10000 && magic >= 0 && magic <= magic_cap) || orbs > 99999999)
 				return false;
-			f[Health] = std::lround(health);
-			f[Capacity] = std::lround(capacity);
-			f[Magic] = std::lround(magic);
-			f[MagicCap] = std::lround(magic_cap);
-			f[Money] = orbs;
-			f[Eyes] = m.Read<u8>(P.saved + 0x42);
-			f[Feathers] = m.Read<u8>(P.saved + 0x43);
+			panel.health() = std::lround(health);
+			panel.capacity() = std::lround(capacity);
+			panel.magic() = std::lround(magic);
+			panel.magicCap() = std::lround(magic_cap);
+			panel.money() = orbs;
+			panel.eyes() = m.Read<u8>(P.saved + 0x42);
+			panel.feathers() = m.Read<u8>(P.saved + 0x43);
 			// -1 until the story gives the player the rage meter.
 			const float rage = m.Read<float>(P.saved + 0x14);
-			f[Rage] = (m.Read(P.saved) & 0x200) && rage >= 0 && rage <= 100 ? std::lround(rage) : -1;
+			panel.rage() = (m.Read(P.saved) & 0x200) && rage >= 0 && rage <= 100 ? std::lround(rage) : -1;
 			return true;
 		}
 

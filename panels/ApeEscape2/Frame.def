@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// not in the training
+s32 hasCookies Points+0
+s32 cookiesWhole Points+1
+// whether the next one is there as well, but broken
+s32 cookieBroken Points+2
+// Triangle, circle, cross, square. Zero means no gadget.
+s32 gadget[4] Points+3
+// The button whose gadget is in hand.
+s32 hand Points+7
+// which of the two jackets stands for his lives
+s32 jacket Points+8
+s32 lives Points+9
+s32 coins Points+10
+// the monkeys to catch, or 0 in a place without any
+s32 left Points+11
+// whose faces they have, from the game's own list
+s32 face Points+12

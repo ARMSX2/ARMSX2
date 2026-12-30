@@ -42,7 +42,8 @@ internal class HotPursuitGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val rank = v[Field.Rank]
+        val panel = HotPursuitFrame(v)
+        val rank = panel.rank
         val ending = when (rank) {
             1 -> "st"
             2 -> "nd"
@@ -51,17 +52,17 @@ internal class HotPursuitGauges : GameGauges() {
         }
         label(rank.toString(), 329f, at(283f), 338f * tall, AMBER, RIGHT, width = 286f, font = PLACE, face = italic)
         label(ending, 339f, at(137f), 136f * tall, AMBER, width = 192f, font = SPEED, face = italic)
-        label("/" + v[Field.Cars], 339f, at(285f), 151f * tall, WHITE, width = 211f, font = SPEED, face = italic)
-        val lap = "${v[Field.Lap]}/${v[Field.Laps]}"
-        if (v[Field.DialEnd] > 0 && "dial" in pictures && "needle" in pictures) {
+        label("/" + panel.cars, 339f, at(285f), 151f * tall, WHITE, width = 211f, font = SPEED, face = italic)
+        val lap = "${panel.lap}/${panel.laps}"
+        if (panel.dialEnd > 0 && "dial" in pictures && "needle" in pictures) {
             strip("Lap", lap, 28f, 343f, 124f, true)
-            strip("Record", time(v[Field.BestLap]), 28f, 487f, 124f, true)
-            strip("Current", time(v[Field.LapTime]), 28f, 631f, 124f, true)
+            strip("Record", time(panel.bestLap), 28f, 487f, 124f, true)
+            strip("Current", time(panel.lapTime), 28f, 631f, 124f, true)
             dial(v)
         } else {
             strip("Lap", lap, 577f, 70f, 201f)
-            strip("Record", time(v[Field.BestLap]), 36f, 336f, 200f)
-            strip("Current", time(v[Field.LapTime]), 36f, 558f, 204f)
+            strip("Record", time(panel.bestLap), 36f, 336f, 200f)
+            strip("Current", time(panel.lapTime), 36f, 558f, 204f)
         }
     }
 
@@ -77,16 +78,17 @@ internal class HotPursuitGauges : GameGauges() {
     }
 
     private fun Pen.dial(v: GamePanelFrame) {
+        val panel = HotPursuitFrame(v)
         val k = grow(4.35f, 4.62f)
         val x = 1258f - 128f * k
         val y = at(313f) - 64f * k
         val cx = x + 77f * k
         val cy = y + 72f * k
-        val end = v[Field.DialEnd].toFloat()
+        val end = panel.dialEnd.toFloat()
         picture("dial", x, y, 128f * k, 128f * k)
 
         // The red sector begins at the previous half-thousand, on a sweep of 170 degrees.
-        val start = 135f + 170f * (v[Field.RedLine] / 500 * 500) / end
+        val start = 135f + 170f * (panel.redLine / 500 * 500) / end
         path.rewind()
         for (i in 0..32) {
             val a = Math.toRadians((start + (338f - start) * i / 32f).toDouble())
@@ -96,16 +98,16 @@ internal class HotPursuitGauges : GameGauges() {
         }
         stroke(RED, 5f * k)
         canvas.drawPath(path, paint)
-        val needle = 45f + 170f * (v[Field.Revs] / end).coerceIn(0f, 1f)
+        val needle = 45f + 170f * (panel.revs / end).coerceIn(0f, 1f)
         rotated(needle, cx, cy) { picture("needle", cx - 12f * k, cy - 56f * k, 24f * k, 112f * k) }
         disc(cx, cy, 12f * k, GLASS)
-        val shift = v[Field.Gear]
+        val shift = panel.gear
         val gear = if (shift < 0) "N" else if (shift == 0) "R" else shift.toString()
         label(gear, cx, cy + 5f * k, 19f * k, WHITE, Pen.CENTER, width = 16f * k, font = SPEED, face = italic)
-        label("${v[Field.Revs]} RPM", x + 90f * k, y + 119f * k, 13f * k, WHITE, Pen.CENTER, true, 66f * k)
+        label("${panel.revs} RPM", x + 90f * k, y + 119f * k, 13f * k, WHITE, Pen.CENTER, true, 66f * k)
         box(681f, at(594f), 576f, 161f * tall, GLASS, 0f)
-        label(v[Field.Speed].toString(), 1065f, at(731f), 162f * tall, AMBER, RIGHT, width = 353f, font = SPEED, face = italic)
-        label(if (v[Field.Miles] == 1) "MPH" else "KM/H", 1239f, at(716f), 50f * tall, WHITE, RIGHT, true, 148f)
+        label(panel.speed.toString(), 1065f, at(731f), 162f * tall, AMBER, RIGHT, width = 353f, font = SPEED, face = italic)
+        label(if (panel.miles == 1) "MPH" else "KM/H", 1239f, at(716f), 50f * tall, WHITE, RIGHT, true, 148f)
     }
 
     private fun time(ms: Int) = when {

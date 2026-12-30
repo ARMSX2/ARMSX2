@@ -1,0 +1,35 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 vehicle Vehicle
+s32 speed Speed
+s32 condition Condition
+s32 east East
+s32 north North
+s32 facing Facing
+s32 clip Clip
+s32 reserve Reserve
+s32 heat Heat
+s32 nearby Nearby
+s32 scene Scene
+s32 miles Miles
+s32 shown Shown
+s32 held Held
+s32 turned Turned
+s32 timeLeft TimeLeft
+s32 chase Chase
+s32 driverMeters DriverMeters
+
+s32 firstMeter DriverFirst
+s32 secondMeter DriverSecond
+text meterName[2] Points+52 6 6
+
+// The page keeps one complete list between samples.
+const MARKS 16
+const MARK_SIZE 2
+s16 markEast[MARKS] Points+0:16 MARK_SIZE
+s16 markNorth[MARKS] Points+0:0 MARK_SIZE
+u16 markKind[MARKS] Points+1:16 MARK_SIZE
+u16 markTurn[MARKS] Points+1:0 MARK_SIZE

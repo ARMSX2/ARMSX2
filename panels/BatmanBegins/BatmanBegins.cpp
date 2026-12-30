@@ -4,6 +4,7 @@
 // Batman Begins, the US disc.
 
 #include "panels/BatmanBegins/Layout.h"
+#include "GamePanels/BatmanBeginsFrame.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
@@ -77,46 +78,46 @@ namespace GamePanels
 			return share > 0 ? s32(std::min(share, 1.0f) * 1000 + 0.5f) : 0;
 		}
 
-		void ReadEmblem(const Memory& m, s32* out)
+		void ReadEmblem(const Memory& m, BatmanBeginsFrame panel)
 		{
 			const float health = m.Read<float>(HEALTH);
 			const float lit = health > 0 ? std::min(health, 1.0f) * SEGMENTS : 0;
 			const s32 full = s32(lit);
 			const float rest = lit - full;
-			out[BEGINS_HEALTH] = full;
-			out[BEGINS_PART] = rest <= ROUNDING ? 0 : rest < RED ? 1 : rest <= ORANGE ? 2 : 3;
-			out[BEGINS_HURT] = m.Read(GLOW + FLAGS) & GONE ? 0 : Share(m.Read<float>(HURT));
+			panel.health() = full;
+			panel.part() = rest <= ROUNDING ? 0 : rest < RED ? 1 : rest <= ORANGE ? 2 : 3;
+			panel.hurt() = m.Read(GLOW + FLAGS) & GONE ? 0 : Share(m.Read<float>(HURT));
 		}
 
-		void ReadFoe(const Memory& m, s32* out)
+		void ReadFoe(const Memory& m, BatmanBeginsFrame panel)
 		{
 			const u32 name = m.Object(NAME), heart = m.Object(HEART);
 			if (m.Read(FOE + FLAGS) & GONE || !name || !heart)
 				return;
 			// A door or a box has the same card with nothing but its name. The rest is still that of the last enemy then.
 			const auto shown = [&](u32 part) { return !(m.Read(part + FLAGS) & GONE); };
-			out[BEGINS_FOE] = 1;
+			panel.foe() = 1;
 			if (shown(WEAPON_PIECE))
-				out[BEGINS_WEAPON] = s32(std::ranges::find(WEAPONS, m.Read(WEAPON)) - WEAPONS + 1) % s32(std::size(WEAPONS) + 1);
+				panel.weapon() = s32(std::ranges::find(WEAPONS, m.Read(WEAPON)) - WEAPONS + 1) % s32(std::size(WEAPONS) + 1);
 			if (!shown(HEART_TEXT))
-				out[BEGINS_HEART] = -1;
+				panel.heart() = -1;
 			for (u32 i = 0; i < 3 && shown(HEART_TEXT); i++)
 			{
 				const u16 digit = m.Read<u16>(heart + i * 2);
 				if (digit < '0' || digit > '9')
 					break;
-				out[BEGINS_HEART] = out[BEGINS_HEART] * 10 + digit - '0';
+				panel.heart() = panel.heart() * 10 + digit - '0';
 			}
 			// Red is the lowest byte.
 			const u32 colour = m.Read(HEART_COLOUR);
-			out[BEGINS_HEART_COLOUR] = s32(0xff000000 | (colour & 0xff) << 16 | (colour & 0xff00) | (colour >> 16 & 0xff));
-			out[BEGINS_FOE_HEALTH] = m.Read<u8>(NO_BAR) || !shown(HEALTH_BAR) ? -1 : Share(m.Read<float>(FOE_HEALTH));
+			panel.heartColour() = s32(0xff000000 | (colour & 0xff) << 16 | (colour & 0xff00) | (colour >> 16 & 0xff));
+			panel.foeHealth() = m.Read<u8>(NO_BAR) || !shown(HEALTH_BAR) ? -1 : Share(m.Read<float>(FOE_HEALTH));
 			for (u32 i = 0; i < BEGINS_NAME_SIZE * 4 - 1; i++)
 			{
 				const u16 letter = m.Read<u16>(name + i * 2);
 				if (!letter || letter > 0xff)
 					break;
-				out[BEGINS_NAME + i / 4] |= s32(u32(letter) << i % 4 * 8);
+				panel.foeName()[i / 4] |= s32(u32(letter) << i % 4 * 8);
 			}
 		}
 
@@ -129,15 +130,15 @@ namespace GamePanels
 			const u32 level = m.Object(LEVEL), player = level ? m.Object(level + PLAYER) : 0;
 			if (!player)
 				return false;
-			s32* out = &f[Points];
-			ReadEmblem(m, out);
-			ReadFoe(m, out);
-			out[BEGINS_REPUTATION] = Share(m.Read<float>(player + POINTS) / 100);
-			out[BEGINS_FEAR] = m.Read(FEAR + FLAGS) & GONE ? -1 : Share(m.Read<float>(FEAR + SHARE));
+			BatmanBeginsFrame panel{f};
+			ReadEmblem(m, panel);
+			ReadFoe(m, panel);
+			panel.reputation() = Share(m.Read<float>(player + POINTS) / 100);
+			panel.fear() = m.Read(FEAR + FLAGS) & GONE ? -1 : Share(m.Read<float>(FEAR + SHARE));
 			// Three strips lie below each other in the picture: red, orange and yellow.
 			const float strip = m.Read<float>(FEAR_COLOUR);
-			out[BEGINS_FEAR_COLOUR] = strip < 0.45f ? 0 : strip < 0.7f ? 1 : 2;
-			out[BEGINS_WEAKNESS] = m.Read(WEAKNESS + FLAGS) & GONE ? -1 : Share(m.Read<float>(WEAKNESS + SHARE));
+			panel.fearColour() = strip < 0.45f ? 0 : strip < 0.7f ? 1 : 2;
+			panel.weakness() = m.Read(WEAKNESS + FLAGS) & GONE ? -1 : Share(m.Read<float>(WEAKNESS + SHARE));
 			return true;
 		}
 

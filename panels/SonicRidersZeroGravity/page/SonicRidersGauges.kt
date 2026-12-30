@@ -43,17 +43,16 @@ internal class SonicRidersGauges : GameGauges() {
         }
     }
 
-    private fun GamePanelFrame.value(at: Int) = values[Field.Points.ordinal + at]
-
     override fun Pen.draw(v: GamePanelFrame) {
-        val parts = v.value(PARTS)
+        val panel = SonicRidersZeroGravityFrame(v)
+        val parts = panel.parts
         clock(v, top + 34)
         rings(v, at(158f))
         gear(v, at(266f))
         if (parts and HAS_SPEED != 0) speed(v)
         if (parts and HAS_MAP != 0) map(v)
-        if (v.value(PLACE) != 0) place(v.value(PLACE))
-        if (v.value(LAPS) != 0) lap(v)
+        if (panel.place != 0) place(panel.place)
+        if (panel.laps != 0) lap(v)
     }
 
     /** A part of a picture of [size] pixels each way: from [u], [w] and so large, [k] units to a pixel. */
@@ -97,30 +96,32 @@ internal class SonicRidersGauges : GameGauges() {
     private fun Pen.clock(v: GamePanelFrame, y: Float) {
         plate(LEFT, y, WIDE, 92f)
         shown(9f, 158f, 40f, 15f, LEFT + 14, y + 26, 2.7f)
-        digits(timeOf(v.value(TIME)), LEFT + 146, y + 11, 3.4f)
+        digits(timeOf(SonicRidersZeroGravityFrame(v).time), LEFT + 146, y + 11, 3.4f)
     }
 
     private fun Pen.rings(v: GamePanelFrame, y: Float) {
+        val panel = SonicRidersZeroGravityFrame(v)
         plate(LEFT + 60, y + 8, WIDE - 60, 84f)
         shown(176f, 55f, 45f, 44f, LEFT, y - 4, 2.5f)
         shown(232f, 55f, 19f, 19f, LEFT + 24, y + 22, 2.8f)
-        digits("%03d/%03d".format(Locale.ROOT, v.value(RINGS), v.value(MOST_RINGS)), LEFT + 150, y + 15, 3.3f)
+        digits("%03d/%03d".format(Locale.ROOT, panel.rings, panel.mostRings), LEFT + 150, y + 15, 3.3f)
     }
 
     /** What the rings buy. One that he can have now is bright with its name below, one that he had is empty. */
     private fun Pen.gear(v: GamePanelFrame, y: Float) {
+        val panel = SonicRidersZeroGravityFrame(v)
         val k = 4f
         var ready = 0
         for (i in 0 until GEAR_PARTS) {
-            val it = v.value(GEAR + i)
-            if (it == 0) continue
+            val picture = panel.part(i)
+            if (picture == 0) continue
             val x = LEFT + 60 + i * 215f
-            if (i > 0 && v.value(GEAR + i - 1) != 0) box(x - 62, y + 69, 70f, 16f, LINE, 0f)
-            val is_ready = it and READY != 0
-            val used = it and USED != 0
-            val number = if (used) EMPTY_PART else (it and 0xff) - 1
+            if (i > 0 && panel.part(i - 1) != 0) box(x - 62, y + 69, 70f, 16f, LINE, 0f)
+            val is_ready = panel.ready(i)
+            val used = panel.used(i)
+            val number = if (used) EMPTY_PART else picture - 1
             if (is_ready) {
-                ready = it and 0xff
+                ready = picture
                 disc(x + 75, y + 76, 86f, WHITE)
             }
             part("gear", 256, number % 6 * 40f, number / 6 * 40f, 40f, 40f, x, y, k)
@@ -137,12 +138,13 @@ internal class SonicRidersGauges : GameGauges() {
     }
 
     private fun Pen.speed(v: GamePanelFrame) {
+        val panel = SonicRidersZeroGravityFrame(v)
         val low = bottom - 34
         val y = low - 86
         // The digits, with the lamp beside them.
         shown(9f, 173f, 52f, 15f, LEFT + 170, y - 74, 2.7f)
-        for ((i, ch) in "%03d".format(Locale.ROOT, v.value(SPEED)).withIndex()) (ch - '0').let { shown(it % 5 * 34f, it / 5 * 31f, 34f, 31f, LEFT + 312 + i * 122, y - 140, 4.1f) }
-        val gravity = v.value(GRAVITY) > 0
+        for ((i, ch) in "%03d".format(Locale.ROOT, panel.speed).withIndex()) (ch - '0').let { shown(it % 5 * 34f, it / 5 * 31f, 34f, 31f, LEFT + 312 + i * 122, y - 140, 4.1f) }
+        val gravity = panel.gravity > 0
         disc(LEFT + 78, y - 4, 58f, if (gravity) CYAN else 0xff7c868c.toInt())
         if (gravity) disc(LEFT + 78, y - 4, 30f, 0xff128ea8.toInt())
         shown(176f, 0f, 55f, 54f, LEFT, y - 80, 3f)
@@ -152,8 +154,8 @@ internal class SonicRidersGauges : GameGauges() {
         val from = LEFT + 172
         val wide = WIDE - 184
         box(from, y + 40, wide, 36f, 0xff020a14.toInt(), 0f)
-        val now = v.value(GRAVITY) / 1000f
-        val before = v.value(GRAVITY_BEFORE) / 1000f
+        val now = panel.gravity / 1000f
+        val before = panel.gravityBefore / 1000f
         if (before > now) box(from, y + 40, wide * before, 36f, 0xffd8f4ff.toInt(), 0f)
         if (now > 0) box(from, y + 40, wide * now, 36f, CYAN, 0f)
     }
@@ -161,6 +163,7 @@ internal class SonicRidersGauges : GameGauges() {
     // ---- The course ----
 
     private fun Pen.map(v: GamePanelFrame) {
+        val panel = SonicRidersZeroGravityFrame(v)
         val y = top + 34 + RADIUS
         disc(MAP_X, y, RADIUS, LINE)
         disc(MAP_X, y, RADIUS - 4, 0xff07202e.toInt())
@@ -172,11 +175,11 @@ internal class SonicRidersGauges : GameGauges() {
         pictures.draw(canvas, "course", MAP_X - 64 * K, y - 64 * K * TALL, 128 * K, 128 * K * TALL)
         // He is on top of the others.
         for (i in RACERS - 1 downTo 0) {
-            val head = v.value(HEADS + i)
+            val head = panel.racer(i)
             if (head == 0) continue
-            val who = (head ushr 24) - 1
-            val x = MAP_X + (((head shr 12 and 0xfff) - HEAD_FROM) / 10f - 64) * K
-            val down = y + (((head and 0xfff) - HEAD_FROM) / 10f - 64) * K * TALL
+            val who = head - 1
+            val x = MAP_X + ((panel.across(i) - HEAD_FROM) / 10f - 64) * K
+            val down = y + ((panel.down(i) - HEAD_FROM) / 10f - 64) * K * TALL
             val k = if (i == 0) 3.2f else 2.6f
             part("heads", 128, who % 4 * 31f, who / 4 * 25f, 31f, 25f, x - 15.5f * k, down - 12.5f * k, k)
         }
@@ -193,32 +196,18 @@ internal class SonicRidersGauges : GameGauges() {
     }
 
     private fun Pen.lap(v: GamePanelFrame) {
+        val panel = SonicRidersZeroGravityFrame(v)
         val y = bottom - 34 - 128
         plate(1068f, y, 178f, 128f)
         shown(9f, 188f, 33f, 15f, 1108f, y + 8, 2.7f)
-        val text = "${v.value(LAP)}/${v.value(LAPS)}"
+        val text = "${panel.lap}/${panel.laps}"
         val k = minOf(3.2f, 170 / text.sumOf { widthOf(it).toDouble() }.toFloat())
         digits(text, 1157 - text.sumOf { widthOf(it).toDouble() }.toFloat() * k / 2, y + 52, k)
     }
 
     internal companion object {
-        const val PARTS = 0
-        const val TIME = 1
-        const val SPEED = 2
-        const val GRAVITY = 3
-        const val GRAVITY_BEFORE = 4
-        const val RINGS = 5
-        const val MOST_RINGS = 6
-        const val PLACE = 7
-        const val LAP = 8
-        const val LAPS = 9
-        const val GEAR = 10
-        const val HEADS = 13
-
         const val HAS_SPEED = 1
         const val HAS_MAP = 2
-        const val READY = 0x100
-        const val USED = 0x200
         const val HEAD_FROM = 1000
 
         /** Of hundredths of a second, as the game writes it. */

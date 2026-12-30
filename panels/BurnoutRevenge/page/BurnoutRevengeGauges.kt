@@ -53,7 +53,8 @@ internal class BurnoutRevengeGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val medal = v[Field.Medal].coerceIn(0, 2)
+        val panel = BurnoutRevengeFrame(v)
+        val medal = panel.medal.coerceIn(0, 2)
         val tint = MEDAL_COLOURS[medal]
         val side = grow(160f, 186f)
         val cy = at(94f)
@@ -63,30 +64,30 @@ internal class BurnoutRevengeGauges : GameGauges() {
             disc(36f + side / 2, cy, side * .30f, tint)
         }
         label(MEDALS[medal].uppercase(Locale.ROOT), 42f + side, at(116f), 64f * tall, tint, width = 232f, font = TYPE, face = italic)
-        clock(v[Field.AimCount], 145f, 144f, 725f)
+        clock(panel.aimCount, 145f, 144f, 725f)
         line(40f, at(189f), 1240f, at(189f), tint, 3f)
         label("TIME", 64f, at(326f), 92f * tall, AMBER, width = 260f, font = TYPE, face = italic)
-        clock(v[Field.LapTime], 357f, 182f, 856f)
+        clock(panel.lapTime, 357f, 182f, 856f)
 
         box(0f, at(405f), 1280f, 236f * tall, 0x89000000.toInt(), 0f)
         line(0f, at(405f), 1280f, at(405f), AMBER, 4f)
         line(0f, at(641f), 1280f, at(641f), AMBER, 4f)
         label("SPEED", 64f, at(552f), 82f * tall, AMBER, width = 264f, font = TYPE, face = italic)
-        val speed = v[Field.Speed].toString()
+        val speed = panel.speed.toString()
         val size = 253f * tall
         label(speed, 944f, at(613f), size, CREAM, RIGHT, width = 580f, font = TYPE, face = italic)
         canvas.save()
         canvas.clipRect(340f, at(550f), 960f, at(636f))
         label(speed, 944f, at(613f), size, AMBER, RIGHT, width = 580f, font = TYPE, face = italic)
         canvas.restore()
-        label(if (v[Field.Miles] == 1) "MPH" else "KM/H", 1216f, at(610f), 86f * tall, AMBER, RIGHT, width = 240f, font = TYPE, face = italic)
+        label(if (panel.miles == 1) "MPH" else "KM/H", 1216f, at(610f), 86f * tall, AMBER, RIGHT, width = 240f, font = TYPE, face = italic)
 
-        val length = 1024f * v[Field.Factor] / 4f
-        val fill = 1024f * v[Field.Boost] / 1000f
+        val length = 1024f * panel.factor / 4f
+        val fill = 1024f * panel.boost / 1000f
         tread(length, RUBBER, STEEL)
         if (fill > 0f) tread(fill, EMBER, FLAME)
-        if (v[Field.Factor] > 1) {
-            label("X" + v[Field.Factor], 1216f, at(754f), 93f * tall, CREAM, RIGHT, width = 118f, font = TYPE, face = italic)
+        if (panel.factor > 1) {
+            label("X" + panel.factor, 1216f, at(754f), 93f * tall, CREAM, RIGHT, width = 118f, font = TYPE, face = italic)
         }
     }
 

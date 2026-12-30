@@ -1,0 +1,48 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 money Money
+s32 east East
+s32 north North
+s32 facing Facing
+s32 selected Selected
+s32 scene Scene
+s32 members Members
+s32 view View
+s32 played Played
+s32 abyssPlace AbyssPlace
+s32 abyssDiary AbyssDiary
+
+const PARTY 7
+u16 health[PARTY] Points+0:16 4
+u16 healthCap[PARTY] Points+0:0 4
+u16 tech[PARTY] Points+1:16 4
+u16 techCap[PARTY] Points+1:0 4
+s32 next[PARTY] Points+2 4
+u12 states[PARTY] Points+3:0 4
+u4 who[PARTY] Points+3:12 4
+u8 level[PARTY] Points+3:16 4
+u8 limit[PARTY] Points+3:24 4
+u8 itemCount[24] Points+28
+
+text place Points+34 12
+bool marked[64] Points+46
+s32 meal Points+48
+u8 recipe Points+48:0
+u3 cook Points+48:8
+bool sated Points+48:12
+u4 larder Points+48:16
+u16 shipX Points+49:16
+u16 shipY Points+49:0
+
+// The selected character's artes and target replace the map and cooking in a fight.
+const ARTES 8
+s32 shortcut[ARTES] Points+34
+u10 arte[ARTES] Points+34:0 1
+u10 changed[ARTES] Points+34:10 1
+u8 cost[ARTES] Points+34:20 1
+u3 caster[ARTES] Points+34:28 1
+text foeName Points+42 9
+s32 foeHealth Points+51
+s32 foeCapacity Points+52
+u2 affinity[6] Points+53

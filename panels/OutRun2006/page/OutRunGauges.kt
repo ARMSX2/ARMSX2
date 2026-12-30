@@ -15,13 +15,13 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /** One stage of a course, as OutRun2006.cpp packs it into a value. */
-internal class OutRunStage(value: Int) {
-    val name = value and 0x1f
-    val row = value shr 5 and 0xf
-    val column = value shr 9 and 0xf
-    val left = value shr 13 and 0xf
-    val right = value shr 17 and 0xf
-    val passed = value shr 21 and 1 != 0
+internal class OutRunStage(panel: OutRun2006Frame, index: Int) {
+    val name = panel.stageName(index)
+    val row = panel.row(index)
+    val column = panel.column(index)
+    val left = panel.nextLeft(index)
+    val right = panel.nextRight(index)
+    val passed = panel.passed(index)
 }
 
 /**
@@ -51,7 +51,8 @@ internal class OutRunGauges : GameGauges() {
     override fun Pen.draw(v: GamePanelFrame) {
         val top = at(EDGE)
         val bottom = at(800f - EDGE)
-        val stages = List(v[Field.Laps].coerceIn(0, STAGES)) { OutRunStage(v.values[Field.Points.ordinal + it]) }
+        val panel = OutRun2006Frame(v)
+        val stages = List(panel.laps.coerceIn(0, STAGES)) { OutRunStage(panel, it) }
         map(v, stages, top, bottom - top)
         val time = grow(150f, 196f)
         counts(v, top, time)
@@ -88,8 +89,9 @@ internal class OutRunGauges : GameGauges() {
     // ---- The road ----------------------------------------------------------------------------------------------------
 
     private fun Pen.map(v: GamePanelFrame, stages: List<OutRunStage>, y: Float, h: Float) {
+        val panel = OutRun2006Frame(v)
         plate(LEFT, y, MAP_WIDTH, h)
-        val stage = stages.getOrNull(v[Field.Room])
+        val stage = stages.getOrNull(panel.room)
         if (stage != null) {
             if (stage.name < NAMES) {
                 val left = stage.name % 3 * 252
@@ -99,13 +101,13 @@ internal class OutRunGauges : GameGauges() {
             if (stages.size > 1) {
                 // The game has these large numbers only up to five.
                 val right = LEFT + MAP_WIDTH - 20f
-                val lap = v[Field.Lap]
+                val lap = panel.lap
                 val wide = if (lap in 1..5) word(Word.entries[Word.One.ordinal + lap - 1], right, y + 22f, 72f, RIGHT)
                 else 12f + number(SMALL, "$lap", right, y + 76f, 52f, RIGHT)
                 word(Word.Stage, right - wide, y + 22f, 72f, RIGHT)
             }
         }
-        if (v[Field.Scene] == 0) return
+        if (panel.scene == 0) return
         onTap(LEFT, y, MAP_WIDTH, h) { near = !near }
         val road = pictures.numbers("road") ?: return
         if (road.size < 4) return
@@ -114,17 +116,16 @@ internal class OutRunGauges : GameGauges() {
         val lower = y + h - 24f // with the line about the tap below
         val side = min(MAP_WIDTH - 2 * room, lower - upper - 2 * room)
         val k = if (near) side * 2.6f else side
-        val me = v.values[Field.Points.ordinal + STAGES]
-        fun east(place: Int) = (place ushr 16) / PLACE
-        fun south(place: Int) = (place and 0xffff) / PLACE
+        fun east(i: Int) = panel.east(i) / PLACE
+        fun south(i: Int) = panel.south(i) / PLACE
         val middleX = LEFT + MAP_WIDTH / 2
         val middleY = (upper + lower) / 2
         fun part(own: Float, size: Float): Float {
             val half = size / 2 / k
             return if (!near || half >= .5f) .5f else own.coerceIn(half - room / k, 1 - half + room / k)
         }
-        val x0 = middleX - part(east(me), MAP_WIDTH) * k
-        val y0 = middleY - part(south(me), lower - upper) * k
+        val x0 = middleX - part(east(0), MAP_WIDTH) * k
+        val y0 = middleY - part(south(0), lower - upper) * k
 
         canvas.save()
         canvas.clipRect(LEFT + 4f, upper, LEFT + MAP_WIDTH - 4f, y + h - 4f)
@@ -167,12 +168,11 @@ internal class OutRunGauges : GameGauges() {
         }
 
         for (i in CARS - 1 downTo 1) {
-            val place = v.values[Field.Points.ordinal + STAGES + i]
-            if (place == -1) continue
-            disc(x0 + east(place) * k, y0 + south(place) * k, 19f, EDGE_COLOR)
-            disc(x0 + east(place) * k, y0 + south(place) * k, 14f, RED)
+            if (panel.place(i) == -1) continue
+            disc(x0 + east(i) * k, y0 + south(i) * k, 19f, EDGE_COLOR)
+            disc(x0 + east(i) * k, y0 + south(i) * k, 14f, RED)
         }
-        arrow(x0 + east(me) * k, y0 + south(me) * k, v[Field.Facing].toFloat())
+        arrow(x0 + east(0) * k, y0 + south(0) * k, panel.facing.toFloat())
         canvas.restore()
         if (near) box(LEFT + 4f, y + h - 56f, 258f, 52f, PLATE, 0f) // the road can be there
         label(I18n.get("secondScreen.gauges.tapZoom"), LEFT + 26f, y + h - 18f, 32f, DIM)
@@ -198,43 +198,44 @@ internal class OutRunGauges : GameGauges() {
     // ---- The numbers -------------------------------------------------------------------------------------------------
 
     private fun Pen.counts(v: GamePanelFrame, y: Float, h: Float) {
-        val drives = v[Field.Score] >= 0 || v[Field.Orbs] >= 0 || v[Field.Aim] == FOR_PLACE
+        val panel = OutRun2006Frame(v)
+        val drives = panel.score >= 0 || panel.orbs >= 0 || panel.aim == FOR_PLACE
         val w = if (drives) 208f else WIDTH
         val base = y + h - 24f
         val size = h * .72f
         plate(COLUMN, y, w, h)
         word(Word.Time, COLUMN + 18f, y + 10f, 40f)
-        number(LARGE, "%02d".format(Locale.ROOT, v[Field.TimeLeft].coerceIn(0, 999)), COLUMN + w / 2, base, size, CENTER, width = w - 20f)
+        number(LARGE, "%02d".format(Locale.ROOT, panel.timeLeft.coerceIn(0, 999)), COLUMN + w / 2, base, size, CENTER, width = w - 20f)
         if (!drives) return
         val x = COLUMN + w + GAP
         val room = WIDTH - w - GAP
         plate(x, y, room, h)
         when {
-            v[Field.Score] >= 0 -> {
+            panel.score >= 0 -> {
                 word(Word.Score, x + 18f, y + 10f, 40f)
-                if (v[Field.AimCount] >= 0) {
+                if (panel.aimCount >= 0) {
                     // His own above, and the rival's below.
-                    val hearts = v[Field.Aim] == FOR_HEARTS
+                    val hearts = panel.aim == FOR_HEARTS
                     val form = if (hearts) "%d" else "%07d"
                     if (hearts) word(Word.Heart, x + 18f, y + h * .5f - 22f, 50f)
-                    number(SMALL, form.format(Locale.ROOT, v[Field.Score]), x + room - 16f, y + h * .5f + 24f, 46f, RIGHT, width = room - 28f)
+                    number(SMALL, form.format(Locale.ROOT, panel.score), x + room - 16f, y + h * .5f + 24f, 46f, RIGHT, width = room - 28f)
                     word(Word.Rival, x + 6f, base - 32f, 46f)
-                    number(SMALL, form.format(Locale.ROOT, v[Field.AimCount]), x + room - 16f, base + 2f, 34f, RIGHT, width = room - 130f)
+                    number(SMALL, form.format(Locale.ROOT, panel.aimCount), x + room - 16f, base + 2f, 34f, RIGHT, width = room - 130f)
                     return
                 }
-                number(SMALL, "%07d".format(Locale.ROOT, v[Field.Score]), x + room / 2, base - 8f, size * .56f, CENTER, width = room - 28f)
+                number(SMALL, "%07d".format(Locale.ROOT, panel.score), x + room / 2, base - 8f, size * .56f, CENTER, width = room - 28f)
             }
-            v[Field.Orbs] >= 0 -> {
-                passenger(v[Field.Pilot], v[Field.Orbs], x + 4f, y + h - 124f, 120f)
+            panel.orbs >= 0 -> {
+                passenger(panel.pilot, panel.orbs, x + 4f, y + h - 124f, 120f)
                 word(Word.Hearts, x + 18f, y + 10f, 40f)
-                number(LARGE, "${v[Field.Orbs]}", x + room - 16f, base, size, RIGHT, width = room - 140f)
+                number(LARGE, "${panel.orbs}", x + room - 16f, base, size, RIGHT, width = room - 140f)
             }
             else -> {
                 word(Word.Position, x + 18f, y + 10f, 40f)
-                val wide = number(LARGE, "${v[Field.Rank]}", x + 20f, base, size, width = 104f)
+                val wide = number(LARGE, "${panel.rank}", x + 20f, base, size, width = 104f)
                 val slash = x + wide + 34f
                 line(slash, base + 2f, slash + 24f, base - size * .5f, TEXT, 8f)
-                number(SMALL, "${v[Field.Cars]}", slash + 26f, base, size * .56f, width = 84f)
+                number(SMALL, "${panel.cars}", slash + 26f, base, size * .56f, width = 84f)
             }
         }
     }
@@ -268,27 +269,28 @@ internal class OutRunGauges : GameGauges() {
     private fun Pen.total(v: GamePanelFrame, y: Float) {
         plate(COLUMN, y, WIDTH, TOTAL)
         word(Word.TotalTime, COLUMN + 18f, y + 14f, 40f)
-        number(SMALL, clock(v[Field.LapTime]), COLUMN + WIDTH - 18f, y + TOTAL - 20f, 44f, RIGHT, width = WIDTH - 230f)
+        number(SMALL, clock(OutRun2006Frame(v).lapTime), COLUMN + WIDTH - 18f, y + TOTAL - 20f, 44f, RIGHT, width = WIDTH - 230f)
     }
 
     // ---- The course --------------------------------------------------------------------------------------------------
 
     /** All stages from the left to the right, with those that he has been to, or in three lines when none of them has a fork. */
     private fun Pen.course(v: GamePanelFrame, stages: List<OutRunStage>, y: Float, end: Float) {
+        val panel = OutRun2006Frame(v)
         plate(COLUMN, y, WIDTH, end - y)
-        if (v[Field.Covered] >= 0) {
+        if (panel.covered >= 0) {
             way(v, stages, y, end)
             return
         }
         if (stages.isEmpty()) return
-        val times = v[Field.Event] == TRIAL
+        val times = panel.event == TRIAL
         if (times) times(v, y, end)
         val width = if (times) WIDTH - TIMES else WIDTH
-        val won = if (v[Field.Orbs] >= 0) 44f else 0f
+        val won = if (panel.orbs >= 0) 44f else 0f
         val low = end - won
         // Stages that this course leaves out are in the first row, where only its start belongs.
         val course = stages.filterIndexed { i, s -> i == 0 || s.row > 0 }
-        val here = stages.getOrNull(v[Field.Room])
+        val here = stages.getOrNull(panel.room)
         val rows = course.maxOf { it.row } + 1
         val across = min(rows, 5)
         val folded = rows > 5
@@ -314,7 +316,7 @@ internal class OutRunGauges : GameGauges() {
         }
         // What each stage brought, under its place on the way.
         if (won > 0) for (i in 0 until WAY) {
-            val hearts = v.values[Field.Points.ordinal + STAGES + CARS + i]
+            val hearts = panel.won(i)
             if (hearts <= UNKNOWN) continue
             label("$hearts", COLUMN + WIDTH / 2 + (i - (WAY - 1) / 2f) * 92f, end - 16f, 36f, if (hearts < 0) RED else GOLD, CENTER, bold = true, width = 86f)
         }
@@ -326,7 +328,7 @@ internal class OutRunGauges : GameGauges() {
         word(Word.LapTime, right, y + 12f, 40f, RIGHT)
         val step = min((end - y - 66f) / WAY, 48f)
         for (i in 0 until WAY) {
-            val time = v.values[Field.Points.ordinal + STAGES + CARS + i]
+            val time = OutRun2006Frame(v).won(i)
             if (time < 0) continue
             val base = y + 58f + step * (i + .8f)
             label("${i + 1}", right - TIMES + 26f, base, 34f, GOLD, bold = true)
@@ -338,11 +340,12 @@ internal class OutRunGauges : GameGauges() {
 
     /** The way from the start to the goal with a mark for each stage, as in the game: the player in gold below it, the one to beat in red above. */
     private fun Pen.way(v: GamePanelFrame, stages: List<OutRunStage>, y: Float, end: Float) {
+        val panel = OutRun2006Frame(v)
         val left = COLUMN + 50f
         val long = WIDTH - 100f
         val middle = (y + end) / 2
         line(left, middle, left + long, middle, EDGE_COLOR, 16f)
-        line(left, middle, left + long * v[Field.Covered] / 1000f, middle, GOLD, 10f)
+        line(left, middle, left + long * panel.covered / 1000f, middle, GOLD, 10f)
         val parts = (stages.maxOfOrNull { it.row } ?: 0) + 1
         for (i in 0..parts) line(left + long * i / parts, middle - 20f, left + long * i / parts, middle + 20f, TEXT, 7f)
         fun mark(at: Int, side: Float, color: Int): Float {
@@ -356,14 +359,15 @@ internal class OutRunGauges : GameGauges() {
             canvas.drawPath(path, paint)
             return x.coerceIn(left + 22f, left + long - 22f)
         }
-        if (v[Field.Foe] >= 0) word(Word.Rival, mark(v[Field.Foe], -1f, RED), middle - 100f, 56f, CENTER)
-        word(Word.You, mark(v[Field.Covered], 1f, GOLD), middle + 46f, 52f, CENTER)
+        if (panel.foe >= 0) word(Word.Rival, mark(panel.foe, -1f, RED), middle - 100f, 56f, CENTER)
+        word(Word.You, mark(panel.covered, 1f, GOLD), middle + 46f, 52f, CENTER)
     }
 
     // ---- The dial ----------------------------------------------------------------------------------------------------
 
     /** The game's own dial for the car, with the speed beside it, in the slipstream's blue while he is in one, and the gears below. */
     private fun Pen.dial(v: GamePanelFrame, y: Float, h: Float) {
+        val panel = OutRun2006Frame(v)
         plate(COLUMN, y, WIDTH, h)
         val size = min(h - GEAR - 34f, 236f)
         val middleX = COLUMN + 14f + size / 2
@@ -373,7 +377,7 @@ internal class OutRunGauges : GameGauges() {
         val all = size * 1.26f
         picture("dial", middleX - all / 2, middleY - all / 2, all, all)
         // The game's needle turns from the lower end by so much.
-        val angle = (16f + v[Field.Revs] * .02625f) * PI / 180
+        val angle = (16f + panel.revs * .02625f) * PI / 180
         fun x(r: Float) = middleX - sin(angle) * r * size
         fun down(r: Float) = middleY + cos(angle) * r * size
         line(x(-.09f), down(-.09f), x(.46f), down(.46f), EDGE_COLOR, 15f)
@@ -382,16 +386,16 @@ internal class OutRunGauges : GameGauges() {
 
         val right = COLUMN + WIDTH - 18f
         val room = right - middleX - size / 2 - 10f
-        val digits = if (v[Field.Turbo] != 0) SLIPSTREAM else SPEED
-        number(digits, "%03d".format(Locale.ROOT, v[Field.Speed]), right, middleY + 34f, 120f, RIGHT, room)
-        word(if (v[Field.Miles] != 0) Word.Mph else Word.Kmh, right + 6f, middleY + 36f, 70f, RIGHT)
+        val digits = if (panel.turbo != 0) SLIPSTREAM else SPEED
+        number(digits, "%03d".format(Locale.ROOT, panel.speed), right, middleY + 34f, 120f, RIGHT, room)
+        word(if (panel.miles != 0) Word.Mph else Word.Kmh, right + 6f, middleY + 36f, 70f, RIGHT)
 
         // The gears that the car has, with the one in use in the game's yellow.
-        val gears = v[Field.DialEnd].coerceIn(5, 6)
+        val gears = panel.dialEnd.coerceIn(5, 6)
         val wide = (WIDTH - 28f) / gears
         for (i in 1..gears) {
             val left = COLUMN + 14f + (i - 1) * wide
-            val uses = v[Field.Gear] == i
+            val uses = panel.gear == i
             box(left + 3f, y + h - GEAR - 14f, wide - 6f, GEAR, if (uses) GOLD else EDGE_COLOR, 8f)
             label("$i", left + wide / 2, y + h - 14f - GEAR / 2 + 15f, 42f, if (uses) EDGE_COLOR else DIM, CENTER, bold = true)
         }
@@ -410,8 +414,8 @@ internal class OutRunGauges : GameGauges() {
         val SLIPSTREAM = RoadLettering("slipstream", "0123456789", 5, 136, 136, top = 14, base = 112, gap = -36, space = 40)
         val SMALL = RoadLettering("small", "0123456789'\"", 6, 72, 72, top = 12, base = 58, gap = -4, space = 24)
 
-        const val STAGES = 15
-        const val CARS = 6
+        const val STAGES = OutRun2006Frame.STAGES
+        const val CARS = OutRun2006Frame.CARS
         private const val NOTHING = 15
         private const val NAMES = 30
         private const val PLACE = 65535f
@@ -419,7 +423,7 @@ internal class OutRunGauges : GameGauges() {
         private const val WORD_WIDTH = 150
         private const val WORD_HEIGHT = 64
         private const val STRIPS = 14
-        private const val WAY = 5
+        private const val WAY = OutRun2006Frame.WAY
         private const val UNKNOWN = -1000000
         private const val TRIAL = 7
         private const val FOR_PLACE = 1

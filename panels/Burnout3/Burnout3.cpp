@@ -3,6 +3,7 @@
 
 // Burnout 3: Takedown, the US and European discs.
 
+#include "GamePanels/Burnout3Frame.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
@@ -24,6 +25,7 @@ namespace GamePanels
 		template <const Program& P>
 		bool ReadBoost(const Memory& m, Frame& f)
 		{
+			Burnout3Frame panel{f};
 			constexpr u32 gauge = P.data + 0x66a610;
 			if (m.Read(gauge) != P.gauge_class + 0x20 || m.Object(gauge + 4) != P.data + 0x66a3d0 ||
 				m.Object(gauge + 0x68c) != P.data + 0x64e470)
@@ -37,18 +39,19 @@ namespace GamePanels
 				!(seconds >= 0 && seconds < 1000000))
 				return false;
 
-			f[Factor] = factor;
-			f[Boost] = std::lround(std::min(fill, size) * 1000);
+			panel.factor() = factor;
+			panel.boost() = std::lround(std::min(fill, size) * 1000);
 			// The animation clock stops with the race. The first five points are for rivals.
-			f[Points + 5] = static_cast<s32>(seconds * 30) % 30;
-			f[Points + 6] = static_cast<s32>(seconds * 24) % 41;
-			f[Points + 7] = static_cast<s32>(seconds * 25) % 20;
+			panel.core() = static_cast<s32>(seconds * 30) % 30;
+			panel.edge() = static_cast<s32>(seconds * 24) % 41;
+			panel.over() = static_cast<s32>(seconds * 25) % 20;
 			return true;
 		}
 
 		template <const Program& P>
 		bool ReadBurnout3(const Memory& m, Frame& f)
 		{
+			Burnout3Frame panel{f};
 			const u32 count = m.Read(P.data + 0x64d384);
 			const u32 player = m.Object(P.data + 0x64d388);
 			if (player != P.data + 0x64d3b0 || !count || count > 6 || count > m.Read(P.data + 0x64d380))
@@ -61,7 +64,7 @@ namespace GamePanels
 			if (!(std::abs(x) < 100000 && std::abs(z) < 100000 && length > 0.25f && length < 1.01f) ||
 				!(speed >= 0 && speed < 250 && std::abs(speed - m.Read<float>(P.data + 0x57bbac)) < 3))
 				return false;
-			f[Speed] = std::lround(speed * 100);
+			panel.speed() = std::lround(speed * 100);
 			ReadBoost<P>(m, f);
 
 			// The other cars in decimetres, turned so that the player drives up the screen.
@@ -73,8 +76,9 @@ namespace GamePanels
 				const float rx = m.Read<float>(car + 0x30) - x, rz = m.Read<float>(car + 0x38) - z;
 				if (rx * rx + rz * rz < 3000 * 3000)
 				{
-					f[Points + f[Nearby]++] =
-						Point((rz * dx - rx * dz) * 10 / length, -(rx * dx + rz * dz) * 10 / length);
+					const u32 rival = panel.nearby()++;
+					panel.setRight(rival, std::lround((rz * dx - rx * dz) * 10 / length));
+					panel.setDown(rival, std::lround(-(rx * dx + rz * dz) * 10 / length));
 				}
 			}
 			return true;

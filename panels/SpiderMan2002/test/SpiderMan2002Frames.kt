@@ -9,6 +9,6 @@ internal object SpiderMan2002Frames : PanelFrames {
 
     override fun arranged() = listOf<Pair<PanelGame, List<GamePanelFrame>>>(
         PanelGame.SpiderMan2002 to listOf(SpiderMan2002GaugesTest.start(), SpiderMan2002GaugesTest.goblin(), SpiderMan2002GaugesTest.bombs(),
-            SpiderMan2002GaugesTest.bombs(SpiderMan2002Gauges.KEYS to 0xff, SpiderMan2002Gauges.COUNT to 999)),
+            SpiderMan2002GaugesTest.bombs(SpiderMan2002Offsets.KEYS to 0xff, SpiderMan2002Offsets.COUNT to 999)),
     )
 }

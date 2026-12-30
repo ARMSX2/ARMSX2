@@ -25,8 +25,9 @@ internal class BurnoutGauges : GameGauges() {
     }
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
-        peak = max(peak, v[Field.Speed])
-        return speeds.add(v[Field.Speed], now)
+        val panel = Burnout3Frame(v)
+        peak = max(peak, panel.speed)
+        return speeds.add(panel.speed, now)
     }
 
     override fun reset() {
@@ -63,7 +64,7 @@ internal class BurnoutGauges : GameGauges() {
             val h = pick(284f, 330f)
             val w = pick(612f, 592f)
             if (!picture("speedo", 1260 - w, 85f, w, h)) box(1276 - w, 97f, w - 32, h - 24, 0xff0e203b.toInt(), 40f)
-            val value = speed(v[Field.Speed]).toString()
+            val value = speed(Burnout3Frame(v).speed).toString()
             val size = if (value.length > 3) pick(126f, 140f) else pick(163f, 190f)
             val y = pick(283f, 316f)
             label(value, 1072f, y + 7, size, Pen.BLACK, RIGHT, face = italic)
@@ -78,14 +79,15 @@ internal class BurnoutGauges : GameGauges() {
     }
 
     private fun Pen.boost(v: GamePanelFrame, x: Float, end: Float) {
-        val factor = v[Field.Factor]
+        val panel = Burnout3Frame(v)
+        val factor = panel.factor
         if (factor !in 1..4) return
         val y = pick(399f, 332f)
         val h = pick(51f, 68f)
         val start = x + 112f
         val unit = (end - start - 65f) * (factor + 2) / (6f * factor)
         val length = unit * factor
-        val lit = (unit * v[Field.Boost] / 250f).coerceIn(0f, length)
+        val lit = (unit * panel.boost / 250f).coerceIn(0f, length)
         label("BOOST", x, y + h * .76f, 29f, BLUE, bold = true, width = 101f)
         label("×$factor", start + length + 65f, y + h * .8f, 36f, ACCENT, RIGHT, face = italic, width = 57f)
         box(start, y, length, h, 0xff293950.toInt(), 2f)
@@ -94,10 +96,9 @@ internal class BurnoutGauges : GameGauges() {
 
         // The game plays three strips at different rates. Clip the burning tread at
         // the current fill and let the tips rise above it.
-        val clock = Field.Points.ordinal + 5
-        val core = v.values[clock]
-        val edge = v.values[clock + 1]
-        val over = v.values[clock + 2]
+        val core = panel.core
+        val edge = panel.edge
+        val over = panel.over
         canvas.save()
         canvas.clipRect(start, y - h, start + lit, y + h)
         box(start, y, length, h, 0xffff6a0d.toInt(), 2f)
@@ -117,7 +118,8 @@ internal class BurnoutGauges : GameGauges() {
 
     /** How far away the nearest rival is, which has the room below the radar in a high page. */
     private fun Pen.distance(v: GamePanelFrame) {
-        val closest = (0 until v[Field.Nearby]).minOfOrNull { hypot(v.pointX(it) * .1f, v.pointY(it) * .1f).roundToInt() }
+        val panel = Burnout3Frame(v)
+        val closest = (0 until panel.nearby).minOfOrNull { hypot(panel.right(it) * .1f, panel.down(it) * .1f).roundToInt() }
         label("NEAREST RIVAL", pick(51f, 38f), pick(749f, 748f), pick(29f, 38f), BLUE, bold = true)
         label(if (closest == null) "—" else "$closest m", pick(603f, 684f), pick(753f, 888f), pick(48f, 150f), align = RIGHT, bold = true, width = 640f)
     }
@@ -135,9 +137,10 @@ internal class BurnoutGauges : GameGauges() {
         }
         line(50f, 393f, 606f, 393f, 0xff386289.toInt())
         line(328f, 116f, 328f, 670f, 0xff386289.toInt())
-        for (i in 0 until v[Field.Nearby]) {
-            val x = v.pointX(i) * .1f
-            val y = v.pointY(i) * .1f
+        val panel = Burnout3Frame(v)
+        for (i in 0 until panel.nearby) {
+            val x = panel.right(i) * .1f
+            val y = panel.down(i) * .1f
             val distance = hypot(x, y)
             val scale = 270f / max(metres.toFloat(), distance)
             disc(328 + x * scale, 393 + y * scale, 14f, Pen.BLACK)

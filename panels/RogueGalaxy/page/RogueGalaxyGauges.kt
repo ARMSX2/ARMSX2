@@ -26,7 +26,7 @@ internal class RogueGalaxyGauges : GameGauges() {
     /** The map, which is the first of the game's pictures in memory. */
     override val changing get() = GamePanelNative.DISC_PART shl 1
 
-    override fun painted(v: GamePanelFrame): Int = v[Field.Unexplored] + 1
+    override fun painted(v: GamePanelFrame): Int = RogueGalaxyFrame(v).unexplored + 1
 
     /** Cuts the faces and the map's marks out of the sheets the game has them on. */
     override fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> = buildMap {
@@ -44,45 +44,46 @@ internal class RogueGalaxyGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        label(v.text(NAME_AT, NAME_SIZE), 40f, pick(68f, -52f), pick(42f, 50f), PAPER, bold = true, width = 760f)
+        val panel = RogueGalaxyFrame(v)
+        label(RogueGalaxyFrame(v).place, 40f, pick(68f, -52f), pick(42f, 50f), PAPER, bold = true, width = 760f)
         enlarged(pick(1f, 1.2f), RIGHT, 68f, toY = pick(68f, -52f)) {
             disc(RIGHT - 18, 54f, 21f, GOLD)
             label("Z", RIGHT - 18, 66f, 34f, NIGHT, Pen.CENTER, bold = true)
-            label("%,d".format(java.util.Locale.ROOT, v[Field.Money]), RIGHT - 52, 68f, 42f, PAPER, Pen.RIGHT, bold = true, width = 350f)
+            label("%,d".format(java.util.Locale.ROOT, panel.money), RIGHT - 52, 68f, 42f, PAPER, Pen.RIGHT, bold = true, width = 350f)
         }
         val k = pick(1f, 1.3f)
         val x = pick(CX, 430f)
         val y = pick(CY, 416f)
         enlarged(k, CX, CY, x, y) { map(v) }
         val radius = RADIUS * k
-        if (v[Field.Scene] != 0) onTap(x - radius, y - radius, 2 * radius, 2 * radius, holds = false) { reach = if (reach == NEAR) FAR else NEAR }
+        if (panel.scene != 0) onTap(x - radius, y - radius, 2 * radius, 2 * radius, holds = false) { reach = if (reach == NEAR) FAR else NEAR }
         for (i in 0 until PARTY) if (high) highMember(v, i, -24f + i * 312) else member(v, i, 104f + i * 228)
     }
 
     // ---- The map ----
 
     private fun Pen.map(v: GamePanelFrame) {
+        val panel = RogueGalaxyFrame(v)
         disc(CX, CY, RADIUS + 6, EDGE)
         disc(CX, CY, RADIUS, DEEP)
-        if (v[Field.Scene] == 0) {
+        if (panel.scene == 0) {
             label("NO MAP OF THIS AREA", CX, CY + 12, 34f, DIM, Pen.CENTER, bold = true)
             return
         }
         val k = RADIUS / (reach * CELL)
-        val east = v[Field.East]
-        val north = v[Field.North]
+        val east = panel.east
+        val north = panel.north
         pictures.streets(canvas, CX, CY, RADIUS, east, north, k, CELL / PIXELS)
         // The first ones are the most important and are drawn on top.
-        for (i in min(v[Field.Nearby], MARKS) - 1 downTo 0) {
-            val value = v.values[Field.Points.ordinal + MARKS_AT + i]
-            val mark = Mark.entries.getOrNull(value ushr 28) ?: continue
-            val dx = ((value shl 4 shr 18) - east) * k
-            val dy = (north - (value shl 18 shr 18)) * k
+        for (i in min(panel.nearby, MARKS) - 1 downTo 0) {
+            val mark = Mark.entries.getOrNull(panel.markKind(i)) ?: continue
+            val dx = (panel.markEast(i) - east) * k
+            val dy = (north - panel.markNorth(i)) * k
             // Only the goal waits on the rim, in its direction, while it is farther away.
             val scale = min(1f, (RADIUS - 20) / max(1f, hypot(dx, dy)))
             if (scale == 1f || mark == Mark.Goal) mark(mark, CX + dx * scale, CY + dy * scale)
         }
-        arrow(v[Field.Facing])
+        arrow(panel.facing)
         disc(CX, CY - RADIUS, 23f, EDGE)
         label("N", CX, CY - RADIUS + 11, 31f, PAPER, Pen.CENTER, bold = true)
         label(I18n.get("secondScreen.gauges.tapZoom"), 40f, 786f, 23f, DIM, bold = true, width = 300f)
@@ -114,25 +115,22 @@ internal class RogueGalaxyGauges : GameGauges() {
 
     // ---- The party ----
 
-    private fun value(v: GamePanelFrame, index: Int, member: Member) =
-        v.values[Field.Points.ordinal + index * Member.entries.size + member.ordinal]
-
     /** In a high page a card is narrower, because the map is larger, and has the values below the face. */
     private fun Pen.highMember(v: GamePanelFrame, index: Int, y: Float) {
-        fun value(member: Member) = value(v, index, member)
-        val who = value(Member.WHO)
+        val panel = RogueGalaxyFrame(v)
+        val who = panel.who(index)
         if (who == 0) return
-        val down = value(Member.HEALTH) == 0
+        val down = panel.health(index) == 0
         val left = 858f
         val right = 1230f
-        box(left, y, 392f, 292f, if (who == v[Field.Selected]) CYAN else EDGE, 18f)
+        box(left, y, 392f, 292f, if (who == panel.selected) CYAN else EDGE, 18f)
         box(left + 4, y + 4, 384f, 284f, SLATE, 15f)
         face(who, left + 18, y + 18, down)
         val name = NAMES.getOrElse(who - 1) { "" }
         label(name, left + 166, y + 58, 38f, if (down) DIM else PAPER, bold = true, width = 206f)
-        label("LV ${value(Member.LEVEL)}", left + 166, y + 108, 38f, PAPER, bold = true)
+        label("LV ${panel.level(index)}", left + 166, y + 108, 38f, PAPER, bold = true)
         if (down) label("DOWN", right, y + 108, 32f, RED, Pen.RIGHT, bold = true)
-        if (v[Field.InFight] == 1) action(value(Member.ACTION), y + 130, left + 166, right, 20f)
+        if (panel.inFight == 1) action(panel.action(index), y + 130, left + 166, right, 20f)
         rows(v, index, left + 18, y + 160, right, 42f)
     }
 
@@ -144,29 +142,29 @@ internal class RogueGalaxyGauges : GameGauges() {
     }
 
     private fun Pen.rows(v: GamePanelFrame, index: Int, x: Float, y: Float, right: Float, step: Float) {
-        fun value(member: Member) = value(v, index, member)
-        val health = value(Member.HEALTH)
-        val most = value(Member.HEALTH_CAP)
+        val panel = RogueGalaxyFrame(v)
+        val health = panel.health(index)
+        val most = panel.healthCap(index)
         row("HP", x, y, right, health, most, if (health * 4 <= most) RED else ORANGE)
-        row("AP", x, y + step, right, value(Member.ABILITY), value(Member.ABILITY_CAP), GREEN)
-        row("EXP", x, y + 2 * step, right, value(Member.EXPERIENCE), value(Member.NEEDED), BLUE)
+        row("AP", x, y + step, right, panel.ability(index), panel.abilityCap(index), GREEN)
+        row("EXP", x, y + 2 * step, right, panel.experience(index), panel.needed(index), BLUE)
     }
 
     private fun Pen.member(v: GamePanelFrame, index: Int, y: Float) {
-        fun value(member: Member) = value(v, index, member)
-        val who = value(Member.WHO)
+        val panel = RogueGalaxyFrame(v)
+        val who = panel.who(index)
         if (who == 0) return
-        val down = value(Member.HEALTH) == 0
-        box(LEFT, y, RIGHT - LEFT, 216f, if (who == v[Field.Selected]) CYAN else EDGE, 18f)
+        val down = panel.health(index) == 0
+        box(LEFT, y, RIGHT - LEFT, 216f, if (who == panel.selected) CYAN else EDGE, 18f)
         box(LEFT + 4, y + 4, RIGHT - LEFT - 8, 208f, SLATE, 15f)
         face(who, LEFT + 18, y + 18, down)
         val name = NAMES.getOrElse(who - 1) { "" }
-        label("LV ${value(Member.LEVEL)}", LEFT + 84, y + 190, 34f, PAPER, Pen.CENTER, bold = true)
+        label("LV ${panel.level(index)}", LEFT + 84, y + 190, 34f, PAPER, Pen.CENTER, bold = true)
 
         label(name, BARS, y + 50, 36f, if (down) DIM else PAPER, bold = true, width = 230f)
         if (down) label("DOWN", RIGHT - 24, y + 50, 36f, RED, Pen.RIGHT, bold = true)
         rows(v, index, BARS, y + 68, RIGHT - 24, 38f)
-        if (v[Field.InFight] == 1) action(value(Member.ACTION), y + 184, BARS, RIGHT - 24, 14f)
+        if (panel.inFight == 1) action(panel.action(index), y + 184, BARS, RIGHT - 24, 14f)
     }
 
     /** A value with its bar. One without a limit, such as the experience at the last level, has neither. */
@@ -209,16 +207,10 @@ internal class RogueGalaxyGauges : GameGauges() {
         Door(36, 0, 17, 0xfff09030.toInt()),
     }
 
-    /** The values of each of the party: GamePanels::RogueMember. */
-    enum class Member { WHO, LEVEL, HEALTH, HEALTH_CAP, ABILITY, ABILITY_CAP, EXPERIENCE, NEEDED, ACTION }
-
     companion object {
-        const val PARTY = 3
+        const val PARTY = RogueGalaxyFrame.PARTY
         const val FULL_ACTION = 1000
-        val NAME_AT = PARTY * Member.entries.size
-        const val NAME_SIZE = 10
-        val MARKS_AT = NAME_AT + NAME_SIZE
-        private val MARKS = GamePanelFrame.POINT_COUNT - MARKS_AT
+        private const val MARKS = RogueGalaxyFrame.MARKS
 
         /** What a cell of the map measures in the reading and in the picture. */
         const val CELL = 50f

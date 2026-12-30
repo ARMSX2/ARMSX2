@@ -5,6 +5,7 @@
 // what its display shows, to the soldier who is played, and to the lists of all soldiers and vehicles. A soldier or a vehicle
 // has a bit that says whether the game's radar shows it now, and only those get into a frame.
 
+#include "GamePanels/ModernCombatFrame.h"
 #include "panels/ModernCombat/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -79,31 +80,47 @@ namespace GamePanels
 			float x, y, reach;
 		};
 
-		/// Puts one mark into the frame, on the circle's edge if it is farther away: the game does not tell more either.
-		bool PutMark(Frame& f, const Circle& circle, float x, float y, u32 look, bool only_inside = false)
+		struct Mark
 		{
-			if (!std::isfinite(x) || !std::isfinite(y) || f[Nearby] >= static_cast<s32>(COMBAT_MARK_MOST))
+			u32 kind, type = 0, fade = 15, side = 0, heading = 0, colour = 0;
+		};
+
+		/// Puts one mark into the frame, on the circle's edge if it is farther away: the game does not tell more either.
+		bool PutMark(Frame& f, const Circle& circle, float x, float y, Mark mark, bool only_inside = false)
+		{
+			ModernCombatFrame panel{f};
+			if (!std::isfinite(x) || !std::isfinite(y) || panel.nearby() >= static_cast<s32>(COMBAT_MARK_MOST))
 				return false;
 			x = x / MAP_PIXEL - circle.x;
 			y = y / MAP_PIXEL - circle.y;
-			if (const float away = std::hypot(x, y); away > circle.reach)
+			const float away = std::hypot(x, y);
+			const bool beyond = away > circle.reach;
+			if (beyond)
 			{
 				if (only_inside)
 					return false;
 				x *= circle.reach / away;
 				y *= circle.reach / away;
-				look |= COMBAT_BEYOND;
 			}
 			const auto place = [](float value) { return static_cast<u32>(std::clamp(std::lround(value * 16), 0L, static_cast<long>(MAP_END))); };
-			s32* mark = &f[Points + COMBAT_MARKS + f[Nearby]++ * COMBAT_MARK_SIZE];
-			mark[0] = static_cast<s32>(place(circle.x + x) << 16 | place(circle.y + y));
-			mark[1] = static_cast<s32>(look);
+			const u32 index = panel.nearby()++;
+			panel.setMarkX(index, place(circle.x + x));
+			panel.setMarkY(index, place(circle.y + y));
+			panel.setMarkKind(index, mark.kind);
+			panel.setMarkType(index, mark.type);
+			panel.setBeyond(index, beyond);
+			panel.setFade(index, mark.fade);
+			panel.setSide(index, mark.side);
+			if (mark.kind == COMBAT_ARROW)
+				panel.setColour(index, mark.colour);
+			else
+				panel.setHeading(index, mark.heading);
 			return true;
 		}
 
 		u32 Faded(float how_much)
 		{
-			return static_cast<u32>(how_much >= 0 && how_much <= 1 ? how_much * 15 : how_much > 1 ? 15 : 0) << COMBAT_FADE_SHIFT;
+			return static_cast<u32>(how_much >= 0 && how_much <= 1 ? how_much * 15 : how_much > 1 ? 15 : 0);
 		}
 
 		/// The marks of goals and the like, which the game puts on its radar itself.
@@ -125,18 +142,18 @@ namespace GamePanels
 						continue;
 					place = frame + 0x30;
 				}
-				u32 look = Faded(1);
+				Mark icon{COMBAT_ARROW};
 				if (kind == 0 || kind == 5)
-					look |= COMBAT_ARROW | 0x0f0 << COMBAT_COLOUR_SHIFT;
+					icon.colour = 0x0f0;
 				else if (kind == 3)
-					look |= COMBAT_ARROW | (m.Read<u8>(mark + 4) >> 4 << 8 | m.Read<u8>(mark + 5) >> 4 << 4 | m.Read<u8>(mark + 6) >> 4) << COMBAT_COLOUR_SHIFT;
+					icon.colour = m.Read<u8>(mark + 4) >> 4 << 8 | m.Read<u8>(mark + 5) >> 4 << 4 | m.Read<u8>(mark + 6) >> 4;
 				else if (kind == 1)
-					look |= COMBAT_BLIP;
+					icon.kind = COMBAT_BLIP;
 				else if (const u32 gate = m.Read<u8>(mark + 2); kind == 4 && gate >= 1 && gate <= 4)
-					look |= COMBAT_GATE | gate << COMBAT_TYPE_SHIFT;
+					icon = {COMBAT_GATE, gate};
 				else
 					continue;
-				PutMark(f, circle, m.Read<float>(place), m.Read<float>(place + 8), look);
+				PutMark(f, circle, m.Read<float>(place), m.Read<float>(place + 8), icon);
 			}
 		}
 
@@ -168,9 +185,8 @@ namespace GamePanels
 					whose = COMBAT_CHOSEN;
 				const float turned = std::atan2(m.Read<float>(frame + 0x20), -m.Read<float>(frame + 0x28)) * 57.29578f;
 				const u32 facing = std::isfinite(turned) ? static_cast<u32>(std::lround(turned + 360)) % 360 : 0;
-				const u32 look = COMBAT_VEHICLE | type << COMBAT_TYPE_SHIFT | whose << COMBAT_SIDE_SHIFT | facing << COMBAT_FACING_SHIFT |
-								 Faded(m.Read<float>(vehicle + 0x284));
-				PutMark(f, circle, m.Read<float>(frame + 0x30), m.Read<float>(frame + 0x38), look, type == COMBAT_FIXED_GUN || type == COMBAT_FIXED_GUN + 1);
+				PutMark(f, circle, m.Read<float>(frame + 0x30), m.Read<float>(frame + 0x38),
+					{COMBAT_VEHICLE, type, Faded(m.Read<float>(vehicle + 0x284)), whose, facing}, type == COMBAT_FIXED_GUN || type == COMBAT_FIXED_GUN + 1);
 			}
 		}
 
@@ -188,7 +204,7 @@ namespace GamePanels
 					continue;
 				const u32 whose = Side(m, other) == side ? COMBAT_FRIENDS : COMBAT_FOES;
 				PutMark(f, circle, m.Read<float>(soldier + 0xa0), m.Read<float>(soldier + 0xa8),
-					COMBAT_SOLDIER | whose << COMBAT_SIDE_SHIFT | Faded(m.Read<float>(soldier + 0x460)));
+					{COMBAT_SOLDIER, 0, Faded(m.Read<float>(soldier + 0x460)), whose});
 			}
 		}
 
@@ -196,13 +212,14 @@ namespace GamePanels
 		template <const Program& P>
 		bool ReadWeapons(const Memory& m, u32 soldier, Frame& f)
 		{
+			ModernCombatFrame panel{f};
 			const u32 first = m.Object(soldier + SOLDIER_WEAPONS), end = m.Object(soldier + SOLDIER_WEAPONS + 4);
 			const u32 in_hand = m.Read(m.Object(soldier + SOLDIER_WEAPON) + 4);
 			for (u32 i = 0; first && i < COMBAT_WEAPON_MOST && first + i * 4 < end; i++)
 			{
 				const u32 weapon = m.Object(first + i * 4), rounds = weapon ? m.Object(weapon + 0xc) : 0, kind = rounds ? m.Object(rounds + 0xc) : 0;
 				const u32 picture = m.Read(weapon + 0x10);
-				if (!kind || picture >= COMBAT_PICTURES || (i != in_hand && !m.Read<u8>(P.weapon_shown + f[Kit] * COMBAT_WEAPON_MOST + i)))
+				if (!kind || picture >= COMBAT_PICTURES || (i != in_hand && !m.Read<u8>(P.weapon_shown + panel.kit() * COMBAT_WEAPON_MOST + i)))
 					continue;
 				const s32 size = m.Read<s32>(kind + 0x2c), loads = m.Read<s32>(kind + 0x30);
 				s32 loaded = m.Read<s32>(rounds + 0x58), spare = m.Read<s32>(rounds + 0x5c);
@@ -215,13 +232,14 @@ namespace GamePanels
 					return false;
 				if (i == in_hand)
 				{
-					f[Selected] = f[Weapons];
-					f[Clip] = std::max(loaded, -1);
-					f[Reserve] = std::max(spare, -1);
+					panel.selected() = panel.weapons();
+					panel.clip() = std::max(loaded, -1);
+					panel.reserve() = std::max(spare, -1);
 				}
-				f[Points + COMBAT_WEAPONS + f[Weapons]++] =
-					static_cast<s32>(picture | (loaded < 0 ? COMBAT_NO_ROUNDS : loaded) << COMBAT_ROUNDS_SHIFT |
-									 (spare < 0 ? COMBAT_NO_SPARE : spare) << COMBAT_SPARE_SHIFT);
+				const u32 index = panel.weapons()++;
+				panel.setPicture(index, picture);
+				panel.setLoaded(index, loaded < 0 ? COMBAT_NO_ROUNDS : loaded);
+				panel.setSpare(index, spare < 0 ? COMBAT_NO_SPARE : spare);
 			}
 			return true;
 		}
@@ -246,13 +264,14 @@ namespace GamePanels
 		template <const Program& P>
 		bool ReadRide(const Memory& m, u32 ride, u32 display, Frame& f)
 		{
+			ModernCombatFrame panel{f};
 			const u32 kind = Kind(m, m.Object(ride + 0x15c), P.vehicle_kinds);
 			if (!kind)
 				return false;
 			const s32 weapon = m.Read<s32>(display + CAR_WEAPON), rounds = m.Read<s32>(display + CAR_ROUNDS);
-			f[Held] = weapon >= 0 && weapon < static_cast<s32>(COMBAT_PICTURES) ? weapon : -1;
-			f[Clip] = f[Held] >= 0 && rounds >= 0 && rounds <= 9999 ? rounds : -1;
-			f[Reserve] = -1;
+			panel.held() = weapon >= 0 && weapon < static_cast<s32>(COMBAT_PICTURES) ? weapon : -1;
+			panel.clip() = panel.held() >= 0 && rounds >= 0 && rounds <= 9999 ? rounds : -1;
+			panel.reserve() = -1;
 			// A fixed gun has no name, and the game shows no picture, seats or damage of it.
 			const Bytes name = Text(m, kind + 0xc);
 			if (name.empty())
@@ -260,13 +279,13 @@ namespace GamePanels
 			const float health = m.Read<float>(ride + 0xc0);
 			if (!(health >= 0 && health <= 100))
 				return false;
-			f[Vehicle] = NameNumber(name);
-			f[Condition] = static_cast<s32>(std::lround(health * 10));
+			panel.vehicle() = NameNumber(name);
+			panel.condition() = static_cast<s32>(std::lround(health * 10));
 			const u32 seats = m.Object(ride + 0xf0), end = m.Object(ride + 0xf4);
 			for (u32 i = 0; seats && i < COMBAT_SEATS && seats + i * 4 < end; i++)
 			{
 				const u32 seat = m.Object(seats + i * 4);
-				f[Seats] |= (seat && m.Read(seat + 0x148) ? 2 : 1) << i * 2;
+				panel.setSeat(i, seat && m.Read(seat + 0x148) ? 2 : 1);
 			}
 			return true;
 		}
@@ -289,6 +308,7 @@ namespace GamePanels
 		/// The gauge of how the battle goes, which comes up only for a while, and the time that it counts down.
 		void ReadEffort(const Memory& m, u32 gauge, Frame& f)
 		{
+			ModernCombatFrame panel{f};
 			if (!gauge)
 				return;
 			if (m.Read<float>(gauge + 0xd0) > 0)
@@ -300,22 +320,28 @@ namespace GamePanels
 					// In some missions the ring is full with 10, in the others the two sides share it.
 					const bool full = mode >= 2 && mode <= 4;
 					const u32 part = full ? std::min(ours, 10u) * 10 : ours + theirs ? ours * 100 / (ours + theirs) : 50;
-					f[Effort] |= COMBAT_EFFORT_RING | (full ? 0 : COMBAT_EFFORT_FOES) | part << COMBAT_RING_SHIFT;
+					panel.setShowRing(true);
+					panel.setShowFoes(!full);
+					panel.setRingPercent(part);
 				}
 				if (m.Read<float>(gauge + 0x6c) > 0 && wedges <= 6)
-					f[Effort] |= COMBAT_EFFORT_WEDGES | (6 - wedges) << COMBAT_WEDGE_SHIFT;
+				{
+					panel.setShowWedges(true);
+					panel.setWedges(6 - wedges);
+				}
 			}
 			const u32 owner = m.Object(gauge + 0x7c), clock = m.Object(gauge + 0x80);
 			if (!owner || !clock || !m.Read(owner + 4))
 				return;
 			const float left = m.Read<float>(clock + (m.Read(clock + 0x14) & 8 ? 0xc : 8));
 			if (left > 0 && left < 6000)
-				f[TimeLeft] = static_cast<s32>(left * 100);
+				panel.timeLeft() = static_cast<s32>(left * 100);
 		}
 
 		template <const Program& P>
 		bool ReadModernCombat(const Memory& m, Frame& f)
 		{
+			ModernCombatFrame panel{f};
 			const u32 display = m.Object(P.display), player = m.Object(P.player), world = m.Object(WORLD), session = m.Object(P.session);
 			if (!display || !player || !world || !session || m.Read(session + 0x2c))
 				return false;
@@ -326,20 +352,20 @@ namespace GamePanels
 			const Bytes level = Text(m, m.Object(world + 0x2c) + 0x30);
 			if (!radar || m.Read(radar + 0x14) != P.radar_class || !soldier || !reward || !boost || level.empty())
 				return false;
-			f[Scene] = NameNumber(level);
+			panel.scene() = NameNumber(level);
 
 			const float health = m.Read<float>(soldier + SOLDIER_HEALTH), capacity = m.Read<float>(soldier + SOLDIER_CAPACITY);
 			if (!(capacity >= 1 && capacity <= 1000) || !(health > 0 && health <= capacity * 1.01f))
 				return false;
-			f[Capacity] = 1000;
-			f[Health] = std::clamp(static_cast<s32>(std::lround(health / capacity * 1000)), 1, 1000);
+			panel.capacity() = 1000;
+			panel.health() = std::clamp(static_cast<s32>(std::lround(health / capacity * 1000)), 1, 1000);
 			const u32 kind = Kind(m, m.Object(soldier + SOLDIER_KIND), P.soldier_kinds), kit = kind ? m.Read(kind + 0x8c) : KITS + 1;
 			if (kit > KITS)
 				return false;
-			f[Kit] = static_cast<s32>(kit);
+			panel.kit() = static_cast<s32>(kit);
 			const u32 pose = m.Read(m.Object(m.Object(soldier + SOLDIER_POSE) + 0x24) + 0x20);
-			f[Pose] = pose < 4 ? static_cast<s32>(pose == 3 ? 2 : pose) : 0;
-			f[Held] = f[Selected] = -1;
+			panel.pose() = pose < 4 ? static_cast<s32>(pose == 3 ? 2 : pose) : 0;
+			panel.held() = panel.selected() = -1;
 			// While he uses a vehicle or a fixed gun, the game shows that one's weapon and none of his own.
 			const u32 ride = m.Object(player + RIDES);
 			const bool rides = ride && m.Read(ride + VEHICLE_FLAGS) & VEHICLE_LISTED;
@@ -354,23 +380,23 @@ namespace GamePanels
 			const float played = m.Read<float>(player + PLAYED);
 			if (!(played > 0 && played < 36000))
 				return false;
-			f[Played] = static_cast<s32>(played);
-			f[Score] = m.Read<s32>(reward + 0xc);
-			if (f[Score] < 0 || f[Score] > 99999999)
+			panel.played() = static_cast<s32>(played);
+			panel.score() = m.Read<s32>(reward + 0xc);
+			if (panel.score() < 0 || panel.score() > 99999999)
 				return false;
 			if (const u32 factor = m.Read(reward + 0x14); m.Read<float>(reward) > 0 && factor >= 1 && factor <= 9)
-				f[Factor] = static_cast<s32>(factor);
+				panel.factor() = static_cast<s32>(factor);
 			const float points = m.Read<float>(boost + 4);
-			f[Boost] = points >= 0 ? static_cast<s32>(std::min(points, 125.0f) * 40) : 0;
+			panel.boost() = points >= 0 ? static_cast<s32>(std::min(points, 125.0f) * 40) : 0;
 
 			ReadEffort(m, m.Object(gauges + 0x30), f);
 
 			const u32 goals = m.Object(P.goals);
 			if (goals)
 			{
-				f[Goals] = static_cast<s32>(GoalsNumber(m, goals, radar, m.Object(gauges + 0x2c)));
+				panel.goals() = static_cast<s32>(GoalsNumber(m, goals, radar, m.Object(gauges + 0x2c)));
 				for (u32 i = 0; i < std::min(m.Read(goals + 4), COMBAT_GOALS); i++)
-					f[PrimaryDone] |= (m.Read(goals + 8 + i * 12 + 8) ? 1 : 0) << i;
+					panel.setFinished(i, m.Read(goals + 8 + i * 12 + 8) != 0);
 			}
 
 			const float x = m.Read<float>(radar + RADAR_MIDDLE) / MAP_PIXEL, y = m.Read<float>(radar + RADAR_MIDDLE + 8) / MAP_PIXEL;
@@ -379,10 +405,10 @@ namespace GamePanels
 			if (!(m.Read(display + DISPLAY_OPEN) & OPEN_MAP) || !(x >= 0 && x <= 256) || !(y >= 0 && y <= 256) || !(std::fabs(turned) < 100000) ||
 				!(reach >= 1 && reach <= 128))
 				return true;
-			f[East] = static_cast<s32>(std::lround(x * 16));
-			f[North] = static_cast<s32>(std::lround(y * 16));
-			f[Facing] = (static_cast<s32>(std::lround(turned)) % 360 + 360) % 360;
-			f[Radar] = static_cast<s32>(std::lround(reach * 16));
+			panel.east() = static_cast<s32>(std::lround(x * 16));
+			panel.north() = static_cast<s32>(std::lround(y * 16));
+			panel.facing() = (static_cast<s32>(std::lround(turned)) % 360 + 360) % 360;
+			panel.radar() = static_cast<s32>(std::lround(reach * 16));
 			const Circle circle{x, y, reach};
 			const u32 side = Side(m, player);
 			ReadOwnMarks(m, radar, circle, f);

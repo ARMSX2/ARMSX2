@@ -3,6 +3,8 @@
 
 // Scarface: The World Is Yours, the US and European discs.
 
+#include "GamePanels/MarkerFrame.h"
+#include "GamePanels/ScarfaceFrame.h"
 #include "panels/Scarface/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -364,6 +366,7 @@ namespace GamePanels
 		/// get out of, and up to eight around policemen outside of these. False when one of them cannot be right.
 		bool ReadCircles(const Memory& m, const Display& display, const View& view, Frame& f)
 		{
+			ScarfaceFrame panel{f};
 			for (const u32 circle : display.circles)
 			{
 				if (!display.Shows(circle))
@@ -372,11 +375,12 @@ namespace GamePanels
 				if (!Within(x, -20000, 20000) || !Within(z, -20000, 20000) || !Within(radius, 0, 3000))
 					return false;
 				const float east = (x - view.x) * 10, north = (z - view.z) * 10;
-				if (std::max(std::abs(east), std::abs(north)) > 32000 || f[Circles] == static_cast<s32>(CIRCLE_COUNT))
+				if (std::max(std::abs(east), std::abs(north)) > 32000 || panel.circles() == static_cast<s32>(CIRCLE_COUNT))
 					continue;
-				const u32 at = Points + POINT_COUNT - ++f[Circles] * CIRCLE_SIZE;
-				f[at] = Point(east, north);
-				f[at + 1] = std::lround(radius * 10);
+				const u32 index = ScarfaceFrame::CIRCLES - ++panel.circles();
+				panel.setCircleEast(index, std::lround(east));
+				panel.setCircleNorth(index, std::lround(north));
+				panel.radius(index) = std::lround(radius * 10);
 			}
 			return true;
 		}
@@ -384,6 +388,7 @@ namespace GamePanels
 		/// Fills in what the game has on its map, the marks that wait on its rim first and then the nearest first.
 		void ReadMarks(const GameMemory& m, const View& view, float x, float y, float z, Frame& f)
 		{
+			ScarfaceFrame panel{f};
 			constexpr u32 MOST = 256, FIRST_ICON = 2, LAST_ICON = 28; // 1 is the N of the small map
 			const u32 first = m.Object(m.program.icons), end = m.Read(m.program.icons_end);
 			if (!m.Object(m.program.map_marks) || !m.Read<u8>(m.program.show_marks) || !first || end < first || end - first > MOST * 4)
@@ -394,7 +399,7 @@ namespace GamePanels
 				s32 place, look;
 			};
 			std::array<Mark, MARKER_COUNT> marks;
-			const u32 room = MARKER_COUNT - f[Circles];
+			const u32 room = MARKER_COUNT - panel.circles();
 			u32 used = 0;
 			for (u32 at = first; at < end; at += 4)
 			{
@@ -444,10 +449,10 @@ namespace GamePanels
 			}
 			for (u32 i = 0; i < used; i++)
 			{
-				f[Points + i * MARKER_SIZE] = marks[i].place;
-				f[Points + i * MARKER_SIZE + 1] = marks[i].look;
+				MarkerFrame{f}.place(i) = marks[i].place;
+				MarkerFrame{f}.look(i) = marks[i].look;
 			}
-			f[Nearby] = used;
+			panel.nearby() = used;
 		}
 
 		// ---- One reading ----
@@ -455,14 +460,15 @@ namespace GamePanels
 		/// Fills in what the player has in his hand, as the game shows it.
 		void ReadWeapon(const Values& values, Frame& f)
 		{
+			ScarfaceFrame panel{f};
 			// Up to here they need no rounds. Two of the rifles have a second barrel for grenades.
 			constexpr s32 LAST_BLADE = 5, LAST_WEAPON = 26, NO_COUNT = 999;
-			f[Held] = std::max(values.Whole(Value::Weapon, LAST_WEAPON), 0);
+			panel.held() = std::max(values.Whole(Value::Weapon, LAST_WEAPON), 0);
 			const s32 rounds = values.Whole(Value::Rounds, NO_COUNT - 1), spare = values.Whole(Value::SpareRounds, 99999);
-			const bool counts = f[Held] > LAST_BLADE && rounds >= 0 && spare >= 0 && spare != NO_COUNT;
-			f[Clip] = counts ? rounds : -1;
-			f[Reserve] = counts ? std::min(spare, NO_COUNT) : -1;
-			f[Magazine] = f[Held] == 12 || f[Held] == 14 ? std::max(values.Whole(Value::Grenades, 99), 0) : 0;
+			const bool counts = panel.held() > LAST_BLADE && rounds >= 0 && spare >= 0 && spare != NO_COUNT;
+			panel.clip() = counts ? rounds : -1;
+			panel.reserve() = counts ? std::min(spare, NO_COUNT) : -1;
+			panel.magazine() = panel.held() == 12 || panel.held() == 14 ? std::max(values.Whole(Value::Grenades, 99), 0) : 0;
 		}
 
 		/// How fast something drives, in kilometres an hour, or 0 while the game does not move it.
@@ -478,8 +484,9 @@ namespace GamePanels
 		template <const Program& p>
 		bool ReadScarface(const Memory& memory, Frame& f)
 		{
+			ScarfaceFrame panel{f};
 			const GameMemory m{memory, p};
-			const s32 last = f[Scene];
+			const s32 last = panel.scene();
 			const u32 player = m.Object(m.program.player);
 			const Values values(m);
 			const Display display(m);
@@ -493,11 +500,11 @@ namespace GamePanels
 			if (has_map && (m.Read(display.map + 0x9c) || m.Read(display.map + 0xa0)))
 				return false;
 			const auto shows = [&](u32 part, ScarfaceDisplay bit) { return display.Shows(part) ? bit : 0; };
-			f[Shown] = (has_map ? SHOWS_MAP : 0) | shows(display.health, SHOWS_HEALTH) | shows(display.balls, SHOWS_BALLS) |
+			panel.shown() = (has_map ? SHOWS_MAP : 0) | shows(display.health, SHOWS_HEALTH) | shows(display.balls, SHOWS_BALLS) |
 					   shows(display.weapon, SHOWS_WEAPON) | shows(display.dirty, SHOWS_CASH) | shows(display.clean, SHOWS_BANK) |
 					   shows(display.product, SHOWS_DRUGS) | shows(display.cops, SHOWS_COPS) | shows(display.gangs, SHOWS_GANGS);
 			// In films the game has none of these.
-			if (!(f[Shown] & (SHOWS_MAP | SHOWS_HEALTH | SHOWS_BALLS)))
+			if (!(panel.shown() & (SHOWS_MAP | SHOWS_HEALTH | SHOWS_BALLS)))
 				return false;
 
 			// The frame around the map shows how much the police have seen of him, and once they come, how long they have been after
@@ -508,25 +515,25 @@ namespace GamePanels
 				const float seen = track ? m.Read<float>(track + 0x28) : 0;
 				if (track && (m.Tag(track) != static_cast<u32>(Class::Track) || !Within(seen, 0, 200)))
 					return false;
-				f[Seen] = std::lround(seen * 10);
+				panel.seen() = std::lround(seen * 10);
 			}
 
 			constexpr s32 MOST_MONEY = 999999999, MOST_HEALTH = 100000;
-			f[Health] = values.Whole(Value::Health, MOST_HEALTH);
-			f[Capacity] = values.Whole(Value::MostHealth, MOST_HEALTH);
-			f[Money] = values.Whole(Value::DirtyCash, MOST_MONEY);
-			f[Bank] = values.Whole(Value::CleanCash, MOST_MONEY);
-			f[Drugs] = values.Whole(Value::Product, MOST_MONEY);
-			f[Balls] = values.Part(Value::Balls, Value::MostBalls);
-			f[CopHeat] = values.Part(Value::CopHeat, Value::MostCopHeat);
-			f[GangHeat] = values.Part(Value::GangHeat, Value::MostGangHeat);
-			if (f[Health] < 0 || f[Capacity] < 1 || f[Health] > f[Capacity] || f[Money] < 0 || f[Bank] < 0 || f[Drugs] < 0 || f[Balls] < 0 ||
-				f[CopHeat] < 0 || f[GangHeat] < 0)
+			panel.health() = values.Whole(Value::Health, MOST_HEALTH);
+			panel.capacity() = values.Whole(Value::MostHealth, MOST_HEALTH);
+			panel.money() = values.Whole(Value::DirtyCash, MOST_MONEY);
+			panel.bank() = values.Whole(Value::CleanCash, MOST_MONEY);
+			panel.drugs() = values.Whole(Value::Product, MOST_MONEY);
+			panel.balls() = values.Part(Value::Balls, Value::MostBalls);
+			panel.copHeat() = values.Part(Value::CopHeat, Value::MostCopHeat);
+			panel.gangHeat() = values.Part(Value::GangHeat, Value::MostGangHeat);
+			if (panel.health() < 0 || panel.capacity() < 1 || panel.health() > panel.capacity() || panel.money() < 0 || panel.bank() < 0 || panel.drugs() < 0 || panel.balls() < 0 ||
+				panel.copHeat() < 0 || panel.gangHeat() < 0)
 				return false;
 			const s32 raging = values.Whole(Value::InRage, 1);
 			if (raging < 0)
 				return false;
-			f[Raging] = raging;
+			panel.raging() = raging;
 			ReadWeapon(values, f);
 
 			// In something that drives, floats or flies he faces the way it does.
@@ -538,27 +545,27 @@ namespace GamePanels
 				const float speed = SpeedOf(m, vehicle);
 				if (condition < 0 || !Within(speed, 0, 2000))
 					return false;
-				f[Vehicle] = kind;
-				f[Condition] = condition;
-				f[Speed] = std::lround(speed);
+				panel.vehicle() = kind;
+				panel.condition() = condition;
+				panel.speed() = std::lround(speed);
 			}
 			const u32 turned = vehicle ? vehicle : player;
 			const float x = m.Read<float>(player + 0x70), z = m.Read<float>(player + 0x78);
 			const float facing = std::atan2(m.Read<float>(turned + 0x60), m.Read<float>(turned + 0x68)) * 180 / std::numbers::pi_v<float>;
 			if (!Within(x, -20000, 20000) || !Within(z, -20000, 20000) || !Within(facing, -180, 180))
 				return false;
-			f[Scene] = FindScene(m, x, z, last);
-			f[Facing] = std::lround(facing);
+			panel.scene() = FindScene(m, x, z, last);
+			panel.facing() = std::lround(facing);
 			// What the small map has at its top: the way the camera looks. The game keeps that with its map and works it out for each
 			// frame, also while the map's pictures are off the screen.
-			f[Turned] = has_map ? TurnToward(m.Read<float>(display.map + 0xe4), m.Read<float>(display.map + 0xec)) : KEEPS_TURN;
-			const View* view = FindView(f[Scene]);
+			panel.turned() = has_map ? TurnToward(m.Read<float>(display.map + 0xe4), m.Read<float>(display.map + 0xec)) : KEEPS_TURN;
+			const View* view = FindView(panel.scene());
 			// Without a map the places are counted from somewhere near.
 			const View nowhere = {0, std::round(x / 1000) * 1000, std::round(z / 1000) * 1000, STREET_PIXEL, 0, 0};
 			if (!view)
 				view = &nowhere;
-			f[East] = std::lround((x - view->x) * 10);
-			f[North] = std::lround((z - view->z) * 10);
+			panel.east() = std::lround((x - view->x) * 10);
+			panel.north() = std::lround((z - view->z) * 10);
 			if (has_map)
 			{
 				if (!ReadCircles(m, display, *view, f))

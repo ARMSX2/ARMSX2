@@ -1,0 +1,14 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 armour Armour
+s32 selected Selected
+s32 weapons Weapons
+
+// Weapon slots start at one. The first word holds the alternate ammunition.
+const SLOTS 16
+s32 alternate Points+0
+s16 loaded[SLOTS] Points+0:16 1
+s16 spare[SLOTS] Points+0:0 1
+s32 most[SLOTS] Points+16

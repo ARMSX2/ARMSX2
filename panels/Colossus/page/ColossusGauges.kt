@@ -138,11 +138,12 @@ internal class ColossusGauges : GameGauges() {
     private var last = -1L
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        val panel = ColossusFrame(v)
         val passed = if (last < 0) 0 else now - last
         last = now
-        val ringing = ring.add(v[Field.ColossusCharge], now)
-        val slipping = gripPulse.pass(passed, v[Field.Stamina], v[Field.StaminaCap])
-        val dying = healthPulse.pass(passed, v[Field.Health], v[Field.Capacity])
+        val ringing = ring.add(panel.colossusCharge, now)
+        val slipping = gripPulse.pass(passed, panel.stamina, panel.staminaCap)
+        val dying = healthPulse.pass(passed, panel.health, panel.capacity)
         return ringing || slipping || dying
     }
 
@@ -173,9 +174,10 @@ internal class ColossusGauges : GameGauges() {
     // ---- The land ----
 
     private fun Pen.land(v: GamePanelFrame) {
+        val panel = ColossusFrame(v)
         val k = RADIUS / reach
-        val east = v[Field.East]
-        val north = v[Field.North]
+        val east = panel.east
+        val north = panel.north
         disc(CX, CY, RADIUS + 9, Pen.BLACK)
         disc(CX, CY, RADIUS + 6, PAPER)
         disc(CX, CY, RADIUS, LAND)
@@ -183,30 +185,30 @@ internal class ColossusGauges : GameGauges() {
         label("N", CX, 73f, 36f, PAPER, Pen.CENTER, bold = true)
 
         for (i in 0 until COLOSSI) {
-            if (v[Field.Beaten] shr i and 1 == 0) continue
-            val dx = (v.pointX(1 + i) - east) * k
-            val dy = (north - v.pointY(1 + i)) * k
+            if (panel.beaten shr i and 1 == 0) continue
+            val dx = (panel.defeatedEast(i) - east) * k
+            val dy = (north - panel.defeatedNorth(i)) * k
             if (hypot(dx, dy) < RADIUS - 20) face(i, CX + dx, CY + dy, 60f)
         }
 
-        val horse = v[Field.Nearby] == 1 && v[Field.Vehicle] == 0
+        val horse = panel.nearby == 1 && panel.vehicle == 0
         if (horse) {
             // Beyond the rim the horse stays on it, in its direction.
-            val dx = (v.pointX(0) - east) * k
-            val dy = (north - v.pointY(0)) * k
+            val dx = (panel.horseEast - east) * k
+            val dy = (north - panel.horseNorth) * k
             val scale = min(1f, RADIUS / max(1f, hypot(dx, dy)))
             disc(CX + dx * scale, CY + dy * scale, 21f, Pen.BLACK)
             disc(CX + dx * scale, CY + dy * scale, 18f, HORSE)
             label("A", CX + dx * scale, CY + dy * scale + 9, 25f, PAPER, Pen.CENTER, bold = true)
         }
         canvas.save()
-        canvas.rotate(v[Field.Facing].toFloat(), CX, CY)
+        canvas.rotate(panel.facing.toFloat(), CX, CY)
         if (!picture("arrow", CX - 64, CY - 64, 128f, 128f)) arrow()
         canvas.restore()
 
         val agro = when {
-            horse -> "${v[Field.HorseAway]} m"
-            v[Field.Vehicle] == 1 -> "RIDING"
+            horse -> "${panel.horseAway} m"
+            panel.vehicle == 1 -> "RIDING"
             else -> "–"
         }
         label("AGRO", 42f, 755f, 27f, FADED, bold = true)
@@ -237,10 +239,11 @@ internal class ColossusGauges : GameGauges() {
 
     /** Nothing until the player has met it: the game does not say what waits for him. */
     private fun Pen.colossus(v: GamePanelFrame) {
-        val number = v[Field.Foe]
+        val panel = ColossusFrame(v)
+        val number = panel.foe
         if (number !in 1..COLOSSI) return
-        val most = v[Field.FoeCapacity]
-        val left = v[Field.FoeHealth]
+        val most = panel.foeCapacity
+        val left = panel.foeHealth
         val color = if (most > 0) PAPER else FADED
         if (high) {
             box(COLUMN, -98f, 128f, 128f, LAND, 16f)
@@ -278,18 +281,19 @@ internal class ColossusGauges : GameGauges() {
     // ---- The player ----
 
     private fun Pen.body(v: GamePanelFrame) {
+        val panel = ColossusFrame(v)
         val x = pick(700f, COLUMN)
         val right = pick(RIGHT, HIGH_RIGHT)
         // The place of a colossus above it is empty for a long time.
-        val y = pick(248f, if (v[Field.Foe] in 1..COLOSSI) 212f else 120f)
+        val y = pick(248f, if (panel.foe in 1..COLOSSI) 212f else 120f)
         label("HEALTH", x, y - 16, pick(30f, 38f), FADED, bold = true)
-        label("${v[Field.Health]} / ${v[Field.Capacity]}", right, y - 16, pick(36f, 48f), PAPER, Pen.RIGHT, bold = true)
-        gauge(x, y, right - x, pick(52f, 64f), v[Field.Health], v[Field.Capacity], BLOOD, mixed(Pen.BLACK, PALE, healthPulse.light))
+        label("${panel.health} / ${panel.capacity}", right, y - 16, pick(36f, 48f), PAPER, Pen.RIGHT, bold = true)
+        gauge(x, y, right - x, pick(52f, 64f), panel.health, panel.capacity, BLOOD, mixed(Pen.BLACK, PALE, healthPulse.light))
 
         // The grip is a disc that shrinks, as in the game.
-        val most = max(1, v[Field.StaminaCap])
-        val grip = v[Field.Stamina].coerceIn(0, most)
-        val weapon = v[Field.Selected]
+        val most = max(1, panel.staminaCap)
+        val grip = panel.stamina.coerceIn(0, most)
+        val weapon = panel.selected
         val gripX = pick(806f, COLUMN + 104)
         val middle = y + pick(172f, 212f)
         val k = pick(1f, 1.1f)
@@ -309,7 +313,7 @@ internal class ColossusGauges : GameGauges() {
         val names = middle + pick(127f, 146f)
         val size = pick(30f, 34f)
         label("GRIP", gripX, names, size, FADED, Pen.CENTER, bold = true)
-        label("$grip / ${v[Field.StaminaCap]}", gripX, names + pick(36f, 44f), pick(30f, 40f), PAPER, Pen.CENTER, bold = true)
+        label("$grip / ${panel.staminaCap}", gripX, names + pick(36f, 44f), pick(30f, 40f), PAPER, Pen.CENTER, bold = true)
         val name = WEAPONS.getOrElse(weapon - 1) { "" }
         // In a high page there is less room beside the grip, and more below.
         val cut = if (high && name.length > 10) name.lastIndexOf(' ', 9) else -1
@@ -319,9 +323,10 @@ internal class ColossusGauges : GameGauges() {
 
     /** How strong a stab or an arrow would be, on the disc of the grip as in the game, and the flash of a stab that was just made. */
     private fun Pen.blow(v: GamePanelFrame, x: Float, y: Float) {
+        val panel = ColossusFrame(v)
         val full = 84f / ChargeRing.FULL
         if (ring.outer > ring.inner) shine(x, y, ring.inner * full, ring.outer * full, 0f, ring.light)
-        if (v[Field.ColossusStab] > 0) shine(x, y, 0f, v[Field.ColossusStab] * full, v[Field.ColossusFlash] / 1000f, 0f)
+        if (panel.colossusStab > 0) shine(x, y, 0f, panel.colossusStab * full, panel.colossusFlash / 1000f, 0f)
         if (ring.halo > 0) shine(x, y, 94f, 118f, ring.halo, 0f)
     }
 
@@ -342,20 +347,21 @@ internal class ColossusGauges : GameGauges() {
     }
 
     private fun Pen.beaten(v: GamePanelFrame) {
+        val panel = ColossusFrame(v)
         val columns = if (high) COLOSSI else 8
         for (i in 0 until COLOSSI) {
             val x = pick(730f, 62f) + i % columns * 68
             val y = pick(650f, 852f) + i / columns * 74
-            if (v[Field.Beaten] shr i and 1 == 1) {
+            if (panel.beaten shr i and 1 == 1) {
                 box(x - 30, y - 32, 60f, 64f, LAND, 10f)
                 face(i, x, y, 56f)
             } else disc(x, y, 7f, NIGHT)
         }
-        label("${Integer.bitCount(v[Field.Beaten])} / $COLOSSI", pick(RIGHT, HIGH_RIGHT), pick(783f, 866f), pick(27f, 40f), FADED, Pen.RIGHT, bold = true)
+        label("${Integer.bitCount(panel.beaten)} / $COLOSSI", pick(RIGHT, HIGH_RIGHT), pick(783f, 866f), pick(27f, 40f), FADED, Pen.RIGHT, bold = true)
     }
 
     private companion object {
-        const val COLOSSI = 16
+        const val COLOSSI = ColossusFrame.COLOSSI
 
         /** The middle of the map and its radius, before it is enlarged. */
         const val CX = 341f

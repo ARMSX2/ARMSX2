@@ -42,12 +42,13 @@ internal class UltimateSpiderManGauges : GameGauges() {
     private class Person(val face: Int, val health: Int, val weak: Boolean = false, val foe: Boolean = false)
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = UltimateSpiderManFrame(v)
         val people = buildList {
-            add(Person(v[Field.Face], v[Field.Health], weak = v[Field.Weak] != 0))
-            if (v[Field.PartnerCapacity] > 0) add(Person(v[Field.Partner], v[Field.PartnerHealth]))
-            if (v[Field.FoeCapacity] > 0) add(Person(v[Field.Foe], v[Field.FoeHealth], foe = true))
+            add(Person(panel.face, panel.health, weak = panel.weak != 0))
+            if (panel.partnerCapacity > 0) add(Person(panel.partner, panel.partnerHealth))
+            if (panel.foeCapacity > 0) add(Person(panel.foe, panel.foeHealth, foe = true))
         }
-        if (v[Field.Indoors] != 0) {
+        if (panel.indoors != 0) {
             // Without a map they have the page for themselves, next to each other.
             val each = 1180f / people.size
             val size = min(each * 0.6f, 400f)
@@ -96,10 +97,11 @@ internal class UltimateSpiderManGauges : GameGauges() {
     // ---- The city ----------------------------------------------------------------------------------
 
     private fun Pen.map(v: GamePanelFrame) {
+        val panel = UltimateSpiderManFrame(v)
         // Metres from the middle to the side, and units of the drawing to a decimetre.
         val radius = METRES[zoom]
         val k = SIDE / 10 / radius
-        val view = MapView(CX, CY, v[Field.East].toFloat(), v[Field.North].toFloat(), k, turn.degrees)
+        val view = MapView(CX, CY, panel.east.toFloat(), panel.north.toFloat(), k, turn.degrees)
         val high = pick(SIDE, 372f) // half of its height, as SIDE is of its width
         box(CX - SIDE - 17, CY - high - 17, 2 * SIDE + 34, 2 * high + 34, Pen.BLACK, 6f)
         box(CX - SIDE - 13, CY - high - 13, 2 * SIDE + 26, 2 * high + 26, FRAME, 4f)
@@ -115,9 +117,9 @@ internal class UltimateSpiderManGauges : GameGauges() {
         disc(CX + far * view.sine, CY - far * view.cosine, 33f, Pen.BLACK)
         north(view, far, 28f, 42f, YELLOW, Pen.BLACK)
 
-        player(v[Field.Facing] + view.turn)
+        player(panel.facing + view.turn)
         // The first markers go on top.
-        for (i in min(v[Field.Nearby], MARKERS) - 1 downTo 0) {
+        for (i in min(panel.nearby, MARKERS) - 1 downTo 0) {
             val marker = Marker(v, i)
             val dx = view.right(marker.east, marker.north)
             val dy = view.below(marker.east, marker.north)
@@ -184,6 +186,6 @@ internal class UltimateSpiderManGauges : GameGauges() {
         val METRES = intArrayOf(120, 320, 960)
 
         const val DECIMETRES_TO_PIXEL = 31.25f
-        const val MARKERS = GamePanelFrame.POINT_COUNT / Marker.SIZE
+        const val MARKERS = MarkerFrame.COUNT
     }
 }

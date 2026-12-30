@@ -32,7 +32,7 @@ class DevilMayCryGaugesTest {
     private fun frame(moves: List<Int>, ofStyle: List<Int>) = GamePanelFrame().apply {
         values[Field.Moves.ordinal] = moves.size
         values[Field.StyleMoves.ordinal] = ofStyle.size
-        (moves + ofStyle).forEachIndexed { i, move -> values[Field.Points.ordinal + DevilMove.FIRST + i] = move }
+        (moves + ofStyle).forEachIndexed { i, move -> values[Field.Points.ordinal + 9 + i] = move }
     }
 
     @Test fun movesHaveANameAndButtons() {

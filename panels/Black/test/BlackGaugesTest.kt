@@ -8,6 +8,17 @@ import org.junit.Test
 import java.io.File
 
 class BlackGaugesTest {
+    private companion object {
+        const val WEAPON_SIZE = 7
+        const val FIRE_MODE = 14
+        const val ROUNDS = 21
+        const val OBJECTIVE = 27
+        const val LEVEL = 43
+        const val DIFFICULTY = 51
+        const val COUNTS = 57
+        const val PARTS = 62
+    }
+
     /** A number in the emulator's header, which can be a sum or a product of others. */
     private fun value(name: String): Int {
         val sum = header.substringAfter(" $name = ").substringBefore(';')
@@ -26,25 +37,25 @@ class BlackGaugesTest {
         BlackWeapon(GamePanelFrame().also { it.values[Field.Points.ordinal] = loaded shl 16 or magazine }, 0)
 
     @Test fun thePageKnowsWhereTheReaderPutsThings() {
-        assertEquals(BlackWeapon.SIZE, value("BLACK_WEAPON_SIZE"))
-        assertEquals(BlackGauges.FIRE_MODE, value("BLACK_FIRE_MODE"))
-        assertEquals(BlackGauges.ROUNDS, value("BLACK_ROUNDS"))
-        assertEquals(BlackGauges.OBJECTIVE, value("BLACK_OBJECTIVE"))
-        assertEquals(BlackGauges.LEVEL, value("BLACK_LEVEL"))
-        assertEquals(BlackGauges.DIFFICULTY, value("BLACK_DIFFICULTY"))
-        assertEquals(BlackGauges.COUNTS, value("BLACK_COUNTS"))
+        assertEquals(WEAPON_SIZE, value("BLACK_WEAPON_SIZE"))
+        assertEquals(FIRE_MODE, value("BLACK_FIRE_MODE"))
+        assertEquals(ROUNDS, value("BLACK_ROUNDS"))
+        assertEquals(OBJECTIVE, value("BLACK_OBJECTIVE"))
+        assertEquals(LEVEL, value("BLACK_LEVEL"))
+        assertEquals(DIFFICULTY, value("BLACK_DIFFICULTY"))
+        assertEquals(COUNTS, value("BLACK_COUNTS"))
         assertEquals(BlackGauges.KINDS.size, value("BLACK_KINDS"))
-        assertEquals(BlackGauges.PARTS, value("BLACK_PARTS"))
-        assertEquals("the last one", GamePanelFrame.POINT_COUNT, BlackGauges.PARTS + 2)
+        assertEquals(PARTS, value("BLACK_PARTS"))
+        assertEquals("the last one", GamePanelFrame.POINT_COUNT, PARTS + 2)
         assertEquals(listOf(2, 4, 8), listOf("BLACK_HAS_SUPPRESSOR", "BLACK_SUPPRESSED", "BLACK_KIND_SHIFT").map(::value))
     }
 
     @Test fun aWeaponIsReadBackFromItsValues() {
         val frame = GamePanelFrame()
         frame.values[Field.Selected.ordinal] = 1
-        frame.values[Field.Points.ordinal + BlackWeapon.SIZE] = 57 shl 16 or 60
-        frame.values[Field.Points.ordinal + BlackWeapon.SIZE + 1] = 440 shl 16 or (14 shl 8) or 7
-        frame.put(BlackWeapon.SIZE + 2, "fuzil de assalto é ab") // 22 bytes, of which 20 belong to it
+        frame.values[Field.Points.ordinal + WEAPON_SIZE] = 57 shl 16 or 60
+        frame.values[Field.Points.ordinal + WEAPON_SIZE + 1] = 440 shl 16 or (14 shl 8) or 7
+        frame.put(WEAPON_SIZE + 2, "fuzil de assalto é ab") // 22 bytes, of which 20 belong to it
         val weapon = BlackWeapon(frame, 1)
         assertEquals(listOf(57, 60, 440), listOf(weapon.loaded, weapon.magazine, weapon.spare))
         assertEquals(listOf(true, true, true), listOf(weapon.hasSuppressor, weapon.suppressed, weapon.inHand))

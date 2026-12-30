@@ -69,6 +69,7 @@ internal class ArmoredCoreGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = ArmoredCore3Frame(v)
         val headings = pick(66f, -62f)
         val size = pick(34f, 40f)
         label("CORE STATUS", 45f, headings, size, ACCENT, bold = true)
@@ -79,22 +80,23 @@ internal class ArmoredCoreGauges : GameGauges() {
                 box(39f, 100f, 622f, 137f, 0xff36271b.toInt())
                 label("AP", 75f, 197f, 58f, ACCENT, bold = true)
             }
-            label(v[Field.Health].toString(), 629f, 211f, 107f, CREAM, RIGHT, bold = true)
+            label(panel.health.toString(), 629f, 211f, 107f, CREAM, RIGHT, bold = true)
         }
         // In a high page the radar has all of the width, and what stands beside it is below.
         enlarged(pick(1f, 1.35f), RADAR_LEFT, RADAR_TOP, pick(RADAR_LEFT, 46f), pick(RADAR_TOP, 116f)) { radar(v) }
         if (high) generatorInARow(v) else generator(v)
         line(693f, first, 693f, last, EDGE)
-        weapons(List(v[Field.Weapons]) { Weapon(v, it) })
+        weapons(List(panel.weapons) { Weapon(v, it) })
     }
 
     /** Below the radar: the temperature, and the generator's charge. */
     private fun Pen.generatorInARow(v: GamePanelFrame) {
-        val charge = v[Field.Energy]
-        val charging = v[Field.Charging] != 0
+        val panel = ArmoredCore3Frame(v)
+        val charge = panel.energy
+        val charging = panel.charging != 0
         val light = if (charging) RED else ACCENT
         label("TEMPERATURE", 46f, 808f, 32f, ACCENT, bold = true)
-        label("${v[Field.Heat]} °C", 46f, 884f, 72f, CREAM, bold = true, width = 250f)
+        label("${panel.heat} °C", 46f, 884f, 72f, CREAM, bold = true, width = 250f)
         label(if (charging) "RECHARGING" else "GENERATOR", 330f, 808f, 32f, light, bold = true, width = 210f)
         label("$charge%", 660f, 814f, 54f, CREAM, RIGHT, bold = true, width = 124f)
         for (i in 0 until 20) box(330f + i * 16.7f, 836f, 12f, 48f, if (i * 5 < charge) light else OFF, 2f)
@@ -102,11 +104,12 @@ internal class ArmoredCoreGauges : GameGauges() {
 
     /** Beside the radar: the temperature, and the generator's charge as a column like the one in the cockpit. */
     private fun Pen.generator(v: GamePanelFrame) {
-        val charge = v[Field.Energy]
-        val charging = v[Field.Charging] != 0
+        val panel = ArmoredCore3Frame(v)
+        val charge = panel.energy
+        val charging = panel.charging != 0
         val light = if (charging) RED else ACCENT
         label("TEMPERATURE", SIDE, 290f, 23f, ACCENT, bold = true, width = SIDE_WIDTH)
-        label("${v[Field.Heat]} °C", SIDE + SIDE_WIDTH, 345f, 50f, CREAM, RIGHT, bold = true, width = SIDE_WIDTH)
+        label("${panel.heat} °C", SIDE + SIDE_WIDTH, 345f, 50f, CREAM, RIGHT, bold = true, width = SIDE_WIDTH)
         line(SIDE, 370f, SIDE + SIDE_WIDTH, 370f, EDGE)
         label(if (charging) "RECHARGING" else "GENERATOR", SIDE, 408f, 23f, light, bold = true, width = SIDE_WIDTH)
         label("$charge%", SIDE + SIDE_WIDTH, 465f, 54f, CREAM, RIGHT, bold = true, width = SIDE_WIDTH)
@@ -118,12 +121,13 @@ internal class ArmoredCoreGauges : GameGauges() {
      * where the machine is facing. Without a radar it is the empty dial, and while it is jammed there is nothing on it.
      */
     private fun Pen.radar(v: GamePanelFrame) {
+        val panel = ArmoredCore3Frame(v)
         if (!picture("frame", RADAR_LEFT, RADAR_TOP, FRAME_WIDTH * RADAR_PIXEL, FRAME_HEIGHT * RADAR_PIXEL)) {
             box(RADAR_LEFT, RADAR_TOP, FRAME_WIDTH * RADAR_PIXEL, FRAME_WIDTH * RADAR_PIXEL, 0xff36271b.toInt())
         }
-        dial(v[Field.Dial])
-        if (v[Field.Radar] != 0) {
-            val facing = v[Field.Facing] / 10f
+        dial(panel.dial)
+        if (panel.radar != 0) {
+            val facing = panel.facing / 10f
             val reading = RadarReading(v)
             canvas.save()
             path.rewind()

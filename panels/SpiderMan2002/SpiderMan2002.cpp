@@ -3,6 +3,7 @@
 
 // Spider-Man, the game of the first film, the US disc in its version 2.01.
 
+#include "GamePanels/SpiderMan2002Frame.h"
 #include "panels/SpiderMan2002/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -274,15 +275,15 @@ namespace GamePanels
 		{
 			// The bar's ends on the screen.
 			constexpr float BAR_FROM = 0.371f, BAR_WIDE = 0.859375f - BAR_FROM;
-			s32* out = &f[Points];
-			out[SPIDER_2002_COUNT] = out[SPIDER_2002_CHASE] = -1;
+			SpiderMan2002Frame panel{f};
+			panel.count() = panel.chase() = -1;
 			ForParts(m, script, [&](u32 part, u32 kind) {
 				if (!IsShown(m, part))
 					return;
 				if (kind == TEXTS_KIND)
 				{
 					if (const u32 text = NumberOf(m, part); text && IsShown(m, text))
-						out[SPIDER_2002_COUNT] = std::max(out[SPIDER_2002_COUNT], NumberIn(m, text));
+						panel.count() = std::max(panel.count(), NumberIn(m, text));
 				}
 				else if (kind == PICTURE_KIND)
 				{
@@ -292,15 +293,16 @@ namespace GamePanels
 					if (goal.sign == Sign::Count)
 						parts |= SPIDER_2002_HAS_COUNT;
 					else if (goal.sign == Sign::Chaser)
-						out[SPIDER_2002_CHASE] = Share(m.Read<float>(part + ACROSS) - BAR_FROM, BAR_WIDE);
+						panel.chase() = Share(m.Read<float>(part + ACROSS) - BAR_FROM, BAR_WIDE);
 					else if (goal.sign == Sign::Key || goal.sign == Sign::LitKey)
-						out[SPIDER_2002_KEYS] |= (goal.sign == Sign::LitKey ? 0x11 : 1) << goal.key;
+						panel.keys() |= (goal.sign == Sign::LitKey ? 0x11 : 1) << goal.key;
 				}
 			});
 		}
 
 		bool ReadSpiderMan2002(const Memory& m, Frame& f)
 		{
+			SpiderMan2002Frame panel{f};
 			const auto [game, interface, script] = DisplayOf(m);
 			if (!interface || m.Read(game + IS_ELSEWHERE) || !IsShown(m, interface))
 				return false;
@@ -310,22 +312,21 @@ namespace GamePanels
 			if (!hero || !compass || !altimeter || !body || !abilities || !m.Object(player + LIFE))
 				return false;
 
-			s32* out = &f[Points];
 			s32 parts = 0;
 			if (IsShown(m, hero))
 			{
 				parts |= SPIDER_2002_HAS_HERO;
 				if (const u32 dark = m.Object(hero + DARK_FACE); dark && IsShown(m, dark))
 					parts |= SPIDER_2002_IS_DARK;
-				out[SPIDER_2002_HEALTH] = LifeOf(m, player);
-				out[SPIDER_2002_FLASH] = Share(m.Read<float>(hero + FLASH), 1);
-				out[SPIDER_2002_WEB] = WebOf(m, abilities);
+				panel.health() = LifeOf(m, player);
+				panel.flash() = Share(m.Read<float>(hero + FLASH), 1);
+				panel.web() = WebOf(m, abilities);
 			}
 			const u32 position = body + POSITION;
 			if (IsShown(m, compass))
 			{
 				parts |= SPIDER_2002_HAS_COMPASS;
-				out[SPIDER_2002_ANGLE] = AngleTo(m, compass + TARGET, position);
+				panel.angle() = AngleTo(m, compass + TARGET, position);
 				// The dial that glows when he is there is one of the parts of its shell.
 				const u32 shell = m.Object(compass + SHELL), form = shell ? m.Object(shell + 0x164) : 0, bits = form ? m.Object(form + BITS) : 0;
 				if (const u32 glow = bits ? m.Object(bits + GLOW * 4) : 0; glow && !m.Read(glow + IS_OFF))
@@ -338,34 +339,33 @@ namespace GamePanels
 				if (roof > floor)
 				{
 					parts |= SPIDER_2002_HAS_ALTIMETER;
-					out[SPIDER_2002_CELL] = CellOf(m.Read<float>(position + 4), floor, roof);
-					out[SPIDER_2002_GOAL_CELL] = CellOf(m.Read<float>(altimeter + TARGET_HEIGHT), floor, roof);
+					panel.cell() = CellOf(m.Read<float>(position + 4), floor, roof);
+					panel.goalCell() = CellOf(m.Read<float>(altimeter + TARGET_HEIGHT), floor, roof);
 				}
 			}
 			if (const u32 clock = PartOf(m, script, CLOCK, CLOCK_KIND); clock && IsShown(m, clock))
 			{
 				parts |= SPIDER_2002_HAS_CLOCK;
 				const auto digit = [&](u32 i) { return std::clamp(m.Read<s32>(clock + TIME + i * 4), 0, 9); };
-				out[SPIDER_2002_TIME] = ((digit(0) * 6 + digit(1)) * 10 + digit(2)) * 10 + digit(3);
+				panel.time() = ((digit(0) * 6 + digit(1)) * 10 + digit(2)) * 10 + digit(3);
 				if (const u32 first = m.Object(clock + DIGITS))
 				{
 					for (u32 i = 0; i < 3; i++)
-						out[SPIDER_2002_TIME_COLOUR] = out[SPIDER_2002_TIME_COLOUR] << 8 | Share(m.Read<float>(first + COLOUR + i * 4), 1) * 255 / 1000;
+						panel.timeColour() = panel.timeColour() << 8 | Share(m.Read<float>(first + COLOUR + i * 4), 1) * 255 / 1000;
 				}
 			}
 			u32 scene = AddPicture(m, interface, m.Object(hero + FACE));
 			ForFoes(m, interface, [&](u32 part, u32 kind, u32 i) {
-				s32* foe = out + SPIDER_2002_FOES_FIRST + i * SPIDER_2002_FOE_VALUES;
-				foe[SPIDER_2002_FOE_LOOK] = SPIDER_2002_FOE_SHOWN | (m.Read<s32>(part + SIDE) > 0 ? SPIDER_2002_FOE_LEFT : 0) | (kind == FOE_SHIELD_KIND ? SPIDER_2002_FOE_SHIELD : 0);
-				foe[SPIDER_2002_FOE_HEALTH] = LifeOf(m, m.Object(part + FOE_LIFE));
+				panel.foeLook(i) = SPIDER_2002_FOE_SHOWN | (m.Read<s32>(part + SIDE) > 0 ? SPIDER_2002_FOE_LEFT : 0) | (kind == FOE_SHIELD_KIND ? SPIDER_2002_FOE_SHIELD : 0);
+				panel.foeHealth(i) = LifeOf(m, m.Object(part + FOE_LIFE));
 				if (kind == FOE_SHIELD_KIND)
-					foe[SPIDER_2002_FOE_EXTRA] = Share(m.Read<float>(part + SHIELD), m.Read<float>(part + SHIELD_MOST));
+					panel.foeExtra(i) = Share(m.Read<float>(part + SHIELD), m.Read<float>(part + SHIELD_MOST));
 				scene = AddPicture(m, scene, m.Object(part + FOE_FACE));
 			});
 			ReadGoals(m, script, f, parts, scene);
-			out[SPIDER_2002_PARTS] = parts;
+			panel.parts() = parts;
 			// The faces and signs are those of the level, and of the foes in it.
-			f[Scene] = s32(scene << 1 & 0x7fffffff) | 1;
+			panel.scene() = s32(scene << 1 & 0x7fffffff) | 1;
 			return true;
 		}
 

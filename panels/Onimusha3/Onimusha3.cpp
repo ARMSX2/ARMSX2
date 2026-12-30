@@ -3,6 +3,7 @@
 
 // Onimusha 3: Demon Siege, the US disc.
 
+#include "GamePanels/Onimusha3Frame.h"
 #include "panels/Onimusha3/Layout.h"
 #include "GamePanels/OnimushaFiles.h"
 
@@ -107,7 +108,7 @@ namespace GamePanels
 		}
 
 		/// The number of the map that goes with an area, or -1. The rooms of the map get two bits each, in the order of the areas.
-		s32 ReadRooms(const Memory& m, u32 area, u32 hero, s32& rooms)
+		s32 ReadRooms(const Memory& m, u32 area, u32 hero, Onimusha3Frame panel)
 		{
 			// Two parts of an area can be on the map one by one.
 			constexpr struct
@@ -133,7 +134,7 @@ namespace GamePanels
 				const s32 at = counts == entry ? static_cast<s32>(i) : PlaceInList(m, counts);
 				const u8 visited = at < 0 ? 0 : m.Read<u8>(VISITED + at);
 				const s32 state = entry == area || entry == other ? 3 : visited & BEEN_THERE ? 2 : visited & ON_THE_MAP ? 1 : 0;
-				rooms |= state << room++ * 2;
+				panel.setRoomState(room++, state);
 			}
 			return static_cast<s32>(map - FIRST_MAP);
 		}
@@ -141,6 +142,7 @@ namespace GamePanels
 		/// His place in his room, to the right and down as the map has it, and where he looks.
 		bool ReadPlace(const Memory& m, u32 area, Frame& f)
 		{
+			Onimusha3Frame panel{f};
 			const float place[3] = {m.Read<float>(PLACE), m.Read<float>(PLACE + 4), m.Read<float>(PLACE + 8)};
 			constexpr float farthest = 1e6f;
 			if (!(std::abs(place[0]) < farthest) || !(std::abs(place[1]) < farthest) || !(std::abs(place[2]) < farthest))
@@ -169,15 +171,16 @@ namespace GamePanels
 			z += place[2] * std::cos(angle) - place[0] * std::sin(angle);
 			if (!(std::abs(x) < farthest * 4) || !(std::abs(z) < farthest * 4))
 				return false;
-			f[East] = std::lround(x);
-			f[North] = std::lround(z);
+			panel.east() = std::lround(x);
+			panel.north() = std::lround(z);
 			// 4096 are a full turn, and at 0 he looks down.
-			f[Facing] = std::lround(((2048 - m.Read<s16>(ANGLE) - turn) & 4095) * 360 / 4096.f) % 360;
+			panel.facing() = std::lround(((2048 - m.Read<s16>(ANGLE) - turn) & 4095) * 360 / 4096.f) % 360;
 			return true;
 		}
 
 		bool ReadOnimusha3(const Memory& m, Frame& f)
 		{
+			Onimusha3Frame panel{f};
 			const u32 flags = m.Read(FLAGS), who = m.Read<u8>(WHO), mode = m.Read<u8>(MODE);
 			const bool changed = m.Read<u8>(CHANGED) != 0;
 			if (m.Read<u8>(GAME) != PLAYING || (flags & NO_GAUGES) || ((flags & EVENT) && !changed) || mode == TOO_LATE)
@@ -190,8 +193,7 @@ namespace GamePanels
 				return false;
 			// The fourth is the first one in another form.
 			const u32 hero = who == 4 ? 0 : who, area = AreaOnTheMap(m.Read<u16>(AREA), hero);
-			s32* const points = &f[Points];
-			const s32 map = ReadRooms(m, area, hero, points[SAMURAI_STATES]);
+			const s32 map = ReadRooms(m, area, hero, panel);
 			if (!ReadPlace(m, area, f))
 				return false;
 
@@ -201,15 +203,17 @@ namespace GamePanels
 				if (ARMS_OF[i].hero != hero || !CountOf(m, ARMS_OF[i].thing, hero))
 					continue;
 				const s32 held = m.Read<s16>(arm + 4), level = m.Read<u8>(arm + 6);
-				points[SAMURAI_ARM + i] = 1 | std::min(level, 7) << 1 | std::clamp<s32>(held, 0, 0xfff) << 4;
+				panel.setOwned(i, true);
+				panel.setArmLevel(i, std::min(level, 7));
+				panel.setArmMagic(i, std::clamp<s32>(held, 0, 0xfff));
 			}
 			// Two of the heroes shoot something that can run out.
 			constexpr u8 never = 0xff;
 			for (u32 kind = 0; kind < SAMURAI_GRENADES; kind++)
-				points[SAMURAI_SHOT + kind] = kind + 1 == SAMURAI_GRENADES ? CountOf(m, GRENADES, hero) : CountOf(m, ARROWS + kind, hero);
+				panel.shots(kind) = kind + 1 == SAMURAI_GRENADES ? CountOf(m, GRENADES, hero) : CountOf(m, ARROWS + kind, hero);
 			const u32 kind = m.Read<u8>(SHOT), rounds = m.Read<u8>(ROUNDS);
-			f[Special] = hero == 0 && kind < SAMURAI_GRENADES - 1 ? kind + 1 : hero == 2 ? SAMURAI_GRENADES : 0;
-			f[Clip] = rounds == never ? -1 : rounds;
+			panel.special() = hero == 0 && kind < SAMURAI_GRENADES - 1 ? kind + 1 : hero == 2 ? SAMURAI_GRENADES : 0;
+			panel.clip() = rounds == never ? -1 : rounds;
 
 			u32 row = 0;
 			for (const auto& span : SHOWN_THINGS)
@@ -217,32 +221,37 @@ namespace GamePanels
 				for (u32 thing = span.from; thing <= span.to && row < SAMURAI_THINGS; thing++)
 				{
 					if (const u32 count = CountOf(m, thing, hero))
-						points[SAMURAI_THING + row++] = thing << 16 | count;
+					{
+						panel.setItem(row, thing);
+						panel.setItemCount(row, count);
+						row++;
+					}
 				}
 			}
 
-			f[Scene] = (map < 0 ? SAMURAI_NO_MAP : map) | hero << SAMURAI_HERO_SHIFT;
-			f[Health] = std::max(health, 0);
-			f[Capacity] = capacity;
-			f[Magic] = magic;
-			f[MagicCap] = magic_most;
+			panel.setMap(map < 0 ? SAMURAI_NO_MAP : map);
+			panel.setHero(hero);
+			panel.health() = std::max(health, 0);
+			panel.capacity() = capacity;
+			panel.magic() = magic;
+			panel.magicCap() = magic_most;
 			// The game counts whole thousands in a box, and the bar beside it has the rest.
-			f[Level] = std::min(souls / 1000, 99);
-			f[Experience] = souls % 1000;
-			f[ExperienceCap] = 1000;
-			f[Orbs] = purple;
-			f[OrbsCap] = SAMURAI_SOULS;
-			f[Triggered] = changed;
+			panel.level() = std::min(souls / 1000, 99);
+			panel.experience() = souls % 1000;
+			panel.experienceCap() = 1000;
+			panel.orbs() = purple;
+			panel.orbsCap() = SAMURAI_SOULS;
+			panel.triggered() = changed;
 			if (changed)
 			{
-				f[TensionCap] = std::max<s32>(m.Read<s16>(CHANGE_MOST), 1);
-				f[Tension] = std::clamp<s32>(m.Read<s16>(CHANGE_LEFT), 0, f[TensionCap]);
+				panel.tensionCap() = std::max<s32>(m.Read<s16>(CHANGE_MOST), 1);
+				panel.tension() = std::clamp<s32>(m.Read<s16>(CHANGE_LEFT), 0, panel.tensionCap());
 			}
-			f[Held] = m.Read<u8>(WEAPON);
-			f[InMenu] = mode == STATUS_MENU || mode == SAVING;
+			panel.held() = m.Read<u8>(WEAPON);
+			panel.inMenu() = mode == STATUS_MENU || mode == SAVING;
 			// The game shows whole seconds, the one that has begun with them.
 			const s32 left = m.Read<s32>(CLOCK_LEFT);
-			f[TimeLeft] = (flags & CLOCK) && left > 0 && left < 60 * 60 * 60 ? (left + 59) / 60 * 100 : -1;
+			panel.timeLeft() = (flags & CLOCK) && left > 0 && left < 60 * 60 * 60 ? (left + 59) / 60 * 100 : -1;
 			return true;
 		}
 

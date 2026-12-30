@@ -67,8 +67,9 @@ internal class DokaponGauges : GameGauges() {
     }
 
     private fun Pen.calendar(v: GamePanelFrame) {
-        val day = v[Field.Day]
-        val flags = v[Field.Condition]
+        val panel = DokaponFrame(v)
+        val day = panel.day
+        val flags = panel.condition
         val notice = when {
             flags and 2 != 0 -> 1
             flags and 4 != 0 -> 2
@@ -84,7 +85,7 @@ internal class DokaponGauges : GameGauges() {
             box(54f, at(y), 348f, 154f * tall, GOLD)
             label("WEEK", 145f, at(y + 62), 34f * tall, BROWN, Pen.CENTER, true)
         }
-        label(v[Field.Points].toString(), 207f, at(y + 121), 58f * tall, BROWN, Pen.RIGHT, true, 114f)
+        label(panel.week.toString(), 207f, at(y + 121), 58f * tall, BROWN, Pen.RIGHT, true, 114f)
         val sx = DAY_X[day]
         val sy = DAY_Y[day]
         if (!pictures.part(canvas, "calendar", sx, sy, sx + 81, sy + 35, 224f, at(y + 41), 180f, 78f * tall)) {
@@ -105,58 +106,56 @@ internal class DokaponGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val data = v.values
-        val p = Field.Points.ordinal
-        val current = p + 8
-        val rank = if (v[Field.Rank] == v[Field.Members]) 3 else (v[Field.Rank] - 1).coerceIn(0, 2)
-        fun colour(i: Int) = when (data[p + 5] ushr (2 * i) and 3) {
+        val panel = DokaponFrame(v)
+        val rank = if (panel.rank == panel.members) 3 else (panel.rank - 1).coerceIn(0, 2)
+        fun colour(i: Int) = when (panel.change(i)) {
             1 -> 0xff087538.toInt()
             2 -> RED
             else -> BROWN
         }
 
         card(24f, 20f, 1232f, 538f)
-        face(data[current], 140f, 127f, grow(83f, 94f))
+        face(panel.portrait(0), 140f, 127f, grow(83f, 94f))
         caption("PLAYER", 147, 91, 196, 254f, 63f, 148f, 42f)
         if (!pictures.part(canvas, "places", RANK_X[rank], 0, RANK_X[rank] + RANK_W[rank], 31, 418f, at(46f), 118f, 76f * tall)) {
             label(PLACES[rank], 478f, at(105f), 54f * tall, RED, Pen.CENTER, true, 120f)
         }
         caption("Lv.", 213, 69, 236, 573f, 65f, 68f, 42f)
-        label(v[Field.Level].toString(), 728f, at(109f), 66f * tall, BROWN, Pen.RIGHT, true, 82f)
-        label(v.text(11, 11), 250f, at(196f), grow(82f, 100f), BROWN, bold = true, width = 478f)
+        label(panel.level.toString(), 728f, at(109f), 66f * tall, BROWN, Pen.RIGHT, true, 82f)
+        label(panel.playerName(0), 250f, at(196f), grow(82f, 100f), BROWN, bold = true, width = 478f)
         caption("MONEY", 197, 91, 253, 1011f, 60f, 195f, 49f)
-        val money = v[Field.Money]
+        val money = panel.money
         label("${money}G", 1208f, at(196f), grow(77f, 94f), if (money < 0) RED else BROWN, Pen.RIGHT, true, 444f)
         line(61f, at(228f), 1219f, at(228f), AMBER, 4f)
         line(419f, at(245f), 419f, at(522f), AMBER, 3f)
         calendar(v)
 
-        label(v[Field.Health].toString(), 792f, at(321f), grow(100f, 122f), BROWN, Pen.RIGHT, true, 299f)
+        label(panel.health.toString(), 792f, at(321f), grow(100f, 122f), BROWN, Pen.RIGHT, true, 299f)
         label("/", 833f, at(317f), 76f * tall, AMBER, Pen.CENTER, true)
-        label(v[Field.Capacity].toString(), 1198f, at(321f), grow(100f, 122f), colour(4), Pen.RIGHT, true, 312f)
-        health(446f, 334f, 772f, 92f, data[current + 2])
+        label(panel.capacity.toString(), 1198f, at(321f), grow(100f, 122f), colour(4), Pen.RIGHT, true, 312f)
+        health(446f, 334f, 772f, 92f, panel.bar(0))
         for (i in 0..3) {
             val x = 445f + i * 193f
             val sx = if (i % 2 == 0) 147 else 174
             caption(STATS[i], sx, 108 + (i / 2) * 16, sx + 25, x, 464f, 70f, 42f)
-            label(data[p + i + 1].toString(), x + 172f, at(506f), 64f * tall, colour(i), Pen.RIGHT, true, 98f)
+            label(panel.stat(i).toString(), x + 172f, at(506f), 64f * tall, colour(i), Pen.RIGHT, true, 98f)
         }
 
-        val others = (v[Field.Members] - 1).coerceIn(1, 3)
+        val others = (panel.members - 1).coerceIn(1, 3)
         val step = 1248f / others
         for (i in 0 until others) {
-            val row = current + 14 * (i + 1)
+            val row = i + 1
             val x = 24f + i * step
             val w = step - 16f
             card(x, 580f, w, 196f)
             val large = others == 1
             val start = x + if (large) 238f else 144f
-            face(data[row], x + if (large) 122f else 81f, if (large) 677f else 650f, if (large) 80f else grow(49f, 60f))
-            label(v.text(row + 3 - p, 11), start, at(646f), grow(46f, 59f), BROWN, bold = true, width = x + w - 28f - start)
+            face(panel.portrait(row), x + if (large) 122f else 81f, if (large) 677f else 650f, if (large) 80f else grow(49f, 60f))
+            label(panel.playerName(row), start, at(646f), grow(46f, 59f), BROWN, bold = true, width = x + w - 28f - start)
             caption("Lv.", 213, 69, 236, start, 659f, 61f, 38f)
-            label(data[row + 1].toString(), x + w - 35f, at(696f), 46f * tall, BROWN, Pen.RIGHT, true, 86f)
+            label(panel.playerLevel(row).toString(), x + w - 35f, at(696f), 46f * tall, BROWN, Pen.RIGHT, true, 86f)
             val from = if (large) start else x + 22f
-            health(from, 702f, x + w - 22f - from, 60f, data[row + 2])
+            health(from, 702f, x + w - 22f - from, 60f, panel.bar(row))
         }
     }
 

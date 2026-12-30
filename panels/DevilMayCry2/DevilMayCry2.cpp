@@ -3,6 +3,7 @@
 
 // Devil May Cry 2, the US discs. There is one for Dante and one for Lucia, with the same program and the same files.
 
+#include "GamePanels/DevilMayCry2Frame.h"
 #include "panels/DevilMayCry2/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -142,6 +143,7 @@ namespace GamePanels
 
 		bool ReadDevilMayCry2(const Memory& m, Frame& f)
 		{
+			DevilMayCry2Frame panel{f};
 			if (m.Read(WORK_POINTER) != WORK || m.Read<u8>(GAUGES) == 0)
 				return false;
 			const bool in_menu = m.Read<u8>(HALTED) == 3;
@@ -163,22 +165,23 @@ namespace GamePanels
 			const u32 map = mission < 0 ? NO_MAP : mission + (person == 1 ? LUCIA : 0);
 			if (map >= MAPS)
 				return false;
-			s32* const points = &f[Points];
 			std::array<u8, HUNTER_AREAS> parts{};
-			f[Room] = ReadMap(m, map, m.Read<u8>(ROOM), parts);
+			panel.room() = ReadMap(m, map, m.Read<u8>(ROOM), parts);
 			for (u32 i = 0; i < parts.size(); i++)
-				points[HUNTER_AREA] |= parts[i] << i * 2;
-			f[Scene] = map | person << HUNTER_PERSON_SHIFT | swords << HUNTER_SWORDS_SHIFT;
+				panel.setAreaState(i, parts[i]);
+			panel.setMap(map);
+			panel.setPerson(person);
+			panel.setSwordSet(swords);
 
 			for (u32 i = 0; i < HUNTER_THINGS; i++)
-				points[i] = m.Read<u8>(THINGS + i);
+				panel.itemCount(i) = m.Read<u8>(THINGS + i);
 			for (u32 i = 0; i < HUNTER_HEARTS; i++)
 			{
 				const u32 heart = m.Read<u8>(PLAYER + 0x429 + i);
-				points[HUNTER_HEART + i] = heart <= 3 ? heart : 0;
+				panel.heart(i) = heart <= 3 ? heart : 0;
 			}
 			for (u32 i = 0; i < HUNTER_LEVELS; i++)
-				points[HUNTER_LEVEL + i] = m.Read<u8>(OWNED + 6 + i);
+				panel.weaponLevel(i) = m.Read<u8>(OWNED + 6 + i);
 
 			// The bar of a foe, which the game has for the great ones only. It goes by the foe that its gauge points to.
 			const u32 gauge = m.Object(FOE_GAUGE), foe = gauge ? m.Object(gauge + 0x68) : 0;
@@ -194,25 +197,26 @@ namespace GamePanels
 					name = 56;
 				if (most > 0 && left <= most)
 				{
-					f[FoeHealth] = std::max(left, 0);
-					f[FoeCapacity] = most;
-					f[Foe] = name < FOES ? name + 1 : 0;
+					panel.foeHealth() = std::max(left, 0);
+					panel.foeCapacity() = most;
+					panel.foe() = name < FOES ? name + 1 : 0;
 				}
 			}
 
 			const u32 style = m.Read<u8>(STYLE), clock = m.Read(CLOCK);
-			f[Style] = style < 5 && m.Read<float>(PLAYER + 0x534) > 0 ? style + 1 : 0;
-			f[TimeLeft] = m.Read<u8>(HAS_CLOCK) != 0 && clock < 100 * 60 * 60 ? static_cast<s32>(clock * 100 / 60) : -1;
-			f[Health] = std::max(health, 0);
-			f[Capacity] = capacity;
-			f[Magic] = trigger;
-			f[MagicCap] = trigger_most;
-			f[Triggered] = m.Read<u8>(PLAYER + 0x428);
-			f[Money] = orbs;
-			f[Held] = sword;
-			f[Equipped] = gun;
-			f[Weapons] = (m.Read<u8>(OWNED) & 15) | (m.Read<u8>(OWNED + 1) & 15) << 4;
-			f[InMenu] = in_menu;
+			panel.style() = style < 5 && m.Read<float>(PLAYER + 0x534) > 0 ? style + 1 : 0;
+			panel.timeLeft() = m.Read<u8>(HAS_CLOCK) != 0 && clock < 100 * 60 * 60 ? static_cast<s32>(clock * 100 / 60) : -1;
+			panel.health() = std::max(health, 0);
+			panel.capacity() = capacity;
+			panel.magic() = trigger;
+			panel.magicCap() = trigger_most;
+			panel.triggered() = m.Read<u8>(PLAYER + 0x428);
+			panel.money() = orbs;
+			panel.held() = sword;
+			panel.equipped() = gun;
+			panel.setGunsOwned(m.Read<u8>(OWNED));
+			panel.setSwordsOwned(m.Read<u8>(OWNED + 1));
+			panel.inMenu() = in_menu;
 			return true;
 		}
 

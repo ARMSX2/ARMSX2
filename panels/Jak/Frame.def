@@ -1,0 +1,43 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 wanted Wanted
+s32 vehicle Vehicle
+s32 condition Condition
+s32 east East
+s32 north North
+s32 facing Facing
+s32 charging Charging
+s32 selected Selected
+s32 nearby Nearby
+s32 scene Scene
+s32 boost Boost
+s32 unexplored Unexplored
+s32 radar Radar
+s32 held Held
+s32 orbs Orbs
+s32 turned Turned
+s32 gems Gems
+s32 darkEco DarkEco
+s32 lightEco LightEco
+s32 guns Guns
+s32 powers Powers
+s32 changed Changed
+
+u16 rounds[4] Points+0:16 1
+u16 limit[4] Points+0:0 1
+text missions Points+4 24
+
+// Guard cones use the sign and colour bits for range, facing and a smaller colour.
+const MARKS 18
+s16 markX[MARKS] Points+28:16 2
+s16 markY[MARKS] Points+28:0 2
+bool cone[MARKS] Points+29:7 2
+u7 length[MARKS] Points+29:0 2
+u9 heading[MARKS] Points+29:8 2
+u12 coneColour[MARKS] Points+29:20 2
+u6 sign[MARKS] Points+29:0 2
+bool beyond[MARKS] Points+29:6 2
+u24 colour[MARKS] Points+29:8 2

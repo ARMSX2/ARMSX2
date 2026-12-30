@@ -1,0 +1,14 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 speed Speed
+s32 miles Miles
+s32 gear Gear
+s32 revs Revs
+s32 rank Rank
+s32 lap Lap
+s32 laps Laps
+s32 lapTime LapTime
+s32 lastLap LastLap
+s32 bestLap BestLap
+s32 shown Shown

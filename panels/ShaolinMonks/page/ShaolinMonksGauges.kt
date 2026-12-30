@@ -105,9 +105,10 @@ internal class ShaolinMonksGauges : GameGauges() {
     internal fun page(players: Int): Int = turned % PAGES[players - 1].size
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = ShaolinMonksFrame(v)
         if (!ready(MOVES in pictures)) return
         val moves = moveList(pictures.numbers(MOVES))
-        val players = v[Field.Members].coerceIn(1, 2)
+        val players = panel.members.coerceIn(1, 2)
         val fighters = List(players) { MonksFighter(v, it) }
         val page = page(players)
         val names = PAGES[players - 1]
@@ -154,7 +155,7 @@ internal class ShaolinMonksGauges : GameGauges() {
                             text(SMALL, name, left + 12f, top, min(row * .84f, 44f), PALE)
                             text(SMALL, value, left + size - 12f, top, min(row * .84f, 44f), INK, RIGHT)
                         }
-                        line(0, "SECRETS", "${v[Field.Secrets]} / ${v[Field.SecretsCap]}")
+                        line(0, "SECRETS", "${panel.secrets} / ${panel.secretsCap}")
                         line(1, "BEST COMBO", fighters.joinToString(" / ") { "${it.bestCombo}" })
                     }
                     if (players == 1) {
@@ -172,17 +173,18 @@ internal class ShaolinMonksGauges : GameGauges() {
      * are two, for they share it. The game has no numbers for these and so there are none here.
      */
     private fun Pen.gauges(v: GamePanelFrame, fighter: MonksFighter, x: Float, y: Float, k: Float, mirrored: Boolean) {
-        val most = v[Field.Capacity]
+        val panel = ShaolinMonksFrame(v)
+        val most = panel.capacity
         // The bar is longer the more he can have, as in the game.
         val room = (90f + most * .24f).coerceAtMost(240f)
-        val low = v[Field.Health] * 4 <= most
+        val low = panel.health * 4 <= most
         canvas.save()
         canvas.translate(x, y)
         canvas.scale(if (mirrored) -k else k, k)
         box(58f, 22f, 28f + room, 16f, Pen.BLACK, 0f)
         box(58f, 39f, 28f + room * .5f, 11f, Pen.BLACK, 0f)
         box(58f, 23f, 28f + room, 14f, DARK_RED, 0f)
-        glow(58f, 23f, (28f + room) * v[Field.Health] / most, 14f, if (low) RED else GREEN)
+        glow(58f, 23f, (28f + room) * panel.health / most, 14f, if (low) RED else GREEN)
         glow(58f, 40f, (28f + room * .5f) * fighter.energy / 100, 9f, BLUE)
         if (picture("orb", 0f, 0f, 86f, 69f)) {
             picture("rail", 86f, 18f, room, 6f)
@@ -198,7 +200,7 @@ internal class ShaolinMonksGauges : GameGauges() {
         }
         blood(fighter)
         canvas.restore()
-        if (!mirrored && v[Field.Members] < 2) {
+        if (!mirrored && panel.members < 2) {
             text(BIG, fighter.name, x + 72f * k, y + 22.5f * k, 15f * k, YELLOW)
         } else {
             // There is no room for it on the smaller bar.
@@ -400,21 +402,22 @@ internal class ShaolinMonksGauges : GameGauges() {
 
     /** The map of the room that the game has for its own screen, with the places it marks there. It does not turn here. */
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, size: Float) {
+        val panel = ShaolinMonksFrame(v)
         frame(x, y, size, size)
-        val there = v[Field.Room] != 0 && picture(ROOM, x, y, size, size)
+        val there = panel.room != 0 && picture(ROOM, x, y, size, size)
         val k = size / ROOM_SIZE
         val middleX = x + size / 2
         val middleY = y + size / 2
         // The reading can be a room ahead of the picture.
-        if (!there || v[Field.Room] != v[Field.Scene]) return
-        for (i in 0 until v[Field.Nearby]) {
+        if (!there || panel.room != panel.scene) return
+        for (i in 0 until panel.nearby) {
             val mark = MonksMark(v, i)
             val side = 13f * k
             val markX = (middleX + mark.east * k - side / 2).coerceIn(x + 6f, x + size - side - 6f)
             val markY = (middleY - mark.north * k - side / 2).coerceIn(y + 6f, y + size - side - 6f)
             if (!picture("mark${mark.kind}", markX, markY, side, side)) disc(markX + side / 2, markY + side / 2, side / 3, BLUE)
         }
-        for (i in v[Field.Members] - 1 downTo 0) {
+        for (i in panel.members - 1 downTo 0) {
             val fighter = MonksFighter(v, i)
             if (!fighter.onMap) continue
             canvas.save()

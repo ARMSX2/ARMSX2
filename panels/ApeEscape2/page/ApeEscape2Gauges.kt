@@ -43,17 +43,16 @@ internal class ApeEscape2Gauges : GameGauges() {
         canvas.restore()
     }
 
-    private fun GamePanelFrame.value(at: Int) = values[Field.Points.ordinal + at]
-
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = ApeEscape2Frame(v)
         box(0f, top + 16, 1280f, 4f, LINE, 0f)
         box(0f, bottom - 20, 1280f, 4f, LINE, 0f)
-        if (v.value(HAS_COOKIES) != 0) cookies(v)
-        gadgets(v, if (v.value(HAS_COOKIES) != 0) 910f else 640f)
+        if (panel.hasCookies != 0) cookies(v)
+        gadgets(v, if (panel.hasCookies != 0) 910f else 640f)
         val y = bottom - 134
         lives(v, y)
         coins(v, y)
-        if (v.value(LEFT) > 0) monkeys(v, y)
+        if (panel.left > 0) monkeys(v, y)
     }
 
     /** Writes in the game's own digits with their middle at [y], and returns where they end. */
@@ -71,12 +70,13 @@ internal class ApeEscape2Gauges : GameGauges() {
 
     /** They lie in the flame from its tail up, each on the one before it. */
     private fun Pen.cookies(v: GamePanelFrame) {
+        val panel = ApeEscape2Frame(v)
         val x = 432f
         val y = at(160f)
         val size = 128 * FLAME
         picture("bisc_paint", x - 76 * FLAME, y - 28 * FLAME, size, size)
-        val whole = v.value(COOKIES_WHOLE)
-        val all = (whole + if (v.value(COOKIE_BROKEN) != 0) 1 else 0).coerceIn(0, PLACES.size)
+        val whole = panel.cookiesWhole
+        val all = (whole + if (panel.cookieBroken != 0) 1 else 0).coerceIn(0, PLACES.size)
         for (i in 0 until all) {
             val (across, down) = PLACES[i]
             val broken = i >= whole
@@ -89,11 +89,12 @@ internal class ApeEscape2Gauges : GameGauges() {
 
     /** Each lies on its button, and the one in hand is the largest. */
     private fun Pen.gadgets(v: GamePanelFrame, x: Float) {
+        val panel = ApeEscape2Frame(v)
         val y = at(300f)
-        val hand = v.value(HAND)
+        val hand = panel.hand
         for (i in (0 until BUTTONS).sortedBy { it == hand }) {
             val (across, down) = BY_BUTTON[i]
-            val gadget = v.value(GADGET + i)
+            val gadget = panel.gadget(i)
             val held = i == hand && gadget != 0
             if (held) disc(x + across, y + down, 124f, GLOW)
             if (held) disc(x + across, y + down, 112f, SHINE)
@@ -109,26 +110,28 @@ internal class ApeEscape2Gauges : GameGauges() {
     // ---- The counters ----
 
     private fun Pen.lives(v: GamePanelFrame, y: Float) {
+        val panel = ApeEscape2Frame(v)
         box(36f, y - 82, 310f, 164f, SHADE, 30f)
-        pictures.cell(canvas, "life", v.value(JACKET), 2, 48, 48, 40f, y - 62, 124f, 124f)
-        write("x${v.value(LIVES)}", 158f, y)
+        pictures.cell(canvas, "life", panel.jacket, 2, 48, 48, 40f, y - 62, 124f, 124f)
+        write("x${panel.lives}", 158f, y)
     }
 
     /** The game has always three digits, and those in front of the number are dark. */
     private fun Pen.coins(v: GamePanelFrame, y: Float) {
         box(362f, y - 82, 382f, 164f, SHADE, 30f)
         pictures.cell(canvas, "medal2", 0, 1, 48, 48, 370f, y - 62, 124f, 124f)
-        val number = v.value(COINS).toString()
+        val number = ApeEscape2Frame(v).coins.toString()
         val x = write("x", 486f, y)
         write(number, if (number.length < 3) write("0".repeat(3 - number.length), x, y, dark = true) else x, y)
     }
 
     /** Up to four of them have a face each. */
     private fun Pen.monkeys(v: GamePanelFrame, y: Float) {
+        val panel = ApeEscape2Frame(v)
         box(760f, y - 82, 484f, 164f, SHADE, 30f)
-        val left = v.value(LEFT)
+        val left = panel.left
         val heads = if (left <= MOST_HEADS) left else 1
-        val face = FACES.getOrElse(v.value(FACE)) { FACES[0] }
+        val face = FACES.getOrElse(panel.face) { FACES[0] }
         val name = if (face < FIRST_SPECIAL) "face_saru" else "face_col"
         val cell = if (face < FIRST_SPECIAL) face else face - FIRST_SPECIAL
         val words = 176f
@@ -145,17 +148,7 @@ internal class ApeEscape2Gauges : GameGauges() {
     }
 
     internal companion object {
-        const val HAS_COOKIES = 0
-        const val COOKIES_WHOLE = 1
-        const val COOKIE_BROKEN = 2
-        const val GADGET = 3
         const val BUTTONS = 4
-        const val HAND = 7
-        const val JACKET = 8
-        const val LIVES = 9
-        const val COINS = 10
-        const val LEFT = 11
-        const val FACE = 12
 
         private val COOKIES = listOf("biscuit", "bisc_paint")
         private val GADGETS = listOf("mecha1", "mecha7", "button")

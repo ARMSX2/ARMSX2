@@ -19,7 +19,7 @@ internal class Manhunt2Gauges : GameGauges() {
     override val ofScene: Int get() = GamePanelNative.DISC_PART shl 1
     override fun stays(name: String): Boolean = name != "weapon"
 
-    override fun needed(v: GamePanelFrame): List<String> = if (v.value(SLOT) > 0) listOf("weapon") else emptyList()
+    override fun needed(v: GamePanelFrame): List<String> = if (Manhunt2Frame(v).slot > 0) listOf("weapon") else emptyList()
 
     override fun draws(pictures: Pictures): Set<Item> = buildSet {
         add(Item.Health)
@@ -38,20 +38,20 @@ internal class Manhunt2Gauges : GameGauges() {
     private val round = Path()
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = Manhunt2Frame(v)
         val middle = GamePanelFit.HEIGHT / 2
-        if (v.value(SHOWS_RADAR) != 0) radar(v, pick(396f, 410f), middle, pick(352f, 386f))
-        if (v.value(SLOT) > 0) weapon(v, middle)
-        if (v.value(SHOWS_BAR) != 0) health(v, middle)
+        if (panel.showsRadar != 0) radar(v, pick(396f, 410f), middle, pick(352f, 386f))
+        if (panel.slot > 0) weapon(v, middle)
+        if (panel.showsBar != 0) health(v, middle)
     }
-
-    private fun GamePanelFrame.value(at: Int) = values[Field.Points.ordinal + at]
 
     // ---- The radar ----
 
     private fun Pen.radar(v: GamePanelFrame, x: Float, y: Float, radius: Float) {
         disc(x, y, radius, RIM)
         disc(x, y, radius - 5, FIELD)
-        val marks = (0 until v[Field.Nearby].coerceIn(0, GamePanelFrame.CROWD_COUNT / Mark.SIZE)).map { Mark(v, it) }
+        val panel = Manhunt2Frame(v)
+        val marks = (0 until panel.nearby.coerceIn(0, Manhunt2Frame.MARKS)).map { Mark(panel, it) }
         // The game's places reach a little less far than its circle.
         val reach = radius * .955f
         canvas.save()
@@ -87,28 +87,21 @@ internal class Manhunt2Gauges : GameGauges() {
     private class Look(val picture: String, val metres: Float)
 
     /** One mark of GamePanels::Crowd. */
-    internal class Mark(v: GamePanelFrame, at: Int) {
-        private val place = v.values[CROWD + at * SIZE]
-        private val bits = v.values[CROWD + at * SIZE + 1]
-        val right = (place shr 16) / 10000f
-        val down = place.toShort() / 10000f
-        val shape = bits and 15
-        val colour = bits ushr 4 and 31
-        val light = bits ushr 9 and 255
-
-        /** In degrees, or the tenths of a metre that a noise reaches. */
-        val turn = bits ushr 17
-
-        companion object {
-            const val SIZE = 2
-        }
+    internal class Mark(panel: Manhunt2Frame, at: Int) {
+        val right = panel.right(at) / 10000f
+        val down = panel.down(at) / 10000f
+        val shape = panel.shape(at)
+        val colour = panel.colour(at)
+        val light = panel.light(at)
+        val turn = panel.turn(at)
     }
 
     // ---- The weapon and health ----
 
     private fun Pen.weapon(v: GamePanelFrame, middle: Float) {
-        val colour = SLOTS.getOrElse(v.value(SLOT)) { WHITE }
-        val rounds = v.value(HAS_ROUNDS) != 0
+        val panel = Manhunt2Frame(v)
+        val colour = SLOTS.getOrElse(panel.slot) { WHITE }
+        val rounds = panel.hasRounds != 0
         val w = 330f
         val h = if (rounds) 400f else 500f
         val y = middle - h / 2 - if (rounds) 90 else 0
@@ -118,8 +111,8 @@ internal class Manhunt2Gauges : GameGauges() {
         val k = minOf(w / across, h / down)
         picture("weapon", MIDDLE - across * k / 2, y + (h - down * k) / 2, across * k, down * k, colour)
         if (!rounds) return
-        val loaded = "${v.value(LOADED)}"
-        val spare = "${v.value(SPARE)}"
+        val loaded = "${panel.loaded}"
+        val spare = "${panel.spare}"
         val size = if (loaded.length + spare.length > 5) 96f else 120f
         val cell = size * DIGIT_WIDE / DIGIT_HIGH
         val gap = cell * .7f
@@ -143,31 +136,21 @@ internal class Manhunt2Gauges : GameGauges() {
     }
 
     private fun Pen.health(v: GamePanelFrame, middle: Float) {
-        val (behind, full) = BARS.getOrElse(v.value(LOOK)) { BARS[0] }
+        val panel = Manhunt2Frame(v)
+        val (behind, full) = BARS.getOrElse(panel.look) { BARS[0] }
         val h = pick(692f, 920f)
         val y = middle - h / 2
         // The game's bar, too, is always a little fuller.
-        val share = (v.value(HEALTH) + 30).coerceIn(0, 1000) / 1000f
+        val share = (panel.health + 30).coerceIn(0, 1000) / 1000f
         box(1160f, y - 6, 72f, h + 12, Pen.BLACK, 0f)
         box(1166f, y, 60f, h, behind, 0f)
         box(1166f, y + h * (1 - share), 60f, h * share, full, 0f)
     }
 
     internal companion object {
-        const val SHOWS_BAR = 0
-        const val SHOWS_RADAR = 1
-        const val HEALTH = 2
-        const val LOOK = 3
-        const val SLOT = 4
-        const val HAS_ROUNDS = 5
-        const val LOADED = 6
-        const val SPARE = 7
-
         const val ARROW = 0
         const val BELOW = 2
         const val NOISE = 9
-
-        val CROWD = Field.Points.ordinal + GamePanelFrame.POINT_COUNT
 
         /** The metres from the middle of the radar to its edge, and across the player's own dot by half. */
         private const val REACH = 20f

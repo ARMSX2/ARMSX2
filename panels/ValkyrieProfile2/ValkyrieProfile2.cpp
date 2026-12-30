@@ -4,6 +4,7 @@
 // Valkyrie Profile 2: Silmeria. What a saved game holds is in blocks that the program has a table of pointers to. Most
 // numbers in them are scrambled, each with a constant of its own.
 
+#include "GamePanels/ValkyrieProfile2Frame.h"
 #include "panels/ValkyrieProfile2/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -152,6 +153,7 @@ namespace GamePanels
 		/// `fighting` is where a fight has its own records of those who are in it, or empty.
 		bool ReadParty(const GameMemory& m, u32 people, std::span<const u32> fighting, Frame& f)
 		{
+			ValkyrieProfile2Frame panel{f};
 			for (u32 button = 0; button < VP2_PARTY; button++)
 			{
 				u32 person = people + button * PERSON_SIZE;
@@ -167,14 +169,17 @@ namespace GamePanels
 				const s32 points = static_cast<s32>(m.Read(person + PERSON_POINTS) ^ POINTS_KEY);
 				if (name >= VP2_PEOPLE || level < 1 || level > MOST_LEVEL || most < 1 || most > MOST_HEALTH || health < 0 || health > most || points < 0)
 					return false;
-				s32* values = &f[Points + f[Members]++ * VP2_MEMBER_SIZE];
-				values[VP2_HEALTH] = health;
-				values[VP2_HEALTH_CAP] = most;
-				values[VP2_NEXT] = std::max(PointsFor(m, level) - points, 0);
+				const u32 index = panel.members()++;
+				panel.health(index) = health;
+				panel.most(index) = most;
+				panel.next(index) = std::max(PointsFor(m, level) - points, 0);
 				const u32 all = m.Read<u16>(person + PERSON_ILL) ^ ILL_KEY, ill = (all & 0xff & ~IS_DOWN) | (all & HIGH_ILL ? IS_DOWN : 0);
-				values[VP2_WHO] = static_cast<s32>(name | u32(level) << VP2_LEVEL_SHIFT | button << VP2_BUTTON_SHIFT | ill << VP2_ILL_SHIFT);
+				panel.setName(index, name);
+				panel.setLevel(index, level);
+				panel.setButton(index, button);
+				panel.setIll(index, ill);
 			}
-			f[Outfit] = OutfitStamp(m.bytes.subspan(people, VP2_PARTY * PERSON_SIZE));
+			panel.outfit() = OutfitStamp(m.bytes.subspan(people, VP2_PARTY * PERSON_SIZE));
 			return true;
 		}
 
@@ -240,7 +245,7 @@ namespace GamePanels
 		constexpr u32 STONE_SIZE = 12, STONE_COUNT = 100;
 
 		/// Puts the effects of a stone behind the ones that are there already.
-		void PutEffects(const GameMemory& m, u32 stone, s32* list, u32& count)
+		void PutEffects(const GameMemory& m, u32 stone, const auto& put, u32& count)
 		{
 			const u32 table = m.Object(m.program.stones);
 			for (u32 i = 0; i < 2 && table && stone && stone <= STONE_COUNT; i++)
@@ -248,8 +253,7 @@ namespace GamePanels
 				const u32 effect = m.Read<u8>(table + (stone - 1) * STONE_SIZE + i);
 				if (!effect || effect >= VP2_EFFECTS)
 					continue;
-				list[count / 4] |= static_cast<s32>(effect << (count % 4 * 8));
-				count++;
+				put(count++, effect);
 			}
 		}
 
@@ -318,6 +322,7 @@ namespace GamePanels
 
 		void ReadProgress(const Memory& m, u32 progress, u32 room, Frame& f)
 		{
+			ValkyrieProfile2Frame panel{f};
 			const u32 area = m.Read<u16>(ROOMS + room * ROOM_SIZE + ROOM_AREA), chests = m.Object(CHESTS);
 			const auto done = [&](u32 bits, u32 number) { return m.Read<u8>(progress + bits + number / 8) >> number % 8 & 1; };
 			s32 rooms = 0, entered = 0, all = 0, opened = 0;
@@ -338,21 +343,22 @@ namespace GamePanels
 				all++;
 				opened += done(OPENED, static_cast<u32>(number));
 			}
-			f[Explored] = rooms ? entered * 100 / rooms : 0;
-			f[Treasures] = all ? opened * 100 / all : -1;
+			panel.explored() = rooms ? entered * 100 / rooms : 0;
+			panel.treasures() = all ? opened * 100 / all : -1;
 		}
 
 		/// The foes that the game's small map has. All bodies in the room are in a ring that starts and ends at the manager's list.
 		void ReadFoesAround(const GameMemory& m, Frame& f)
 		{
+			ValkyrieProfile2Frame panel{f};
 			for (u32 i = 0; i < VP2_HELD + VP2_AROUND; i++)
 			{
-				if ((f[Points + VP2_HELD_AT + i / 4] >> (i % 4 * 8) & 0xff) == HIDES_FOES)
+				if ((i < VP2_HELD ? panel.heldEffect(i) : panel.areaEffect(i - VP2_HELD)) == HIDES_FOES)
 					return;
 			}
 			const u32 list = m.Object(m.Object(m.program.manager) + OBJECTS);
 			u32 body = m.Object(list + BODY_NEXT);
-			for (u32 i = 0; i < 96 && body && body != list && f[Nearby] < static_cast<s32>(VP2_BODIES); i++, body = m.Object(body + BODY_NEXT))
+			for (u32 i = 0; i < 96 && body && body != list && panel.nearby() < static_cast<s32>(VP2_BODIES); i++, body = m.Object(body + BODY_NEXT))
 			{
 				if (!(m.Read(body + BODY_IS) & IS_FOE) || m.Read(body + BODY_STATE) & UNSEEN)
 					continue;
@@ -360,14 +366,17 @@ namespace GamePanels
 				const float wide = m.Read<float>(body + BODY_SIZE), high = m.Read<float>(body + BODY_SIZE + 4);
 				if (!(std::abs(x) < 30000 && std::abs(y) < 30000 && wide > 0 && wide < 2000 && high > 0 && high < 4000))
 					continue;
-				s32* values = &f[Points + VP2_BODIES_AT + f[Nearby]++ * 2];
-				values[0] = Point(x - wide, y);
-				values[1] = Point(wide * 2, high);
+				const u32 index = panel.nearby()++;
+				panel.setLeft(index, std::lround(x - wide));
+				panel.setFeet(index, std::lround(y));
+				panel.setWidth(index, std::lround(wide * 2));
+				panel.setHeight(index, std::lround(high));
 			}
 		}
 
 		void ReadMap(const GameMemory& m, u32 progress, u32 player, Frame& f)
 		{
+			ValkyrieProfile2Frame panel{f};
 			const u32 list = MapList(m);
 			if (!list || !player)
 				return;
@@ -375,20 +384,21 @@ namespace GamePanels
 			const float x = m.Read<float>(player + BODY_PLACE), y = m.Read<float>(player + BODY_PLACE + 4);
 			if (!(std::abs(x) < 100000 && std::abs(y) < 100000))
 				return;
-			f[Mapped] = Stamp(m.bytes.subspan(list + LIST_ROOMS, count * sizeof(MapRoom)));
-			f[East] = static_cast<s32>(std::lround(x));
-			f[North] = static_cast<s32>(std::lround(y));
+			panel.mapped() = Stamp(m.bytes.subspan(list + LIST_ROOMS, count * sizeof(MapRoom)));
+			panel.east() = static_cast<s32>(std::lround(x));
+			panel.north() = static_cast<s32>(std::lround(y));
 			ReadFoesAround(m, f);
 			for (u32 i = 0; i < count; i++)
 			{
 				const u32 number = m.Read<u16>(list + LIST_ROOMS + i * sizeof(MapRoom));
 				if (number < 0x400 && m.Read<u8>(progress + VISITED + number / 8) >> number % 8 & 1)
-					f[Points + VP2_REST + i / 32] |= static_cast<s32>(1u << i % 32);
+					panel.setVisited(i, true);
 			}
 		}
 
 		bool ReadField(const GameMemory& m, u32 progress, Frame& f)
 		{
+			ValkyrieProfile2Frame panel{f};
 			const u32 manager = m.Object(m.program.manager), stage = m.Object(manager + STAGE), player = m.Object(manager + PLAYER);
 			if (m.Read(manager) != MANAGER_CLASS - m.program.earlier || !player || !m.Object(stage + STAGE_SCENE))
 				return false;
@@ -399,23 +409,24 @@ namespace GamePanels
 			// When everybody is down the game is over, and offers to load another one while all of this is still there.
 			s32 health = 0;
 			for (u32 i = 0; i < VP2_PARTY; i++)
-				health += f[Points + i * VP2_MEMBER_SIZE + VP2_HEALTH];
+				health += panel.health(i);
 			if (!health)
 				return false;
 			// A dungeon is one also between two rooms, when its map is not there.
 			if (m.program.japanese)
 			{
 				// The room and chest tables belong to the US field program. The map itself comes from the stage.
-				f[Explored] = f[Treasures] = -1;
-				f[ValkyriePlace] = VP2_FIELD;
+				panel.explored() = panel.treasures() = -1;
+				panel.valkyriePlace() = VP2_FIELD;
 			}
 			else
-				f[ValkyriePlace] = m.Read<u8>(ROOMS + room * ROOM_SIZE + ROOM_FORM) ? VP2_FIELD : VP2_DUNGEON;
-			f[Room] = static_cast<s32>(room);
-			if (f[ValkyriePlace] == VP2_DUNGEON)
+				panel.valkyriePlace() = m.Read<u8>(ROOMS + room * ROOM_SIZE + ROOM_FORM) ? VP2_FIELD : VP2_DUNGEON;
+			panel.room() = static_cast<s32>(room);
+			if (panel.valkyriePlace() == VP2_DUNGEON)
 				ReadProgress(m, progress, room, f);
 			for (u32 i = 0, count = 0; i < AROUND_COUNT; i++)
-				PutEffects(m, m.Read<u16>(progress + AROUND + i * AROUND_SIZE + AROUND_STONE), &f[Points + VP2_AROUND_AT], count);
+				PutEffects(m, m.Read<u16>(progress + AROUND + i * AROUND_SIZE + AROUND_STONE),
+					[&](u32 index, u32 effect) { panel.setAreaEffect(index, effect); }, count);
 			ReadMap(m, progress, player, f);
 			return true;
 		}
@@ -485,19 +496,20 @@ namespace GamePanels
 
 		/// Where somebody stands and which way he looks, as two values. The game's map has the far side of the field above. False when it
 		/// cannot be.
-		bool PutStand(const Memory& m, u32 fighter, s32* values)
+		bool PutStand(const Memory& m, u32 fighter, s32& position, s32& direction)
 		{
 			const float x = m.Read<float>(fighter + SIGHT + SIGHT_PLACE) + FIELD_ACROSS, y = FIELD_DOWN - m.Read<float>(fighter + SIGHT + SIGHT_PLACE + 8);
 			const float across = m.Read<float>(fighter + SIGHT + SIGHT_WAY), up = m.Read<float>(fighter + SIGHT + SIGHT_WAY + 8);
 			if (!(x >= -100 && x <= 2 * FIELD_ACROSS + 100 && y >= -100 && y <= 2 * FIELD_DOWN + 100) || !(std::abs(across) < 1.01f && std::abs(up) < 1.01f))
 				return false;
-			values[0] = Point(x, y);
-			values[1] = (static_cast<s32>(std::lround(std::atan2(across, up) * 57.29578f)) + 360) % 360;
+			position = Point(x, y);
+			direction = (static_cast<s32>(std::lround(std::atan2(across, up) * 57.29578f)) + 360) % 360;
 			return true;
 		}
 
 		bool ReadFight(const GameMemory& m, u32 fight, u32 people, Frame& f)
 		{
+			ValkyrieProfile2Frame panel{f};
 			const u32 list = ObjectOf(m, fight + FIGHTERS, FIGHTERS_CLASS), count = std::min(m.Read(list + FIGHTERS_COUNT), MOST_FIGHTERS), all = m.Object(m.program.fight);
 			if (!count)
 				return false;
@@ -511,21 +523,21 @@ namespace GamePanels
 			const u32 heat = (m.Read(all + HEAT) ^ HEAT_KEY) / HEAT_UNIT;
 			if (action > 100 || heat > 1000 || !ReadParty(m, people, records, f))
 				return false;
-			f[ValkyriePlace] = VP2_FIGHT;
-			f[Leading] = -1;
-			f[ActionPoints] = action;
-			f[HeatLeft] = static_cast<s32>(heat);
-			for (s32 i = 0; i < f[Members]; i++)
+			panel.valkyriePlace() = VP2_FIGHT;
+			panel.leading() = -1;
+			panel.actionPoints() = action;
+			panel.heatLeft() = static_cast<s32>(heat);
+			for (s32 i = 0; i < panel.members(); i++)
 			{
 				// They are in the order of their buttons, as in the game's list.
-				if (!fighters[i] || !PutStand(m, fighters[i], &f[Points + VP2_STANDS_AT + i * 2]))
+				if (!fighters[i] || !PutStand(m, fighters[i], panel.stand(i), panel.direction(i)))
 					return false;
 				if (m.Read(fighters[i] + FIGHTER_NUMBER) == m.Read(all + LEADER))
-					f[Leading] = i;
+					panel.leading() = i;
 			}
 
 			const u32 target = m.Object(ObjectOf(m, all + TARGET_BOX, TARGET_CLASS) + TARGET);
-			for (u32 i = 0; i < count && f[Nearby] < static_cast<s32>(VP2_FOES); i++)
+			for (u32 i = 0; i < count && panel.nearby() < static_cast<s32>(VP2_FOES); i++)
 			{
 				const u32 record = records[i], kind = KindOf(m, record);
 				if (((m.Read<u8>(record + PERSON_SIDE) ^ SIDE_KEY) & SIDE_MASK) != FOE_SIDE)
@@ -533,38 +545,42 @@ namespace GamePanels
 				const u32 health = m.Read(record + PERSON_HEALTH) ^ HEALTH_KEY, most = m.Read(record + PERSON_MOST) ^ MOST_KEY;
 				const u32 name = kind - FOE_KINDS - FIRST_FOE_NAME, sight = fighters[i] + SIGHT;
 				const float reach = m.Read<float>(sight + SIGHT_FAR), width = m.Read<float>(sight + SIGHT_WIDTH), close = m.Read<float>(sight + SIGHT_NEAR);
-				s32* values = &f[Points + VP2_FOES_AT + f[Nearby] * VP2_FOE_SIZE];
-				if (!health || health > most || most > 99999999 || !PutStand(m, fighters[i], values))
+				const u32 index = panel.nearby();
+				if (!health || health > most || most > 99999999 || !PutStand(m, fighters[i], panel.foeStand(index), panel.foeSight(index)))
 					continue;
 				if (reach < 8000 && width > 0 && width < 6.3f && close >= 0 && close < reach)
 				{
-					values[VP2_FOE_LOOKS] |= static_cast<s32>(std::lround(width * 57.29578f)) << 9;
-					values[VP2_FOE_REACH] = Point(reach, close);
+					panel.setAngle(index, std::lround(width * 57.29578f));
+					panel.setFarReach(index, std::lround(reach));
+					panel.setNearReach(index, std::lround(close));
 				}
-				values[VP2_FOE_WHO] = static_cast<s32>(std::max<u64>(u64(health) * 1000 / most, 1) << 16 | (name < VP2_FOE_NAMES ? name : 0xffff));
+				panel.setFoeHealth(index, std::max<u64>(u64(health) * 1000 / most, 1));
+				panel.setFoeName(index, name < VP2_FOE_NAMES ? name : 0xffff);
 				if (fighters[i] == target)
-					f[Selected] = f[Nearby];
-				f[Nearby]++;
+					panel.selected() = panel.nearby();
+				panel.nearby()++;
 			}
 			const Bytes field = FieldFile(m, fight);
-			f[Mapped] = field.empty() ? 0 : FieldStamp(field);
+			panel.mapped() = field.empty() ? 0 : FieldStamp(field);
 			return true;
 		}
 
 		template <const Program& p>
 		bool ReadValkyrieProfile2(const Memory& memory, Frame& f)
 		{
+			ValkyrieProfile2Frame panel{f};
 			const GameMemory m{memory, p};
 			const u32 general = BlockOf(m, GENERAL), people = BlockOf(m, PEOPLE), progress = BlockOf(m, PROGRESS);
 			if (!progress)
 				return false;
-			f[Selected] = -1;
-			f[Money] = static_cast<s32>(m.Read(general + MONEY) ^ MONEY_KEY);
-			f[Crystals] = static_cast<s32>(m.Read(general + CRYSTALS) >> CRYSTALS_SHIFT & CRYSTALS_MASK) - static_cast<s32>(CRYSTALS_BIAS);
-			if (f[Money] < 0 || f[Money] > MOST_MONEY || f[Crystals] < 0 || f[Crystals] > MOST_CRYSTALS)
+			panel.selected() = -1;
+			panel.money() = static_cast<s32>(m.Read(general + MONEY) ^ MONEY_KEY);
+			panel.crystals() = static_cast<s32>(m.Read(general + CRYSTALS) >> CRYSTALS_SHIFT & CRYSTALS_MASK) - static_cast<s32>(CRYSTALS_BIAS);
+			if (panel.money() < 0 || panel.money() > MOST_MONEY || panel.crystals() < 0 || panel.crystals() > MOST_CRYSTALS)
 				return false;
 			for (u32 i = 0, count = 0; i < HELD_COUNT; i++)
-				PutEffects(m, m.Read<u16>(general + HELD + i * 2) ^ (HELD_KEY - i * HELD_KEY_STEP), &f[Points + VP2_HELD_AT], count);
+				PutEffects(m, m.Read<u16>(general + HELD + i * 2) ^ (HELD_KEY - i * HELD_KEY_STEP),
+					[&](u32 index, u32 effect) { panel.setHeldEffect(index, effect); }, count);
 			if (const u32 fight = FightOf(m); fight && m.Read<u8>(fight + FIGHT_STATE) == FIGHT_RUNS)
 				return ReadFight(m, fight, people, f);
 			return ReadParty(m, people, {}, f) && ReadField(m, progress, f);

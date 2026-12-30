@@ -3,6 +3,7 @@
 
 // Batman: Rise of Sin Tzu, the US disc.
 
+#include "GamePanels/SinTzuFrame.h"
 #include "panels/SinTzu/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -216,43 +217,43 @@ namespace GamePanels
 		/// Of the status: the bars, and the number at the end of the upper one. Health goes up to 1000, and power is in percent.
 		constexpr u32 HEALTH_BAR = 4, DRAWN_HEALTH = 0x38, POWER_BAR = 0xc, POWER = 0x60, NUMBER_SHOWN = 0x4d4;
 
-		bool ReadPlayer(const Memory& m, u32 player, s32* out)
+		bool ReadPlayer(const Memory& m, u32 player, SinTzuFrame panel)
 		{
 			const u32 level = m.Object(LEVEL), display = level ? m.Object(level + DISPLAYS[player]) : 0, status = display ? m.Object(display + STATUS) : 0;
 			const u32 health = status && m.Read(status) == STATUS_KIND ? m.Object(status + HEALTH_BAR) : 0, power = health ? m.Object(status + POWER_BAR) : 0;
 			if (!power)
 				return false;
-			out[TZU_THERE] = 1;
-			out[TZU_SIGN] = PictureOf(m, Find(m, PLAYERS[player].sign), FIRST_SIGN, SIGNS);
-			out[TZU_GADGET] = PictureOf(m, Find(m, PLAYERS[player].gadget), FIRST_GADGET, GADGETS);
-			out[TZU_HEALTH] = std::clamp<s32>(m.Read<s32>(health + DRAWN_HEALTH), 0, 1000);
-			out[TZU_POWER] = std::clamp<s32>(m.Read<s32>(power + POWER), 0, 100);
-			out[TZU_NUMBER] = std::clamp<s32>(m.Read<s32>(status + NUMBER_SHOWN), 0, 99);
+			panel.there(player) = 1;
+			panel.sign(player) = PictureOf(m, Find(m, PLAYERS[player].sign), FIRST_SIGN, SIGNS);
+			panel.gadget(player) = PictureOf(m, Find(m, PLAYERS[player].gadget), FIRST_GADGET, GADGETS);
+			panel.health(player) = std::clamp<s32>(m.Read<s32>(health + DRAWN_HEALTH), 0, 1000);
+			panel.power(player) = std::clamp<s32>(m.Read<s32>(power + POWER), 0, 100);
+			panel.number(player) = std::clamp<s32>(m.Read<s32>(status + NUMBER_SHOWN), 0, 99);
 			return true;
 		}
 
 		bool ReadSinTzu(const Memory& m, Frame& f)
 		{
+			SinTzuFrame panel{f};
 			for (u32 player = 0; player < std::size(PLAYERS); player++)
 			{
 				if (!Shows(m, Find(m, PLAYERS[player].frame)))
 					continue;
-				if (!ReadPlayer(m, player, &f[Points + TZU_PLAYERS + player * TZU_PLAYER_VALUES]))
+				if (!ReadPlayer(m, player, panel))
 					return false;
-				f[Members]++;
+				panel.members()++;
 			}
 			for (u32 i = 0; i < std::size(GOALS); i++)
 			{
-				s32* out = &f[Points + i * TZU_GOAL_VALUES];
 				const u32 done = Find(m, GOALS[i].done), needed = Find(m, GOALS[i].needed), icon = Find(m, GOALS[i].icon);
 				const bool there = Shows(m, Find(m, GOALS[i].all)), counts = there && Shows(m, done) && Shows(m, needed);
-				out[TZU_GOAL_ICON] = there && Shows(m, icon) ? PictureOf(m, icon, FIRST_GOAL, GOAL_ICONS) : -1;
-				out[TZU_GOAL_DONE] = counts ? std::clamp<s32>(m.Read<s32>(done + VALUE), 0, 999) : -1;
-				out[TZU_GOAL_ALL] = counts ? std::clamp<s32>(m.Read<s32>(needed + VALUE), 0, 999) : -1;
+				panel.goalIcon(i) = there && Shows(m, icon) ? PictureOf(m, icon, FIRST_GOAL, GOAL_ICONS) : -1;
+				panel.goalDone(i) = counts ? std::clamp<s32>(m.Read<s32>(done + VALUE), 0, 999) : -1;
+				panel.goalAll(i) = counts ? std::clamp<s32>(m.Read<s32>(needed + VALUE), 0, 999) : -1;
 			}
 			const u32 clock = Find(m, CLOCK);
-			f[Points + TZU_SECONDS] = Shows(m, Find(m, GOALS[0].all)) && Shows(m, clock) ? std::clamp(m.Read<s32>(clock + VALUE) / 1000, 0, 5999) : -1;
-			return f[Members] > 0;
+			panel.seconds() = Shows(m, Find(m, GOALS[0].all)) && Shows(m, clock) ? std::clamp(m.Read<s32>(clock + VALUE) / 1000, 0, 5999) : -1;
+			return panel.members() > 0;
 		}
 	} // namespace
 

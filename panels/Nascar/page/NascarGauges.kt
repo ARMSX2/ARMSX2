@@ -20,17 +20,18 @@ internal class NascarGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = NascarFrame(v)
         strip(44f, 24f, 478f, 118f, 256f)
         strip(540f, 24f, 696f, 118f, 736f)
         label("pos", 150f, at(101f), 58f * tall, ORANGE, CENTER, true, 175f)
-        label(v[Field.Rank].toString(), 466f, at(117f), 96f * tall, WHITE, RIGHT, true, 173f)
+        label(panel.rank.toString(), 466f, at(117f), 96f * tall, WHITE, RIGHT, true, 173f)
         label("lap", 638f, at(101f), 58f * tall, ORANGE, CENTER, true, 162f)
-        label("${v[Field.Lap]}/${v[Field.Laps]}", 1192f, at(117f), 96f * tall, WHITE, RIGHT, true, 424f)
+        label("${panel.lap}/${panel.laps}", 1192f, at(117f), 96f * tall, WHITE, RIGHT, true, 424f)
 
         dash(v)
-        time("prev lap", v[Field.LastLap], 523f)
-        time("lap time", v[Field.LapTime], 610f)
-        time("best lap", v[Field.BestLap], 697f)
+        time("prev lap", panel.lastLap, 523f)
+        time("lap time", panel.lapTime, 610f)
+        time("best lap", panel.bestLap, 697f)
     }
 
     private fun Pen.strip(x: Float, y: Float, w: Float, h: Float, split: Float) {
@@ -42,6 +43,7 @@ internal class NascarGauges : GameGauges() {
     }
 
     private fun Pen.dash(v: GamePanelFrame) {
+        val panel = NascarFrame(v)
         val y = at(333f)
         box(80f, at(196f), 1120f, 276f * tall, BLACK, 20f)
         box(86f, at(201f), 1108f, 262f * tall, SILVER, 15f)
@@ -62,13 +64,13 @@ internal class NascarGauges : GameGauges() {
         disc(x, y, radius - 5f, SILVER)
         disc(x, y, radius - 17f, STEEL)
         disc(x, y, radius - 23f, BLACK)
-        label(v[Field.Speed].toString(), x, at(354f), 150f * tall, ORANGE, CENTER, true, 246f * tall)
+        label(panel.speed.toString(), x, at(354f), 150f * tall, ORANGE, CENTER, true, 246f * tall)
         label("mph", x, at(417f), 48f * tall, ORANGE, CENTER, true, 154f * tall)
 
-        label(v[Field.Revs].toString(), 886f, at(371f), 106f * tall, WHITE, RIGHT, true, 340f)
+        label(panel.revs.toString(), 886f, at(371f), 106f * tall, WHITE, RIGHT, true, 340f)
         label("RPM", 900f, at(365f), 39f * tall, WHITE, bold = true, width = 117f)
         line(1036f, at(272f), 1036f, at(393f), GLASS, 4f)
-        val gear = v[Field.Gear]
+        val gear = panel.gear
         label(if (gear < 0) "N" else RaceText.gear(gear), 1106f, at(372f), 109f * tall, ORANGE, CENTER, true, 119f)
     }
 

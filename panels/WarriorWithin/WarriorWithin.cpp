@@ -3,6 +3,7 @@
 
 // Prince of Persia: Warrior Within, the US and European discs.
 
+#include "GamePanels/WarriorWithinFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -46,6 +47,7 @@ namespace GamePanels
 		template <const Program& P>
 		bool ReadWarriorWithin(const Memory& m, Frame& f)
 		{
+			WarriorWithinFrame panel{f};
 			const u32 layer = Dial(m, P);
 			if (!layer || (m.Read<u16>(layer + 2) & 0x81) != 1)
 				return false;
@@ -74,12 +76,12 @@ namespace GamePanels
 			if (!arc || !(time >= 0 && time <= 1) || time != m.Read<float>(arc + 0x50))
 				return false;
 
-			f[Health] = life;
-			f[Capacity] = capacity;
-			f[Magic] = sand;
-			f[MagicCap] = tanks;
-			f[TimeLeft] = std::lround(time * 1000);
-			f[Shown] = m.Read(display + 0xa4) != 0;
+			panel.health() = life;
+			panel.capacity() = capacity;
+			panel.magic() = sand;
+			panel.magicCap() = tanks;
+			panel.timeLeft() = std::lround(time * 1000);
+			panel.shown() = m.Read(display + 0xa4) != 0;
 			return true;
 		}
 

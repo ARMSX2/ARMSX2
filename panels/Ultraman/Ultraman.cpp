@@ -3,6 +3,7 @@
 
 // Ultraman Fighting Evolution Rebirth, the Japanese disc.
 
+#include "GamePanels/UltramanFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -41,7 +42,7 @@ namespace GamePanels
 		}
 
 		// The game builds each name from up to four pieces of its sheet. Keep their positions and widths.
-		bool Name(const Memory& m, u32 who, s32* pieces)
+		bool Name(const Memory& m, u32 who, UltramanFrame panel, u32 side)
 		{
 			if (who >= 29)
 				return false;
@@ -56,13 +57,25 @@ namespace GamePanels
 				const u32 x = m.Read(rect), y = m.Read(rect + 4), width = m.Read(rect + 8);
 				if (!width || width > 96 || x > 256 - width || y > 112 || m.Read(rect + 12) != 16)
 					return false;
-				pieces[i] = x | y << 8 | width << 16;
+				if (side)
+				{
+					panel.setRightX(i, x);
+					panel.setRightY(i, y);
+					panel.setRightWidth(i, width);
+				}
+				else
+				{
+					panel.setLeftX(i, x);
+					panel.setLeftY(i, y);
+					panel.setLeftWidth(i, width);
+				}
 			}
 			return true;
 		}
 
 		bool ReadUltraman(const Memory& m, Frame& f)
 		{
+			UltramanFrame panel{f};
 			const u32 cockpit = Cockpit(m);
 			if (!cockpit)
 				return false;
@@ -70,15 +83,14 @@ namespace GamePanels
 			const u32 seconds = m.Read(fight + 0x1ba4), phase = m.Read(gauge + 0x10);
 			if (seconds > 180 || m.Read(fight + 0x1ba0) / 30 != seconds || phase < 1 || phase > 4)
 				return false;
-			f[TimeLeft] = seconds;
-			f[Points + 16] = phase;
-			f[Points + 17] = seconds >= 60 ? 3 : (m.Read<u8>(clock + 0xc) ? 2 : 4);
+			panel.timeLeft() = seconds;
+			panel.phase() = phase;
+			panel.timerSheet() = seconds >= 60 ? 3 : (m.Read<u8>(clock + 0xc) ? 2 : 4);
 
 			for (u32 side = 0; side < 2; side++)
 			{
 				const u32 player = m.Object(FIGHTERS + 4 * side);
-				const u32 at = Points + 8 * side;
-				if (!player || m.Read(player) != side || !Name(m, m.Read(player + 8), &f[at + 4]))
+				if (!player || m.Read(player) != side || !Name(m, m.Read(player + 8), panel, side))
 					return false;
 				// The gauge can hold the previous life value. Each colour spans 512 units.
 				const u32 row = gauge + 4 * side;
@@ -88,11 +100,12 @@ namespace GamePanels
 				const float blend = m.Read<float>(row + 0x20);
 				if (life > 1536 || !(trail >= 0 && trail <= 1536) || wing < 1 || wing > 3 || !(blend >= 0 && blend <= 1))
 					return false;
-				f[side ? FoeHealth : Health] = life;
-				f[at] = static_cast<s32>(trail);
-				f[at + 1] = wing;
-				f[at + 2] = static_cast<s32>(blend * 127);
-				f[at + 3] = (m.Read<u8>(gauge + 0x50 + side) ? 1 : 0) | (m.Read<u8>(gauge + 0x52 + side) ? 2 : 0);
+				(side ? panel.foeHealth() : panel.health()) = life;
+				panel.trail(side) = static_cast<s32>(trail);
+				panel.wing(side) = wing;
+				panel.blend(side) = static_cast<s32>(blend * 127);
+				panel.setFlash(side, m.Read<u8>(gauge + 0x50 + side) != 0);
+				panel.setGlow(side, m.Read<u8>(gauge + 0x52 + side) != 0);
 			}
 			return true;
 		}

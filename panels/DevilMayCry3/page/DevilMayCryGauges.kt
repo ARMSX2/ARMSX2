@@ -83,7 +83,7 @@ internal class DevilMayCryGauges : GameGauges() {
         val before = waiting
         waiting = now - since < WAIT_MS
         val other = vergil
-        vergil = v[Field.Style] == DARK_SLAYER
+        vergil = DevilMayCry3Frame(v).style == DARK_SLAYER
         return waiting != before || vergil != other
     }
 
@@ -104,6 +104,7 @@ internal class DevilMayCryGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = DevilMayCry3Frame(v)
         if (empty(pictures)) return
         // The page is between 800 and about 1050 high. What there is beyond the least goes to the weapons and to the lists.
         val more = (bottom - top - GamePanelFit.HEIGHT).coerceIn(0f, 260f)
@@ -113,7 +114,7 @@ internal class DevilMayCryGauges : GameGauges() {
         health(v, y)
         y += 80f + more * .02f
         // Before the story gives it to him he has none, and the rest gets the room.
-        if (v[Field.MagicCap] > 0) {
+        if (panel.magicCap > 0) {
             trigger(v, y)
             y += 60f + more * .02f
         }
@@ -123,17 +124,18 @@ internal class DevilMayCryGauges : GameGauges() {
 
         val moves = DevilMove.all(v)
         weapon(v, y)
-        list(moves.take(v[Field.Moves]), LEFT, y + TITLE, floor, v)
+        list(moves.take(panel.moves), LEFT, y + TITLE, floor, v)
         val head = 100f + more * .12f
         val belt = 100f + more * .12f
         style(v, y + 2f, head)
-        list(moves.drop(v[Field.Moves]), MIDDLE, y + head + 8f, floor - belt - 6f, v)
+        list(moves.drop(panel.moves), MIDDLE, y + head + 8f, floor - belt - 6f, v)
         items(v, floor - belt, belt)
     }
 
     private fun Pen.mission(v: GamePanelFrame, y: Float) {
-        if (!picture("mission", LEFT - 14f, y, 384f, 96f)) label("MISSION ${v[Field.Scene]}", LEFT, y + 66f, 58f, SILVER, bold = true)
-        val orbs = "${v[Field.Money]}"
+        val panel = DevilMayCry3Frame(v)
+        if (!picture("mission", LEFT - 14f, y, 384f, 96f)) label("MISSION ${panel.scene}", LEFT, y + 66f, 58f, SILVER, bold = true)
+        val orbs = "${panel.money}"
         val start = RIGHT_EDGE - width(orbs, 60f)
         number(orbs, start, y + 18f, 60f)
         if (!picture("redorb", start - 88f, y + 16f, 80f, 60f)) disc(start - 44f, y + 46f, 24f, CRIMSON)
@@ -152,8 +154,9 @@ internal class DevilMayCryGauges : GameGauges() {
 
     /** The game's own bar, with a block for each 1000. Here it always has all of the width. */
     private fun Pen.health(v: GamePanelFrame, y: Float) {
-        val count = (v[Field.Capacity] + 999) / 1000
-        val color = if (v[Field.Health] * 4 <= v[Field.Capacity]) BLOOD else LIFE
+        val panel = DevilMayCry3Frame(v)
+        val count = (panel.capacity + 999) / 1000
+        val color = if (panel.health * 4 <= panel.capacity) BLOOD else LIFE
         val k = 2.8f
         val from = LEFT + 36 * k
         val end = RIGHT_EDGE - 14 * k
@@ -162,7 +165,7 @@ internal class DevilMayCryGauges : GameGauges() {
         for (i in 0 until count) {
             val x = from + i * step + 2f
             box(x, y + 6 * k, step - 4f, 10.4f * k, EMPTY, 6f)
-            val w = (step - 4f) * (v[Field.Health] - i * 1000).coerceIn(0, 1000) / 1000
+            val w = (step - 4f) * (panel.health - i * 1000).coerceIn(0, 1000) / 1000
             if (w <= 0) continue
             box(x, y + 6 * k, w.coerceAtLeast(3f), 10.4f * k, color, 6f)
             box(x + 2f, y + 7.4f * k, (w - 4f).coerceAtLeast(1f), 2.6f * k, 0x4dffffff, 3f)
@@ -185,16 +188,17 @@ internal class DevilMayCryGauges : GameGauges() {
 
     /** An orb for each 1000, as in the game. The first three are what it takes to change his form. */
     private fun Pen.trigger(v: GamePanelFrame, y: Float) {
-        val count = (v[Field.MagicCap] + 999) / 1000
-        val out = v[Field.Triggered] != 0
+        val panel = DevilMayCry3Frame(v)
+        val count = (panel.magicCap + 999) / 1000
+        val out = panel.triggered != 0
         val middle = y + 27f
         label("DEVIL TRIGGER", LEFT + 104f, middle + 10f, CAPTION, if (out) FLAME else EMBER, bold = true)
-        if (out || v[Field.Magic] >= NEEDED * 1000) button(DevilControl.DevilTrigger, v, LEFT + 324f, middle - 20f, 40f)
+        if (out || panel.magic >= NEEDED * 1000) button(DevilControl.DevilTrigger, v, LEFT + 324f, middle - 20f, 40f)
         val r = 24f
         for (i in 0 until count) {
             val x = LEFT + 440f + i * 78f
             disc(x, middle, r, Pen.BLACK)
-            val part = (v[Field.Magic] - i * 1000).coerceIn(0, 1000)
+            val part = (panel.magic - i * 1000).coerceIn(0, 1000)
             if (part > 0) {
                 if (!picture(if (i < NEEDED) "yelloworb" else "goldorb", x - r, middle - r, 2 * r, 2 * r))
                     disc(x, middle, r * .9f, if (out) FLAME else if (i < NEEDED) YELLOW else GILT)
@@ -251,8 +255,9 @@ internal class DevilMayCryGauges : GameGauges() {
     }
 
     private fun Pen.style(v: GamePanelFrame, y: Float, h: Float) {
-        val style = v[Field.Style].coerceIn(STYLES.indices)
-        val level = v[Field.StyleLevel].coerceIn(0, 2)
+        val panel = DevilMayCry3Frame(v)
+        val style = panel.style.coerceIn(STYLES.indices)
+        val level = panel.styleLevel.coerceIn(0, 2)
         val x = MIDDLE + h * .82f
         disc(MIDDLE + h * .38f, y + h * .5f, h * .4f, 0x2ee8d8d0)
         if (picture("style$style", MIDDLE, y, h * .76f, h)) {
@@ -268,18 +273,18 @@ internal class DevilMayCryGauges : GameGauges() {
         if (!lettering("stylename$style", x, line, h * .36f, 330f)) label(STYLES[style], x, line + h * .29f, 42f, SILVER, bold = true, width = 330f)
         if (!picture("lv${level + 1}", RIGHT_EDGE - 74f, line, 74f, h * .4f)) label("Lv${level + 1}", RIGHT_EDGE, line + h * .29f, 42f, SILVER, RIGHT, bold = true)
 
-        val most = v[Field.ExperienceCap]
+        val most = panel.experienceCap
         val track = y + h * .52f
         val room = RIGHT_EDGE - x
         box(x - 3f, track - 3f, room + 6f, 24f, STEEL, 5f)
         box(x, track, room, 18f, Pen.BLACK, 3f)
-        val filled = if (most > 0) room * v[Field.Experience].coerceIn(0, most) / most else room
+        val filled = if (most > 0) room * panel.experience.coerceIn(0, most) / most else room
         if (filled > 0) {
             box(x, track, filled.coerceAtLeast(3f), 18f, COLOURS[style], 3f)
             box(x, track + 3f, filled.coerceAtLeast(3f), 5f, 0x59ffffff, 0f)
         }
         val under = track + 58f
-        if (most > 0) label("${v[Field.Experience]} / $most", RIGHT_EDGE, under, 34f, SILVER, RIGHT, bold = true)
+        if (most > 0) label("${panel.experience} / $most", RIGHT_EDGE, under, 34f, SILVER, RIGHT, bold = true)
         else label("MAX", RIGHT_EDGE, under, 34f, GILT, RIGHT, bold = true)
         label("EXPERIENCE", x, under - 3f, CAPTION, EMBER, bold = true)
     }
@@ -350,7 +355,7 @@ internal class DevilMayCryGauges : GameGauges() {
 
     /** The things he can use, always at the same places. */
     private fun Pen.items(v: GamePanelFrame, y: Float, h: Float) {
-        val counts = IntArray(ITEMS) { v.values[Field.Points.ordinal + DevilArm.COUNT + it] }
+        val counts = IntArray(ITEMS) { DevilMayCry3Frame(v).itemCount(it) }
         val w = (RIGHT_EDGE - MIDDLE) / ITEMS
         for ((i, item) in BELT.withIndex()) {
             val x = MIDDLE + i * w

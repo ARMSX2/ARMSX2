@@ -3,6 +3,7 @@
 
 // Need for Speed: Hot Pursuit 2, US disc. Single-player circuit races.
 
+#include "GamePanels/HotPursuitFrame.h"
 #include "GamePanels/Panel.h"
 
 #include <bit>
@@ -65,6 +66,7 @@ namespace GamePanels
 		// the manual shift light and cars with a different dial entirely on the main screen.
 		void ReadDial(const Memory& m, Frame& f, u32 player, u32 car)
 		{
+			HotPursuitFrame panel{f};
 			if ((m.Read(player + 0x300) & 0x10000060) != 0x40 || m.Read<u8>(player + 0x23))
 				return;
 			for (const Element& e : DIAL)
@@ -88,17 +90,18 @@ namespace GamePanels
 			std::snprintf(digits, sizeof(digits), "%3d", std::abs(speed));
 			if (!m.Text(m.Object(player + 0x408) + 0x64, digits) || !m.Text(m.Object(player + 0x410) + 0x64, shift))
 				return;
-			f[Speed] = std::abs(speed);
-			f[Miles] = m.Read<u8>(0x31ab85) != 1;
-			f[Gear] = gear == 0 ? 0 : gear == 1 ? NEUTRAL : gear - 1;
-			f[Revs] = static_cast<s32>(rpm);
-			f[RedLine] = static_cast<s32>(red);
-			f[DialEnd] = static_cast<s32>(end);
-			f[Scene] = face == 0xc2a113c5 ? 7 : 8;
+			panel.speed() = std::abs(speed);
+			panel.miles() = m.Read<u8>(0x31ab85) != 1;
+			panel.gear() = gear == 0 ? 0 : gear == 1 ? NEUTRAL : gear - 1;
+			panel.revs() = static_cast<s32>(rpm);
+			panel.redLine() = static_cast<s32>(red);
+			panel.dialEnd() = static_cast<s32>(end);
+			panel.scene() = face == 0xc2a113c5 ? 7 : 8;
 		}
 
 		bool ReadHotPursuit(const Memory& m, Frame& f)
 		{
+			HotPursuitFrame panel{f};
 			const u32 player = m.Object(PLAYER), state = m.Object(0x330228), race = m.Object(0x3301f0);
 			const u32 mode = m.Read(0x31a8b8);
 			// The pause menu keeps the car, the driver's record and all the old text.
@@ -147,15 +150,15 @@ namespace GamePanels
 				m.Read(m.Object(player + SUFFIX) + 0x60) != 0xeeac + rank)
 				return false;
 
-			f[Rank] = rank;
-			f[Cars] = count - out;
-			f[Lap] = lap;
-			f[Laps] = laps;
-			f[LapTime] = Clock(m, text(CURRENT));
-			f[BestLap] = Clock(m, text(RECORD));
-			f[Shown] = SHOWS_RANK | SHOWS_LAP | SHOWS_CLOCK | SHOWS_BEST;
+			panel.rank() = rank;
+			panel.cars() = count - out;
+			panel.lap() = lap;
+			panel.laps() = laps;
+			panel.lapTime() = Clock(m, text(CURRENT));
+			panel.bestLap() = Clock(m, text(RECORD));
+			panel.shown() = SHOWS_RANK | SHOWS_LAP | SHOWS_CLOCK | SHOWS_BEST;
 			ReadDial(m, f, player, car);
-			return f[LapTime] >= 0 && f[BestLap] >= NO_TIME;
+			return panel.lapTime() >= 0 && panel.bestLap() >= NO_TIME;
 		}
 
 		std::vector<Switch> HotPursuitSwitches(const Memory& m)
@@ -200,7 +203,7 @@ namespace GamePanels
 			};
 			move(PLACE, racing ? Bit(Item::Rank) : Bit(Item::Other));
 			move(TIMES, racing ? Bit(Item::Lap) | Bit(Item::Times) : Bit(Item::Other));
-			move(DIAL, racing && frame[DialEnd] ? Bit(Item::Speed) : Bit(Item::Other));
+			move(DIAL, racing && HotPursuitFrame{frame}.dialEnd() ? Bit(Item::Speed) : Bit(Item::Other));
 			return words;
 		}
 

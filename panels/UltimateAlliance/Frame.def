@@ -1,0 +1,38 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 money Money
+s32 east East
+s32 north North
+s32 facing Facing
+s32 selected Selected
+s32 nearby Nearby
+s32 scene Scene
+s32 unexplored Unexplored
+s32 members Members
+s32 turned Turned
+s32 goals Goals
+
+const TEAM 4
+u8 level[TEAM] Points+0:0 7
+u24 pointsToSpend[TEAM] Points+0:8 7
+s32 health[TEAM] Points+1 7
+s32 energy[TEAM] Points+2 7
+s32 toNext[TEAM] Points+3 7
+s32 progress[TEAM] Points+4 7
+u8 momentum[TEAM] Points+5:0 7
+u8 personal[TEAM] Points+5:8 7
+bool down[TEAM] Points+5:16 7
+u4 leaders[TEAM] Points+5:17 7
+s32 colour[TEAM] Points+6 7
+
+bool available[4] Points+28:0 1
+bool ready[4] Points+28:1 1
+u24 cost[4] Points+28:8 1
+u8 total[8] Points+32:0 1
+u8 done[8] Points+32:8 1
+bool extra[8] Points+32:16 1
+const MARKS 24
+u4 markKind[MARKS] Points+40:28 1
+s14 markEast[MARKS] Points+40:14 1
+s14 markNorth[MARKS] Points+40:0 1

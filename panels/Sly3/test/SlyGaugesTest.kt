@@ -10,6 +10,15 @@ import org.junit.Test
 import java.io.File
 
 class SlyGaugesTest {
+    private companion object {
+        const val JOB = 12
+        const val JOB_SIZE = 6
+        const val LINES = 18
+        const val LINE_SIZE = 9
+        const val GADGETS = 45
+        const val GADGET_SIZE = 6
+    }
+
     private val gauges = PanelGame.Sly3.gauges!!()
 
     private fun frameWith(vararg values: Pair<Field, Int>) = GamePanelFrame().also { for ((field, value) in values) it.values[field.ordinal] = value }
@@ -22,14 +31,14 @@ class SlyGaugesTest {
         fun namesOf(declaration: String) = header.substringAfter(declaration).substringAfter('{').substringBefore('}').lines()
             .map { it.substringBefore("//").trim().trimEnd(',') }.filter { it.isNotEmpty() }
         assertEquals("${SlyGauges.MARK_COUNT}", value("SLY_MARK_COUNT"))
-        assertEquals("${SlyGauges.JOB_SIZE}", value("SLY_JOB_SIZE"))
-        assertEquals("${SlyGauges.LINE_SIZE}", value("SLY_LINE_SIZE"))
+        assertEquals("${JOB_SIZE}", value("SLY_JOB_SIZE"))
+        assertEquals("${LINE_SIZE}", value("SLY_LINE_SIZE"))
         assertEquals("${SlyGauges.LINE_COUNT}", value("SLY_LINE_COUNT"))
-        assertEquals("${SlyGauges.GADGET_SIZE}", value("SLY_GADGET_SIZE"))
-        assertEquals(2 * SlyGauges.MARK_COUNT, SlyGauges.JOB)
-        assertEquals(SlyGauges.JOB + SlyGauges.JOB_SIZE, SlyGauges.LINES)
-        assertEquals(SlyGauges.LINES + SlyGauges.LINE_COUNT * SlyGauges.LINE_SIZE, SlyGauges.GADGETS)
-        assertTrue(SlyGauges.GADGETS + 3 * SlyGauges.GADGET_SIZE <= GamePanelFrame.POINT_COUNT)
+        assertEquals("${GADGET_SIZE}", value("SLY_GADGET_SIZE"))
+        assertEquals(2 * SlyGauges.MARK_COUNT, JOB)
+        assertEquals(JOB + JOB_SIZE, LINES)
+        assertEquals(LINES + SlyGauges.LINE_COUNT * LINE_SIZE, GADGETS)
+        assertTrue(GADGETS + 3 * GADGET_SIZE <= GamePanelFrame.POINT_COUNT)
         assertEquals(namesOf("enum class SlyThief"), SlyGauges.Thief.entries.map { it.name })
         assertEquals(namesOf("enum class SlyMark"), SlyGauges.SlyMark.entries.map { it.name })
     }

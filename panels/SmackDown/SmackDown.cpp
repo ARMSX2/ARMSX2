@@ -3,6 +3,7 @@
 
 // WWE SmackDown! Here Comes the Pain
 
+#include "GamePanels/SmackDownFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -38,6 +39,7 @@ namespace GamePanels
 		template <const Program& P>
 		bool ReadSmackDown(const Memory& m, Frame& f)
 		{
+			SmackDownFrame panel{f};
 			const u32 display = m.Object(P.display);
 			if (!display || display > MEMORY_SIZE - 0x5000 || m.Read(display) != P.display_class ||
 				m.Read<u8>(display + 0x84) != 1 || m.Read<u8>(P.enabled) != 1 || m.Read(P.hidden) ||
@@ -72,9 +74,8 @@ namespace GamePanels
 					m.Read(wrestler + 0x50) >= 2 || m.Read<u16>(wrestler + 0x58))
 					return false;
 				const u32 label = m.Object(display + P.names + slot * 4);
-				const u32 at = Points + 10 * slot;
 				if (!label || m.Read(label + 0xb0) != P.text_class || m.Object(label + 0x160) != wrestler ||
-					!Name(m, wrestler, &f[at]))
+					!Name(m, wrestler, panel.name(slot)))
 					return false;
 
 				const u32 pad = m.Read<u16>(wrestler + 0x5e);
@@ -82,21 +83,22 @@ namespace GamePanels
 				const u32 charge = m.Read<u16>(wrestler + 0x2a), colour = m.Read<u16>(wrestler + 0x2c);
 				if ((type == 1 && pad >= 6) || !capacity || capacity > 5 || ready > capacity || charge > 100 || colour > 4)
 					return false;
-				f[at + 6] = type == 1 ? pad + 1 : 0;
-				f[at + 7] = charge;
-				f[at + 8] = ready | (capacity << 4);
+				panel.pad(slot) = type == 1 ? pad + 1 : 0;
+				panel.charge(slot) = charge;
+				panel.setReady(slot, ready);
+				panel.setCapacity(slot, capacity);
 				// Head, torso, arms, legs and the bar each use one colour from the same palette.
-				f[at + 9] = colour << 16;
+				panel.setColour(slot, 4, colour);
 				for (u32 part = 0; part < 4; part++)
 				{
 					const u32 damage = m.Read<u16>(wrestler + 0x3e + part * 2);
 					if (damage > 4)
 						return false;
-					f[at + 9] |= damage << (4 * part);
+					panel.setColour(slot, part, damage);
 				}
-				f[Members]++;
+				panel.members()++;
 			}
-			return f[Members] >= 2;
+			return panel.members() >= 2;
 		}
 
 		template <const Program& P>

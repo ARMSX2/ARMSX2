@@ -44,7 +44,7 @@ internal class HunterGauges : GameGauges() {
         if (since < 0) since = now
         val before = waiting
         waiting = now - since < WAIT_MS
-        menu = v[Field.InMenu] != 0
+        menu = DevilMayCry2Frame(v).inMenu != 0
         return waiting != before
     }
 
@@ -125,7 +125,7 @@ internal class HunterGauges : GameGauges() {
         if (empty(pictures)) return
         readMap(pictures)
         val upper = at(176f)
-        val here = THINGS.filter { v.values[POINTS + it.number] > 0 }
+        val here = THINGS.filter { DevilMayCry2Frame(v).itemCount(it.number) > 0 }
         val belt = if (here.isEmpty()) bottom - 6f else at(716f)
         gauge(v, 6f, at(2f), 1.52f * min(tall, 1.15f))
         orbs(v, at(14f))
@@ -138,24 +138,25 @@ internal class HunterGauges : GameGauges() {
 
     /** The amulet and the two bars, put together as the game does it. Only the bars are always as long as here. */
     private fun Pen.gauge(v: GamePanelFrame, x: Float, y: Float, k: Float) {
+        val panel = DevilMayCry2Frame(v)
         // One dot of the game's picture is wider than it is high.
         val kx = k * DOT
         val from = x + 92 * kx
         val end = 706f
-        val most = v[Field.Capacity].coerceAtLeast(1)
-        val part = v[Field.Health].coerceIn(0, most).toFloat() / most
-        val low = v[Field.Health] < 350
-        val color = if (v[Field.Triggered] == 2) MAJIN else if (low) LOW else if (v[Field.Health] < 2500) HALF else LIFE
-        val high = v[Field.MagicCap].coerceAtLeast(1)
-        val magic = v[Field.Magic].coerceIn(0, high).toFloat() / high
-        val second = v.values[HEART + 1].coerceIn(0, 3)
+        val most = panel.capacity.coerceAtLeast(1)
+        val part = panel.health.coerceIn(0, most).toFloat() / most
+        val low = panel.health < 350
+        val color = if (panel.triggered == 2) MAJIN else if (low) LOW else if (panel.health < 2500) HALF else LIFE
+        val high = panel.magicCap.coerceAtLeast(1)
+        val magic = panel.magic.coerceIn(0, high).toFloat() / high
+        val second = DevilMayCry2Frame(v).heart(1).coerceIn(0, 3)
         // Without colour while it is not enough to change.
-        val glow = if (v[Field.Magic] < ENOUGH) FEW else if (v[Field.Triggered] == 2) MAJIN_TRIGGER else TRIGGER[second]
+        val glow = if (panel.magic < ENOUGH) FEW else if (panel.triggered == 2) MAJIN_TRIGGER else TRIGGER[second]
 
         box(from, y + 23 * k, end - from, 10 * k, BLACK, 0f)
         bar(from, y + 23 * k, (end - from) * part, 10 * k, color)
         box(from, y + 46 * k, end - from, 8 * k, BLACK, 0f)
-        if (v[Field.MagicCap] > 0) bar(from, y + 46 * k, (end - from) * magic, 8 * k, glow)
+        if (panel.magicCap > 0) bar(from, y + 46 * k, (end - from) * magic, 8 * k, glow)
         if ("gauges" !in pictures) {
             stroke(STEEL, 3f)
             canvas.drawRect(from - 3f, y + 21 * k, end + 3f, y + 35 * k, paint)
@@ -172,15 +173,15 @@ internal class HunterGauges : GameGauges() {
         cut(Cut("gauges", 195, 210, 1, 35), x + 131 * kx, y + 34 * k, end - 37 * kx - x - 131 * kx, 35 * k)
         cut(Cut("gauges", 195, 210, 55, 35), end - 37 * kx, y + 34 * k, 55 * kx, 35 * k)
         // All of the amulet glows as long as the greater change lasts.
-        if (v[Field.Triggered] == 2) cut(Cut("glow4", 0, 0, 65, 85), x + 20 * kx, y + 4 * k, 65 * kx, 85 * k)
+        if (panel.triggered == 2) cut(Cut("glow4", 0, 0, 65, 85), x + 20 * kx, y + 4 * k, 65 * kx, 85 * k)
         cut(Cut("gauges", 0, 0, 100, 100), x + kx, y + k, 100 * kx, 100 * k)
-        val first = v.values[HEART]
-        val third = v.values[HEART + 2]
+        val first = DevilMayCry2Frame(v).heart(0)
+        val third = DevilMayCry2Frame(v).heart(2)
         if (first in 1..3) cut(Cut("gauges", 120 - first * 40, 170, 40, 60), x + 38 * kx, y + 19 * k, 40 * kx, 60 * k)
         if (second > 0) cut(Cut("gauges", second * 24 - 24, 230, 23, 25), x + 39 * kx, y + 18 * k, 23 * kx, 25 * k)
         if (third in 1..3) cut(Cut("gauges", third * 30 - 30, 120, 30, 50), x + 25 * kx, y + 20 * k, 30 * kx, 50 * k)
         // And the heart alone during the other one.
-        if (v[Field.Triggered] == 1) cut(Cut("glow$second", 0, 0, 40, 40), x + 32 * kx, y + 11 * k, 40 * kx, 40 * k)
+        if (panel.triggered == 1) cut(Cut("glow$second", 0, 0, 40, 40), x + 32 * kx, y + 11 * k, 40 * kx, 40 * k)
     }
 
     private fun Pen.bar(x: Float, y: Float, w: Float, h: Float, color: Int) {
@@ -189,19 +190,20 @@ internal class HunterGauges : GameGauges() {
 
     private fun Pen.orbs(v: GamePanelFrame, y: Float) {
         val h = 62f * min(tall, 1.15f)
-        val start = number("${v[Field.Money]}", RIGHT_EDGE, y, h, 400f)
+        val start = number("${DevilMayCry2Frame(v).money}", RIGHT_EDGE, y, h, 400f)
         if (!cut(Cut("gauges", 146, 102, 21, 36), start - h * .84f, y - h * .1f, h * .7f, h * 1.2f)) disc(start - h * .5f, y + h * .5f, h * .3f, BLOOD)
     }
 
     /** The mission, or a great foe with a bar while there is one. */
     private fun Pen.head(v: GamePanelFrame, y: Float, h: Float) {
+        val panel = DevilMayCry2Frame(v)
         val from = 716f
         val wide = RIGHT_EDGE - from
-        if (v[Field.FoeCapacity] > 0) {
-            val name = FOES.getOrNull(v[Field.Foe] - 1).orEmpty()
+        if (panel.foeCapacity > 0) {
+            val name = FOES.getOrNull(panel.foe - 1).orEmpty()
             val size = min(44f, wide / (max(name.length, 8) * .8f))
             letters(name, from, y, size)
-            val part = v[Field.FoeHealth].coerceIn(0, v[Field.FoeCapacity]).toFloat() / v[Field.FoeCapacity]
+            val part = panel.foeHealth.coerceIn(0, panel.foeCapacity).toFloat() / panel.foeCapacity
             // The game's frame has one end, which it draws a second time turned over.
             val deep = min(h - size, 62f)
             val top = y + h - deep
@@ -209,7 +211,7 @@ internal class HunterGauges : GameGauges() {
             val inner = 17f * deep / 40f * DOT
             box(from + inner, top + deep * .47f, wide - 2 * inner, deep * .29f, BLACK, 0f)
             // The game has a bar for each 5000, one behind the other. This one has all of them, in the colour of the first.
-            val color = FOE[(max(v[Field.FoeHealth] - 1, 0) / 5000).coerceIn(FOE.indices)]
+            val color = FOE[(max(panel.foeHealth - 1, 0) / 5000).coerceIn(FOE.indices)]
             bar(from + inner, top + deep * .47f, (wide - 2 * inner) * part, deep * .29f, color)
             cut(Cut("gauges", 158, 0, 1, 40), from + end, top, wide - 2 * end, deep)
             cut(Cut("gauges", 100, 0, 60, 40), from, top, end, deep)
@@ -219,7 +221,7 @@ internal class HunterGauges : GameGauges() {
             canvas.restore()
             return
         }
-        val map = v[Field.Scene] and 0xff
+        val map = panel.map
         if (map == NO_MAP) return
         val mission = (if (map > NO_MAP) map - NO_MAP else map + 1).toString()
         val size = min(h, 68f)
@@ -240,7 +242,7 @@ internal class HunterGauges : GameGauges() {
 
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
         // The game's screen is 512 by 448 dots, but as wide as four to three. Here it is as large as the place, with its middle.
-        val view = v[Field.Room]
+        val view = DevilMayCry2Frame(v).room
         val shown = pieces.filter { it.view == view }
         canvas.save()
         canvas.clipRect(x, y, x + w, y + h)
@@ -257,7 +259,7 @@ internal class HunterGauges : GameGauges() {
             val toX = x + (w - (left + right) * size) / 2
             val toY = y + (h - (top + low) * size) / 2
             for (it in shown) {
-                val state = v.values[AREA] ushr it.part * 2 and 3
+                val state = DevilMayCry2Frame(v).areaState(it.part)
                 val color = if (state == 2) PART_HERE else if (state == 1) PART_SEEN else PART_NEW
                 val left = toX + it.x * DOT * size
                 val above = toY + it.y * size
@@ -275,12 +277,13 @@ internal class HunterGauges : GameGauges() {
 
     /** What shows for a while only: the clock, and the word for the fighting. They end at [low]. */
     private fun Pen.signs(v: GamePanelFrame, low: Float) {
-        val time = v[Field.TimeLeft]
+        val panel = DevilMayCry2Frame(v)
+        val time = panel.timeLeft
         if (time >= 0) {
             val text = "%d:%02d:%02d".format(Locale.US, time / 6000, time / 100 % 60, time % 100)
             number(text, LEFT + 20f + width(text, 66f), low - 68f, 66f)
         }
-        val word = STYLES.getOrNull(v[Field.Style] - 1) ?: return
+        val word = STYLES.getOrNull(panel.style - 1) ?: return
         val cut = Cut("words", 0, word.second, word.third, 42)
         val k = 2.6f
         if (!cut(cut, SPLIT - 20f - cut.w * k, low - cut.h * k, cut.w * k, cut.h * k)) label(word.first, SPLIT - 30f, low - 20f, 76f, SILVER, RIGHT, bold = true)
@@ -291,20 +294,21 @@ internal class HunterGauges : GameGauges() {
     private class Arm(val name: String, val icon: Cut, val letters: Cut)
 
     private fun Pen.arms(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
-        val person = v[Field.Scene] ushr 8 and 15
-        val swords = SWORDS[(v[Field.Scene] ushr 12).coerceIn(SWORDS.indices)]
+        val panel = DevilMayCry2Frame(v)
+        val person = panel.person
+        val swords = SWORDS[panel.swordSet.coerceIn(SWORDS.indices)]
         val guns = GUNS[person.coerceIn(GUNS.indices)]
         val blade = h * .4f
         val gun = h * .4f
-        arm(swords, v[Field.Held], v[Field.Weapons] ushr 4, v.values, LEVEL + 4, 5, x, y, w, blade)
-        arm(guns, v[Field.Equipped], v[Field.Weapons], v.values, LEVEL, 3, x, y + blade, w, gun)
+        arm(swords, panel.held, panel.swordsOwned, panel, 4, 5, x, y, w, blade)
+        arm(guns, panel.equipped, panel.gunsOwned, panel, 0, 3, x, y + blade, w, gun)
         // It goes to the next gun at any time, while a sword can only be chosen in the menu.
-        if (v[Field.Weapons] and 15 and (v[Field.Weapons] and 15) - 1 != 0) padButton("l2", x + w - 90f, y + blade + gun - 70f, 50f)
+        if (panel.gunsOwned and (panel.gunsOwned - 1) != 0) padButton("l2", x + w - 90f, y + blade + gun - 70f, 50f)
         amulet(v, x, y + blade + gun, w, h - blade - gun)
     }
 
     /** The one in hand with its name and how far it has got, and below it the others. */
-    private fun Pen.arm(all: List<Arm>, held: Int, owned: Int, values: IntArray, levels: Int, most: Int, x: Float, y: Float, w: Float, h: Float) {
+    private fun Pen.arm(all: List<Arm>, held: Int, owned: Int, panel: DevilMayCry2Frame, first: Int, most: Int, x: Float, y: Float, w: Float, h: Float) {
         plate(x, y, w, h - 8f)
         val it = all.getOrNull(held) ?: return
         val size = h * .56f
@@ -314,7 +318,7 @@ internal class HunterGauges : GameGauges() {
         val high = min(40f, room * it.letters.h / it.letters.w)
         if (high(it.letters, beside, y + 14f, high) == 0f) label(it.name, x + 12f, y + 44f, 34f, SILVER, bold = true, width = w - 24f)
         // From 0. The last one has a word instead of a number.
-        val level = values[levels + held.coerceIn(0, 3)] + 1
+        val level = panel.weaponLevel(first + held.coerceIn(0, 3)) + 1
         if (level in 1..most) {
             // The pictures of the guns' names have this too.
             val low = y + 20f + high
@@ -343,8 +347,8 @@ internal class HunterGauges : GameGauges() {
     private fun Pen.amulet(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
         plate(x, y, w, h)
         onTap(x, y, w, h, holds = false) { hearts = !hearts }
-        val chosen = (0..2).filter { v.values[HEART + it] in 1..3 }.map { it * 3 + v.values[HEART + it] - 1 }
-        val all = (0..8).filter { v.values[POINTS + FIRST_HEART + it] > 0 || it in chosen }
+        val chosen = (0..2).filter { DevilMayCry2Frame(v).heart(it) in 1..3 }.map { it * 3 + DevilMayCry2Frame(v).heart(it) - 1 }
+        val all = (0..8).filter { DevilMayCry2Frame(v).itemCount(FIRST_HEART + it) > 0 || it in chosen }
         val few = all.size <= 3
         val shown = if (few || hearts) all else chosen
         if (shown.isEmpty()) return
@@ -383,7 +387,7 @@ internal class HunterGauges : GameGauges() {
         for (thing in counted) {
             val top = y + (high - size) / 2
             if (!cut(thing.icon, x, top, size, size) && step > 150f) label(thing.name, x, y + high * .96f, CAPTION, FAINT, bold = true, width = step - 6f)
-            val count = v.values[POINTS + thing.number]
+            val count = DevilMayCry2Frame(v).itemCount(thing.number)
             if (thing.number == FRAGMENT) letters("$count/4", min(x + size, RIGHT_EDGE - "$count/4".length * 30f), y + (high - 36f) / 2, 36f)
             else number("$count", x + size + 6f + width("$count", 48f), y + (high - 48f) / 2, 48f)
             x += step
@@ -411,11 +415,6 @@ internal class HunterGauges : GameGauges() {
         /** How much wider than high a dot of the game's screen is. */
         private const val DOT = 640f / 512f / (480f / 448f)
 
-        // What the emulator's side has in Points, and the map without a mission.
-        private val POINTS = Field.Points.ordinal
-        private val HEART = POINTS + 48
-        private val LEVEL = HEART + 3
-        private val AREA = LEVEL + 8
         private const val PIECE = 9
         private const val NO_MAP = 19
 

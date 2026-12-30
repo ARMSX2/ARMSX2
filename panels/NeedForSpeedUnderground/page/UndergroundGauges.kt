@@ -43,7 +43,8 @@ internal class UndergroundGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        if (v[Field.Scene] == 0 && v[Field.Shown] != 0 && v[Field.Board] == 0) return drag(v)
+        val panel = NeedForSpeedUndergroundFrame(v)
+        if (panel.scene == 0 && panel.shown != 0 && panel.board == 0) return drag(v)
         map(v)
         val high = at(800f - EDGE) - at(EDGE)
         val counts = high * .165f
@@ -77,20 +78,21 @@ internal class UndergroundGauges : GameGauges() {
     // ---- The map -----------------------------------------------------------------------------------------------------
 
     private fun Pen.map(v: GamePanelFrame) {
+        val panel = NeedForSpeedUndergroundFrame(v)
         val y = at(EDGE)
         val h = at(800f - EDGE) - y
         plate(LEFT, y, MAP_WIDTH, h)
-        if (v[Field.Scene] == 0) {
+        if (panel.scene == 0) {
             write(TEXTS, "NO MAP", LEFT + MAP_WIDTH / 2, y + h / 2 + 16f, 44f, DIM, CENTER)
             return
         }
-        val signs = List(v[Field.Nearby]) { RoadSign(v, it) }
+        val signs = List(panel.nearby) { RoadSign(v, it) }
         val inner = 3f
         val whole = MAP_WIDTH - 2 * inner
         with(roads) {
             map(v, signs, LEFT + inner, y + HEAD, whole, h - HEAD - FOOT, if (near) whole * 2.4f else whole, if (near) 1.6f else 1.25f, if (near) 1.45f else 1.2f)
         }
-        write(TEXTS, v.text(RoadSign.COURSE_AT, RoadSign.COURSE_SIZE), LEFT + 22f, y + HEAD - 18f, 40f, TEXT, width = MAP_WIDTH - 80f)
+        write(TEXTS, panel.course, LEFT + 22f, y + HEAD - 18f, 40f, TEXT, width = MAP_WIDTH - 80f)
         write(TEXTS, I18n.get("secondScreen.gauges.tapZoom"), LEFT + 22f, y + h - 18f, 30f, DIM)
         onTap(LEFT, y, MAP_WIDTH, h) { near = !near }
     }
@@ -108,6 +110,7 @@ internal class UndergroundGauges : GameGauges() {
 
     /** The lap on the left and the position on the right, each a large digit and small beside it the rest, or one of them alone. */
     private fun Pen.counts(v: GamePanelFrame, y: Float, h: Float) {
+        val panel = NeedForSpeedUndergroundFrame(v)
         val lap = RaceText.shows(v, RaceText.LAP)
         val rank = RaceText.shows(v, RaceText.RANK)
         val w = if (lap && rank) (WIDTH - GAP) / 2 else WIDTH
@@ -117,22 +120,23 @@ internal class UndergroundGauges : GameGauges() {
             write(LCD, value, middle - 4f, y + h * .89f, h * 1.08f, LIGHT, RIGHT, width = 110f)
             draw(middle, h * .34f)
         }
-        if (lap) count(COLUMN, "${v[Field.Lap]}") { x, size ->
-            if (v[Field.Laps] > 0) write(BOLD, "/${v[Field.Laps]}", x + 14f, y + h * .47f, size, BLUE)
+        if (lap) count(COLUMN, "${panel.lap}") { x, size ->
+            if (panel.laps > 0) write(BOLD, "/${panel.laps}", x + 14f, y + h * .47f, size, BLUE)
             write(BOLD, "Laps", x + 8f, y + h * .84f, size, BLUE, width = 96f)
         }
-        if (rank) count(COLUMN + WIDTH - w, "${v[Field.Rank]}") { x, size ->
-            write(BOLD, ordinal(v[Field.Rank]), x + 14f, y + h * .47f, size, LIGHT)
-            write(BOLD, "/${v[Field.Cars]}", x + 8f, y + h * .84f, size, BLUE)
+        if (rank) count(COLUMN + WIDTH - w, "${panel.rank}") { x, size ->
+            write(BOLD, ordinal(panel.rank), x + 14f, y + h * .47f, size, LIGHT)
+            write(BOLD, "/${panel.cars}", x + 8f, y + h * .84f, size, BLUE)
         }
     }
 
     /** The clock and the best lap, or the points of the best lap in a drift. Returns where they end. */
     private fun Pen.times(v: GamePanelFrame, y: Float, h: Float): Float {
+        val panel = NeedForSpeedUndergroundFrame(v)
         val rows = ArrayList<Triple<String, String, Int>>()
-        if (RaceText.shows(v, RaceText.CLOCK)) rows += Triple("Current:", time(v[Field.LapTime]), TEXT)
-        if (RaceText.shows(v, RaceText.POINTS)) rows += Triple("Best:", "${v[Field.Score]}", TEXT)
-        else if (RaceText.shows(v, RaceText.BEST)) rows += Triple("Best:", time(v[Field.BestLap]), TEXT)
+        if (RaceText.shows(v, RaceText.CLOCK)) rows += Triple("Current:", time(panel.lapTime), TEXT)
+        if (RaceText.shows(v, RaceText.POINTS)) rows += Triple("Best:", "${panel.score}", TEXT)
+        else if (RaceText.shows(v, RaceText.BEST)) rows += Triple("Best:", time(panel.bestLap), TEXT)
         rows.forEachIndexed { i, (name, value, color) ->
             row(y + i * h, h, false)
             write(TEXTS, name, COLUMN + 18f, y + i * h + h * .74f, h * .74f, LIGHT)
@@ -147,7 +151,7 @@ internal class UndergroundGauges : GameGauges() {
 
     /** Who is where, and how far away in seconds, or with how many points in a drift. */
     private fun Pen.table(v: GamePanelFrame, y: Float, end: Float) {
-        val rows = v[Field.Board]
+        val rows = NeedForSpeedUndergroundFrame(v).board
         if (rows == 0) return
         val h = ((end - y) / rows).coerceAtMost(62f)
         val points = RaceText.shows(v, RaceText.POINTS)
@@ -169,16 +173,17 @@ internal class UndergroundGauges : GameGauges() {
 
     /** A race down one road, without a map: the dial is in the middle, and the rest above it. */
     private fun Pen.drag(v: GamePanelFrame) {
+        val panel = NeedForSpeedUndergroundFrame(v)
         val y = at(EDGE)
         val h = grow(130f, 180f)
         val w = 300f
         plate(LEFT, y, w, h)
-        write(LCD, "${v[Field.Rank]}", LEFT + w * .46f, y + h * .84f, h * .95f, LIGHT, RIGHT, width = w * .4f)
-        write(BOLD, ordinal(v[Field.Rank]), LEFT + w * .53f, y + h * .47f, h * .34f, LIGHT)
-        write(BOLD, "/${v[Field.Cars]}", LEFT + w * .51f, y + h * .84f, h * .34f, BLUE)
+        write(LCD, "${panel.rank}", LEFT + w * .46f, y + h * .84f, h * .95f, LIGHT, RIGHT, width = w * .4f)
+        write(BOLD, ordinal(panel.rank), LEFT + w * .53f, y + h * .47f, h * .34f, LIGHT)
+        write(BOLD, "/${panel.cars}", LEFT + w * .51f, y + h * .84f, h * .34f, BLUE)
         plate(1280f - LEFT - w, y, w, h)
         write(TEXTS, "Current:", 1280f - LEFT - w + 20f, y + h * .36f, 40f, LIGHT)
-        write(TEXTS, time(v[Field.LapTime]), 1280f - LEFT - 20f, y + h * .84f, 72f, TEXT, RIGHT, width = w - 40f)
+        write(TEXTS, time(panel.lapTime), 1280f - LEFT - 20f, y + h * .84f, 72f, TEXT, RIGHT, width = w - 40f)
         val k = grow(1.95f, 2.3f)
         enlarged(k, 0f, 0f, 640f - DIAL_WIDTH * k / 2 - 40f, at(800f - EDGE) - DIAL_HEIGHT * k) { dial(v) }
     }
@@ -204,9 +209,10 @@ internal class UndergroundGauges : GameGauges() {
 
     /** Laid out for [DIAL_WIDTH] by [DIAL_HEIGHT] units from 0, 0 on. */
     private fun Pen.dial(v: GamePanelFrame) {
-        val end = v[Field.DialEnd].coerceAtLeast(1000)
-        val revs = (v[Field.Revs].toFloat() / end).coerceIn(0f, 1f)
-        val red = (v[Field.RedLine].toFloat() / end).coerceIn(0f, 1f)
+        val panel = NeedForSpeedUndergroundFrame(v)
+        val end = panel.dialEnd.coerceAtLeast(1000)
+        val revs = (panel.revs.toFloat() / end).coerceIn(0f, 1f)
+        val red = (panel.redLine.toFloat() / end).coerceIn(0f, 1f)
         val over = revs >= red
 
         fill(PLATE)
@@ -224,8 +230,8 @@ internal class UndergroundGauges : GameGauges() {
         arc(RADIUS + 4f, red, 1f, RED, 12f)
 
         // The bottle, in the six parts that the game has for a full one.
-        if (v[Field.Nitrous] >= 0) {
-            val full = v[Field.Nitrous] / 1000f
+        if (panel.nitrous >= 0) {
+            val full = panel.nitrous / 1000f
             for (i in 0 until 6) {
                 val from = i / 6f + .008f
                 val to = (i + 1) / 6f - .008f
@@ -246,11 +252,11 @@ internal class UndergroundGauges : GameGauges() {
         stroke(SCALE, 5f)
         canvas.drawCircle(HUB_X, HUB_Y, 15f, paint)
 
-        if (v[Field.Turbo] != 0) turbo(v[Field.Boost] / 1000f)
+        if (panel.turbo != 0) turbo(panel.boost / 1000f)
 
-        write(LCD, NeedForSpeedGauges.gear(v[Field.Gear]), DIAL_WIDTH - 24f, 236f, 112f, if (over) RED else BLUE, RIGHT)
-        write(BOLD, if (v[Field.Miles] != 0) "MPH" else "KM/H", DIAL_WIDTH - 24f, 270f, 30f, LIGHT, RIGHT)
-        write(LCD, "${v[Field.Speed]}", DIAL_WIDTH - 24f, DIAL_HEIGHT - 16f, 100f, BLUE, RIGHT, width = 200f)
+        write(LCD, NeedForSpeedGauges.gear(panel.gear), DIAL_WIDTH - 24f, 236f, 112f, if (over) RED else BLUE, RIGHT)
+        write(BOLD, if (panel.miles != 0) "MPH" else "KM/H", DIAL_WIDTH - 24f, 270f, 30f, LIGHT, RIGHT)
+        write(LCD, "${panel.speed}", DIAL_WIDTH - 24f, DIAL_HEIGHT - 16f, 100f, BLUE, RIGHT, width = 200f)
     }
 
     /** The small dial of the turbo, from the least pressure to the most. */

@@ -3,6 +3,7 @@
 
 // LEGO Batman, the US disc.
 
+#include "GamePanels/LegoBatmanFrame.h"
 #include "panels/LegoBatman/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -93,15 +94,15 @@ namespace GamePanels
 			return kind == std::end(FIRST) ? 0 : kind - FIRST;
 		}
 
-		void ReadHero(const Memory& m, u32 hero, s32* out)
+		void ReadHero(const Memory& m, u32 hero, LegoBatmanFrame panel, u32 i)
 		{
 			const u32 vehicle = m.Object(hero + RIDES), studs = m.Object(hero + STUDS);
 			const bool played = m.Read<u8>(hero + STATE) & PLAYED;
-			out[LEGO_BATMAN_PICTURE] = PictureOf(m, hero, vehicle);
-			out[LEGO_BATMAN_PLAYED] = played;
-			out[LEGO_BATMAN_STUDS] = studs ? std::min(m.Read(studs), 999999999u) : -1;
-			out[LEGO_BATMAN_STUD] = studs ? StudOf(m.Read<s16>(studs + 8)) : 0;
-			out[LEGO_BATMAN_VEHICLE] = vehicle != 0;
+			panel.picture(i) = PictureOf(m, hero, vehicle);
+			panel.played(i) = played;
+			panel.studs(i) = studs ? std::min(m.Read(studs), 999999999u) : -1;
+			panel.stud(i) = studs ? StudOf(m.Read<s16>(studs + 8)) : 0;
+			panel.vehicle(i) = vehicle != 0;
 			if (!played)
 				return;
 			s32 most = m.Read<u8>(hero + MOST_HEALTH), now = m.Read<s8>(hero + HEALTH);
@@ -112,12 +113,13 @@ namespace GamePanels
 				most = (most + 1) / 2;
 				now = (now + 1) / 2;
 			}
-			out[LEGO_BATMAN_HEARTS] = std::min<s32>(most, LEGO_BATMAN_MOST_HEARTS);
-			out[LEGO_BATMAN_FULL_HEARTS] = std::clamp(now, 0, out[LEGO_BATMAN_HEARTS]);
+			panel.hearts(i) = std::min<s32>(most, LEGO_BATMAN_MOST_HEARTS);
+			panel.fullHearts(i) = std::clamp(now, 0, panel.hearts(i));
 		}
 
 		bool ReadLegoBatman(const Memory& m, Frame& f)
 		{
+			LegoBatmanFrame panel{f};
 			const u32 level = m.Object(LEVEL), area = level ? m.Object(level + AREA) : 0, mode = level ? m.Object(level + MODE) : 0;
 			if (!area || !(m.Read(area + AREA_FLAGS) & SHOWS_DISPLAY) || (mode && m.Read(mode + MODE_FLAGS) & WITHOUT_STUDS) || !(m.Read<float>(SLIDE) > 0) ||
 				std::ranges::any_of(OTHERWISE, [&](u32 at) { return m.Read(at) != 0; }))
@@ -125,18 +127,18 @@ namespace GamePanels
 			for (u32 i = 0; i < 2; i++)
 			{
 				const u32 hero = m.Object(HEROES + i * 4);
-				f[Points + i * LEGO_BATMAN_VALUES + LEGO_BATMAN_PICTURE] = -1;
+				panel.picture(i) = -1;
 				if (!hero)
 					continue;
-				f[Members]++;
-				f[Points + i * LEGO_BATMAN_VALUES + LEGO_BATMAN_THERE] = 1;
-				ReadHero(m, hero, &f[Points + i * LEGO_BATMAN_VALUES]);
+				panel.members()++;
+				panel.there(i) = 1;
+				ReadHero(m, hero, panel, i);
 			}
 			const u32 extras = m.Object(EXTRAS), on = extras ? m.Read(extras + EXTRAS_ON) : 0;
-			f[Points + LEGO_BATMAN_FACTOR] = 1;
+			panel.factor() = 1;
 			for (const auto& [bit, factor] : FACTORS)
-				f[Points + LEGO_BATMAN_FACTOR] *= on & bit ? factor : 1;
-			return f[Members] > 0;
+				panel.factor() *= on & bit ? factor : 1;
+			return panel.members() > 0;
 		}
 
 		// ---- The disc ----

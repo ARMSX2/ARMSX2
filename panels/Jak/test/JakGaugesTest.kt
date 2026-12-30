@@ -10,6 +10,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JakGaugesTest {
+    private companion object {
+        const val MARKS_AT = 4 + 24
+        const val MARK_SIZE = 2
+    }
+
     private val second = PanelGame.Jak2.gauges!!()
     private val third = PanelGame.Jak3.gauges!!()
 
@@ -29,10 +34,10 @@ class JakGaugesTest {
     @Test fun whatIsAroundHimTurnsWithTheCamera() {
         fun view(gauges: GameGauges, turned: Int, east: Int = 0) = NotingPen(896f).also { pen ->
             val v = frame(Field.Scene to if (gauges === second) 21 else 1, Field.East to east, Field.Turned to turned, Field.Facing to 70, Field.Nearby to 2)
-            val mark = Field.Points.ordinal + JakMark.AT
+            val mark = Field.Points.ordinal + MARKS_AT
             v.values[mark] = (640 shl 16) or 320 // 40 pixels to the right of the middle and 20 below it
             v.values[mark + 1] = 38
-            v.values[mark + JakMark.SIZE + 1] = (200 shl 8) or 0x80 or 30 // a guard who looks to 200 degrees
+            v.values[mark + MARK_SIZE + 1] = (200 shl 8) or 0x80 or 30 // a guard who looks to 200 degrees
             gauges.sample(v, 0)
             pen.page(gauges, v)
         }
@@ -82,7 +87,7 @@ class JakGaugesTest {
 
     @Test fun marksAreReadAsTheReaderWritesThem() {
         val v = GamePanelFrame()
-        val at = Field.Points.ordinal + JakMark.AT + JakMark.SIZE
+        val at = Field.Points.ordinal + MARKS_AT + MARK_SIZE
         v.values[at] = (-160 shl 16) or (24 and 0xffff)
         v.values[at + 1] = 0x12345640 or 26
         val sign = JakMark(v, 1)

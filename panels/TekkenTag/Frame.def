@@ -1,0 +1,12 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 timeLeft TimeLeft
+
+// Each side has two slots. A missing partner has portrait -1.
+s32 portrait[4] Points+0 3
+s32 life[4] Points+1 3
+s32 limit[4] Points+2 3
+s32 rounds Points+12
+s32 wins[2] Points+13
+text name[4] Points+15 3 3

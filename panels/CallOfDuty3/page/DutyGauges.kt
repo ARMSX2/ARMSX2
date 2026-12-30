@@ -32,7 +32,7 @@ internal class DutyGauges : GameGauges() {
 
     /** The names and the goals come again when they change. The emulator's side has them as its second picture. */
     override val changing: Int get() = GamePanelNative.DISC_PART shl 2
-    override fun painted(v: GamePanelFrame): Int = v[Field.Goals]
+    override fun painted(v: GamePanelFrame): Int = CallOfDuty3Frame(v).goals
 
     /** Whether all goals are shown, over the weapon too. */
     private var listed = false
@@ -131,6 +131,7 @@ internal class DutyGauges : GameGauges() {
     // ---- The page ----
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = CallOfDuty3Frame(v)
         read(pictures)
         val height = bottom - top - 2 * EDGE
         val under = grow(112f, 236f)
@@ -139,17 +140,17 @@ internal class DutyGauges : GameGauges() {
         val x = EDGE + side + GAP
         val w = WIDTH - EDGE - x
         val goals = lines.drop(2)
-        val tank = v[Field.Vehicle] != 0
+        val tank = panel.vehicle != 0
         // On a seat he has a weapon and no rounds of his own to count, and he neither stands nor lies.
-        val seated = !tank && v[Field.Pose] == 0
-        val rounds = v[Field.Clip] >= 0 || v[Field.Reserve] >= 0
+        val seated = !tank && panel.pose == 0
+        val rounds = panel.clip >= 0 || panel.reserve >= 0
         val names = lines.take(2).count { it.isNotEmpty() }
         val gun = if (rounds) grow(250f, 300f) else if (names > 0) 40f + names * 44f else 0f
-        val thrown = if (v[Field.Grenades] >= 0) grow(140f, 170f) else 0f
+        val thrown = if (panel.grenades >= 0) grow(140f, 170f) else 0f
         val low = if (listed || tank) 0f else (if (gun > 0) gun + GAP else 0f) + if (thrown > 0) thrown + GAP else 0f
-        if (v[Field.Radar] != 0) {
+        if (panel.radar != 0) {
             val high = if (seated) y + (under + GAP) / 2 else y
-            if (v[Field.Radar] == BY_MAP) roads(v, EDGE, high, side) else compass(v, EDGE, high, side)
+            if (panel.radar == BY_MAP) roads(v, EDGE, high, side) else compass(v, EDGE, high, side)
             if (!seated) stand(v, EDGE, y + side + GAP, side, under)
             goals(v, goals, x, y, w, height - low)
         } else {
@@ -177,7 +178,7 @@ internal class DutyGauges : GameGauges() {
         }
         pictures.part(canvas, "glass", 0, 0, DIAL, DIAL, mx - size / 2, my - size / 2, size, size)
         canvas.save()
-        canvas.rotate(v[Field.Facing] / 10f, mx, my)
+        canvas.rotate(CallOfDuty3Frame(v).facing / 10f, mx, my)
         pictures.part(canvas, "dial", 0, 0, DIAL, DIAL, mx - size / 2, my - size / 2, size, size)
         canvas.restore()
 
@@ -192,27 +193,25 @@ internal class DutyGauges : GameGauges() {
         val angle = Math.toRadians(turned.toDouble())
         val c = cos(angle).toFloat()
         val s = sin(angle).toFloat()
-        val count = v[Field.Nearby].coerceIn(0, MARKS)
-        fun of(i: Int) = v.values[Field.Points.ordinal + i * 2 + 1]
+        val panel = CallOfDuty3Frame(v)
+        val count = panel.nearby.coerceIn(0, MARKS)
         // In the game's order: friends, goals, foes and tanks.
         for (layer in listOf(FRIEND..FRIEND, GOAL..GOAL_BELOW, FOE..FOE, FRIEND_TANK..FOE_TANK)) {
             for (i in 0 until count) {
-                val look = of(i)
-                val kind = look and 7
+                val kind = panel.kind(i)
                 if (kind !in layer) continue
-                val place = v.values[Field.Points.ordinal + i * 2]
-                val right = (place shr 16) / 16f * k
-                val down = place.toShort() / 16f * k
+                val right = panel.right(i) / 16f * k
+                val down = panel.down(i) / 16f * k
                 val px = mx + right * c - down * s
                 val py = my + right * s + down * c
-                val solid = (look ushr 4 and 15) / 15f
+                val solid = panel.solid(i) / 15f
                 if (kind >= GOAL) {
-                    val ring = look ushr 8 and 15
-                    if (ring > 0) mark(RING, px, py, 32f * size * (look ushr 16) / 100f, ring / 15f)
+                    val ring = panel.ring(i)
+                    if (ring > 0) mark(RING, px, py, 32f * size * panel.angleOrDiameter(i) / 100f, ring / 15f)
                     mark(kind, px, py, 32f * size, solid)
                 } else {
                     canvas.save()
-                    canvas.rotate((look ushr 16) + turned, px, py)
+                    canvas.rotate(panel.angleOrDiameter(i) + turned, px, py)
                     mark(kind, px, py, 24f * arrows, solid)
                     canvas.restore()
                 }
@@ -225,15 +224,16 @@ internal class DutyGauges : GameGauges() {
      * the game. The marks are those that the game has in its circle.
      */
     private fun Pen.roads(v: GamePanelFrame, x: Float, y: Float, side: Float) {
-        val turned = v[Field.Facing] / 10f
+        val panel = CallOfDuty3Frame(v)
+        val turned = panel.facing / 10f
         val mx = x + side / 2
         val my = y + side / 2
         val radius = if (near) side / 2 - 8f else side * SHOWN
         val whole = radius / SHOWN
-        val left = if (near) mx - v[Field.East] / MAP * whole else x
-        val high = if (near) my - v[Field.North] / MAP * whole else y
-        val px = left + v[Field.East] / MAP * whole
-        val py = high + v[Field.North] / MAP * whole
+        val left = if (near) mx - panel.east / MAP * whole else x
+        val high = if (near) my - panel.north / MAP * whole else y
+        val px = left + panel.east / MAP * whole
+        val py = high + panel.north / MAP * whole
         // The game's circle is 110 of its units wide.
         val k = radius / 55f
         circle.rewind()
@@ -273,14 +273,15 @@ internal class DutyGauges : GameGauges() {
 
     /** Below the compass how he stands, or how much his tank can still take. */
     private fun Pen.stand(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = CallOfDuty3Frame(v)
         field(x, y, w, h)
         val middle = y + h / 2
-        if (v[Field.Vehicle] != 0) {
+        if (panel.vehicle != 0) {
             val size = h * .8f
             mark(FRIEND_TANK, x + 24f + size / 2, middle, size, 1f)
             val left = x + size + 48f
             val wide = w - size - 80f
-            val part = v[Field.Condition] / 1000f
+            val part = panel.condition / 1000f
             box(left, middle - 22f, wide, 44f, 0xff0c0c0a.toInt(), 0f)
             box(left + 4f, middle - 18f, (wide - 8f) * part, 36f, if (part > .3f) INK else LOW, 0f)
             stroke(GOLD, 3f)
@@ -289,7 +290,7 @@ internal class DutyGauges : GameGauges() {
         }
         val step = w / 3
         for (pose in 0 until 3) {
-            val now = v[Field.Pose] == pose + 1
+            val now = panel.pose == pose + 1
             val size = min(h - 8f, step)
             pictures.part(
                 canvas, "poses", pose * POSE, 0, (pose + 1) * POSE, POSE, x + step * (pose + .5f) - size / 2, middle - size / 2, size, size,
@@ -303,7 +304,7 @@ internal class DutyGauges : GameGauges() {
         field(x, y, w, h)
         write("Mission Objectives", x + 18f, y + 52f, 32f, GOLD, room = w - 118f, title = true)
         if (all.isEmpty()) return
-        fun state(i: Int) = v[Field.PrimaryDone] ushr i * 2 and 3
+        fun state(i: Int) = CallOfDuty3Frame(v).goalState(i and 15)
         fun inset(i: Int) = if (all[i].startsWith('\t')) 34f else 0f
         val open = all.indices.filter { state(it) != DONE }
 
@@ -344,11 +345,12 @@ internal class DutyGauges : GameGauges() {
 
     /** The weapon in hand with its rounds on the game's own plate, and the name of the other one. */
     private fun Pen.weapon(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = CallOfDuty3Frame(v)
         field(x, y, w, h)
         val other = lines.getOrElse(1) { "" }
         write(lines.getOrElse(0) { "" }, x + 18f, y + 52f, 34f, GOLD, room = w - 36f, title = true)
-        val clip = v[Field.Clip]
-        val total = v[Field.Reserve]
+        val clip = panel.clip
+        val total = panel.reserve
         val low = h - if (other.isEmpty()) 18f else 62f
         if (clip >= 0 || total >= 0) {
             val high = low - 72f
@@ -360,20 +362,21 @@ internal class DutyGauges : GameGauges() {
             }
             val size = high * .52f
             val line = y + 72f + high / 2 + size / 2
-            if (clip >= 0) write("$clip", left + wide * .25f, line, size, if (clip <= v[Field.Magazine] * .2f) LOW else INK, CENTER, wide * .4f)
+            if (clip >= 0) write("$clip", left + wide * .25f, line, size, if (clip <= panel.magazine * .2f) LOW else INK, CENTER, wide * .4f)
             if (total >= 0) {
                 val middle = if (clip >= 0) .73f else .5f
-                write("$total", left + wide * middle, line, size, if (total <= v[Field.Magazine]) LOW else INK, CENTER, wide * .4f)
+                write("$total", left + wide * middle, line, size, if (total <= panel.magazine) LOW else INK, CENTER, wide * .4f)
             }
         }
         if (other.isNotEmpty()) write(other, x + w - 18f, y + h - 20f, 26f, DIM, RIGHT, w - 36f, title = true)
     }
 
     private fun Pen.grenades(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = CallOfDuty3Frame(v)
         field(x, y, w, h)
-        for ((i, count) in listOf(v[Field.Special], v[Field.Grenades]).withIndex()) {
+        for ((i, count) in listOf(panel.special, panel.grenades).withIndex()) {
             val left = x + w * (.07f + .48f * i)
-            val cell = if (i == 0) 2 else v[Field.Kit].coerceIn(0, 1)
+            val cell = if (i == 0) 2 else panel.kit.coerceIn(0, 1)
             val high = h - 22f
             pictures.part(
                 canvas, "grenades", cell * GRENADE, 0, (cell + 1) * GRENADE, GRENADE * 2, left, y + 11f, high / 2, high, if (count > 0) 0 else 0x60ffffff,

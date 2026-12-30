@@ -21,7 +21,7 @@ import kotlin.math.sin
 internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauges() {
     /** The maps go by the dungeon and by the battlefield, and what the party wears and has learned by itself. */
     override val changing: Int get() = (GamePanelNative.DISC_PART shl 1) or (GamePanelNative.DISC_PART shl 2) or (GamePanelNative.DISC_PART shl 3)
-    override fun painted(v: GamePanelFrame): Int = v[Field.Mapped] * 31 + v[Field.Outfit]
+    override fun painted(v: GamePanelFrame): Int = ValkyrieProfile2Frame(v).mapped * 31 + ValkyrieProfile2Frame(v).outfit
 
     override val bar = BarColours(NIGHT, WHITE, GOLD)
 
@@ -35,9 +35,10 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
     private var allSkills = false
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        val panel = ValkyrieProfile2Frame(v)
         val before = place to mapped
-        place = v[Field.ValkyriePlace]
-        mapped = v[Field.Mapped]
+        place = panel.valkyriePlace
+        mapped = panel.mapped
         return before != place to mapped
     }
 
@@ -106,18 +107,17 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
     /** Whether the picture of the battlefield is there, and not the one of the last fight. */
     private fun field(pictures: Pictures): Boolean = mapped != 0 && pictures.numbers("field")?.firstOrNull()?.toInt() == mapped
 
-    private fun GamePanelFrame.word(at: Int): Int = values[Field.Points.ordinal + at]
-    private fun GamePanelFrame.byte(at: Int, index: Int): Int = word(at + index / 4) ushr index % 4 * 8 and 0xff
-
     private class Member(val health: Int, val most: Int, val next: Int, val name: Int, val level: Int, val button: Int, val ill: Int)
 
-    private fun members(v: GamePanelFrame): List<Member> = List(v[Field.Members].coerceIn(0, 4)) {
-        val who = v.word(it * 4 + 3)
-        Member(v.word(it * 4), v.word(it * 4 + 1), v.word(it * 4 + 2), who and 0xff, who ushr 8 and 0xff, who ushr 16 and 3, who ushr 24)
+    private fun members(v: GamePanelFrame): List<Member> {
+        val panel = ValkyrieProfile2Frame(v)
+        return List(panel.members.coerceIn(0, ValkyrieProfile2Frame.PARTY)) {
+            Member(panel.health(it), panel.most(it), panel.next(it), panel.name(it), panel.level(it), panel.button(it), panel.ill(it))
+        }
     }
 
     /** Whether the map has its place on the page. Between two rooms of a dungeon there is none for a moment, and its window stays. */
-    private fun mapped(v: GamePanelFrame): Boolean = v[Field.ValkyriePlace] == DUNGEON || v[Field.Mapped] != 0
+    private fun mapped(v: GamePanelFrame): Boolean = ValkyrieProfile2Frame(v).valkyriePlace == DUNGEON || ValkyrieProfile2Frame(v).mapped != 0
 
     // ---- Shapes ----
 
@@ -197,7 +197,7 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
     // ---- The page ----
 
     override fun Pen.draw(v: GamePanelFrame) {
-        if (v[Field.ValkyriePlace] == FIGHT) {
+        if (ValkyrieProfile2Frame(v).valkyriePlace == FIGHT) {
             fight(v)
             return
         }
@@ -223,6 +223,7 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
     }
 
     private fun Pen.head(v: GamePanelFrame, y: Float, h: Float) {
+        val panel = ValkyrieProfile2Frame(v)
         // The dark band with the name of the place, torn off at its end, as on the game's own map.
         val end = 800f
         path.rewind()
@@ -237,14 +238,14 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
         canvas.drawPath(path, paint)
         line(left, y + h, end - 40f, y + h, RED_LINE, 3f)
         val middle = y + h / 2
-        write(text(pictures, "places", v[Field.Room]), EDGE + 22f, middle, 27f, room = 690f)
+        write(text(pictures, "places", panel.room), EDGE + 22f, middle, 27f, room = 690f)
 
         val from = SIDE
         crystal(from + 22f, middle, 25f)
-        write("%,d".format(Locale.US, v[Field.Crystals]), from + 46f, middle, 25f, room = 120f)
+        write("%,d".format(Locale.US, panel.crystals), from + 46f, middle, 25f, room = 120f)
         val coin = 60f
         if (!pictures.part(canvas, "plate", 434, 100, 478, 128, WIDTH - EDGE - coin, middle - 19f, coin, 38f)) write("OTH", WIDTH - EDGE, middle, 20f, GOLD, RIGHT)
-        write("%,d".format(Locale.US, v[Field.Money]), WIDTH - EDGE - coin - 10f, middle, 25f, align = RIGHT, room = 190f)
+        write("%,d".format(Locale.US, panel.money), WIDTH - EDGE - coin - 10f, middle, 25f, align = RIGHT, room = 190f)
     }
 
     /** The sign for the magic crystals: white, with its right side in the shade. */
@@ -315,7 +316,7 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
     }
 
     /** The table of what everybody has, or null as long as it is the one from before a change. */
-    private fun Pen.outfits(v: GamePanelFrame): FloatArray? = pictures.numbers("outfits")?.takeIf { it.isNotEmpty() && it[0].toInt() == v[Field.Outfit] }
+    private fun Pen.outfits(v: GamePanelFrame): FloatArray? = pictures.numbers("outfits")?.takeIf { it.isNotEmpty() && it[0].toInt() == ValkyrieProfile2Frame(v).outfit }
 
     /** What somebody can do, wears and has learned, as the game's menu has it on several pages. */
     private fun Pen.outfit(v: GamePanelFrame, member: Member, x: Float, y: Float, w: Float, h: Float) {
@@ -392,10 +393,11 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
     // ---- The map ----
 
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = ValkyrieProfile2Frame(v)
         window(x, y, w, h, SAND_TOP, SAND_LOW)
         val dungeon = map(pictures) ?: return
-        val here = dungeon.rooms.indexOfFirst { it.number == v[Field.Room] }
-        val seen = dungeon.rooms.indices.filter { v.word(REST + it / 32) ushr it % 32 and 1 != 0 || it == here }
+        val here = dungeon.rooms.indexOfFirst { it.number == panel.room }
+        val seen = dungeon.rooms.indices.filter { panel.visited(it) || it == here }
         if (seen.isEmpty()) return
         val split = h * .52f
         canvas.save()
@@ -405,12 +407,12 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
         if (here >= 0) room(v, dungeon, seen.toSet(), here, x + 7f, y + split + 2f, w - 14f, h - split - 9f)
         canvas.restore()
         // As on the game's own map: how much of the treasure and how many of the rooms he has found.
-        if (v[Field.Explored] < 0) return
+        if (panel.explored < 0) return
         var right = x + w - 22f
-        right -= write("${v[Field.Explored]}%", right, y + 32f, DIGITS, CREAM, RIGHT) + 10f
+        right -= write("${panel.explored}%", right, y + 32f, DIGITS, CREAM, RIGHT) + 10f
         right -= write("Map", right, y + 32f, CAPTION, SAND_DARK, RIGHT) + 26f
-        if (v[Field.Treasures] < 0) return
-        right -= write("${v[Field.Treasures]}%", right, y + 32f, DIGITS, CREAM, RIGHT) + 10f
+        if (panel.treasures < 0) return
+        right -= write("${panel.treasures}%", right, y + 32f, DIGITS, CREAM, RIGHT) + 10f
         write("Treasure", right, y + 32f, CAPTION, SAND_DARK, RIGHT)
     }
 
@@ -423,6 +425,7 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
      * higher up here than the one before it, and thin lines go from one to the other where there is a way.
      */
     private fun Pen.whole(v: GamePanelFrame, dungeon: Dungeon, seen: List<Int>, here: Int, x: Float, y: Float, w: Float, h: Float) {
+        val panel = ValkyrieProfile2Frame(v)
         val rooms = dungeon.rooms
         val layers = seen.map { rooms[it].layer }.distinct().sorted()
         fun lift(room: Room): Float = -layers.indexOf(room.layer) * LAYER
@@ -450,15 +453,16 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
         }
         if (here < 0) return
         val room = rooms[here]
-        gem(atX(room, v[Field.East].toFloat()), atY(room, v[Field.North].toFloat()) - 8f, 13f)
+        gem(atX(room, panel.east.toFloat()), atY(room, panel.north.toFloat()) - 8f, 13f)
     }
 
     /** The room that he is in, with all that the game's small map has in it. */
     private fun Pen.room(v: GamePanelFrame, dungeon: Dungeon, seen: Set<Int>, here: Int, x: Float, y: Float, w: Float, h: Float) {
+        val panel = ValkyrieProfile2Frame(v)
         val rooms = dungeon.rooms
         val room = rooms[here]
         val k = min(NEAR, (h - 26f) / room.h)
-        val east = v[Field.East].toFloat()
+        val east = panel.east.toFloat()
         // The room stays where it is as long as all of it fits. Else the map goes with him.
         val ox = if (room.w * k < w - 40f) x + (w - room.w * k) / 2 - room.x * k else {
             val most = x + 20f - room.x * k
@@ -489,17 +493,15 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
                 5 -> sign("S", ex, ey, SAVE)
             }
         }
-        for (i in 0 until v[Field.Nearby].coerceIn(0, 12)) {
-            val place = v.word(BODIES + i * 2)
-            val size = v.word(BODIES + i * 2 + 1)
-            val wide = max(12f, (size shr 16) * k)
-            val high = max(16f, size.toShort() * k)
-            val left = ox + (place shr 16) * k
-            val feet = oy + place.toShort() * k
+        for (i in 0 until panel.nearby.coerceIn(0, 12)) {
+            val wide = max(12f, panel.width(i) * k)
+            val high = max(16f, panel.height(i) * k)
+            val left = ox + panel.left(i) * k
+            val feet = oy + panel.feet(i) * k
             box(left - 2f, feet - high - 2f, wide + 4f, high + 4f, WALL, 0f)
             box(left, feet - high, wide, high, 0xffc02030.toInt(), 0f)
         }
-        gem(ox + east * k, oy + v[Field.North] * k - 18f, 24f)
+        gem(ox + east * k, oy + panel.north * k - 18f, 24f)
     }
 
     /** Where he is: the green stone of the game's map. */
@@ -560,16 +562,17 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
         for (member in members) {
             // As the buttons lie to each other in the game's list: two and two.
             val at = head + gauges + 10f + member.button / 2 * (each + 8f)
-            fighter(v, member, x + member.button % 2 * (half + 8f), at, half, each, member === members.getOrNull(v[Field.Leading]))
+            fighter(v, member, x + member.button % 2 * (half + 8f), at, half, each, member === members.getOrNull(ValkyrieProfile2Frame(v).leading))
         }
         foes(v, x, head + gauges + 10f + 2 * (each + 8f), w, until - (head + gauges + 10f + 2 * (each + 8f)))
     }
 
     /** The points for actions, and below them the heat as the game has it: five beads that go out one after the other. */
     private fun Pen.points(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = ValkyrieProfile2Frame(v)
         window(x, y, w, h)
         val row = h * .31f
-        val action = v[Field.ActionPoints].coerceIn(0, 100)
+        val action = panel.actionPoints.coerceIn(0, 100)
         write("AP", x + 24f, y + row, 24f, 0xffe8564a.toInt())
         val from = x + 84f
         val long = w - 84f - 98f
@@ -580,7 +583,7 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
 
         val low = h * .72f
         write("Heat", x + 24f, y + low, 20f, SKY)
-        val heat = v[Field.HeatLeft].coerceIn(0, 100)
+        val heat = panel.heatLeft.coerceIn(0, 100)
         val start = x + 118f
         val step = (w - 118f - 116f) / 4
         line(start, y + low, start + 4 * step, y + low, 0xff6b675c.toInt(), 3f)
@@ -649,7 +652,8 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
 
     /** The foes that still stand, each with the bar that the game has for the one that it points at. */
     private fun Pen.foes(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
-        val count = v[Field.Nearby].coerceIn(0, FOES)
+        val panel = ValkyrieProfile2Frame(v)
+        val count = panel.nearby.coerceIn(0, FOES)
         window(x, y, w, h)
         val columns = if (count > 4) 2 else 1
         val rows = max(3, (count + columns - 1) / columns)
@@ -658,12 +662,11 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
         for (i in 0 until count) {
             val left = x + 14f + i / rows * wide
             val at = y + 12f + i % rows * each
-            val who = v.word(FOES_AT + i * 4 + 3)
-            val target = i == v[Field.Selected]
+            val target = i == panel.selected
             if (target) box(left, at + 2f, wide - 4f, each - 4f, 0x40d8b45a, 6f)
             heading(left + 24f, at + each * .46f, 15f, 0f, FOE, target)
-            val rest = who ushr 16
-            val name = if (japanese) "${(rest + 9) / 10}%" else text(pictures, "foes", who and 0xffff)
+            val rest = panel.foeHealth(i)
+            val name = if (japanese) "${(rest + 9) / 10}%" else text(pictures, "foes", panel.foeName(i))
             write(name, left + 48f, at + each * .34f, (each * .34f).coerceIn(CAPTION, 24f), if (target) GOLD else WHITE, room = wide - 66f)
             box(left + 48f, at + each * .68f, wide - 72f, 13f, 0xff0c0b0a.toInt(), 6f)
             box(left + 50f, at + each * .68f + 2f, max(9f, (wide - 76f) * rest / 1000), 9f, if (rest < 250) ALARM else HEALTH, 4f)
@@ -689,6 +692,7 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
 
     /** All of the battlefield, with everybody on it, which way he looks, and what the foes see. */
     private fun Pen.battlefield(v: GamePanelFrame, members: List<Member>, x: Float, y: Float, w: Float, h: Float) {
+        val panel = ValkyrieProfile2Frame(v)
         window(x, y, w, h, 0xff14181f.toInt(), 0xff0d1016.toInt())
         if (!field(pictures)) return
         // As large as the part of the field where there is ground has room.
@@ -701,23 +705,21 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
         canvas.save()
         canvas.clipRect(x + 7f, y + 7f, x + w - 7f, y + h - 7f)
         pictures.part(canvas, "ground", 0, 0, 256, 256, ox, oy, FIELD_W * k, FIELD_H * k, GROUND)
-        val count = v[Field.Nearby].coerceIn(0, FOES)
+        val count = panel.nearby.coerceIn(0, FOES)
         fun atX(word: Int) = ox + (word shr 16) * k
         fun atY(word: Int) = oy + word.toShort() * k
         for (i in 0 until count) {
-            val at = v.word(FOES_AT + i * 4)
-            val looks = v.word(FOES_AT + i * 4 + 1)
-            val reach = v.word(FOES_AT + i * 4 + 2)
-            val wide = (looks ushr 9).toFloat()
+            val at = panel.foeStand(i)
+            val wide = panel.angle(i).toFloat()
             if (wide <= 0) continue
-            val far = (reach shr 16) * k
-            val near = reach.toShort() * k
+            val far = panel.farReach(i) * k
+            val near = panel.nearReach(i) * k
             path.rewind()
             // Along the far edge and back along the near one, in steps of about ten degrees.
             val steps = max(2, (wide / 10).toInt())
             for (step in 0..2 * steps + 1) {
                 val there = step <= steps
-                val turn = Math.toRadians((looks and 0x1ff) - wide / 2.0 + wide * (if (there) step else 2 * steps + 1 - step) / steps)
+                val turn = Math.toRadians(panel.foeDirection(i) - wide / 2.0 + wide * (if (there) step else 2 * steps + 1 - step) / steps)
                 val r = if (there) far else near
                 val px = atX(at) + sin(turn).toFloat() * r
                 val py = atY(at) - cos(turn).toFloat() * r
@@ -730,26 +732,27 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
             canvas.drawPath(path, paint)
         }
         for (i in 0 until count) {
-            val at = v.word(FOES_AT + i * 4)
-            heading(atX(at), atY(at), 19f, (v.word(FOES_AT + i * 4 + 1) and 0x1ff).toFloat(), FOE, i == v[Field.Selected])
+            val at = panel.foeStand(i)
+            heading(atX(at), atY(at), 19f, panel.foeDirection(i).toFloat(), FOE, i == panel.selected)
         }
         // The one whom the player moves comes last, on top of the others.
-        for (i in members.indices.sortedBy { it == v[Field.Leading] }) {
-            val at = v.word(STANDS + i * 2)
-            heading(atX(at), atY(at), 17f, (v.word(STANDS + i * 2 + 1) and 0x1ff).toFloat(), if (members[i].health == 0) FALLEN else ALLY, i == v[Field.Leading])
+        for (i in members.indices.sortedBy { it == panel.leading }) {
+            val at = panel.stand(i)
+            heading(atX(at), atY(at), 17f, (panel.direction(i) and 0x1ff).toFloat(), if (members[i].health == 0) FALLEN else ALLY, i == panel.leading)
         }
         canvas.restore()
     }
 
     // ---- The sealstones ----
 
-    private fun Pen.stones(v: GamePanelFrame, at: Int, count: Int): List<String> =
-        List(count) { v.byte(at, it) }.filter { it != 0 }.map { text(pictures, "effects", it) }
+    private fun Pen.stones(count: Int, effect: (Int) -> Int): List<String> =
+        List(count, effect).filter { it != 0 }.map { text(pictures, "effects", it) }
 
     /** What the sealstones do, those that the party holds and those that work where it is. A tap shows all when there are more than fit. */
     private fun Pen.effects(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
-        val held = stones(v, HELD, 8)
-        val around = stones(v, AROUND, 16)
+        val panel = ValkyrieProfile2Frame(v)
+        val held = stones(ValkyrieProfile2Frame.HELD) { panel.heldEffect(it) }
+        val around = stones(ValkyrieProfile2Frame.AROUND) { panel.areaEffect(it) }
         val half = (w - 10f) / 2
         effects("Party Effect", held, x, y, half, h)
         effects("Area Effect", around, x + half + 10f, y, half, h)
@@ -789,14 +792,7 @@ internal class ValkyrieGauges(private val japanese: Boolean = false) : GameGauge
         const val DUNGEON = 2
         const val FIGHT = 3
 
-        // The parts of Points, as Layout.h has them.
-        const val HELD = 16
-        const val AROUND = 18
-        const val REST = 22
-        const val BODIES = 24
-        const val STANDS = 22
-        const val FOES_AT = 30
-        const val FOES = 8
+        const val FOES = ValkyrieProfile2Frame.FOES
 
         /** The battlefield in its own unit. */
         const val FIELD_W = 3000f

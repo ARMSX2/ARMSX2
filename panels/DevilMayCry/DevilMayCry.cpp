@@ -3,6 +3,7 @@
 
 // Devil May Cry, the US disc.
 
+#include "GamePanels/DevilMayCryFrame.h"
 #include "panels/DevilMayCry/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -194,6 +195,7 @@ namespace GamePanels
 		/// Fills in where he is on the map.
 		void ReadPlace(const Memory& m, Frame& f, u32 stage, u32 room, u32 state)
 		{
+			DevilMayCryFrame panel{f};
 			// Where he flies the game goes by the camera.
 			const u32 camera = m.Object(CAMERA), at = (state & FROM_CAMERA) && camera ? camera + 0x190 : PLAYER + 0x120;
 			const float x = m.Read<float>(at), height = m.Read<float>(at + 4), z = m.Read<float>(at + 8);
@@ -229,15 +231,16 @@ namespace GamePanels
 			const s32 origin_x = m.Read<s32>(OriginAt(stage, room)), origin_y = m.Read<s32>(OriginAt(stage, room) + 4);
 			if (std::abs(origin_x) > 5000 || std::abs(origin_y) > 5000)
 				return;
-			f[Room] = stage << 8 | RoomOnMap(stage, room, m.Read(STORY + 4) & 0x40);
-			f[Storey] = lowest + floor;
-			f[East] = std::lround((origin_x + wide * (across + .5f)) * 10);
-			f[North] = std::lround((origin_y + high * (down + .5f)) * 10);
-			f[Facing] = std::lround(Turned(angle + std::numbers::pi_v<float>) * 180 / std::numbers::pi_v<float>) % 360;
+			panel.room() = stage << 8 | RoomOnMap(stage, room, m.Read(STORY + 4) & 0x40);
+			panel.storey() = lowest + floor;
+			panel.east() = std::lround((origin_x + wide * (across + .5f)) * 10);
+			panel.north() = std::lround((origin_y + high * (down + .5f)) * 10);
+			panel.facing() = std::lround(Turned(angle + std::numbers::pi_v<float>) * 180 / std::numbers::pi_v<float>) % 360;
 		}
 
 		bool ReadDevilMayCry(const Memory& m, Frame& f)
 		{
+			DevilMayCryFrame panel{f};
 			const u32 flags = m.Read(FLAGS), state = m.Read(STATE);
 			if (!(flags & RUNNING) || m.Read<u8>(LOOP) != LOOP_PLAY || (flags & AT_DOOR) || (state & IN_FILM))
 				return false;
@@ -272,7 +275,6 @@ namespace GamePanels
 			const u32 things = m.Read<u8>(BAG_COUNT);
 			if (things > 64)
 				return false;
-			s32* const points = &f[Points];
 			u32 keys = 0;
 			for (u32 i = 0; i < things; i++)
 			{
@@ -281,30 +283,30 @@ namespace GamePanels
 				if (count <= 0 || group > 7)
 					continue;
 				if (group == 0)
-					f[Weapons] |= number < 10 ? 1 << number : 0;
+					panel.weapons() |= number < 10 ? 1 << number : 0;
 				else if (group == 2 && number >= 10 && number < 14)
-					points[number - 10] = count;
+					panel.itemCount(number - 10) = count;
 				else if (keys < DANTE_KEYS_MOST)
-					points[DANTE_KEYS + keys++] = group << 8 | number;
+					panel.key(keys++) = group << 8 | number;
 			}
-			points[4] = m.Read<u16>(0x754610);
-			points[5] = std::clamp(m.Read<s32>(0x754628), 0, 4);
+			panel.itemCount(4) = m.Read<u16>(0x754610);
+			panel.itemCount(5) = std::clamp(m.Read<s32>(0x754628), 0, 4);
 
 			// The map has the rooms of all missions up to this one.
-			f[Room] = -1;
-			points[DANTE_GOAL + 2] = DANTE_NO_GOAL;
+			panel.room() = -1;
+			panel.goalFloor() = DANTE_NO_GOAL;
 			if (!IsUnknown(stage, room))
 			{
 				ReadPlace(m, f, stage, room, state);
 				const Goal goal = m.Read<Goal>(MAP_GOALS + ((mission_card - FIRST_ROOMS_CARD) * 3 + GoalOf(m, mission_card)) * sizeof(Goal));
 				if (goal.stage == (IsGarden(stage, room) ? 2 : stage))
 				{
-					points[DANTE_GOAL] = goal.x;
-					points[DANTE_GOAL + 1] = goal.y;
-					points[DANTE_GOAL + 2] = goal.floor;
+					panel.goalX() = goal.x;
+					panel.goalY() = goal.y;
+					panel.goalFloor() = goal.floor;
 				}
 				for (u32 i = 0; i < DANTE_LOCK_WORDS; i++)
-					points[DANTE_LOCKS + i] = m.Read<s32>(LOCKS + i * 4);
+					panel.doorLocks(i) = m.Read<s32>(LOCKS + i * 4);
 			}
 
 			// The bar of a foe, which the game has for the great ones only.
@@ -314,38 +316,40 @@ namespace GamePanels
 				const s32 left = m.Read<s16>(foe + 0x10a6), most = m.Read<s16>(0x9ee4d2);
 				if (most > 0 && left <= most)
 				{
-					f[FoeHealth] = std::max(left, 0);
-					f[FoeCapacity] = most;
+					panel.foeHealth() = std::max(left, 0);
+					panel.foeCapacity() = most;
 					// The game's menu has the name only after a first meeting.
 					const s32 file = FileOf(m.Read<u8>(foe + 0x12));
-					f[Foe] = file >= 0 && m.Read(FILES_KNOWN + file * 4) != 0 ? file + 1 : 0;
+					panel.foe() = file >= 0 && m.Read(FILES_KNOWN + file * 4) != 0 ? file + 1 : 0;
 				}
 			}
 
 			const bool counts = !(holds & 0x80008000);
 			const s32 clock = m.Read<s32>(0x5b0a6c);
-			f[TimeLeft] = counts && (m.Read<u8>(0x5b0a63) & 1) && clock >= 0 && clock < 60 * 60 * 60 ? clock * 100 / 60 : -1;
+			panel.timeLeft() = counts && (m.Read<u8>(0x5b0a63) & 1) && clock >= 0 && clock < 60 * 60 * 60 ? clock * 100 / 60 : -1;
 			const s32 tally = m.Read<s32>(0x5b0a70);
-			f[Tally] = (m.Read<u8>(0x5b0a65) & 1) && m.Read<u8>(0x5b0a66) == 0 && tally >= 0 && tally < 1000 ? tally : -1;
+			panel.tally() = (m.Read<u8>(0x5b0a65) & 1) && m.Read<u8>(0x5b0a66) == 0 && tally >= 0 && tally < 1000 ? tally : -1;
 
 			const u32 word = m.Read<u8>(0x9ee4f2);
-			f[Style] = m.Read<u8>(0x9ee4ed) == 1 && word < 5 ? word + 1 : 0;
-			f[Health] = std::max(health, 0);
-			f[Capacity] = capacity;
+			panel.style() = m.Read<u8>(0x9ee4ed) == 1 && word < 5 ? word + 1 : 0;
+			panel.health() = std::max(health, 0);
+			panel.capacity() = capacity;
 			// With the Force Edge he does not change, and the game shows no runes.
 			if (arm != 4)
 			{
-				f[Magic] = trigger;
-				f[MagicCap] = runes * 120;
+				panel.magic() = trigger;
+				panel.magicCap() = runes * 120;
 			}
-			f[Triggered] = (state & CHANGED) != 0;
-			f[Money] = orbs;
-			f[Held] = ArmOf(arm, m.Read<u8>(PLAYER + 0x14a4));
-			f[Equipped] = gun;
-			f[Powers] = m.Read<s32>(0x754618);
-			f[InMenu] = in_menu;
+			panel.triggered() = (state & CHANGED) != 0;
+			panel.money() = orbs;
+			panel.held() = ArmOf(arm, m.Read<u8>(PLAYER + 0x14a4));
+			panel.equipped() = gun;
+			panel.powers() = m.Read<s32>(0x754618);
+			panel.inMenu() = in_menu;
 			const u32 map = !IsGarden(stage, room) ? stage : 2 | (HasOtherOutline(m) ? DANTE_OTHER_OUTLINE : 0);
-			f[Scene] = card | map << DANTE_STAGE_SHIFT | (mission_card - FIRST_ROOMS_CARD) << DANTE_MISSION_SHIFT;
+			panel.setCard(card);
+			panel.setMap(map);
+			panel.setMission(mission_card - FIRST_ROOMS_CARD);
 			return true;
 		}
 

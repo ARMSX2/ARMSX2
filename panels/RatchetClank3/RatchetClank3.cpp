@@ -3,7 +3,8 @@
 
 // Ratchet & Clank: Up Your Arsenal, the US disc.
 
-#include "GamePanels/RatchetLayout.h"
+#include "GamePanels/RatchetClank3Frame.h"
+#include "GamePanels/RatchetFrame.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
@@ -126,28 +127,29 @@ namespace GamePanels
 		/// Fills in where the player is on the map, which way he looks there, and how much of it he has yet to see.
 		bool ReadMap(const Memory& m, const Level& level, Frame& f)
 		{
+			RatchetClank3Frame panel{f};
 			const float east = m.Read<float>(0x1a4c60), north = m.Read<float>(0x1a4c64), height = m.Read<float>(0x1a4c68);
 			const float turn = m.Read<float>(0x1a4c78); // counter-clockwise from east
 			if (!(std::abs(east) < 10000 && std::abs(north) < 10000 && std::abs(height) < 10000 && std::abs(turn) < 10))
 				return false;
-			f[Unexplored] = -1;
+			panel.unexplored() = -1;
 			if (!HasMap(level))
 				return true;
 
 			const Scale& to = level.parts[PartOf(level.number, east, north, height, m.Read<s32>(level.map - 0x60))];
 			// In mid-air he can be beside the map. Then he stays at its edge.
 			constexpr float half = MAP_SIZE / 2;
-			f[East] = std::lround((std::clamp(east * to.u + to.u0, 0.0f, float(MAP_SIZE)) - half) * 100);
-			f[North] = std::lround((half - std::clamp(north * to.v + to.v0, 0.0f, float(MAP_SIZE))) * 100);
+			panel.east() = std::lround((std::clamp(east * to.u + to.u0, 0.0f, float(MAP_SIZE)) - half) * 100);
+			panel.north() = std::lround((half - std::clamp(north * to.v + to.v0, 0.0f, float(MAP_SIZE))) * 100);
 			// One map has south at the top.
 			const s32 up = to.u > 0 ? 90 : 270;
-			f[Facing] = ((up - static_cast<s32>(std::lround(turn * 180 / std::numbers::pi_v<float>))) % 360 + 360) % 360;
+			panel.facing() = ((up - static_cast<s32>(std::lround(turn * 180 / std::numbers::pi_v<float>))) % 360 + 360) % 360;
 
 			const u32 unexplored = m.Read(level.map + 12);
 			s32 count = 0;
 			for (u32 i = 0; i < UNEXPLORED_BYTES; i += 8)
 				count += std::popcount(m.Read<u64>(unexplored + i));
-			f[Unexplored] = count;
+			panel.unexplored() = count;
 			return true;
 		}
 
@@ -170,11 +172,12 @@ namespace GamePanels
 		/// The weapons the player owns, in the order of the game's own menu.
 		void ReadWeapons(const Memory& m, const Items& items, Frame& f)
 		{
+			RatchetClank3Frame panel{f};
 			constexpr u8 menu[] = {39, 119, 47, 127, 55, 135, 71, 87, 111, 63, 103, 79, 95, 143, 151, 21, 17, 22, 19, 16};
-			static_assert(std::size(menu) * GUN_SIZE <= POINT_COUNT);
+			static_assert(std::size(menu) <= RatchetFrame::GUNS);
 			const u32 held = m.Read(0x1a5e08);
-			f[Held] = held < u32(Items::COUNT) ? held : 0;
-			f[Selected] = -1;
+			panel.held() = held < u32(Items::COUNT) ? held : 0;
+			panel.selected() = -1;
 			for (const u8 weapon : menu)
 			{
 				if (m.Read<u8>(0x142ca0 + weapon) != 1)
@@ -189,15 +192,20 @@ namespace GamePanels
 				const s32 gained = (m.Read<s32>(0x142de0 + weapon * 4) >> 5) - before;
 				const s32 percent = next > before ? static_cast<s32>(std::clamp<s64>(s64(gained) * 100 / (next - before), 0, 100)) : 100;
 				if (weapon == held)
-					f[Selected] = f[Weapons];
-				const u32 at = Points + f[Weapons]++ * GUN_SIZE;
-				f[at] = most ? left << 16 | most : 0;
-				f[at + 1] = weapon << 16 | version << 8 | percent;
+					panel.selected() = panel.weapons();
+				const u32 index = panel.weapons()++;
+				RatchetFrame guns{f};
+				guns.setLeft(index, most ? left : 0);
+				guns.setMost(index, most);
+				guns.setNumber(index, weapon);
+				guns.setVersion(index, version);
+				guns.setProgress(index, percent);
 			}
 		}
 
 		bool ReadRatchetClank3(const Memory& m, Frame& f)
 		{
+			RatchetClank3Frame panel{f};
 			const Level* level = FindLevel(m);
 			if (!level)
 				return false;
@@ -216,17 +224,17 @@ namespace GamePanels
 			if (m.Read<u8>(0x1a71c4) != 0 || state == in_vehicle || state == away)
 				return false;
 
-			f[Health] = m.Read<s32>(0x1a7430);
-			f[Capacity] = m.Read<s32>(0x142668);
-			f[Money] = m.Read<s32>(0x142660);
-			if (f[Health] <= 0 || f[Health] > f[Capacity] || f[Capacity] > 999 || f[Money] < 0)
+			panel.health() = m.Read<s32>(0x1a7430);
+			panel.capacity() = m.Read<s32>(0x142668);
+			panel.money() = m.Read<s32>(0x142660);
+			if (panel.health() <= 0 || panel.health() > panel.capacity() || panel.capacity() > 999 || panel.money() < 0)
 				return false;
 			// What it takes to the next level of health is not set at the last one.
 			const s32 next = m.Read<s32>(0x1a7494), before = m.Read<s32>(0x1a7498);
 			if (before >= 0 && next > before)
 			{
-				f[ExperienceCap] = next - before;
-				f[Experience] = std::clamp((m.Read<s32>(0x142694) >> 5) - before, 0, f[ExperienceCap]);
+				panel.experienceCap() = next - before;
+				panel.experience() = std::clamp((m.Read<s32>(0x142694) >> 5) - before, 0, panel.experienceCap());
 			}
 
 			// The table comes after two headers of 64 bytes, and the pointer leads to the one in use. Two versions of the
@@ -239,7 +247,7 @@ namespace GamePanels
 				return false;
 			ReadWeapons(m, items, f);
 
-			f[Scene] = level->number;
+			panel.scene() = level->number;
 			return ReadMap(m, *level, f);
 		}
 

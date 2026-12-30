@@ -31,20 +31,21 @@ internal class JustCauseGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val altitude = v[Field.Altitude]
-        val levels = v[Field.Heat] >= 0 || v[Field.Wanted] >= 0
+        val panel = JustCauseFrame(v)
+        val altitude = panel.altitude
+        val levels = panel.heat >= 0 || panel.wanted >= 0
         if (levels) {
             label("WANTED", 199f, at(83f), 50f * tall, LIME, Pen.CENTER, true, 315f)
-            column(57f, 11, v[Field.Heat])
-            column(203f, 10, v[Field.Wanted])
+            column(57f, 11, panel.heat)
+            column(203f, 10, panel.wanted)
         }
         if (altitude >= 0) {
             label("ALT", 1148f, at(83f), 50f * tall, LIME, Pen.CENTER, true, 152f)
-            altimeter(altitude, v[Field.Height], v[Field.Points])
+            altimeter(altitude, panel.height, panel.opacity)
         }
         val start = if (levels) 384f else 48f
         val end = if (altitude >= 0) 1024f else 1232f
-        objective(start, end, v[Field.Reach], v[Field.Miles] != 0)
+        objective(start, end, panel.reach, panel.miles != 0)
     }
 
     private fun Pen.column(x: Float, badge: Int, value: Int) {

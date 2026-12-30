@@ -1,0 +1,32 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 scene Scene
+// what the game shows now, a EverybodysGolfPart each
+s32 parts Points+0
+s32 hole Points+1
+s32 par Points+2
+// of the hole, or 0
+s32 handicap Points+3
+// in yards
+s32 length Points+4
+// in metres a second
+s32 wind Points+5
+// where it blows to on the screen, in tenths of a degree clockwise from ahead
+s32 windAngle Points+6
+text height Points+7 2
+// from the 1 wood on, with EVERYBODYS_GOLF_PUTTER last
+s32 club Points+9
+// in yards, or in metres (US: feet) for the putter
+s32 range Points+10
+// to the hole, in a EverybodysGolfUnit
+s32 left Points+11
+s32 leftUnit Points+12
+// how far the ball has come, in hundredths of a yard, or of a metre (US: foot) for the putter
+s32 flight Points+13
+
+s32 look[2] Points+14 5
+s32 score[2] Points+15 5
+s32 strokes[2] Points+16 5
+s32 points[2] Points+17 5
+s32 rank[2] Points+18 5

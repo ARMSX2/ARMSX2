@@ -5,22 +5,21 @@ package com.armsx2.gamepanel
 
 /** One of the [Field.Weapons] items in the attaché case of Resident Evil 4, which its reader keeps in place of the positions. */
 internal class CaseItem(v: GamePanelFrame, index: Int) {
-    private val bits = v.values[Field.Points.ordinal + index]
 
     /** Its number in the game. */
-    val number = bits and 0xff
+    val number = ResidentEvil4Frame(v).itemNumber(index)
 
     /** How many there are, or the rounds in a weapon. */
-    val count = bits ushr 8 and 0x3ff
+    val count = ResidentEvil4Frame(v).count(index)
 
     /** Its upper left square in the case. */
-    val column = bits ushr 18 and 15
-    val row = bits ushr 22 and 7
+    val column = ResidentEvil4Frame(v).column(index)
+    val row = ResidentEvil4Frame(v).row(index)
 
     /** Quarters of a turn clockwise. */
-    val quarters = bits ushr 25 and 3
+    val quarters = ResidentEvil4Frame(v).quarters(index)
 
     /** Whether its left and right were changed before that. */
-    val mirrored = bits ushr 27 and 1 != 0
-    val inHand = v[Field.Selected] == index
+    val mirrored = ResidentEvil4Frame(v).mirrored(index)
+    val inHand = ResidentEvil4Frame(v).selected == index
 }

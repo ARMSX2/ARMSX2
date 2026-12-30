@@ -5,6 +5,7 @@
 // what a saved game holds are at fixed addresses, which are others in each of the three. The fighters are there only during a fight, and a place's floor and its
 // figures belong to the place; both are found through pointers.
 
+#include "GamePanels/FinalFantasyXFrame.h"
 #include "panels/FinalFantasyX/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -121,16 +122,23 @@ namespace GamePanels
 		};
 
 		/// False when the values cannot be those of a character.
-		bool PutValues(const Values& v, u32 health_bits, u32 cap_bits, u32 states, u32 face, s32* member)
+		bool PutValues(const Values& v, u32 levels, bool front, u32 late, u32 states, u32 face, FinalFantasyXFrame panel)
 		{
 			if (v.most_health < 1 || v.most_health > FANTASY_MOST_HEALTH || v.health < 0 || v.health > v.most_health ||
 				v.most_magic > FANTASY_MOST_MAGIC || v.magic < 0 || v.magic > v.most_magic || v.overdrive > v.most_overdrive)
 				return false;
 			const u32 percent = v.most_overdrive ? v.overdrive * 100 / v.most_overdrive : 0;
-			member[FANTASY_HEALTH] = static_cast<s32>(v.health | percent << 17 | health_bits);
-			member[FANTASY_HEALTH_CAP] = static_cast<s32>(v.most_health | cap_bits << 17);
-			member[FANTASY_MAGIC] = v.magic << 16 | v.most_magic;
-			member[FANTASY_STATES] = static_cast<s32>(states | face << FANTASY_STATE_COUNT);
+			const u32 index = panel.members();
+			panel.setHealth(index, v.health);
+			panel.setOverdrive(index, percent);
+			panel.setLevels(index, levels);
+			panel.setFront(index, front);
+			panel.setMostHealth(index, v.most_health);
+			panel.setLateEffects(index, late);
+			panel.setMagic(index, v.magic);
+			panel.setMostMagic(index, v.most_magic);
+			panel.setEffects(index, states);
+			panel.setFace(index, face);
 			return true;
 		}
 
@@ -138,19 +146,19 @@ namespace GamePanels
 		u32 Character(const Program& p, u32 character) { return p.saved + 0x55cc + character * 0x94; }
 
 		/// A character as the saved game has it: the state in which it comes out of a fight.
-		bool ReadSaved(const Program& p, const Memory& m, u32 character, s32* member)
+		bool ReadSaved(const Program& p, const Memory& m, u32 character, FinalFantasyXFrame panel)
 		{
 			const u32 at = Character(p, character);
 			const Values values = {m.Read<s32>(at + 0x1c), m.Read<s32>(at + 0x24), m.Read<s32>(at + 0x20), m.Read<s32>(at + 0x28),
 				m.Read<u8>(at + 0x39), m.Read<u8>(at + 0x3a)};
 			const u32 levels = std::min<u32>(m.Read<u8>(at + 0x3b), 99);
-			PutText(p, m, NameOf(p, character), member, FANTASY_NAME_SIZE);
-			return PutValues(values, levels << 24, 0, 0, FaceOf(p, m, character), member);
+			PutText(p, m, NameOf(p, character), panel.name(panel.members()), FANTASY_NAME_SIZE);
+			return PutValues(values, levels, false, 0, 0, FaceOf(p, m, character), panel);
 		}
 
 		u32 Fighter(const Program& p, u32 fighters, u32 number) { return fighters + number * p.fighter_size; }
 
-		bool ReadFighter(const Program& p, const Memory& m, u32 fighters, u32 character, bool front, s32* member)
+		bool ReadFighter(const Program& p, const Memory& m, u32 fighters, u32 character, bool front, FinalFantasyXFrame panel)
 		{
 			const u32 at = Fighter(p, fighters, character) + p.longer;
 			const Values values = {m.Read<s32>(at + 0x27c), m.Read<s32>(at + 0x240), m.Read<s32>(at + 0x280), m.Read<s32>(at + 0x244),
@@ -160,8 +168,8 @@ namespace GamePanels
 			// How many turns each of the others lasts.
 			for (u32 i = lasting; i < FANTASY_STATE_COUNT; i++)
 				states |= (m.Read<u8>(at + 0x2b4 + i - lasting) ? 1u : 0u) << i;
-			PutText(p, m, NameOf(p, character), member, FANTASY_NAME_SIZE);
-			return PutValues(values, front ? FANTASY_FRONT : 0, m.Read<u16>(at + 0x2c2) & 0x7fff, states, FaceOf(p, m, character), member);
+			PutText(p, m, NameOf(p, character), panel.name(panel.members()), FANTASY_NAME_SIZE);
+			return PutValues(values, 0, front, m.Read<u16>(at + 0x2c2) & 0x7fff, states, FaceOf(p, m, character), panel);
 		}
 
 		/// The turns to come, as the game's own window has them. It moves its rows about, and this is their order. When an aeon has
@@ -171,7 +179,7 @@ namespace GamePanels
 			constexpr u32 row_count = 32;
 			const bool english = !p.latin || m.Read<u16>(p.saved + LANGUAGE) & 1;
 			std::array<std::array<s32, FANTASY_FOE_SIZE>, FANTASY_FOE_COUNT> names{};
-			std::array<s32, FANTASY_TURNS / 2> turns{};
+			std::array<u16, FANTASY_TURNS> turns{};
 			u32 kinds = 0;
 			bool aeon = false;
 			for (u32 i = 0; i < FANTASY_TURNS; i++)
@@ -200,21 +208,24 @@ namespace GamePanels
 				else if (number >= CHARACTERS)
 					break;
 				aeon |= number >= AEONS && number < CHARACTERS;
-				turns[i / 2] |= static_cast<s32>(turn << (i % 2 * 16));
+				turns[i] = static_cast<u16>(turn);
 			}
 			if (aeon != aeon_fights)
 				return;
-			std::ranges::copy(turns, f.begin() + Points + FANTASY_REST);
+			FinalFantasyXFrame panel{f};
+			for (u32 i = 0; i < turns.size(); i++)
+				panel.setTurn(i, turns[i]);
 			for (u32 i = 0; i < kinds; i++)
-				std::copy(names[i].begin(), names[i].end(), f.begin() + Points + FANTASY_FOES + i * FANTASY_FOE_SIZE);
+				std::copy(names[i].begin(), names[i].end(), panel.foeName(i));
 		}
 
 		/// Adds whoever the game offers to change someone for: the ones it keeps as waiting, and then anyone else of the party. They
 		/// must be there in this fight, not at the front already, and not be kept out of it.
 		bool AddWaiting(const Program& p, const Memory& m, u32 fighters, Frame& f, u32 seen)
 		{
+			FinalFantasyXFrame panel{f};
 			constexpr u32 waiting = 17, party = 8;
-			for (u32 i = 0; i < waiting + party && static_cast<u32>(f[Members]) < FANTASY_PARTY; i++)
+			for (u32 i = 0; i < waiting + party && static_cast<u32>(panel.members()) < FANTASY_PARTY; i++)
 			{
 				const u32 character = i < waiting ? m.Read<u8>(p.waiting + i) : i - waiting;
 				if (character >= CHARACTERS || seen >> character & 1)
@@ -223,21 +234,22 @@ namespace GamePanels
 				if (!m.Read<u8>(at + 0x10) || m.Read<u8>(at + p.at_front) || m.Read<u8>(at + p.at_front + 5))
 					continue;
 				seen |= 1 << character;
-				if (!ReadFighter(p, m, fighters, character, false, &f[Points + f[Members] * FANTASY_MEMBER_SIZE]))
+				if (!ReadFighter(p, m, fighters, character, false, panel))
 					return false;
-				f[Members]++;
+				panel.members()++;
 			}
 			return true;
 		}
 
 		bool ReadFight(const Program& p, const Memory& m, Frame& f)
 		{
+			FinalFantasyXFrame panel{f};
 			const u32 fighters = m.Object(p.fighters);
 			// The game sets its windows up when the fighters are there.
 			if (!fighters || !m.Read(p.set_up))
 				return false;
-			f[InFight] = 1;
-			f[Selected] = -1;
+			panel.inFight() = 1;
+			panel.selected() = -1;
 			const u32 choosing = m.Read<u16>(p.choosing);
 			// The ones who fight, as the game's own window has them. An aeon takes the place of all.
 			u32 front = 0;
@@ -248,12 +260,12 @@ namespace GamePanels
 				if (character == NOBODY)
 					continue;
 				if (character >= CHARACTERS || front >> character & 1 ||
-					!ReadFighter(p, m, fighters, character, true, &f[Points + f[Members] * FANTASY_MEMBER_SIZE]))
+					!ReadFighter(p, m, fighters, character, true, panel))
 					return false;
 				front |= 1 << character;
 				if (character == choosing)
-					f[Selected] = f[Members];
-				f[Members]++;
+					panel.selected() = panel.members();
+				panel.members()++;
 				// An aeon is never changed, and a fight can bar the command for each of the others, as it does when Tidus is alone.
 				change |= character < AEONS && !(m.Read<u8>(Fighter(p, fighters, character) + p.longer + 0x33c) & 4);
 			}
@@ -368,6 +380,7 @@ namespace GamePanels
 		/// The small map with its marks, if the game has one for the place and the moment.
 		void ReadMap(const Program& p, const Memory& m, u32 event, Frame& f)
 		{
+			FinalFantasyXFrame panel{f};
 			const std::optional<Floor> floor = CurrentFloor(p, m);
 			const u32 view = m.Object(m.Object(p.guide)) ? m.Object(m.Object(m.Object(p.guide)) + 8) : 0;
 			const u32 data = m.Object(event + 72), head = data ? data + m.Read(data + 44) : 0;
@@ -385,11 +398,11 @@ namespace GamePanels
 			// The map turns with the picture, so that up on the stick is up on the map.
 			const u32 turns = m.Read(head + 60), number = m.Read<u16>(view + 26);
 			const float turned = turns ? (number < 64 ? m.Read<float>(data + turns + 68 + number * 4) : 0) : m.Read<float>(head + 20);
-			f[Turned] = -Degrees(turned);
-			f[Scene] = static_cast<s32>(floor->number);
-			f[East] = spot->first;
-			f[North] = spot->second;
-			f[Facing] = 90 - Degrees(player->heading);
+			panel.turned() = -Degrees(turned);
+			panel.scene() = static_cast<s32>(floor->number);
+			panel.east() = spot->first;
+			panel.north() = spot->second;
+			panel.facing() = 90 - Degrees(player->heading);
 
 			const u32 list = m.Read(head + 24) ? data + m.Read(head + 24) : 0;
 			if (!list)
@@ -405,12 +418,14 @@ namespace GamePanels
 					if (!figure || static_cast<bool>(figure->marks & goal) != goals || !(figure->marks & (goal | any)))
 						continue;
 					const auto at = OnFloor(*figure, scale);
-					if (!at || FANTASY_MARKS + f[Nearby] >= POINT_COUNT)
+					if (!at || panel.nearby() >= FinalFantasyXFrame::MARKS)
 						continue;
 					const FantasyMark mark = goals ? FantasyMark::Goal : (figure->marks & any) == disc ? FantasyMark::Disc : FantasyMark::Square;
-					f[Points + FANTASY_MARKS + f[Nearby]++] =
-						static_cast<s32>((figure->marks & 15) << 28 | static_cast<u32>(mark) << 26 | (at->first / FANTASY_MARK_UNIT & 0x1fff) << 13 |
-										 (at->second / FANTASY_MARK_UNIT & 0x1fff));
+					const u32 index = panel.nearby()++;
+					panel.setColour(index, figure->marks & 15);
+					panel.setForm(index, static_cast<s32>(mark));
+					panel.setMarkEast(index, at->first / FANTASY_MARK_UNIT);
+					panel.setMarkNorth(index, at->second / FANTASY_MARK_UNIT);
 				}
 			}
 		}
@@ -421,37 +436,39 @@ namespace GamePanels
 			// A table of texts, the full name and a short one for each place.
 			const u32 number = m.Read<u16>(p.saved + 14), texts = m.Object(p.texts), names = texts ? m.Object(texts + 0x2c) : 0;
 			if (names && number && number * 4 < m.Read<u16>(names))
-				PutText(p, m, names + m.Read<u16>(names + number * 4), &f[Points + FANTASY_REST], FANTASY_PLACE_SIZE);
+				PutText(p, m, names + m.Read<u16>(names + number * 4), FinalFantasyXFrame{f}.place(), FANTASY_PLACE_SIZE);
 		}
 
 		bool ReadWalk(const Program& p, const Memory& m, Frame& f)
 		{
+			FinalFantasyXFrame panel{f};
 			const u32 event = m.Object(p.event);
 			// The last word counts how long the place has been there.
 			if (!event || (m.Read(event) & (LOADED | CONTROLLED)) != (LOADED | CONTROLLED) || m.Read(event + 500) <= 2)
 				return false;
-			f[Selected] = -1;
-			f[Scene] = 0;
+			panel.selected() = -1;
+			panel.scene() = 0;
 			ReadPlaceName(p, m, f);
 			ReadMap(p, m, event, f);
 			// In the order of the game's own menu, which skips empty places and the guest. Whoever has not joined is not shown.
-			for (u32 i = 0; i < 20 && static_cast<u32>(f[Members]) < FANTASY_PARTY; i++)
+			for (u32 i = 0; i < 20 && static_cast<u32>(panel.members()) < FANTASY_PARTY; i++)
 			{
 				const u32 character = m.Read<u8>(p.saved + 0x3d58 + i);
 				if (character >= GUEST || !(m.Read(Character(p, character) + 0x2c) & 1))
 					continue;
-				if (!ReadSaved(p, m, character, &f[Points + f[Members] * FANTASY_MEMBER_SIZE]))
+				if (!ReadSaved(p, m, character, panel))
 					return false;
-				f[Members]++;
+				panel.members()++;
 			}
-			return f[Members] > 0;
+			return panel.members() > 0;
 		}
 
 		template <const Program& P>
 		bool ReadFinalFantasyX(const Memory& m, Frame& f)
 		{
-			f[Money] = m.Read<s32>(P.saved + 0x3d48);
-			if (f[Money] < 0 || f[Money] > 999999999)
+			FinalFantasyXFrame panel{f};
+			panel.money() = m.Read<s32>(P.saved + 0x3d48);
+			if (panel.money() < 0 || panel.money() > 999999999)
 				return false;
 			// Which windows the game has on: none, those of a fight, or a menu that covers the picture, such as what a fight has
 			// brought. The other two are about the fight that runs, and one that is about to.

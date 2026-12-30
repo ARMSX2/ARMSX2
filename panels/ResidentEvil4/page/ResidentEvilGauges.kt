@@ -50,21 +50,23 @@ internal class ResidentEvilGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
-        val items = List(v[Field.Weapons]) { CaseItem(v, it) }
+        val panel = ResidentEvil4Frame(v)
+        val items = List(panel.weapons) { CaseItem(v, it) }
         val hand = items.find { it.inHand }
         health(v)
         hand(v, hand)
         label("PTAS", LEFT + WIDTH, at(58f), 28f * tall, DIM, RIGHT, bold = true)
-        label("%,d".format(Locale.US, v[Field.Money]), LEFT + WIDTH, at(126f), 62f * tall, GOLD, RIGHT, bold = true, width = 250f)
+        label("%,d".format(Locale.US, panel.money), LEFT + WIDTH, at(126f), 62f * tall, GOLD, RIGHT, bold = true, width = 250f)
         map(v)
         val bottom = case(v, items)
         totals(items, hand, bottom + 14f * tall)
     }
 
     private fun Pen.health(v: GamePanelFrame) {
-        val partner = v[Field.PartnerCapacity] > 0
-        person("LEON", v[Field.Health], v[Field.Capacity], 1200, at(30f), if (partner) 52f * tall else 84f * tall)
-        if (partner) person("ASHLEY", v[Field.PartnerHealth], v[Field.PartnerCapacity], 600, at(112f), 52f * tall)
+        val panel = ResidentEvil4Frame(v)
+        val partner = panel.partnerCapacity > 0
+        person("LEON", panel.health, panel.capacity, 1200, at(30f), if (partner) 52f * tall else 84f * tall)
+        if (partner) person("ASHLEY", panel.partnerHealth, panel.partnerCapacity, 600, at(112f), 52f * tall)
     }
 
     /**
@@ -86,6 +88,7 @@ internal class ResidentEvilGauges : GameGauges() {
     }
 
     private fun Pen.hand(v: GamePanelFrame, item: CaseItem?) {
+        val panel = ResidentEvil4Frame(v)
         val y = at(24f)
         box(HAND_LEFT, y, HAND_WIDTH, 144f * tall, FRAME, 14f)
         if (item == null) {
@@ -95,29 +98,30 @@ internal class ResidentEvilGauges : GameGauges() {
         label(name(item.number), HAND_LEFT + 18f, y + 38f * tall, 33f * tall, INK, bold = true, width = HAND_WIDTH - 36f)
         picture(item.number, HAND_LEFT + 14f, y + 50f * tall, 186f, 82f * tall)
         val right = HAND_LEFT + HAND_WIDTH - 18f
-        val most = v[Field.Magazine]
+        val most = panel.magazine
         when {
             most < 0 -> label("NO LIMIT", right, y + 110f * tall, 46f, INK, RIGHT, bold = true, width = 210f)
-            most == 0 -> label("× ${v[Field.Clip]}", right, y + 122f * tall, 82f * tall, INK, RIGHT, bold = true, width = 210f)
+            most == 0 -> label("× ${panel.clip}", right, y + 122f * tall, 82f * tall, INK, RIGHT, bold = true, width = 210f)
             else -> {
-                val color = if (v[Field.Clip] == 0) RED else if (v[Field.Clip] * 4 <= most) ORANGE else INK
-                val spare = if (v[Field.Reserve] == 0) RED else DIM
-                label("${v[Field.Clip]}", right - 100f, y + 128f * tall, grow(98f, 118f), color, RIGHT, bold = true, width = 130f)
-                label("/ ${v[Field.Reserve]}", right - 92f, y + 128f * tall, grow(46f, 56f), spare, bold = true, width = 92f)
+                val color = if (panel.clip == 0) RED else if (panel.clip * 4 <= most) ORANGE else INK
+                val spare = if (panel.reserve == 0) RED else DIM
+                label("${panel.clip}", right - 100f, y + 128f * tall, grow(98f, 118f), color, RIGHT, bold = true, width = 130f)
+                label("/ ${panel.reserve}", right - 92f, y + 128f * tall, grow(46f, 56f), spare, bold = true, width = 92f)
             }
         }
     }
 
     private fun Pen.map(v: GamePanelFrame) {
+        val panel = ResidentEvil4Frame(v)
         val width = mapWidth
         val height = lower - upper
         box(LEFT, upper, width, height, FRAME, 14f)
-        if (v[Field.Room] >= 0) onTap(LEFT, upper, width, height) { whole = !whole }
+        if (panel.room >= 0) onTap(LEFT, upper, width, height) { whole = !whole }
         val centre = LEFT + width / 2
         val middle = upper + height / 2
         val sheets = pictures.numbers("sheets")
         val spot = pictures.numbers("ground")?.let { spot(it, v) }
-        if (v[Field.Room] < 0 || sheets == null || spot == null) {
+        if (panel.room < 0 || sheets == null || spot == null) {
             if (hasNoMap(v, discToCome)) label("NO MAP", centre, middle + 12f, 34f * tall, DIM, CENTER, bold = true)
             return
         }
@@ -134,7 +138,7 @@ internal class ResidentEvilGauges : GameGauges() {
         var k = 1f / NEAR
         var x = spot[0]
         var y = spot[1]
-        val rooms = (0 until sheets.size / SHEET).map { it * SHEET }.filter { shows(v[Field.RoomsShown], sheets[it].toInt()) }
+        val rooms = (0 until sheets.size / SHEET).map { it * SHEET }.filter { shows(panel.roomsShown, sheets[it].toInt()) }
         if (whole && rooms.isNotEmpty()) {
             val left = min(rooms.minOf { sheets[it + 1] }, x)
             val top = min(rooms.minOf { sheets[it + 2] }, y)
@@ -144,12 +148,12 @@ internal class ResidentEvilGauges : GameGauges() {
             x = (left + right) / 2
             y = (top + bottom) / 2
         }
-        for (at in rooms.sortedBy { sheets[it].toInt() == v[Field.Room] }) {
+        for (at in rooms.sortedBy { sheets[it].toInt() == panel.room }) {
             val room = sheets[at].toInt()
             val color = when {
-                room == v[Field.Room] -> HERE
-                shows(v[Field.RoomsSealed], room) -> SEALED
-                shows(v[Field.RoomsEntered], room) -> ENTERED
+                room == panel.room -> HERE
+                shows(panel.roomsSealed, room) -> SEALED
+                shows(panel.roomsEntered, room) -> ENTERED
                 else -> NOT_ENTERED
             }
             picture(
@@ -160,7 +164,7 @@ internal class ResidentEvilGauges : GameGauges() {
         signs(v, centre - x * k, middle - y * k, k)
         arrow(centre + (spot[0] - x) * k, middle + (spot[1] - y) * k, spot[2])
         canvas.restore()
-        val title = when (v[Field.Scene]) {
+        val title = when (panel.scene) {
             1 -> "VILLAGE"
             in 2..4 -> "CASTLE"
             in 5..10 -> "ISLAND"
@@ -182,18 +186,19 @@ internal class ResidentEvilGauges : GameGauges() {
 
     /** The goal, the merchants and the typewriters that the game's own map shows now. */
     private fun Pen.signs(v: GamePanelFrame, left: Float, top: Float, k: Float) {
+        val panel = ResidentEvil4Frame(v)
         val signs = pictures.numbers("signs") ?: return
         for (at in signs.size - SIGN downTo 0 step SIGN) {
             val number = signs[at + 1].toInt()
             val x = left + signs[at + 2] * k
             val y = top + signs[at + 3] * k
             when (signs[at].toInt()) {
-                1 -> if (number == v[Field.Destination]) {
+                1 -> if (number == panel.destination) {
                     disc(x, y, 21f, GROUND)
                     disc(x, y, 19f, INK)
                     disc(x, y, 14f, GOAL)
                 }
-                2 -> if (shows(v[Field.Merchants], number)) sign("M", x, y, MERCHANT, k)
+                2 -> if (shows(panel.merchants, number)) sign("M", x, y, MERCHANT, k)
                 4 -> sign("S", x, y, TYPEWRITER, k)
             }
         }
@@ -229,8 +234,9 @@ internal class ResidentEvilGauges : GameGauges() {
 
     /** The case with everything in its place, as the game shows it when it is open. Returns where it ends. */
     private fun Pen.case(v: GamePanelFrame, items: List<CaseItem>): Float {
-        val columns = v[Field.CaseColumns].coerceAtLeast(1)
-        val rows = v[Field.CaseRows].coerceAtLeast(1)
+        val panel = ResidentEvil4Frame(v)
+        val columns = panel.caseColumns.coerceAtLeast(1)
+        val rows = panel.caseRows.coerceAtLeast(1)
         val square = min(caseWidth / columns, 390f * tall / rows)
         val left = caseLeft + (caseWidth - square * columns) / 2
         box(left - 5f, upper, square * columns + 10f, square * rows + 10f, EDGE, 8f)
@@ -394,7 +400,7 @@ internal class ResidentEvilGauges : GameGauges() {
         }
 
         /** Whether there is no map and none to come: he has none yet, or the disc gives none. One that loads is not missing. */
-        internal fun hasNoMap(v: GamePanelFrame, discToCome: Boolean) = v[Field.Room] < 0 || !discToCome
+        internal fun hasNoMap(v: GamePanelFrame, discToCome: Boolean) = ResidentEvil4Frame(v).room < 0 || !discToCome
 
         /**
          * Where the player is on the map: across, down, and which way he looks in degrees from up. It goes by the triangle of
@@ -402,12 +408,13 @@ internal class ResidentEvilGauges : GameGauges() {
          * is around everything, counts only without another.
          */
         internal fun spot(ground: FloatArray, v: GamePanelFrame): FloatArray? {
-            val x = v[Field.East].toFloat()
-            val z = -v[Field.North].toFloat()
+            val panel = ResidentEvil4Frame(v)
+            val x = panel.east.toFloat()
+            val z = -panel.north.toFloat()
             var row = -1
             var nearest = Float.MAX_VALUE
             for (at in 0..ground.size - GROUND_ROW step GROUND_ROW) {
-                if (ground[at].toInt() != v[Field.Room]) continue
+                if (ground[at].toInt() != panel.room) continue
                 // Twice the area between his place and each side, which has the same sign for all while he is inside.
                 fun part(a: Int, b: Int) =
                     (ground[at + a] - x) * (ground[at + b + 2] - z) - (ground[at + b] - x) * (ground[at + a + 2] - z)
@@ -418,13 +425,13 @@ internal class ResidentEvilGauges : GameGauges() {
                 val sum = ground[at + 2] * first + ground[at + 5] * second + ground[at + 8] * third
                 val height = sum / (first + second + third)
                 val last = at + GROUND_ROW >= ground.size || ground[at + GROUND_ROW] != ground[at]
-                val away = if (last) Float.MAX_VALUE else abs(height - v[Field.Height])
+                val away = if (last) Float.MAX_VALUE else abs(height - panel.height)
                 if (row >= 0 && away >= nearest) continue
                 row = at
                 nearest = away
             }
             if (row < 0) return null
-            val facing = v[Field.Facing] * PI / 180
+            val facing = panel.facing * PI / 180
             val east = sin(facing).toFloat()
             val south = -cos(facing).toFloat()
             val (xx, xz, x0) = ground.slice(row + 10..row + 12)

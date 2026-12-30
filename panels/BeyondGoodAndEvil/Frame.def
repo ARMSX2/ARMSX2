@@ -1,0 +1,27 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 money Money
+s32 east East
+s32 north North
+s32 facing Facing
+s32 held Held
+s32 bagRows BagRows
+s32 mapped Mapped
+s32 wordCount Words
+s32 storey Storey
+
+s32 played Points+0
+s32 companion Points+1
+s32 companionHealth Points+2
+s32 companionCapacity Points+3
+s32 pearls Points+4
+s32 floors Points+5
+s32 animals Points+6
+
+const MOST_THINGS 40
+u9 itemIcon[MOST_THINGS] Points+7:0 1
+bool inHand[MOST_THINGS] Points+7:9 1
+u16 quantity[MOST_THINGS] Points+7:16 1

@@ -26,7 +26,7 @@ internal class DevilSagaGauges : GameGauges() {
     /** The map goes by the area, and what the player has seen of it changes as he walks. */
     override val ofScene: Int get() = GamePanelNative.DISC_PART
     override val changing: Int get() = GamePanelNative.DISC_PART shl 1
-    override fun painted(v: GamePanelFrame): Int = v[Field.Mapped]
+    override fun painted(v: GamePanelFrame): Int = DigitalDevilSaga2Frame(v).mapped
     override fun stays(name: String): Boolean = name != "map" && name != "stops" && name != "seen"
 
     override fun pictures(textures: Map<String, Bitmap>): Map<String, Bitmap> = buildMap {
@@ -52,11 +52,12 @@ internal class DevilSagaGauges : GameGauges() {
     private var area = 0
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
+        val panel = DigitalDevilSaga2Frame(v)
         val before = Triple(place, mapped, storey)
-        place = v[Field.SagaPlace]
-        mapped = v[Field.Mapped]
-        storey = v[Field.Storey]
-        area = v[Field.Scene]
+        place = panel.sagaPlace
+        mapped = panel.mapped
+        storey = panel.storey
+        area = panel.scene
         if (storey != before.third || place != before.first) chosen = -1
         return before != Triple(place, mapped, storey)
     }
@@ -78,11 +79,6 @@ internal class DevilSagaGauges : GameGauges() {
 
     // ---- What comes as numbers ----
 
-    private fun GamePanelFrame.word(at: Int): Int = values[Field.Points.ordinal + at]
-
-    private fun text(v: GamePanelFrame, at: Int, size: Int): String =
-        String(CharArray(size * 4) { (v.word(at + it / 4) ushr it % 4 * 8 and 0xff).toChar() }).substringBefore('\u0000')
-
     private class Entry(val number: Int, val name: String)
 
     private val tables = HashMap<String, Pair<FloatArray, List<Entry>>>()
@@ -100,24 +96,24 @@ internal class DevilSagaGauges : GameGauges() {
     private fun letters(from: FloatArray, at: Int, size: Int): String =
         String(CharArray(size * 3) { (from[at + it / 3].toInt() ushr it % 3 * 8 and 0xff).toChar() }).substringBefore('\u0000')
 
-    private class Member(v: IntArray) {
-        val health = v[0] ushr 16
-        val healthCap = v[0] and 0xffff
-        val magic = v[1] ushr 16
-        val magicCap = v[1] and 0xffff
-        val states = v[2] and 0x7fff
-        val who = v[2] ushr 16 and 15
+    private class Member(v: DigitalDevilSaga2Frame, index: Int) {
+        val health = v.health(index)
+        val healthCap = v.healthCap(index)
+        val magic = v.magic(index)
+        val magicCap = v.magicCap(index)
+        val states = v.states(index) and 0x7fff
+        val who = v.who(index)
         val face = "face${if (who == 9) 3 else who}" // Heat has two numbers and one face
-        val level = v[2] ushr 20 and 0xff
-        val fights = v[2] and FIGHTS != 0
-        val order = v[2] ushr 29 and 3
-        val missing = v[3]
-        val mantra = v[4]
-        val atma = v[5]
+        val level = v.level(index)
+        val fights = v.fights(index)
+        val order = v.order(index)
+        val missing = v.missing(index)
+        val mantra = v.mantra(index)
+        val atma = v.atma(index)
     }
 
     private fun members(v: GamePanelFrame): List<Member> =
-        List(v[Field.Members].coerceIn(0, 5)) { i -> Member(IntArray(MEMBER) { v.word(i * MEMBER + it) }) }
+        List(DigitalDevilSaga2Frame(v).members.coerceIn(0, 5)) { i -> Member(DigitalDevilSaga2Frame(v), i) }
 
     // ---- Shapes ----
 
@@ -198,14 +194,15 @@ internal class DevilSagaGauges : GameGauges() {
     // ---- The page ----
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = DigitalDevilSaga2Frame(v)
         val head = grow(92f, 112f)
         val from = top + head + 12f
         val until = bottom - 12f
         val party = members(v)
-        if (v[Field.SagaPlace] == FIGHT) {
-            turns(v[Field.TurnIcons], top + 8f, head - 8f)
+        if (panel.sagaPlace == FIGHT) {
+            turns(panel, top + 8f, head - 8f)
             window(SIDE, top + 8f, WIDTH - EDGE - SIDE, head - 8f)
-            noise(v[Field.SolarNoise], SIDE + 130f, top + 4f + head / 2, head - 8f)
+            noise(panel.solarNoise, SIDE + 130f, top + 4f + head / 2, head - 8f)
             fight(v, party, from, until - from)
             return
         }
@@ -214,14 +211,15 @@ internal class DevilSagaGauges : GameGauges() {
         val w = SIDE - GAP - EDGE
         // Until the map has been loaded, and on a floor that the game has no map of, there is something else to see.
         val seen = seen(pictures)
-        val mapped = v[Field.SagaPlace] == DUNGEON && seen != null && floors.any { it.number == v[Field.Storey] && drawn(pictures, seen, it) != null }
+        val mapped = panel.sagaPlace == DUNGEON && seen != null && floors.any { it.number == panel.storey && drawn(pictures, seen, it) != null }
         if (mapped && !learns) map(v, EDGE, from, w, until - from) else learning(party, EDGE, from, w, until - from)
     }
 
     private fun Pen.head(v: GamePanelFrame, y: Float, h: Float) {
+        val panel = DigitalDevilSaga2Frame(v)
         val middle = y + h / 2
-        val area = text(v, AREA, 6)
-        val part = text(v, NAME, 7)
+        val area = DigitalDevilSaga2Frame(v).areaName
+        val part = DigitalDevilSaga2Frame(v).floorName
         window(EDGE, y, SIDE - GAP - EDGE, h)
         val room = SIDE - GAP - EDGE - 60f
         val size = min(32f, h * .36f)
@@ -230,9 +228,9 @@ internal class DevilSagaGauges : GameGauges() {
 
         val x = SIDE
         window(x, y, WIDTH - EDGE - x, h)
-        noise(v[Field.SolarNoise], x + 18f, middle, h)
+        noise(panel.solarNoise, x + 18f, middle, h)
         val right = WIDTH - EDGE - 20f
-        val macca = write("%,d".format(Locale.US, v[Field.Money]), right, middle, size, align = RIGHT, room = 190f)
+        val macca = write("%,d".format(Locale.US, panel.money), right, middle, size, align = RIGHT, room = 190f)
         sign("macca", right - macca - 8f, middle, h * .44f, RIGHT, GOLD)
     }
 
@@ -439,16 +437,17 @@ internal class DevilSagaGauges : GameGauges() {
     }
 
     private fun Pen.map(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = DigitalDevilSaga2Frame(v)
         window(x, y, w, h, MAP)
         val seen = seen(pictures)
-        val here = v[Field.Storey]
+        val here = panel.storey
         val visited = if (seen == null) emptyList() else floors.filter { drawn(pictures, seen, it) != null }
         val floor = visited.firstOrNull { it.number == if (chosen >= 0) chosen else here }
         val drawing = if (seen == null || floor == null) null else drawn(pictures, seen, floor)
         if (seen == null || floor == null || drawing == null) return
         val onIt = floor.number == here
-        val px = v[Field.East].toFloat()
-        val py = -v[Field.North].toFloat()
+        val px = panel.east.toFloat()
+        val py = -panel.north.toFloat()
 
         canvas.save()
         canvas.clipRect(x + 3f, y + 3f, x + w - 3f, y + h - 3f)
@@ -489,11 +488,11 @@ internal class DevilSagaGauges : GameGauges() {
             val hx = ox + px * k
             val hy = oy + py * k
             canvas.save()
-            canvas.rotate(v[Field.View].toFloat(), hx, hy)
+            canvas.rotate(panel.view.toFloat(), hx, hy)
             picture("view", hx - 40f, hy - 70f, 80f, 70f)
             canvas.restore()
             canvas.save()
-            canvas.rotate(v[Field.Facing].toFloat(), hx, hy)
+            canvas.rotate(panel.facing.toFloat(), hx, hy)
             if (!picture("me", hx - 27f, hy - 30f, 54f, 60f)) arrow(hx, hy, 46f)
             canvas.restore()
         }
@@ -541,13 +540,13 @@ internal class DevilSagaGauges : GameGauges() {
     // ---- A fight ----
 
     /** The game's icons for the turns that are left, in the colour of the side they belong to. Of a half one the right half is dark. */
-    private fun Pen.turns(icons: Int, y: Float, h: Float) {
+    private fun Pen.turns(panel: DigitalDevilSaga2Frame, y: Float, h: Float) {
         window(EDGE, y, SIDE - GAP - EDGE, h)
-        val enemies = icons and ENEMIES_TURN != 0
+        val enemies = panel.enemiesTurn
         val high = min(h - 16f, 80f)
         val step = (SIDE - GAP - EDGE - 30f) / TURNS
         for (i in 0 until TURNS) {
-            val left = icons ushr i * 2 and 3
+            val left = panel.turnIcon(i)
             if (left == 0) continue
             val x = EDGE + 15f + (i + .5f) * step
             val name = if (enemies) "red" else "blue"
@@ -558,19 +557,20 @@ internal class DevilSagaGauges : GameGauges() {
     }
 
     private fun Pen.fight(v: GamePanelFrame, members: List<Member>, y: Float, h: Float) {
+        val panel = DigitalDevilSaga2Frame(v)
         val each = h / TEAM
         val w = SIDE - GAP - EDGE
         for (i in 0 until TEAM) {
             val member = members.getOrNull(i)?.takeIf { it.fights }
-            if (member != null) fighter(member, v[Field.Selected] == i, EDGE, y + i * each, w, each - 10f) else window(EDGE, y + i * each, w, each - 10f, BACK)
+            if (member != null) fighter(member, panel.selected == i, EDGE, y + i * each, w, each - 10f) else window(EDGE, y + i * each, w, each - 10f, BACK)
         }
 
         val x = SIDE
         val right = WIDTH - EDGE - x
         val others = members.filterNot { it.fights }.take(2)
         val rest = others.size * 116f
-        val acting = members.getOrNull(v[Field.Selected])
-        if (acting != null) skills(v, acting, x, y, right, h - rest - 10f) else banner(v[Field.TurnIcons] and ENEMIES_TURN != 0, x, y, right, h - rest - 10f)
+        val acting = members.getOrNull(panel.selected)
+        if (acting != null) skills(v, acting, x, y, right, h - rest - 10f) else banner(panel.enemiesTurn, x, y, right, h - rest - 10f)
         for ((i, member) in others.withIndex()) {
             val at = y + h - rest + i * 116f
             window(x, at, right, 106f, BACK)
@@ -605,17 +605,17 @@ internal class DevilSagaGauges : GameGauges() {
     private fun Pen.skills(v: GamePanelFrame, member: Member, x: Float, y: Float, w: Float, h: Float) {
         window(x, y, w, h)
         write(NAMES.getOrElse(member.who) { "" }, x + 28f, y + 38f, 28f, GOLD)
+        val panel = DigitalDevilSaga2Frame(v)
         val step = min((h - 74f) / SKILLS_COUNT, 92f)
         for (i in 0 until SKILLS_COUNT) {
-            val word = v.word(SKILLS + i)
-            val skill = entry(pictures, "skills", word and 0xffff)
-            if (word == 0 || skill == null) continue
+            val skill = entry(pictures, "skills", panel.skillNumber(i))
+            if (panel.skill(i) == 0 || skill == null) continue
             val line = y + 66f + (i + .5f) * step
             window(x + 14f, line - step * .44f, w - 28f, step * .88f, BACK, 10f, 0)
-            val cost = word ushr 16 and 0x3ff
+            val cost = panel.cost(i)
             var room = w - 60f
             if (cost > 0) {
-                val name = if (word and TAKES_HEALTH != 0) "hp" else "mp"
+                val name = if (panel.takesHealth(i)) "hp" else "mp"
                 if (sign(name, x + w - 26f, line + 2f, 20f, RIGHT) == 0f) write(name.uppercase(Locale.US), x + w - 26f, line, 19.5f, SOFT, RIGHT)
                 room -= 72f + write("$cost", x + w - 72f, line, 25f, align = RIGHT)
             }
@@ -638,17 +638,9 @@ internal class DevilSagaGauges : GameGauges() {
         const val FIGHT = 3
 
         // Where things are in the frame's points; see Layout.h.
-        const val MEMBER = 6
-        const val AREA = 30
-        const val NAME = 36
-        const val SKILLS = 43
-        const val SKILLS_COUNT = 8
-        const val FIGHTS = 1 shl 28
-        const val TAKES_HEALTH = 1 shl 30
+        const val SKILLS_COUNT = DigitalDevilSaga2Frame.SKILLS
 
-        /** The icons in [Field.TurnIcons], and the bit there for the enemies' side. */
-        const val TURNS = 8
-        const val ENEMIES_TURN = 1 shl 16
+        const val TURNS = DigitalDevilSaga2Frame.TURNS
         const val HALF_ICON = 19
         const val ICON_HEIGHT = 31
 

@@ -3,6 +3,7 @@
 
 // Crash Bandicoot: The Wrath of Cortex, the two US programs.
 
+#include "GamePanels/WrathOfCortexFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -29,6 +30,7 @@ namespace GamePanels
 		template <const Program& p>
 		bool ReadCortex(const Memory& m, Frame& f)
 		{
+			WrathOfCortexFrame panel{f};
 			const u32 level = m.Read(p.level), here = m.Object(p.current);
 			if (level >= 35 || here != p.levels + level * 84 || !m.Object(p.player) || !m.Read(p.playing) ||
 				m.Read(p.movie) || m.Read(p.loading) || m.Read(p.paused) || m.Read<s32>(p.menu) != -1 || m.Read<s8>(p.scene) != -1)
@@ -38,12 +40,12 @@ namespace GamePanels
 			const u32 fruit = m.Read<u16>(p.counters + 2), lives = m.Read<u16>(p.counters + 18);
 			if (fruit > 100 || lives > 99)
 				return false;
-			f[Progress] = m.Read<u8>(p.progress + 0x3ff);
-			f[Crystals] = m.Read<u8>(p.progress + 0x400);
-			if (f[Progress] > 106 || f[Crystals] > 25)
+			panel.progress() = m.Read<u8>(p.progress + 0x3ff);
+			panel.crystals() = m.Read<u8>(p.progress + 0x400);
+			if (panel.progress() > 106 || panel.crystals() > 25)
 				return false;
-			f[Score] = fruit;
-			f[Lives] = lives;
+			panel.score() = fruit;
+			panel.lives() = lives;
 			const u32 flags = m.Read<u16>(here + 0x24);
 			if (!(flags & 1))
 				return false;
@@ -52,8 +54,8 @@ namespace GamePanels
 				const u32 broken = m.Read<u16>(p.counters + 10), total = m.Read(p.boxes);
 				if (broken > total || total > 999)
 					return false;
-				f[PrimaryDone] = broken;
-				f[Targets] = total;
+				panel.primaryDone() = broken;
+				panel.targets() = total;
 			}
 
 			// The first of the six titles is English. The names are short, zero-terminated strings.
@@ -67,7 +69,7 @@ namespace GamePanels
 					return i != 0;
 				if (c < ' ' || c > '~')
 					return false;
-				f[Points + i / 4] |= c << ((i % 4) * 8);
+				panel.levelName()[i / 4] |= c << ((i % 4) * 8);
 			}
 			return false;
 		}

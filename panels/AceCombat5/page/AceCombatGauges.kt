@@ -35,11 +35,12 @@ internal class AceCombatGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = AceCombat5Frame(v)
         val sky = SkyReading(v)
         enlarged(pick(1f, 1.36f), RADAR_LEFT, 40f, pick(RADAR_LEFT, 34f), pick(40f, -100f)) {
-            heading(v[Field.Facing])
-            if (v[Field.MapSide] > 0) map(v, sky) else radar(v, sky)
-            warnings(v[Field.Warnings])
+            heading(panel.facing)
+            if (panel.mapSide > 0) map(v, sky) else radar(v, sky)
+            warnings(panel.warnings)
         }
         if (high) highCells(v, sky) else cells(v, sky)
         weapons(v, sky)
@@ -48,44 +49,46 @@ internal class AceCombatGauges : GameGauges() {
 
     /** The values in a high page, where the radar is larger and has less room beside it. */
     private fun Pen.highCells(v: GamePanelFrame, sky: SkyReading) {
-        val miles = v[Field.Miles] != 0
+        val panel = AceCombat5Frame(v)
+        val miles = panel.miles != 0
         val end = HIGH_COLUMN + HIGH_WIDTH - 16
         val second = HIGH_COLUMN + HIGH_WIDTH + 12
         val room = HIGH_WIDTH - 28
         fun value(text: String, right: Float, y: Float, size: Float, color: Int = PALE, width: Float = room) =
             label(text, right, y, size, color, RIGHT, bold = true, width = width)
         for ((x, caption) in listOf(HIGH_COLUMN to "SPEED", second to "ALT")) cell(x, -100f, HIGH_WIDTH, 156f, caption)
-        value("${v[Field.Speed]}", end, 6f, 80f)
+        value("${panel.speed}", end, 6f, 80f)
         label(if (miles) "MPH" else "KM/H", end, 42f, 28f, DIM, RIGHT)
-        value("${v[Field.Altitude]}", second + HIGH_WIDTH - 16, 6f, 80f)
+        value("${panel.altitude}", second + HIGH_WIDTH - 16, 6f, 80f)
         label(if (miles) "FT" else "M", second + HIGH_WIDTH - 16, 42f, 28f, DIM, RIGHT)
         for ((x, caption) in listOf(HIGH_COLUMN to "TIME", second to "SCORE")) cell(x, 68f, HIGH_WIDTH, 132f, caption)
-        value(clock(v[Field.TimeLeft]), end, 180f, 76f, if (v[Field.TimeLeft] < 1000) RED else PALE)
-        value("${v[Field.Score]}", second + HIGH_WIDTH - 16, 180f, 76f)
-        val arcade = v[Field.Arcade] != 0
+        value(clock(panel.timeLeft), end, 180f, 76f, if (panel.timeLeft < 1000) RED else PALE)
+        value("${panel.score}", second + HIGH_WIDTH - 16, 180f, 76f)
+        val arcade = panel.arcade != 0
         cell(HIGH_COLUMN, 212f, 2 * HIGH_WIDTH + 12, 112f, if (arcade) "TARGET" else "WINGMEN")
-        value(if (arcade) "${v[Field.Downed]} / ${v[Field.Targets]}" else sky.order.label.ifEmpty { "-" }, second + HIGH_WIDTH - 16, 306f, 60f, width = 300f)
+        value(if (arcade) "${panel.downed} / ${panel.targets}" else sky.order.label.ifEmpty { "-" }, second + HIGH_WIDTH - 16, 306f, 60f, width = 300f)
         if (!arcade && sky.specialWeapons) tag("SP.WPN", HIGH_COLUMN + 16, 262f, 130f, GREEN)
     }
 
     private fun Pen.cells(v: GamePanelFrame, sky: SkyReading) {
-        val miles = v[Field.Miles] != 0
+        val panel = AceCombat5Frame(v)
+        val miles = panel.miles != 0
         cell(COLUMN, 40f, 200f, 140f, "SPEED")
-        label("${v[Field.Speed]}", COLUMN + 184, 132f, 60f, PALE, RIGHT, bold = true, width = 168f)
+        label("${panel.speed}", COLUMN + 184, 132f, 60f, PALE, RIGHT, bold = true, width = 168f)
         label(if (miles) "MPH" else "KM/H", COLUMN + 184, 165f, 24f, DIM, RIGHT)
         cell(COLUMN + 220, 40f, 200f, 140f, "ALT")
-        label("${v[Field.Altitude]}", COLUMN + 404, 132f, 60f, PALE, RIGHT, bold = true, width = 168f)
+        label("${panel.altitude}", COLUMN + 404, 132f, 60f, PALE, RIGHT, bold = true, width = 168f)
         label(if (miles) "FT" else "M", COLUMN + 404, 165f, 24f, DIM, RIGHT)
         cell(COLUMN + 440, 40f, 200f, 140f, "TIME")
-        val time = v[Field.TimeLeft]
+        val time = panel.timeLeft
         // As the game does in its arcade mode.
         label(clock(time), COLUMN + 624, 132f, 60f, if (time < 1000) RED else PALE, RIGHT, bold = true, width = 168f)
 
         cell(COLUMN, 200f, 310f, 120f, "SCORE")
-        label("${v[Field.Score]}", COLUMN + 294, 298f, 56f, PALE, RIGHT, bold = true, width = 278f)
-        if (v[Field.Arcade] != 0) {
+        label("${panel.score}", COLUMN + 294, 298f, 56f, PALE, RIGHT, bold = true, width = 278f)
+        if (panel.arcade != 0) {
             cell(COLUMN + 330, 200f, 310f, 120f, "TARGET")
-            label("${v[Field.Downed]} / ${v[Field.Targets]}", COLUMN + 624, 298f, 56f, PALE, RIGHT, bold = true, width = 278f)
+            label("${panel.downed} / ${panel.targets}", COLUMN + 624, 298f, 56f, PALE, RIGHT, bold = true, width = 278f)
         } else {
             cell(COLUMN + 330, 200f, 310f, 120f, "WINGMEN")
             val order = sky.order.label.ifEmpty { "-" }
@@ -111,11 +114,12 @@ internal class AceCombatGauges : GameGauges() {
     }
 
     private fun Pen.radar(v: GamePanelFrame, sky: SkyReading) {
+        val panel = AceCombat5Frame(v)
         within(RADAR_TOP, RADAR_HEIGHT) {
             canvas.save()
-            canvas.rotate(-v[Field.Facing].toFloat(), CENTRE_X, CENTRE_Y)
-            val k = SkyReading.REACH * PIXEL / v[Field.Reach].coerceAtLeast(1)
-            pictures.streets(canvas, CENTRE_X, CENTRE_Y, 1000f, v[Field.East], v[Field.North], k, MAP_PIXEL)
+            canvas.rotate(-panel.facing.toFloat(), CENTRE_X, CENTRE_Y)
+            val k = SkyReading.REACH * PIXEL / panel.reach.coerceAtLeast(1)
+            pictures.streets(canvas, CENTRE_X, CENTRE_Y, 1000f, panel.east, panel.north, k, MAP_PIXEL)
             canvas.restore()
             box(RADAR_LEFT, RADAR_TOP, RADAR_WIDTH, RADAR_HEIGHT, 0xa0020a05.toInt(), 0f)
 
@@ -127,7 +131,7 @@ internal class AceCombatGauges : GameGauges() {
             for (part in 1..2) ring(CENTRE_X, CENTRE_Y, SkyReading.REACH * PIXEL * part / 2, EDGE)
 
             canvas.save()
-            canvas.rotate(-v[Field.Facing].toFloat(), CENTRE_X, CENTRE_Y)
+            canvas.rotate(-panel.facing.toFloat(), CENTRE_X, CENTRE_Y)
             border(sky, CENTRE_X, CENTRE_Y, PIXEL)
             canvas.restore()
             for (ring in sky.rings) {
@@ -141,28 +145,29 @@ internal class AceCombatGauges : GameGauges() {
             }
             arrow(CENTRE_X, CENTRE_Y, 0f, 26f, PALE)
             for (mark in sky.marks) mark(mark, CENTRE_X + mark.right * PIXEL, CENTRE_Y - mark.up * PIXEL)
-            if (v[Field.Jammed] != 0) noise(v[Field.TimeLeft])
+            if (panel.jammed != 0) noise(panel.timeLeft)
         }
         frame(RADAR_LEFT, RADAR_TOP, RADAR_WIDTH, RADAR_HEIGHT, GREEN)
     }
 
     /** The map stands in the lower part of the radar's place, as it is a square. */
     private fun Pen.map(v: GamePanelFrame, sky: SkyReading) {
+        val panel = AceCombat5Frame(v)
         val top = RADAR_TOP + RADAR_HEIGHT - RADAR_WIDTH
         val centre = top + RADAR_WIDTH / 2
         label("AREA MAP", RADAR_LEFT, top - 24, 40f, GREEN, bold = true)
         val tenth = RADAR_WIDTH / (2 * SkyReading.MAP)
         within(top, RADAR_WIDTH) {
-            val k = RADAR_WIDTH / v[Field.MapSide]
-            if (!pictures.streets(canvas, CENTRE_X, centre, 1000f, v[Field.MapEast], v[Field.MapNorth], k, MAP_PIXEL)) {
+            val k = RADAR_WIDTH / panel.mapSide
+            if (!pictures.streets(canvas, CENTRE_X, centre, 1000f, panel.mapEast, panel.mapNorth, k, MAP_PIXEL)) {
                 box(RADAR_LEFT, top, RADAR_WIDTH, RADAR_WIDTH, 0xff06301a.toInt(), 0f)
             }
             border(sky, CENTRE_X, centre, tenth)
             for (ring in sky.rings) disc(CENTRE_X + ring.right * 10 * tenth, centre - ring.up * 10 * tenth, ring.radius * 10 * tenth, RINGS)
             for (mark in sky.marks) mark(mark, CENTRE_X + mark.right * tenth, centre - mark.up * tenth)
-            arrow(CENTRE_X + (v[Field.East] - v[Field.MapEast]) * k, centre - (v[Field.North] - v[Field.MapNorth]) * k,
-                v[Field.Facing].toFloat(), 22f, PALE)
-            if (v[Field.Jammed] != 0) noise(v[Field.TimeLeft])
+            arrow(CENTRE_X + (panel.east - panel.mapEast) * k, centre - (panel.north - panel.mapNorth) * k,
+                panel.facing.toFloat(), 22f, PALE)
+            if (panel.jammed != 0) noise(panel.timeLeft)
         }
         frame(RADAR_LEFT, top, RADAR_WIDTH, RADAR_WIDTH, GREEN)
     }
@@ -257,11 +262,12 @@ internal class AceCombatGauges : GameGauges() {
     }
 
     private fun Pen.weapons(v: GamePanelFrame, sky: SkyReading) {
-        val special = v[Field.Selected] != 0
-        val rounds = v[Field.Clip]
+        val panel = AceCombat5Frame(v)
+        val special = panel.selected != 0
+        val rounds = panel.clip
         weapon("GUN", if (rounds < 0) "NO LIMIT" else "$rounds", rounds == 0, false, pick(340f, 336f))
-        weapon("MSSL", "${v[Field.Reserve]}", v[Field.Reserve] == 0, !special, pick(484f, 526f))
-        weapon(sky.weapon.ifEmpty { "SP.WPN" }, "${v[Field.Special]}", v[Field.Special] == 0, special, pick(628f, 716f))
+        weapon("MSSL", "${panel.reserve}", panel.reserve == 0, !special, pick(484f, 526f))
+        weapon(sky.weapon.ifEmpty { "SP.WPN" }, "${panel.special}", panel.special == 0, special, pick(628f, 716f))
     }
 
     private fun Pen.weapon(name: String, left: String, empty: Boolean, inHand: Boolean, y: Float) {
@@ -279,17 +285,18 @@ internal class AceCombatGauges : GameGauges() {
 
     /** The plane, which turns from green to amber and red with its damage, and below it what hangs on the pylons of the chosen weapon and how far it is loaded. */
     private fun Pen.plane(v: GamePanelFrame, sky: SkyReading) {
+        val panel = AceCombat5Frame(v)
         val x = pick(COLUMN + 330, HIGH_COLUMN + HIGH_WIDTH + 12)
         val y = pick(340f, 336f)
         val w = pick(310f, HIGH_WIDTH)
-        val damage = (100 - v[Field.Health] * 100f / v[Field.Capacity].coerceAtLeast(1)).toInt().coerceIn(0, 100)
+        val damage = (100 - panel.health * 100f / panel.capacity.coerceAtLeast(1)).toInt().coerceIn(0, 100)
         val color = if (damage < 50) blend(GREEN, AMBER, damage / 50f) else blend(AMBER, RED, damage / 50f - 1)
         cell(x, y, w, pick(420f, 558f), "DMG")
         label("$damage%", x + w - 18, y + pick(52f, 108f), pick(48f, 68f), if (damage == 0) PALE else color, RIGHT, bold = true)
         val side = pick(200f, 220f)
         val above = y + pick(60f, 124f)
         if (!picture("plane", x + (w - side) / 2, above, side, side, color)) arrow(x + w / 2, above + side / 2, 0f, 90f, color)
-        val name = if (v[Field.Selected] != 0) "special" else "missile"
+        val name = if (panel.selected != 0) "special" else "missile"
         val pitch = (w - 20) / sky.pylons.size.coerceAtLeast(1)
         val top = y + pick(290f, 370f)
         val width = pick(96f, 144f)

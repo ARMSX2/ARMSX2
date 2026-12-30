@@ -3,6 +3,7 @@
 
 // Fatal Frame III: The Tormented (US) and Project Zero 3 (Europe).
 
+#include "GamePanels/FatalFrame3Frame.h"
 #include "panels/FatalFrame3/Layout.h"
 #include "GamePanels/Enlarge.h"
 #include "GamePanels/Panel.h"
@@ -613,6 +614,7 @@ namespace GamePanels
 		template <const Program& p>
 		bool ReadFatalFrame3(const Memory& m, Frame& f)
 		{
+			FatalFrame3Frame panel{f};
 			if (m.Read(p.mode) != PLAYING || (m.Read<u8>(p.event) & 1))
 				return false;
 			const u32 who = m.Read<u8>(p.who), player = m.Object(p.player);
@@ -621,38 +623,37 @@ namespace GamePanels
 			const s32 health = m.Read<s32>(player + 0xf8), capacity = m.Read<s32>(player + 0x100);
 			if (capacity <= 0 || capacity > 100000 || health < 0 || health > capacity)
 				return false;
-			f[Pilot] = who;
-			f[Health] = health;
-			f[Capacity] = capacity;
+			panel.pilot() = who;
+			panel.health() = health;
+			panel.capacity() = capacity;
 
 			const float x = m.Read<float>(player + 0x10), z = m.Read<float>(player + 0x18), turn = m.Read<float>(player + 0x54);
 			const s32 floor = m.Read<s32>(p.place + 4);
 			const u32 rooms = m.Object(p.rooms), room = m.Object(p.place + 8);
-			s32* const points = &f[Points];
-			f[Room] = -1;
-			f[Storey] = -1;
+			panel.room() = -1;
+			panel.storey() = -1;
 			if (rooms && m.Read(rooms + 8) == TORMENTED_ROOMS && m.Read(rooms + 12) == 12 && floor >= 0 && floor < s32(TORMENTED_FLOORS) &&
 				std::abs(x) < 100000 && std::abs(z) < 100000 && std::abs(turn) < 100)
 			{
-				f[Storey] = floor;
-				f[East] = std::lround(x / MAP_UNIT * 10);
-				f[North] = std::lround(-z / MAP_UNIT * 10);
-				f[Facing] = (std::lround(turn * 180 / std::numbers::pi_v<float>) % 360 + 360) % 360;
+				panel.storey() = floor;
+				panel.east() = std::lround(x / MAP_UNIT * 10);
+				panel.north() = std::lround(-z / MAP_UNIT * 10);
+				panel.facing() = (std::lround(turn * 180 / std::numbers::pi_v<float>) % 360 + 360) % 360;
 				const u32 row = room - rooms - 32;
 				if (room > rooms && row % 12 == 0 && row / 12 < TORMENTED_ROOMS)
 				{
-					f[Room] = row / 12;
+					panel.room() = row / 12;
 					// The house has the numbers of the manor's floors here, and sheets of its own on the disc.
 					if (m.Read<u16>(room) < FIRST_AREA)
-						f[Storey] = std::min<s32>(floor + HOUSE_FLOORS, TORMENTED_FLOORS - 1);
-					f[Area] = std::min<u32>(m.Read<u8>(room + 5), TORMENTED_PLACES);
+						panel.storey() = std::min<s32>(floor + HOUSE_FLOORS, TORMENTED_FLOORS - 1);
+					panel.area() = std::min<u32>(m.Read<u8>(room + 5), TORMENTED_PLACES);
 				}
 				for (u32 i = 0; i < TORMENTED_ROOMS; i++)
 				{
 					// The game has a room on the map from the first visit on, or once it has shown it there.
 					const u8 known = m.Read<u8>(rooms + 32 + i * 12 + 10);
 					if (known & 0x10)
-						points[TORMENTED_ROOMS_AT + i / 16] |= (known & 1 ? 2 : known & 2 ? 1 : 0) << i % 16 * 2;
+						panel.setRoomState(i, known & 1 ? 2 : known & 2 ? 1 : 0);
 				}
 				const u32 doors = m.Object(p.doors), count = m.Read(doors + 8), size = m.Read(doors + 12);
 				for (u32 i = 0; doors && size == 0x40 && i < std::min(count, 200u); i++)
@@ -660,44 +661,44 @@ namespace GamePanels
 					const u32 number = TormentedDoor(m.Read<u16>(doors + 32 + i * size + 14)), state = m.Read(p.door_states + i * 4);
 					// Known once it has been tried. One of two sides that is locked makes the door a locked one.
 					if (number < TORMENTED_DOORS && (state & 8))
-						points[TORMENTED_DOORS_AT + number / 16] |= (state & 7 ? 2 : 1) << number % 16 * 2;
+						panel.setDoorState(number, panel.doorState(number) | (state & 7 ? 2 : 1));
 				}
 			}
 
 			for (u32 i = 0; i < TORMENTED_THINGS; i++)
-				points[TORMENTED_THINGS_AT + i / 4] |= std::clamp<s32>(m.Read<s16>(p.counts + (who * TORMENTED_THINGS + i) * 2), 0, 255) << i % 4 * 8;
-			f[Score] = std::clamp(m.Read<s32>(p.points), 0, 99999999);
+				panel.setQuantity(i, std::clamp<s32>(m.Read<s16>(p.counts + (who * TORMENTED_THINGS + i) * 2), 0, 255));
+			panel.score() = std::clamp(m.Read<s32>(p.points), 0, 99999999);
 
 			// Only the camera of the dreams has films, lenses and what each of the three can do with it.
-			f[Held] = f[TormentedFlash] = f[TormentedStone] = -1;
+			panel.held() = panel.tormentedFlash() = panel.tormentedStone() = -1;
 			if (m.Read<s16>(p.counts + (who * TORMENTED_THINGS + OBSCURA) * 2) > 0 && m.Read<u8>(p.kind) == 0)
 			{
-				f[Held] = std::min<u32>(m.Read<u8>(p.film), 4);
+				panel.held() = std::min<u32>(m.Read<u8>(p.film), 4);
 				if (who == 0 && m.Read<u8>(p.abilities))
-					f[TormentedFlash] = m.Read<u16>(player + 0x268);
+					panel.tormentedFlash() = m.Read<u16>(player + 0x268);
 				if (who == 1 && m.Read<u8>(p.abilities + 2))
-					f[TormentedStone] = static_cast<s32>(std::fmin(std::fmax(m.Read<float>(p.stone), 0.f), 1.f) * 1000);
+					panel.tormentedStone() = static_cast<s32>(std::fmin(std::fmax(m.Read<float>(p.stone), 0.f), 1.f) * 1000);
 				if (who != 1)
 				{
 					// There is one place for a lens, and later there are three.
 					const u32 slots = m.Read<s8>(p.camera + FUNCTIONS_AT) ? 3 : 1;
-					f[TormentedLenses] = slots << 12;
+					panel.setLensSlots(slots);
 					for (u32 i = 0; i < 3; i++)
 					{
 						const s32 lens = i < slots ? m.Read<s8>(p.camera + who * LENS_SIZE + LENSES_AT + i) : -1;
-						f[TormentedLenses] |= (lens >= 0 && lens < 9 ? lens : 15) << i * 4;
+						panel.setLens(i, lens >= 0 && lens < 9 ? lens : 15);
 					}
 					// How much the orbs beside a lens can hold goes by the level of the camera's store.
 					constexpr u8 STORES[][4] = {{2, 3, 4, 5}, {}, {1, 3, 5, 7}};
-					f[TormentedOrbs] = STORES[who][std::min<u32>(m.Read<u8>(p.camera + who * LENS_SIZE + STORE_AT), 3)];
-					f[TormentedSpirit] = std::clamp(m.Read<s32>(p.camera + SPIRIT_AT + who * 8), 0, f[TormentedOrbs] * 100);
+					panel.tormentedOrbs() = STORES[who][std::min<u32>(m.Read<u8>(p.camera + who * LENS_SIZE + STORE_AT), 3)];
+					panel.tormentedSpirit() = std::clamp(m.Read<s32>(p.camera + SPIRIT_AT + who * 8), 0, panel.tormentedOrbs() * 100);
 				}
 			}
 			const u32 candle = m.Object(p.candle);
 			if (candle && m.Read(candle + 0x10) && m.Read(candle + 0x14))
 			{
 				const float left = m.Read<float>(candle + 0x1c);
-				f[TormentedCandle] = left > 70 ? 4 : left > 30 ? 3 : left > 10 ? 2 : left > 0 ? 1 : 0;
+				panel.tormentedCandle() = left > 70 ? 4 : left > 30 ? 3 : left > 10 ? 2 : left > 0 ? 1 : 0;
 			}
 			return true;
 		}

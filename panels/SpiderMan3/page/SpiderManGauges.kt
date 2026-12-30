@@ -39,7 +39,7 @@ internal class SpiderManGauges : GameGauges() {
         return false
     }
 
-    override fun needed(v: GamePanelFrame): List<String> = List(min(v[Field.Nearby], MARKERS)) { iconNames[Marker(v, it).icon] }
+    override fun needed(v: GamePanelFrame): List<String> = List(min(SpiderMan3Frame(v).nearby, MARKERS)) { iconNames[Marker(v, it).icon] }
 
     /** The game keeps its small map until the city is on the panel. */
     override fun draws(pictures: Pictures): Set<Item> =
@@ -73,7 +73,7 @@ internal class SpiderManGauges : GameGauges() {
 
     override fun Pen.draw(v: GamePanelFrame) {
         val goal = goal(v)
-        if (v[Field.Indoors] != 0) {
+        if (SpiderMan3Frame(v).indoors != 0) {
             label("SPIDER-MAN", 1236f, pick(104f, -14f), pick(58f, 72f), RED, Pen.RIGHT, bold = true)
             points(v, pick(158f, 188f), pick(152f, 48f), pick(110f, 140f))
             if (high && goal.isEmpty()) {
@@ -136,15 +136,16 @@ internal class SpiderManGauges : GameGauges() {
         label(next(v), x + radius * 1.28f, y + radius * .46f, radius * .34f, BLUE, bold = true)
     }
 
-    private fun next(v: GamePanelFrame) = "NEXT  ${v[Field.Progress] / 10}%"
+    private fun next(v: GamePanelFrame) = "NEXT  ${SpiderMan3Frame(v).progress / 10}%"
 
     /** The hero points, in a ring that fills up towards the next one. */
     private fun Pen.ring(v: GamePanelFrame, x: Float, y: Float, radius: Float) {
+        val panel = SpiderMan3Frame(v)
         disc(x, y, radius, Pen.BLACK)
         disc(x, y, radius * .72f, Pen.SLATE)
         arc(x, y, radius * .86f, 1000, Pen.RULE, radius * .18f)
-        if (v[Field.Progress] > 0) arc(x, y, radius * .86f, v[Field.Progress], BLUE, radius * .18f)
-        label("${v[Field.HeroPoints]}", x, y + radius * .27f, radius * .76f, align = Pen.CENTER, bold = true, width = radius * 1.2f)
+        if (panel.progress > 0) arc(x, y, radius * .86f, panel.progress, BLUE, radius * .18f)
+        label("${panel.heroPoints}", x, y + radius * .27f, radius * .76f, align = Pen.CENTER, bold = true, width = radius * 1.2f)
     }
 
     /** Part of a circle in thousandths, clockwise from the top. */
@@ -161,16 +162,18 @@ internal class SpiderManGauges : GameGauges() {
 
     /** The bar is as long as the player's health can be now, in front of what it can become, and has the part that heals by itself. */
     private fun Pen.health(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = SpiderMan3Frame(v)
         label("HEALTH", x, y - h * .32f, h * .66f, bold = true)
-        label("${v[Field.Health] / 10}%", x + w, y - h * .32f, h * .66f, LIFE, Pen.RIGHT, bold = true)
+        label("${panel.health / 10}%", x + w, y - h * .32f, h * .66f, LIFE, Pen.RIGHT, bold = true)
         box(x, y + h * .34f, w, h * .32f, Pen.SLATE, h * .16f)
-        gauge(x, y, w * min(v[Field.Capacity], 1000) / 1000, h, v[Field.Health] / 1000f, v[Field.Healing] / 1000f, LIFE, 0xff76303a.toInt())
+        gauge(x, y, w * min(panel.capacity, 1000) / 1000, h, panel.health / 1000f, panel.healing / 1000f, LIFE, 0xff76303a.toInt())
     }
 
     private fun Pen.adrenaline(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = SpiderMan3Frame(v)
         label("ADRENALINE", x, y - h * .36f, h * .8f, bold = true)
-        label("${v[Field.Adrenaline] / 10}%", x + w, y - h * .36f, h * .8f, BLUE, Pen.RIGHT, bold = true)
-        gauge(x, y, w, h, v[Field.Adrenaline] / 1000f, 0f, BLUE, 0)
+        label("${panel.adrenaline / 10}%", x + w, y - h * .36f, h * .8f, BLUE, Pen.RIGHT, bold = true)
+        gauge(x, y, w, h, panel.adrenaline / 1000f, 0f, BLUE, 0)
     }
 
     private fun Pen.gauge(x: Float, y: Float, w: Float, h: Float, part: Float, behind: Float, color: Int, behindColor: Int) {
@@ -186,6 +189,7 @@ internal class SpiderManGauges : GameGauges() {
     private val labelled = FloatArray(2 * MARKERS)
 
     private fun Pen.map(v: GamePanelFrame) {
+        val panel = SpiderMan3Frame(v)
         // Metres from the middle to the rim, and units of the drawing to a decimetre.
         val radius = 160 shl zoom
         val k = 28f / radius
@@ -194,14 +198,14 @@ internal class SpiderManGauges : GameGauges() {
         disc(CX, CY, 308f, Pen.BLACK)
         disc(CX, CY, RIM, LAND)
         // Only the houses turn with the map. What lies on it goes to its new place and stays upright.
-        val view = MapView(CX, CY, v[Field.East].toFloat(), v[Field.North].toFloat(), k, turn.degrees)
+        val view = MapView(CX, CY, panel.east.toFloat(), panel.north.toFloat(), k, turn.degrees)
         streets(view, RIM + 1, DECIMETRES_TO_PIXEL)
         north(view, NORTH, 35f)
 
         // The first markers go on top, and the player's below those that are his goals.
-        val count = min(v[Field.Nearby], MARKERS)
+        val count = min(panel.nearby, MARKERS)
         for (i in count - 1 downTo 0) if (Marker(v, i).near) marker(v, i, view)
-        player(v[Field.Facing] + view.turn)
+        player(panel.facing + view.turn)
         for (i in count - 1 downTo 0) if (!Marker(v, i).near) marker(v, i, view)
         var labels = 0
         for (i in 0 until count) if (!Marker(v, i).near) labels = distance(v, i, view, labels)
@@ -243,7 +247,7 @@ internal class SpiderManGauges : GameGauges() {
             labelled[2 * labels] = x
             labelled[2 * labels++ + 1] = y
             box(x - 39, y + 27, 78f, 32f, Pen.BLACK, 16f)
-            label("${v.values[Field.Points.ordinal + DISTANCES + i]}", x, y + 52, pick(26f, 28f), align = Pen.CENTER, bold = true, width = 70f)
+            label("${SpiderMan3Frame(v).distance(i)}", x, y + 52, pick(26f, 28f), align = Pen.CENTER, bold = true, width = 70f)
         }
         return labels
     }
@@ -292,18 +296,12 @@ internal class SpiderManGauges : GameGauges() {
         val POINTS = arrayOf(6f to Pen.BLACK, 0f to RED)
 
         /** How the reader fills [Field.Points]: WAYMARK_COUNT and the others in panels/SpiderMan3/Layout.h. */
-        const val MARKERS = 15
+        const val MARKERS = SpiderMan3Frame.MARKERS
         const val DISTANCES = 30
         const val TEXT = 45
 
         /** What the player has to do now, or nothing. */
-        fun goal(v: GamePanelFrame): String = buildString {
-            for (i in 0 until (GamePanelFrame.POINT_COUNT - TEXT) * 4) {
-                val letter = v.values[Field.Points.ordinal + TEXT + i / 4] ushr i % 4 * 8 and 0xff
-                if (letter == 0) break
-                append(letter.toChar())
-            }
-        }.trim()
+        fun goal(v: GamePanelFrame): String = SpiderMan3Frame(v).goal.trim()
 
         /** Breaks a text into at most so many [lines], which have [length] characters or as many more as it takes. */
         fun wrap(text: String, lines: Int, length: Int): List<String> {

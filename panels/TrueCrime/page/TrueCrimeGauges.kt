@@ -55,7 +55,7 @@ internal class TrueCrimeGauges : GameGauges() {
         val x = split + 32f
         val w = right - 30f - x
         rank(v, x, at(20f))
-        val money = v[Field.Money]
+        val money = TrueCrimeFrame(v).money
         write((if (money < 0) "-$" else "$") + "%,d".format(java.util.Locale.ROOT, if (money < 0) -money else money), x + w, at(98f), 64f, INK, RIGHT, w - 150f, PLAIN)
         val middle = at(172f)
         body(v, x, middle, 232f * tall)
@@ -81,8 +81,9 @@ internal class TrueCrimeGauges : GameGauges() {
 
     /** The badge fills up on the way to the next rank, and the ring around it with the complaints about him. */
     private fun Pen.rank(v: GamePanelFrame, x: Float, y: Float) {
+        val panel = TrueCrimeFrame(v)
         val k = 1.9f
-        val complaints = v[Field.Wanted]
+        val complaints = panel.wanted
         picture("ring", x, y, 64f * k, 66f * k)
         if (complaints > 0) {
             // It is open at the right. It fills up from its lower end, round by the left, to the upper one.
@@ -103,8 +104,8 @@ internal class TrueCrimeGauges : GameGauges() {
         val bx = x + 17f * k
         val by = y + 15f * k
         picture("badge", bx, by, 40f * k, 39f * k)
-        rising("progress", 32, 31, v[Field.Progress], bx + 4f * k, by + 4f * k, k)
-        val rank = v[Field.Rank]
+        rising("progress", 32, 31, panel.progress, bx + 4f * k, by + 4f * k, k)
+        val rank = panel.rank
         if (rank > 0 && !picture("rank$rank", bx + 9f * k, by + 10f * k, 24f * k, 24f * k)) write("$rank", bx + 20f * k, by + 28f * k, 44f, INK, CENTER)
     }
 
@@ -116,19 +117,20 @@ internal class TrueCrimeGauges : GameGauges() {
 
     /** He and how long he can fight on, or in his place the car seen from above with its damage on each side. */
     private fun Pen.body(v: GamePanelFrame, x: Float, y: Float, h: Float) {
+        val panel = TrueCrimeFrame(v)
         val k = h / 81f
-        if (v[Field.Vehicle] != 0) {
-            val car = v[Field.Vehicle] == 1
+        if (panel.vehicle != 0) {
+            val car = panel.vehicle == 1
             if (!picture(if (car) "car" else "bike", x, y, 40f * k, 80f * k)) box(x, y, 40f * k, 80f * k, SHADE, 12f)
-            for (side in if (car) CAR else BIKE) {
-                val part = (v[Field.TrueCrimeSides] ushr side.shift and 255).coerceAtMost(250) / 250f
+            for ((i, side) in (if (car) CAR else BIKE).withIndex()) {
+                val part = panel.damage(i).coerceAtMost(250) / 250f
                 if (part <= 0f) continue
                 // From the outside to the middle.
                 var (l, t, r, b) = listOf(side.left, side.top, side.right, side.bottom)
-                when (side.shift) {
+                when (i) {
                     0 -> b = t + max(1, ((b - t) * part).toInt())
-                    8 -> t = b - max(1, ((b - t) * part).toInt())
-                    16 -> r = l + max(1, ((r - l) * part).toInt())
+                    1 -> t = b - max(1, ((b - t) * part).toInt())
+                    2 -> r = l + max(1, ((r - l) * part).toInt())
                     else -> l = r - max(1, ((r - l) * part).toInt())
                 }
                 val name = if (car) "cardamage" else "bikedamage"
@@ -138,7 +140,7 @@ internal class TrueCrimeGauges : GameGauges() {
             }
             return
         }
-        val health = v[Field.Health]
+        val health = panel.health
         val color = healthColor(health / 1000f)
         if (picture("person", x, y, 40f * k, 81f * k)) {
             rising("health", 32, 73, health, x + 4f * k, y + 4f * k, k, color)
@@ -149,17 +151,18 @@ internal class TrueCrimeGauges : GameGauges() {
         val ax = x + 36f * k
         val ay = y + 14f * k
         picture("arc", ax, ay, 24f * k, 48f * k)
-        rising("stamina", 16, 40, v[Field.Stamina], ax + 2f * k, ay + 4f * k, k, strengthColor(v[Field.Stamina] / 1000f))
+        rising("stamina", 16, 40, panel.stamina, ax + 2f * k, ay + 4f * k, k, strengthColor(panel.stamina / 1000f))
     }
 
     /** What he has in his hands with the arc of its rounds, or the way he fights. */
     private fun Pen.arms(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+        val panel = TrueCrimeFrame(v)
         val held = listOfNotNull(
-            Arm(v[Field.Held], v[Field.Clip], v[Field.Magazine]).takeIf { it.held > 0 },
-            Arm(v[Field.TrueCrimeLeft], v[Field.TrueCrimeLeftClip], v[Field.TrueCrimeLeftRoom]).takeIf { it.held > 0 },
+            Arm(panel.held, panel.clip, panel.magazine).takeIf { it.held > 0 },
+            Arm(panel.trueCrimeLeft, panel.trueCrimeLeftClip, panel.trueCrimeLeftRoom).takeIf { it.held > 0 },
         )
         if (held.isEmpty()) {
-            val stance = v[Field.TrueCrimeStance]
+            val stance = panel.trueCrimeStance
             if (stance in 1..WAYS) arm(stance - 1, x, y, w, h)
             return
         }
@@ -175,7 +178,7 @@ internal class TrueCrimeGauges : GameGauges() {
             }
             if (arm.room > 0) write("${arm.rounds}", ax - 14f, ry + row * .84f, if (held.size == 1) 76f else 60f, INK, RIGHT, w - 40f * k, PLAIN)
         }
-        val name = v.text(WEAPON, WEAPON_SIZE)
+        val name = panel.weaponName
         if (name.isNotEmpty() && held.size == 1) write(name, x + w, y + h, 38f, INK, RIGHT, w, PLAIN)
     }
 
@@ -188,8 +191,9 @@ internal class TrueCrimeGauges : GameGauges() {
 
     /** The scale of the pause menu between a bad cop and a good one, with the points for each. */
     private fun Pen.ethics(v: GamePanelFrame, x: Float, y: Float, w: Float) {
-        val good = v[Field.TrueCrimeGood]
-        val bad = v[Field.TrueCrimeBad]
+        val panel = TrueCrimeFrame(v)
+        val good = panel.trueCrimeGood
+        val bad = panel.trueCrimeBad
         write("Bad Cop", x, y + 28f, 36f, BAD, width = w * .45f, font = PLAIN)
         write("Good Cop", x + w, y + 28f, 36f, GOOD, RIGHT, w * .45f, PLAIN)
         box(x, y + 42f, w, 26f, SHADE, 13f)
@@ -210,7 +214,7 @@ internal class TrueCrimeGauges : GameGauges() {
     }
 
     private fun Pen.task(v: GamePanelFrame, x: Float, y: Float, w: Float) {
-        val now = v.text(TASK, TASK_SIZE)
+        val now = TrueCrimeFrame(v).task
         if (now.isEmpty()) return
         if (now != task) {
             task = now
@@ -231,13 +235,14 @@ internal class TrueCrimeGauges : GameGauges() {
      * him, which turn like the game's small map.
      */
     private fun Pen.map(v: GamePanelFrame, x0: Float, w: Float, scale: Float) {
+        val panel = TrueCrimeFrame(v)
         val y0 = top
         val h = bottom - top
         val whole = scale == 0f
         val k = if (whole) h / CITY_HEIGHT else scale
-        val there = v[Field.East] >= 0
-        val east = if (there) v[Field.East] / 16f else CITY_WIDTH / 2f
-        val south = if (there) v[Field.North] / 16f else CITY_HEIGHT / 2f
+        val there = panel.east >= 0
+        val east = if (there) panel.east / 16f else CITY_WIDTH / 2f
+        val south = if (there) panel.north / 16f else CITY_HEIGHT / 2f
         val view = if (whole) MapView(x0, y0, 0f, 0f, k, 0f) else MapView(x0 + w / 2, y0 + h / 2, east, -south, k, turn.degrees)
         canvas.save()
         canvas.clipRect(x0, y0, x0 + w, y0 + h)
@@ -249,7 +254,7 @@ internal class TrueCrimeGauges : GameGauges() {
         }
         if (whole) {
             for ((i, at) in PRECINCTS.withIndex()) {
-                val crime = v[if (i < 10) Field.TrueCrimeSouth else Field.TrueCrimeNorth] ushr i % 10 * 2 and 3
+                val crime = (if (i < 10) panel.south else panel.northCrime) ushr i % 10 * 2 and 3
                 val name = "precinct$i"
                 val wide = pictures.widthOf(name) ?: continue
                 picture(name, x0 + (at.x * PRECINCT + PRECINCTS_LEFT) * k, y0 + (at.y * PRECINCT + PRECINCTS_TOP) * k, wide * PRECINCT * k, at.high * PRECINCT * k, CRIME[crime])
@@ -262,7 +267,7 @@ internal class TrueCrimeGauges : GameGauges() {
             if (px < x0 - 40f || px > x0 + w + 40f || py < y0 - 40f || py > y0 + h + 40f) return
             if (!pictures.around(canvas, "mark$icon", px, py, k2)) disc(px, py, 6f * k2, if (icon == 3 || icon == 7) RED else GREEN)
         }
-        val marks = List(v[Field.Nearby].coerceIn(0, MARKS)) { v.values[Field.Points.ordinal + it * 2 + 1] to v.values[Field.Points.ordinal + it * 2] }
+        val marks = List(panel.nearby.coerceIn(0, MARKS)) { panel.markIcon(it) to panel.markPlace(it) }
         val size = if (whole) 1.6f else 2.4f
         // The one that he has set himself is a disc below whatever is at the place.
         for ((icon, at) in marks) if (icon == OWN) mark(icon, at, size)
@@ -271,7 +276,7 @@ internal class TrueCrimeGauges : GameGauges() {
             for (i in 0..places.size - 2 step 2) mark(places[i + 1].toRawBits(), places[i].toRawBits(), 2f)
         }
         for ((icon, at) in marks) if (icon != OWN) mark(icon, at, size)
-        if (there) player(view.across(east, -south), view.down(east, -south), if (v[Field.Indoors] == 0) v[Field.Facing] + view.turn else 0f, if (whole) .8f else 1f)
+        if (there) player(view.across(east, -south), view.down(east, -south), if (panel.indoors == 0) panel.facing + view.turn else 0f, if (whole) .8f else 1f)
         canvas.restore()
         onTap(x0, y0, w, h) { near = !near }
         if (whole) return
@@ -294,7 +299,7 @@ internal class TrueCrimeGauges : GameGauges() {
     }
 
     /** A side of the car in the picture of its damage, and where its number is in [Field.TrueCrimeSides]. */
-    private class Side(val shift: Int, val left: Int, val top: Int, val right: Int, val bottom: Int)
+    private class Side(val left: Int, val top: Int, val right: Int, val bottom: Int)
 
     /** Where a precinct is in the game's small overview, and how high its picture is. */
     private class Precinct(val x: Int, val y: Int, val high: Int)
@@ -355,17 +360,13 @@ internal class TrueCrimeGauges : GameGauges() {
         /** The number of the mark that he sets himself. */
         const val OWN = 17
 
-        /** The parts of Points: GamePanels::TRUE_CRIME_MARKS and those after it. */
+        /** How many marks the map can show. */
         const val MARKS = 20
-        const val TASK = MARKS * 2
-        const val TASK_SIZE = 16
-        const val WEAPON = TASK + TASK_SIZE
-        const val WEAPON_SIZE = 5
 
         const val TASK_LETTERS = 38f
 
-        private val CAR = listOf(Side(0, 0, 0, 32, 25), Side(8, 0, 55, 32, 72), Side(16, 4, 27, 16, 53), Side(24, 16, 27, 28, 53))
-        private val BIKE = listOf(Side(0, 0, 0, 32, 26), Side(8, 0, 46, 32, 72), Side(16, 5, 26, 15, 44), Side(24, 15, 26, 24, 44))
+        private val CAR = listOf(Side(0, 0, 32, 25), Side(0, 55, 32, 72), Side(4, 27, 16, 53), Side(16, 27, 28, 53))
+        private val BIKE = listOf(Side(0, 0, 32, 26), Side(0, 46, 32, 72), Side(5, 26, 15, 44), Side(15, 26, 24, 44))
 
         val PRINTED = (' '..'~').joinToString("")
         val BOLD = Sheet("bold", PRINTED, columns = 19, width = 32, height = 32, shaped = true, gap = -2, space = 7)

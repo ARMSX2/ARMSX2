@@ -4,6 +4,7 @@
 // NASCAR 2005, US disc. The digital gauges and lap clock have their own refresh intervals.
 // Read the text sent to the renderer, which can be several updates behind the car.
 
+#include "GamePanels/NascarFrame.h"
 #include "GamePanels/Panel.h"
 
 #include <bit>
@@ -144,6 +145,7 @@ namespace GamePanels
 
 			bool Read(const Memory& m, Frame& f)
 			{
+				NascarFrame panel{f};
 				const u32 display = m.Object(DISPLAY);
 				if (!display || !Racing(m))
 					return false;
@@ -162,14 +164,14 @@ namespace GamePanels
 				const u32 speed = dial.Find(14, TEXT, "SpeedText");
 				const u32 gear = dial.Find(15, TEXT, "GearText");
 				const u32 rpm = dial.Find(16, TEXT, "RPMText");
-				f[Speed] = Number(Letters(m, speed));
-				f[Revs] = Number(Letters(m, rpm));
+				panel.speed() = Number(Letters(m, speed));
+				panel.revs() = Number(Letters(m, rpm));
 				const auto shift = Letters(m, gear);
 				if (shift.size() != 1 || (shift != "N" && shift != "R" && (shift[0] < '1' || shift[0] > '4')) ||
-					f[Speed] < 0 || f[Speed] > 999 || f[Revs] < 0 || f[Revs] > 20000)
+					panel.speed() < 0 || panel.speed() > 999 || panel.revs() < 0 || panel.revs() > 20000)
 					return false;
-				f[Gear] = shift == "N" ? NEUTRAL : shift == "R" ? 0 : shift[0] - '0';
-				f[Miles] = 1;
+				panel.gear() = shift == "N" ? NEUTRAL : shift == "R" ? 0 : shift[0] - '0';
+				panel.miles() = 1;
 
 				const auto counter = [&](u32 group, std::string_view label) {
 					List list(m, group);
@@ -178,14 +180,14 @@ namespace GamePanels
 					const auto value = Letters(m, list.Find(2, TEXT, {}, false));
 					return Letters(m, list.Find(3, TEXT, {}, false)) == label && list.End() ? value : std::string_view{};
 				};
-				f[Rank] = Number(counter(position, "pos"));
+				panel.rank() = Number(counter(position, "pos"));
 				const auto lap = counter(laps, "lap");
 				const size_t split = lap.find('/');
-				if (f[Rank] < 1 || f[Rank] > m.Read<u8>(0x48625b) || split == lap.npos)
+				if (panel.rank() < 1 || panel.rank() > m.Read<u8>(0x48625b) || split == lap.npos)
 					return false;
-				f[Lap] = Number(lap.substr(0, split));
-				f[Laps] = Number(lap.substr(split + 1));
-				if (f[Laps] < 1 || f[Laps] > 999 || f[Laps] != m.Read<u16>(0x48625e) || f[Lap] < 0 || f[Lap] > f[Laps])
+				panel.lap() = Number(lap.substr(0, split));
+				panel.laps() = Number(lap.substr(split + 1));
+				if (panel.laps() < 1 || panel.laps() > 999 || panel.laps() != m.Read<u16>(0x48625e) || panel.lap() < 0 || panel.lap() > panel.laps())
 					return false;
 
 				List times(m, clocks);
@@ -193,11 +195,11 @@ namespace GamePanels
 					Letters(m, times.Find(4, TEXT, {}, false)) != "prev lap" || Letters(m, times.Find(5, TEXT, {}, false)) != "lap time" ||
 					Letters(m, times.Find(6, TEXT, {}, false)) != "best lap")
 					return false;
-				f[LastLap] = Time(Letters(m, times.Find(7, TEXT, "PrevLap", false)));
-				f[LapTime] = Time(Letters(m, times.Find(8, TEXT, "LapTime", false)));
-				f[BestLap] = Time(Letters(m, times.Find(9, TEXT, "BestLap", false)));
-				f[Shown] = SHOWS_RANK | SHOWS_LAP | SHOWS_CLOCK | SHOWS_LAST | SHOWS_BEST;
-				return times.End() && f[LastLap] >= NO_TIME && f[LapTime] >= NO_TIME && f[BestLap] >= NO_TIME;
+				panel.lastLap() = Time(Letters(m, times.Find(7, TEXT, "PrevLap", false)));
+				panel.lapTime() = Time(Letters(m, times.Find(8, TEXT, "LapTime", false)));
+				panel.bestLap() = Time(Letters(m, times.Find(9, TEXT, "BestLap", false)));
+				panel.shown() = SHOWS_RANK | SHOWS_LAP | SHOWS_CLOCK | SHOWS_LAST | SHOWS_BEST;
+				return times.End() && panel.lastLap() >= NO_TIME && panel.lapTime() >= NO_TIME && panel.bestLap() >= NO_TIME;
 			}
 		};
 

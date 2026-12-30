@@ -3,6 +3,7 @@
 
 // Onimusha: Dawn of Dreams, both US discs. Their programs differ in a few words that nothing here needs, and the files are at the same place.
 
+#include "GamePanels/OnimushaDawnFrame.h"
 #include "panels/OnimushaDawn/Layout.h"
 #include "GamePanels/OnimushaFiles.h"
 
@@ -127,6 +128,7 @@ namespace GamePanels
 
 		bool ReadOnimushaDawn(const Memory& m, Frame& f)
 		{
+			OnimushaDawnFrame panel{f};
 			const u32 flags = m.Read(FLAGS), played = m.Read<u8>(PLAYED), records = m.Read(RECORDS), things = m.Read(THINGS) + FIRST_THING;
 			const bool hideout = (flags & (HIDEOUT | EVENT)) == HIDEOUT;
 			if (m.Read<u8>(STEP) != PLAY || ((flags & NO_GAUGES) && !(flags & MENU) && !hideout) || played > 1 || !m.Read(THINGS))
@@ -134,31 +136,29 @@ namespace GamePanels
 			const auto thing = [&](u32 number) { return number != NONE ? m.Read<Thing>(things + number * sizeof(Thing)) : Thing{}; };
 			const auto count = [](const Thing& t) { return t.count & 1 ? t.count >> 1 : 0; };
 
-			s32* const points = &f[Points];
 			const s16 map = m.Read<s16>(MAP);
 			const bool any = map >= 0 && map < MAPS;
 			const u32 map_thing = any ? m.Read<u16>(MAP_THINGS + map * 2) : 0;
 			const u32 file = any ? m.Read<u16>(MAP_FILES + map * 2) - FIRST_MAP_FILE : DAWN_NO_MAP;
 			// Most maps have to be found first.
 			const bool found = file < DAWN_NO_MAP && (map_thing == NONE || (map_thing >> 8 == MAP_NAMES && count(thing(FIRST_MAP + (map_thing & 255)))));
-			f[Scene] = found ? file : DAWN_NO_MAP;
-			f[Destination] = found && map_thing != NONE ? map_thing : 0;
+			panel.scene() = found ? file : DAWN_NO_MAP;
+			panel.destination() = found && map_thing != NONE ? map_thing : 0;
 			// The game does not look at the parts of one of the maps.
 			for (u32 i = 0; found && map != 13 && i < DAWN_ROWS; i++)
-				points[i] = m.Read(MAP_PARTS + map * DAWN_ROWS * 4 + i * 4);
+				panel.visited(i) = m.Read(MAP_PARTS + map * DAWN_ROWS * 4 + i * 4);
 
-			f[Held] = played;
+			panel.held() = played;
 			for (u32 i = 0; i < DAWN_HEROES; i++)
 			{
 				const u32 slot = played ^ i, shift = DAWN_WHO_SHIFT + slot * DAWN_WHO_BITS;
 				const u32 person = m.Read(PLAYERS + slot * 4), who = m.Read<u8>(person + WHO);
 				const u32 there = person ? m.Read<u8>(person) : 0;
-				s32* const hero = &points[DAWN_HERO + i * DAWN_HERO_SIZE];
 				if (there < 2 || there > 3 || who >= DAWN_NOBODY)
 				{
 					if (i == 0)
 						return false;
-					f[Scene] |= DAWN_NOBODY << shift;
+					panel.scene() |= DAWN_NOBODY << shift;
 					continue;
 				}
 				const Record r = m.Read<Record>(records + who * sizeof(Record));
@@ -170,18 +170,20 @@ namespace GamePanels
 				if (r.level == 0 || r.level > HIGHEST || r.arm_kind >> 8 != who || (r.arm_kind & 255) > 63)
 					return false;
 				const Thing arm = thing(r.arm);
-				hero[0] = std::min<s32>(r.health, most_health) | most_health << 16;
-				hero[1] = std::min<s32>(r.magic, most_magic) | most_magic << 16;
-				hero[2] = std::min<s32>(r.power, most_power) | most_power << 16;
-				hero[3] = r.level | std::min<s32>(arm.level + 1, 99) << 8 | (m.Read<u8>(GAUGE + i * GAUGE_SIZE + ELEMENT) & 7) << 16;
+				panel.gauge(i, 0) = std::min<s32>(r.health, most_health) | most_health << 16;
+				panel.gauge(i, 1) = std::min<s32>(r.magic, most_magic) | most_magic << 16;
+				panel.gauge(i, 2) = std::min<s32>(r.power, most_power) | most_power << 16;
+				panel.setLevel(i, r.level);
+				panel.setWeaponLevel(i, std::min<s32>(arm.level + 1, 99));
+				panel.setElement(i, m.Read<u8>(GAUGE + i * GAUGE_SIZE + ELEMENT) & 7);
 				if (found)
-					hero[4] = PlaceOnMap(m, person);
+					panel.mapPosition(i) = PlaceOnMap(m, person);
 				const u32 needed = r.level < HIGHEST ? m.Read(LEVELS + r.level * LEVEL_SIZE) : 0;
-				hero[5] = needed > r.experience ? needed - r.experience : 0;
-				f[Scene] |= (who | (r.arm_kind & 255) << 3) << shift;
+				panel.next(i) = needed > r.experience ? needed - r.experience : 0;
+				panel.scene() |= (who | (r.arm_kind & 255) << 3) << shift;
 			}
-			f[Health] = points[DAWN_HERO] & 0xffff;
-			f[Capacity] = points[DAWN_HERO] >> 16;
+			panel.health() = panel.gauge(0, 0) & 0xffff;
+			panel.capacity() = panel.gauge(0, 0) >> 16;
 
 			std::array<std::pair<u32, u32>, MOST_SUPPLIES> supplies;
 			u32 kinds = 0;
@@ -193,14 +195,14 @@ namespace GamePanels
 			}
 			std::sort(supplies.begin(), supplies.begin() + kinds);
 			for (u32 i = 0; i < std::min(kinds, DAWN_THINGS); i++)
-				points[DAWN_THING + i / 2] |= (supplies[i].first | supplies[i].second << 8) << i % 2 * 16;
+				panel.setSupply(i, supplies[i].first | supplies[i].second << 8);
 
 			// The gauge has whole thousands in a box and a bar for the rest.
 			const u32 souls = m.Read<Record>(records).souls;
-			f[Orbs] = std::min(souls / 1000, 999u);
-			f[Experience] = souls % 1000;
-			f[Money] = std::min(m.Read(PURSE), 999999999u);
-			f[Style] = std::min<s32>(m.Read<u8>(ORDER), DAWN_ORDERS - 1);
+			panel.orbs() = std::min(souls / 1000, 999u);
+			panel.experience() = souls % 1000;
+			panel.money() = std::min(m.Read(PURSE), 999999999u);
+			panel.style() = std::min<s32>(m.Read<u8>(ORDER), DAWN_ORDERS - 1);
 			return true;
 		}
 

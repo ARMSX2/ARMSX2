@@ -38,6 +38,7 @@ internal class KungFuPandaGauges : GameGauges() {
     }
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = KungFuPandaFrame(v)
         val y = at(378f)
         val k = grow(4.25f, 5.55f)
         val radius = 66f * k
@@ -51,8 +52,8 @@ internal class KungFuPandaGauges : GameGauges() {
         disc(640f, y + 5f, radius, 0x77000000)
         disc(640f, y, radius, BRASS)
         disc(640f, y, 61f * k, DARK)
-        half(y, k, v[Field.Energy], -1f, BLUE, 0xff625cce.toInt())
-        half(y, k, v[Field.Health], 1f, RED, 0xffef5651.toInt())
+        half(y, k, panel.energy, -1f, BLUE, 0xff625cce.toInt())
+        half(y, k, panel.health, 1f, RED, 0xffef5651.toInt())
         disc(640f, y, 44f * k, GOLD)
         disc(640f, y, 42f * k, DARK)
         canvas.save()
@@ -60,7 +61,7 @@ internal class KungFuPandaGauges : GameGauges() {
         path.addCircle(640f, y, 42f * k, Path.Direction.CW)
         canvas.clipPath(path)
         if (!picture("face", 640f - 60f * k, y - 62f * k, 120f * k, 120f * k)) {
-            val name = when (v[Field.Scene]) {
+            val name = when (panel.scene) {
                 0xf3aac72d.toInt() -> "PO"
                 0xc2065931.toInt() -> "TIGRESS"
                 else -> "CHI"
@@ -70,12 +71,12 @@ internal class KungFuPandaGauges : GameGauges() {
         canvas.restore()
         pictures.part(canvas, "dragon", 32, 50, 224, 204, 640f - 79f * k, y - 82f * k, 192f * k, 154f * k)
 
-        if (v[Field.Money] >= 0) {
+        if (panel.money >= 0) {
             val baseline = at(746f)
             val side = 78f * tall
             if (!picture("coin", 361f, baseline - side * .87f, side, side))
                 label("COINS", 385f, baseline - 8f, 39f * tall, GOLD, Pen.CENTER, true, 148f)
-            label(v[Field.Money].toString(), 888f, baseline, 90f * tall, PAPER, Pen.RIGHT, true, 398f)
+            label(panel.money.toString(), 888f, baseline, 90f * tall, PAPER, Pen.RIGHT, true, 398f)
         }
     }
 

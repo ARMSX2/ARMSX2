@@ -29,6 +29,7 @@ internal class DrakengardGauges : GameGauges() {
     override fun Pen.ground() = canvas.drawPaint(night)
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = DrakengardFrame(v)
         val side = pick(768f, 850f)
         field(v, 14f, GamePanelFit.HEIGHT / 2 - side / 2, side)
 
@@ -42,10 +43,10 @@ internal class DrakengardGauges : GameGauges() {
         val x = left + 68
         val end = left + wide - 26
 
-        val seconds = v.value(SECONDS)
+        val seconds = panel.seconds
         if (seconds >= 0) time(seconds, (x + end) / 2, at(38f), 68f)
 
-        val chain = v.value(CHAIN)
+        val chain = panel.chain
         if (chain > 0) {
             val many = chain > 99
             val high = if (many) 52f else 72f
@@ -56,39 +57,37 @@ internal class DrakengardGauges : GameGauges() {
 
         val bars = x + 116
         picture("emblem", x - 14, at(236f), 148f, 120f)
-        beads(bars, at(250f), end - bars, v.value(MAGIC).toFloat() / v.value(MOST_MAGIC).coerceAtLeast(1), MAGIC_COLOUR)
-        beads(bars, at(250f) + 48, end - bars, v.value(HEALTH).toFloat() / v.value(MOST_HEALTH).coerceAtLeast(1), HEALTH_COLOUR)
-        label("${v.value(HEALTH)} / ${v.value(MOST_HEALTH)}", end, at(250f) + 116, 32f, CREAM, Pen.RIGHT)
+        beads(bars, at(250f), end - bars, panel.magic.toFloat() / panel.mostMagic.coerceAtLeast(1), MAGIC_COLOUR)
+        beads(bars, at(250f) + 48, end - bars, panel.health.toFloat() / panel.mostHealth.coerceAtLeast(1), HEALTH_COLOUR)
+        label("${panel.health} / ${panel.mostHealth}", end, at(250f) + 116, 32f, CREAM, Pen.RIGHT)
 
-        val weaponLevel = v.value(WEAPON_LEVEL)
+        val weaponLevel = panel.weaponLevel
         if (weaponLevel > 0) {
-            val needs = v.value(WEAPON_NEEDS)
-            label(v.text(WEAPON_NAME, NAME_SIZE), x, at(586f), 42f, CREAM, bold = true, width = end - x)
+            val needs = panel.weaponNeeds
+            label(panel.weaponName, x, at(586f), 42f, CREAM, bold = true, width = end - x)
             label("Lv. $weaponLevel", x, at(586f) + 42, 32f, SAND)
-            if (needs > 0) label("${v.value(WEAPON_KILLS)} / $needs", end, at(586f) + 42, 32f, SAND, Pen.RIGHT)
-            progress(x, at(586f) + 56, end - x, if (needs > 0) v.value(WEAPON_KILLS).toFloat() / needs else 1f)
+            if (needs > 0) label("${panel.weaponKills} / $needs", end, at(586f) + 42, 32f, SAND, Pen.RIGHT)
+            progress(x, at(586f) + 56, end - x, if (needs > 0) panel.weaponKills.toFloat() / needs else 1f)
         }
 
-        label("Level ${v.value(LEVEL)}", x, at(742f), 42f, CREAM, bold = true)
-        progress(x, at(742f) + 16, end - x, v.value(EXPERIENCE) / 1000f)
+        label("Level ${panel.level}", x, at(742f), 42f, CREAM, bold = true)
+        progress(x, at(742f) + 16, end - x, panel.experience / 1000f)
 
         picture("dragon", end - 160, at(396f), 160f, 128f)
-        val kills = v.value(KILLS)
+        val kills = panel.kills
         val size = if (kills > 9999) 52f else 72f
         number(kills, end - 172 - widthOf(kills, size), at(396f) + 100 - size, size)
     }
 
-    private fun GamePanelFrame.value(at: Int) = values[Field.Points.ordinal + at]
-
     private fun Pen.field(v: GamePanelFrame, x: Float, y: Float, side: Float) {
+        val panel = DrakengardFrame(v)
         picture("field", x, y, side, side)
-        val soldiers = (0 until v[Field.Nearby].coerceIn(0, GamePanelFrame.CROWD_COUNT)).map { Spot(v.values[CROWD + it]) }
+        val soldiers = (0 until panel.nearby.coerceIn(0, DrakengardFrame.SOLDIERS)).map { Spot(panel, it) }
         // The markers point at the ground with their lower ends.
         for (soldier in soldiers) if (!soldier.target) marker("soldier", soldier, x, y, side, 21f, 21f, 19f)
         for (soldier in soldiers) if (soldier.target) disc(x + soldier.right * side, y + soldier.down * side - 14, 27f, GLOW)
         for (soldier in soldiers) if (soldier.target) marker("target", soldier, x, y, side, 46f, 46f, 34f)
-        val hero = v.value(HERO)
-        if (hero >= 0) marker("hero", Spot(hero), x, y, side, 42f, 70f, 35f)
+        if (panel.hero >= 0) marker("hero", Spot(panel.heroRight, panel.heroDown, false), x, y, side, 42f, 70f, 35f)
     }
 
     private fun Pen.marker(name: String, spot: Spot, x: Float, y: Float, side: Float, w: Float, h: Float, above: Float) {
@@ -96,10 +95,10 @@ internal class DrakengardGauges : GameGauges() {
     }
 
     /** One place of GamePanels::Crowd, as a part of the map's side. */
-    internal class Spot(packed: Int) {
-        val right = (packed ushr 16) / 32767f
-        val down = (packed ushr 1 and 0x7fff) / 32767f
-        val target = packed and 1 != 0
+    internal class Spot(across: Int, below: Int, val target: Boolean) {
+        constructor(panel: DrakengardFrame, i: Int) : this(panel.right(i), panel.down(i), panel.target(i))
+        val right = across / 32767f
+        val down = below / 32767f
     }
 
     /** Ten beads, as the game has them. The last one that is lit can be so in part. */
@@ -134,24 +133,6 @@ internal class DrakengardGauges : GameGauges() {
     }
 
     internal companion object {
-        const val HERO = 0
-        const val SECONDS = 1
-        const val HEALTH = 2
-        const val MOST_HEALTH = 3
-        const val MAGIC = 4
-        const val MOST_MAGIC = 5
-        const val CHAIN = 6
-        const val KILLS = 7
-        const val LEVEL = 8
-        const val EXPERIENCE = 9
-        const val WEAPON_LEVEL = 10
-        const val WEAPON_KILLS = 11
-        const val WEAPON_NEEDS = 12
-        const val WEAPON_NAME = 13
-        const val NAME_SIZE = 6
-
-        val CROWD = Field.Points.ordinal + GamePanelFrame.POINT_COUNT
-
         val NEEDED = listOf("field", "digits", "chain", "owl", "soldier", "target", "hero", "paper", "dragon", "emblem")
         private val DRAWN = setOf(Item.Map, Item.Health, Item.Magic, Item.Style, Item.Score)
         private val DIGITS = Sheet("digits", "0123456789", 10, 16, 24)

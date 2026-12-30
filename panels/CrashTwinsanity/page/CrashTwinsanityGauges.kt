@@ -23,27 +23,27 @@ internal class CrashTwinsanityGauges : GameGauges() {
     override fun Pen.ground() = canvas.drawPaint(dusk)
 
     override fun Pen.draw(v: GamePanelFrame) {
-        fun value(at: Int) = v.values[Field.Points.ordinal + at]
+        val panel = CrashTwinsanityFrame(v)
 
         rings()
         val title = grow(400f, 470f)
-        picture("title${value(TITLE)}", 570f - title / 2, at(380f) - title / 2, title, title)
-        gems(value(GEMS))
+        picture("title${panel.title}", 570f - title / 2, at(380f) - title / 2, title, title)
+        gems(panel.gems)
 
         val percent = at(560f)
         ball(870f, percent, 108f)
-        number("${value(PERCENT)}%", 870f, percent, 66f, Paint.Align.CENTER)
+        number("${panel.percent}%", 870f, percent, 66f, Paint.Align.CENTER)
 
         val wumpa = at(130f)
         val lives = at(400f)
         val crystals = at(670f)
         for ((x, y) in listOf(210f to wumpa, 190f to lives, 210f to crystals)) ball(x, y, 105f)
         picture("wumpa", 210f, wumpa - 86, 86f, 172f)
-        if (value(WUMPA) >= 0) number("${value(WUMPA)}", 204f, wumpa, 80f, Paint.Align.RIGHT)
-        if (value(HEAD) < HEADS) picture("head${value(HEAD)}", 176f, lives - 74, 148f, 148f)
-        if (value(LIVES) >= 0) number("${value(LIVES)}", 184f, lives, 80f, Paint.Align.RIGHT)
+        if (panel.wumpa >= 0) number("${panel.wumpa}", 204f, wumpa, 80f, Paint.Align.RIGHT)
+        if (panel.head < HEADS) picture("head${panel.head}", 176f, lives - 74, 148f, 148f)
+        if (panel.lives >= 0) number("${panel.lives}", 184f, lives, 80f, Paint.Align.RIGHT)
         picture("crystal", 184f, crystals - 96, 160f, 192f)
-        number("${value(CRYSTALS)}", 194f, crystals, 80f, Paint.Align.RIGHT)
+        number("${panel.crystals}", 194f, crystals, 80f, Paint.Align.RIGHT)
     }
 
     private fun Pen.oval(across: Float, down: Float, color: Int) {
@@ -94,13 +94,6 @@ internal class CrashTwinsanityGauges : GameGauges() {
     }
 
     internal companion object {
-        const val WUMPA = 0
-        const val LIVES = 1
-        const val HEAD = 2
-        const val TITLE = 3
-        const val CRYSTALS = 4
-        const val GEMS = 5
-        const val PERCENT = 6
         const val HEADS = 6
 
         /** Yellow, red, purple, green, clear, and blue. */

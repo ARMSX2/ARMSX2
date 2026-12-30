@@ -47,15 +47,16 @@ class SamuraiChamplooGaugesTest {
     @Test fun lightsAsManyLampsAsTheGame() {
         val seen = mapOf(0 to 0, 49 to 0, 50 to 1, 805 to 8, 850 to 9, 950 to 10, 1000 to 10)
         for ((share, lamps) in seen) assertEquals("$share", lamps, SamuraiChamplooGauges.lampsLit(share))
-        fun shapes(health: Int) = page(frame(SamuraiChamplooGauges.HEALTH to health)).shapes.size
+        fun shapes(health: Int) = page(frame(SamuraiChamplooOffsets.HEALTH to health)).shapes.size
         assertEquals(30, shapes(1000) - shapes(0))
     }
 
     @Test fun takesAStepApart() {
-        val step = SamuraiChamplooGauges.Step(4 or (32 shl 3) or (145 shl 9) or (80 shl 18) or (1 shl 27))
+        fun decode(word: Int) = SamuraiChamplooGauges.Step(SamuraiChamplooFrame(frame(13 to word)), 0)
+        val step = decode(4 or (32 shl 3) or (145 shl 9) or (80 shl 18) or (1 shl 27))
         assertEquals(listOf(3, 31, 145, 80), listOf(step.button, step.before, step.right, step.down))
         assertTrue(step.now)
-        val start = SamuraiChamplooGauges.Step(0)
+        val start = decode(0)
         assertEquals(listOf(-1, -1, 0, 0), listOf(start.button, start.before, start.right, start.down))
         assertTrue(!start.now)
     }
@@ -64,7 +65,7 @@ class SamuraiChamplooGaugesTest {
         fun shapes(vararg foes: Pair<Int, Int>) = page(frame().also { v ->
             v.values[Field.Nearby.ordinal] = foes.size
             for ((i, foe) in foes.withIndex()) {
-                v.values[Field.Points.ordinal + SamuraiChamplooGauges.FOES + i] = foe.first * 16 shl 16 or (foe.second * 16 and 0xffff)
+                v.values[Field.Points.ordinal + SamuraiChamplooOffsets.FOES + i] = foe.first * 16 shl 16 or (foe.second * 16 and 0xffff)
             }
         }).shapes.size
         val none = shapes()
@@ -75,14 +76,14 @@ class SamuraiChamplooGaugesTest {
 
     @Test fun hasNoMarksWithoutAMap() {
         val with = page(frame()).shapes.size
-        assertEquals(with - 2, page(frame(SamuraiChamplooGauges.MAP to 0)).shapes.size)
+        assertEquals(with - 2, page(frame(SamuraiChamplooOffsets.MAP to 0)).shapes.size)
     }
 
     @Test fun everythingFitsOnThePage() {
         for (height in listOf(800f, 896f, 1048f)) {
             val wide = frame().also { v ->
-                v.values[Field.Points.ordinal + SamuraiChamplooGauges.STEPS] = 32
-                for (i in 0 until 32) v.values[Field.Points.ordinal + SamuraiChamplooGauges.STEP + i] = 1 or (i shl 3) or (i * 16 shl 9) or (i * 15 shl 18)
+                v.values[Field.Points.ordinal + SamuraiChamplooOffsets.STEPS] = 32
+                for (i in 0 until 32) v.values[Field.Points.ordinal + SamuraiChamplooOffsets.STEP + i] = 1 or (i shl 3) or (i * 16 shl 9) or (i * 15 shl 18)
             }
             for (v in listOf(frame(), wide)) {
                 val pen = page(v, height)
@@ -100,9 +101,18 @@ class SamuraiChamplooGaugesTest {
             val values = listOf(0, 850, 1000, 400, 12, 83, 52, 131, 1, 4096, 4096, 64, steps.size) + steps
             for ((i, value) in values.withIndex()) v.values[points + i] = value
             v.values[Field.Nearby.ordinal] = 2
-            v.values[points + SamuraiChamplooGauges.FOES] = 20 * 16 shl 16 or 160
-            v.values[points + SamuraiChamplooGauges.FOES + 1] = -20 * 16 shl 16 or (-160 and 0xffff)
+            v.values[points + SamuraiChamplooOffsets.FOES] = 20 * 16 shl 16 or 160
+            v.values[points + SamuraiChamplooOffsets.FOES + 1] = -20 * 16 shl 16 or (-160 and 0xffff)
             for ((at, value) in other) v.values[points + at] = value
         }
     }
+}
+
+private object SamuraiChamplooOffsets {
+    const val HEALTH = 1
+    const val MAP = 8
+    const val STEPS = 12
+    const val STEP = 13
+    const val MOST_STEPS = 32
+    const val FOES = STEP + MOST_STEPS
 }

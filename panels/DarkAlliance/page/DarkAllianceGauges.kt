@@ -47,16 +47,17 @@ internal class DarkAllianceGauges(private val second: Boolean) : SnowblindGauges
 
     /** The name above the game's own gauges, and their numbers below them. Returns where the next thing can begin. */
     private fun Pen.status(v: GamePanelFrame, x: Float, y: Float, w: Float): Float {
+        val panel = DarkAllianceFrame(v)
         val shape = if (second) SECOND else FIRST
         val k = w / shape.width
         write(word(0), x + shape.x * k, y + 24f, 50f, PALE, room = w - shape.x * k - 96f)
         val from = y + grow(26f, 34f)
-        val drawn = picture("frame${v[Field.Face]}", x, from, w, 78f * k)
+        val drawn = picture("frame${panel.face}", x, from, w, 78f * k)
         if (!drawn) box(x, from + shape.top * k, w, (shape.low - shape.top) * k, 0xff4a4226.toInt(), 16f)
         val bars = listOf(
-            Triple("red", share(v[Field.Health], v[Field.Capacity]), 0xffd2552a.toInt()),
-            Triple("green", share(v[Field.Experience], v[Field.ExperienceCap]), 0xff6ea03a.toInt()),
-            Triple("blue", share(v[Field.Magic], v[Field.MagicCap]), 0xff7fb4d6.toInt()),
+            Triple("red", share(panel.health, panel.capacity), 0xffd2552a.toInt()),
+            Triple("green", share(panel.experience, panel.experienceCap), 0xff6ea03a.toInt()),
+            Triple("blue", share(panel.magic, panel.magicCap), 0xff7fb4d6.toInt()),
         )
         for ((i, bar) in bars.withIndex()) {
             val (name, share, color) = bar
@@ -66,14 +67,14 @@ internal class DarkAllianceGauges(private val second: Boolean) : SnowblindGauges
             if (share > 0f && !pictures.part(canvas, name, 0, 0, (width * share).toInt().coerceAtLeast(1), BAR.toInt(), x + shape.x * k, at, shape.room * k * share, BAR * k))
                 box(x + shape.x * k, at, shape.room * k * share, BAR * k, color, 4f)
         }
-        val learning = v[Field.Learning] != 0
-        write("${v[Field.Level]}", x + w - 8f, y + 24f, 58f, if (learning) LEAF else YELLOW, Pen.RIGHT, 80f)
+        val learning = panel.learning != 0
+        write("${panel.level}", x + w - 8f, y + 24f, 58f, if (learning) LEAF else YELLOW, Pen.RIGHT, 80f)
         if (learning) picture("levelup", x + w - 150f, y - 2f, 56f, 56f)
 
         val size = grow(46f, 54f)
         val first = from + shape.low * k + size * .56f
-        write("${v[Field.Health]}/${v[Field.Capacity]}", x + w * .25f, first, size, EMBER, CENTER, w * .46f)
-        write("${v[Field.Magic]}/${v[Field.MagicCap]}", x + w * .74f, first, size, SKY, CENTER, w * .46f)
+        write("${panel.health}/${panel.capacity}", x + w * .25f, first, size, EMBER, CENTER, w * .46f)
+        write("${panel.magic}/${panel.magicCap}", x + w * .74f, first, size, SKY, CENTER, w * .46f)
         toNext(v, x, w, first + size * .94f, size * .97f)
 
         val row = first + size * 1.42f
@@ -87,7 +88,7 @@ internal class DarkAllianceGauges(private val second: Boolean) : SnowblindGauges
 
     // ---- Spells ----
 
-    private fun icon(v: GamePanelFrame, place: Int) = v.values[Field.Points.ordinal + place / 4] ushr place % 4 * 8 and 0xff
+    private fun icon(v: GamePanelFrame, place: Int) = DarkAllianceFrame(v).spell(place)
 
     /** One of the game's spells in a frame, with [icon] as the number of its picture, from 1. */
     private fun Pen.spell(icon: Int, x: Float, y: Float, size: Float, chosen: Boolean) {
@@ -114,7 +115,7 @@ internal class DarkAllianceGauges(private val second: Boolean) : SnowblindGauges
         val from = y + (h - line - rows * size) / 2
         for ((i, place) in known.withIndex()) {
             val inRow = min(ACROSS, known.size - i / ACROSS * ACROSS)
-            spell(icon(v, place), x + (w - inRow * size) / 2 + i % ACROSS * size + 2f, from + i / ACROSS * size + 2f, size - 4f, place == v[Field.Selected])
+            spell(icon(v, place), x + (w - inRow * size) / 2 + i % ACROSS * size + 2f, from + i / ACROSS * size + 2f, size - 4f, place == DarkAllianceFrame(v).selected)
         }
         if (line > 0) write(name, x + w / 2, from + rows * size + line / 2, 46f, PALE, CENTER, w)
     }
@@ -167,7 +168,7 @@ internal class DarkAllianceGauges(private val second: Boolean) : SnowblindGauges
         val FIRST = Shape(178f, 4f, 56f, 36f, 128f, listOf(23f, 32f, 42f))
         val SECOND = Shape(190f, 2f, 63f, 49f, 127f, listOf(20f, 28f, 36f))
 
-        const val SPELLS = 15
+        const val SPELLS = DarkAllianceFrame.SPELLS
         const val ACROSS = 5
         const val COLUMNS = 8
         const val CELL = 44

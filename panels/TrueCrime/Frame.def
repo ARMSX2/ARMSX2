@@ -1,0 +1,35 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 money Money
+s32 wanted Wanted
+s32 vehicle Vehicle
+s32 east East
+s32 north North
+s32 facing Facing
+s32 clip Clip
+s32 stamina Stamina
+s32 staminaCap StaminaCap
+s32 nearby Nearby
+s32 rank Rank
+s32 progress Progress
+s32 indoors Indoors
+s32 magazine Magazine
+s32 held Held
+s32 turned Turned
+s32 trueCrimeLeft TrueCrimeLeft
+s32 trueCrimeLeftClip TrueCrimeLeftClip
+s32 trueCrimeLeftRoom TrueCrimeLeftRoom
+s32 trueCrimeStance TrueCrimeStance
+u8 damage[4] TrueCrimeSides
+s32 trueCrimeGood TrueCrimeGood
+s32 trueCrimeBad TrueCrimeBad
+
+s32 south TrueCrimeSouth
+s32 northCrime TrueCrimeNorth
+s32 markPlace[20] Points+0 2
+s32 markIcon[20] Points+1 2
+text task Points+40 16
+text weaponName Points+56 5

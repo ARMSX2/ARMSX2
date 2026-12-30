@@ -10,6 +10,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GodHandGaugesTest {
+    private companion object {
+        const val MARKS_AT = 21
+        const val WHEEL = 11
+    }
+
     @Test fun thePageWaitsForTheNamesOfTheMoves() {
         val gauges = GodHandGauges()
         val v = GamePanelFrame()
@@ -36,12 +41,12 @@ class GodHandGaugesTest {
     @Test fun aMarkOfTheRadarIsUnpacked() {
         val v = GamePanelFrame()
         fun mark(right: Int, ahead: Int, strength: Int, kind: Int): List<Any> {
-            v.values[Field.Points.ordinal + HandMark.AT + 1] = (right shl 21) or (ahead and 0x7ff shl 10) or (strength shl 4) or kind
+            v.values[Field.Points.ordinal + MARKS_AT + 1] = (right shl 21) or (ahead and 0x7ff shl 10) or (strength shl 4) or kind
             return HandMark(v, 1).let { listOf(it.right, it.ahead, it.strength, it.kind) }
         }
         assertEquals(listOf(1f, -1f, 63, 9), mark(1000, -1000, HandMark.FULL, 9))
         assertEquals(listOf(-.5f, .25f, 11, HandMark.STAR), mark(-500, 250, 11, 1))
-        assertEquals(HandMark.AT, GodHandGauges.WHEEL + GodHandGauges.PLACES)
+        assertEquals(MARKS_AT, WHEEL + GodHandGauges.PLACES)
     }
 
     @Test fun aNameIsReadBackFromItsNumbers() {

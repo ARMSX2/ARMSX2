@@ -3,6 +3,7 @@
 
 // Shadow of the Colossus, the US disc.
 
+#include "GamePanels/ColossusFrame.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
@@ -91,6 +92,7 @@ namespace GamePanels
 
 		bool ReadColossus(const Memory& m, Frame& f)
 		{
+			ColossusFrame panel{f};
 			// The game's own rule for drawing its gauges: it has no reason not to, and there are no bars of a film scene and no
 			// fade over the picture. The last one is set in the menu with the map and when the game is over.
 			if (!IsLoaded(m) || GamesReasons(m) != 0u || m.Read<float>(0x1465aa8) != 0 || m.Read<float>(0x1465a90) != 0 ||
@@ -109,34 +111,34 @@ namespace GamePanels
 				return false;
 
 			// The table of the colossi, in the order they are met.
-			constexpr u32 count = 16, size = 0xec;
+			constexpr u32 count = ColossusFrame::COLOSSI, size = 0xec;
 			const u32 colossi = m.Object(0x156b450);
 			if (m.Read(0x156b44c) != count || !colossi)
 				return false;
 
 			// Someone who is still alive has a little left, however short the bar.
 			const auto whole = [](float v) { return static_cast<s32>(std::ceil(v)); };
-			f[Health] = whole(health);
-			f[Capacity] = std::lround(health_cap);
-			f[Stamina] = whole(grip);
-			f[StaminaCap] = std::lround(grip_cap);
-			f[East] = std::lround(east);
-			f[North] = std::lround(north);
+			panel.health() = whole(health);
+			panel.capacity() = std::lround(health_cap);
+			panel.stamina() = whole(grip);
+			panel.staminaCap() = std::lround(grip_cap);
+			panel.east() = std::lround(east);
+			panel.north() = std::lround(north);
 
 			// The way he faces is a rotation.
 			const float qx = m.Read<float>(player + 0x500), qy = m.Read<float>(player + 0x504), qz = m.Read<float>(player + 0x508),
 						qw = m.Read<float>(player + 0x50c);
 			if (std::abs(qx * qx + qy * qy + qz * qz + qw * qw - 1) < 0.02f)
-				f[Facing] = std::lround(std::atan2(2 * (qw * qy - qx * qz), 2 * (qx * qx + qy * qy) - 1) * 180 / std::numbers::pi_v<float>);
+				panel.facing() = std::lround(std::atan2(2 * (qw * qy - qx * qz), 2 * (qx * qx + qy * qy) - 1) * 180 / std::numbers::pi_v<float>);
 
 			const u32 weapon = m.Read(0x1466eb0);
-			f[Selected] = weapon >= 1 && weapon <= 9 ? static_cast<s32>(weapon) : -1;
+			panel.selected() = weapon >= 1 && weapon <= 9 ? static_cast<s32>(weapon) : -1;
 
 			// How strong a stab or an arrow would be, which rises to 100 while the sword is up or the bow is drawn. The gauge for the
 			// grip shows it as a ring that grows to its rim.
 			const float power = m.Read<float>(0x12de268);
 			if (power > 0)
-				f[ColossusCharge] = whole(std::min(power, 100.0f) * 10);
+				panel.colossusCharge() = whole(std::min(power, 100.0f) * 10);
 
 			// With the stab the power is back at 0, and the gauge flashes for half a second, as large as the power was. The marks of
 			// that stay in memory afterwards, so only the game's clock tells whether it is over.
@@ -144,8 +146,8 @@ namespace GamePanels
 			const float strength = m.Read<float>(0x12f2994), since = m.Read<float>(0x1465808) - m.Read<float>(0x12f2998);
 			if (strength > 0 && strength <= 1 && since >= 0 && since < flash_time)
 			{
-				f[ColossusStab] = whole(strength * 1000);
-				f[ColossusFlash] = std::lround(std::sin(since / flash_time * std::numbers::pi_v<float>) * 1000);
+				panel.colossusStab() = whole(strength * 1000);
+				panel.colossusFlash() = std::lround(std::sin(since / flash_time * std::numbers::pi_v<float>) * 1000);
 			}
 
 			// The horse, first of the places. He sits on it when it is what his character moves with.
@@ -153,11 +155,12 @@ namespace GamePanels
 			const u32 horse = FirstOf(m, 0x1465944, Character::Horse);
 			if (horse && ReadPlace(m, horse, horse_east, horse_north))
 			{
-				f[Nearby] = 1;
-				f[Points] = Point(horse_east, horse_north);
-				f[Vehicle] = m.Read(player + 0x9e0) == horse;
+				panel.nearby() = 1;
+				panel.setHorseEast(std::lround(horse_east));
+				panel.setHorseNorth(std::lround(horse_north));
+				panel.vehicle() = m.Read(player + 0x9e0) == horse;
 				const auto apart = [&](u32 axis) { return m.Read<float>(horse + axis) - m.Read<float>(player + axis); };
-				f[HorseAway] = std::lround(std::hypot(apart(0xa0), apart(0xa4), apart(0xa8)));
+				panel.horseAway() = std::lround(std::hypot(apart(0xa0), apart(0xa4), apart(0xa8)));
 			}
 
 			// Then the places where the game's map has the faces of the beaten ones. What has happened in the game is kept as
@@ -170,15 +173,16 @@ namespace GamePanels
 				// Set until it is beaten.
 				if (flag(m.Read(colossus + 0x18)) || !(std::abs(x) < 32767 && std::abs(z) < 32767))
 					continue;
-				f[Beaten] |= 1 << i;
-				f[Points + 1 + i] = Point(x, z);
+				panel.beaten() |= 1 << i;
+				panel.setDefeatedEast(i, std::lround(x));
+				panel.setDefeatedNorth(i, std::lround(z));
 			}
 
 			// The one to look for, once he has met it. Until then the panel says nothing about it.
 			const u32 current = m.Read(0x12d9bc0);
 			if (current >= count || !flag(m.Read(colossi + current * size + 0x1c)))
 				return true;
-			f[Foe] = current + 1;
+			panel.foe() = current + 1;
 			// Its health is in the part that decides what it does, which a structure of the character's leads to.
 			const u32 foe = FirstOf(m, 0x1465948, Character::Colossus);
 			const u32 mind = foe ? m.Object(foe + 0x1220) : 0;
@@ -186,8 +190,8 @@ namespace GamePanels
 			const float most = m.Read<float>(state + 0x40), left = m.Read<float>(state + 0x44);
 			if (state && most >= 1 && most < 1e6f && left >= 0 && left <= most)
 			{
-				f[FoeHealth] = whole(left);
-				f[FoeCapacity] = std::lround(most);
+				panel.foeHealth() = whole(left);
+				panel.foeCapacity() = std::lround(most);
 			}
 			return true;
 		}

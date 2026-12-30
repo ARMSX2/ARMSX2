@@ -66,10 +66,11 @@ class OutRunGaugesTest {
         assertTrue("OUTRUN_UNKNOWN = $UNKNOWN;" in header)
         assertTrue("OUTRUN_NAMES = 30, OUTRUN_NOTHING = 15;" in header)
         assertTrue("OUTRUN_FOR_PLACE = 1, OUTRUN_FOR_POINTS = 2, OUTRUN_FOR_HEARTS = 3;" in header)
-        val stage = OutRunStage(18 or (3 shl 5) or (2 shl 9) or (12 shl 13) or (13 shl 17) or (1 shl 21))
+        fun readStage(value: Int) = OutRunStage(OutRun2006Frame(GamePanelFrame().also { it.values[points] = value }), 0)
+        val stage = readStage(18 or (3 shl 5) or (2 shl 9) or (12 shl 13) or (13 shl 17) or (1 shl 21))
         assertEquals(listOf(18, 3, 2, 12, 13), listOf(stage.name, stage.row, stage.column, stage.left, stage.right))
         assertTrue(stage.passed)
-        assertFalse(OutRunStage(1 shl 20).passed)
+        assertFalse(readStage(1 shl 20).passed)
     }
 
     @Test fun aDriveHasTimeAndPoints() {

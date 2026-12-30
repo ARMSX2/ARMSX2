@@ -3,6 +3,7 @@
 
 // Crash Twinsanity, the US and European discs.
 
+#include "GamePanels/CrashTwinsanityFrame.h"
 #include "panels/CrashTwinsanity/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -72,6 +73,7 @@ namespace GamePanels
 		template <const Program& p>
 		bool ReadCrashTwinsanity(const Memory& m, Frame& f)
 		{
+			CrashTwinsanityFrame panel{f};
 			const u32 root = m.Object(p.root), progress = root ? m.Object(root + p.display + PROGRESS) : 0;
 			if (!progress || (m.Read(root + p.state) >> STATE_BIT & 0x3f) != PLAYING)
 				return false;
@@ -83,22 +85,21 @@ namespace GamePanels
 				return false;
 			const bool usual = (story & 0xf) == USUAL;
 			if constexpr (p.language != 0)
-				f[Scene] = m.Read<s32>(p.language);
-			s32* out = &f[Points];
-			out[TWIN_WUMPA] = usual ? s32(counts & 0x7f) : -1;
-			out[TWIN_LIVES] = usual ? std::max<s32>((counts >> 7 & 0x7f) - 1, 0) : -1;
-			out[TWIN_HEAD] = std::min<s32>(story >> 8 & 0xf, TWIN_HEADS);
-			out[TWIN_TITLE] = title;
+				panel.scene() = m.Read<s32>(p.language);
+			panel.wumpa() = usual ? s32(counts & 0x7f) : -1;
+			panel.lives() = usual ? std::max<s32>((counts >> 7 & 0x7f) - 1, 0) : -1;
+			panel.head() = std::min<s32>(story >> 8 & 0xf, TWIN_HEADS);
+			panel.title() = title;
 			s32 gems = 0;
 			for (u32 place = 0; place < PLACE_COUNT; place++)
 			{
 				const u32 has = m.Read(progress + PLACES + place * 4);
 				gems += std::popcount(has & ALL_GEMS);
-				out[TWIN_CRYSTALS] += has >> 8 & 1;
+				panel.crystals() += has >> 8 & 1;
 				if (s32(place) == place_of_stage)
-					out[TWIN_GEMS] = has & ALL_GEMS;
+					panel.gems() = has & ALL_GEMS;
 			}
-			out[TWIN_PERCENT] = gems / 3 + m.Read<u8>(p.story + step);
+			panel.percent() = gems / 3 + m.Read<u8>(p.story + step);
 			return true;
 		}
 

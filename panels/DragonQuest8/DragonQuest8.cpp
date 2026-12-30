@@ -6,6 +6,7 @@
 // The game has a map in memory only while the player looks at it, so the maps come from the disc, those of one place at
 // a time. The frame's Scene says which. It is 0 where the game would show none, also when the party lacks the map.
 
+#include "GamePanels/DragonQuest8Frame.h"
 #include "panels/DragonQuest8/Layout.h"
 #include "GamePanels/Panel.h"
 
@@ -76,7 +77,7 @@ namespace GamePanels
 		}
 
 		/// Four characters to a value, the first lowest, and zeros after the last.
-		void PutText(Frame& f, u32 at, const std::string& text) { std::memcpy(&f[at], text.data(), text.size()); }
+		void PutText(s32* to, const std::string& text) { std::memcpy(to, text.data(), text.size()); }
 
 		/// One of the names of items, characters and monsters, for one of them or for several.
 		std::string Name(const Memory& m, s32 index, bool several, size_t limit, std::string_view hero)
@@ -193,6 +194,7 @@ namespace GamePanels
 
 		bool ReadParty(const Memory& m, bool fighting, const std::string& hero, Frame& f)
 		{
+			DragonQuest8Frame panel{f};
 			const u32 party = Party(m), members = m.Read<u16>(party + 20);
 			u32 seen = 0;
 			for (u32 i = 0; i < CHARACTERS; i++)
@@ -222,14 +224,18 @@ namespace GamePanels
 				// How much experience a level takes, counted from the start.
 				const s32 next = m.Read<s32>(0x41d1a0 + who * 400 + (level - 1) * 4) - experience;
 
-				const u32 at = Points + f[Members]++ * MEMBER_SIZE;
-				PutText(f, at, name);
-				f[at + 3] = std::min(health, most.health) << 16 | most.health;
-				f[at + 4] = std::min(magic, most.magic) << 16 | most.magic;
-				f[at + 5] = level < LAST_LEVEL && next > 0 ? next : 0;
-				f[at + 6] = level | (fighting ? TensionOf(m, who) : 0) << 8 | (health > 0 ? ailments : 0) << 16;
+				const u32 index = panel.members()++;
+				PutText(panel.name(index), name);
+				panel.setHealth(index, std::min(health, most.health));
+				panel.setMostHealth(index, most.health);
+				panel.setMagic(index, std::min(magic, most.magic));
+				panel.setMostMagic(index, most.magic);
+				panel.toNext(index) = level < LAST_LEVEL && next > 0 ? next : 0;
+				panel.setLevel(index, level);
+				panel.setTension(index, fighting ? TensionOf(m, who) : 0);
+				panel.setAilments(index, health > 0 ? ailments : 0);
 			}
-			return f[Members] > 0;
+			return panel.members() > 0;
 		}
 
 		// ---- A fight ----
@@ -237,6 +243,7 @@ namespace GamePanels
 		/// The enemies who are still there, by name and number. The game lists them like that, and says nothing of their health.
 		void ReadFoes(const Memory& m, std::string_view hero, Frame& f)
 		{
+			DragonQuest8Frame panel{f};
 			struct Kind
 			{
 				s32 number, count;
@@ -254,11 +261,11 @@ namespace GamePanels
 			for (const auto& [group, kind] : groups)
 			{
 				const std::string name = Name(m, NameOfMonster(m, kind.number), kind.count > 1, FOE_NAME, hero);
-				if (name.empty() || u32(f[Foes]) == MOST_FOES)
+				if (name.empty() || u32(panel.foes()) == MOST_FOES)
 					continue;
-				const u32 at = Points + FOES_AT + f[Foes]++ * FOE_SIZE;
-				PutText(f, at, name);
-				f[at + FOE_SIZE - 1] = kind.count;
+				const u32 index = panel.foes()++;
+				PutText(panel.foeName(index), name);
+				panel.foeCount(index) = kind.count;
 			}
 		}
 
@@ -422,9 +429,10 @@ namespace GamePanels
 		/// Where he is and when. What cannot be read of it is left out, and the party shows without.
 		void ReadPlace(const Memory& m, bool fighting, Frame& f)
 		{
-			const s32 last_scene = std::exchange(f[Scene], 0);
+			DragonQuest8Frame panel{f};
+			const s32 last_scene = std::exchange(panel.scene(), 0);
 			const float hour = m.Read<float>(0x3f8570);
-			f[Night] = hour < 6 || hour >= 18;
+			panel.night() = hour < 6 || hour >= 18;
 			// Some areas are loaded within another one. So is the stage of a fight, which is none of the places of the maps.
 			const s32 inner = fighting ? 0 : m.Read<s32>(0x3d2970);
 			const s32 area = inner > 0 ? inner : m.Read<s32>(0x3d296c);
@@ -432,7 +440,7 @@ namespace GamePanels
 			if (!entry)
 				return;
 			if (!fighting)
-				PutText(f, Points + FOES_AT, WithoutNotes(TextAt(m, m.Read(entry + 4), PLACE_NAME)));
+				PutText(panel.place(), WithoutNotes(TextAt(m, m.Read(entry + 4), PLACE_NAME)));
 			if (!fighting && !character)
 				return;
 			// A fight has a stage of its own. The game keeps the place where it began.
@@ -443,18 +451,19 @@ namespace GamePanels
 				return;
 
 			const std::string name = TextAt(m, m.Read(entry), 8);
-			f[Scene] = MapOf(m, area, entry, name, x, z, last_scene);
+			panel.scene() = MapOf(m, area, entry, name, x, z, last_scene);
 			if (fighting)
 				return;
-			f[Room] = Pack(name);
-			f[East] = std::lround(x * 10);
-			f[North] = std::lround(-z * 10);
-			f[Height] = std::lround(height * 10);
-			f[Facing] = std::lround(180 - turn * 180 / std::numbers::pi_v<float>);
+			panel.room() = Pack(name);
+			panel.east() = std::lround(x * 10);
+			panel.north() = std::lround(-z * 10);
+			panel.height() = std::lround(height * 10);
+			panel.facing() = std::lround(180 - turn * 180 / std::numbers::pi_v<float>);
 		}
 
 		bool ReadDragonQuest8(const Memory& m, Frame& f)
 		{
+			DragonQuest8Frame panel{f};
 			// What the game does. The numbers between are its menus and its map, and 0 is the title.
 			constexpr u32 walking = 1, fight = 5;
 			const u32 doing = m.Read(0x3d2860);
@@ -474,9 +483,9 @@ namespace GamePanels
 			if (gold < 0 || gold > 99999999 || bank < 0 || bank > 99999999 || !ReadParty(m, fighting, hero, f))
 				return false;
 			ReadPlace(m, fighting, f);
-			f[Money] = gold;
-			f[Bank] = bank;
-			f[Foes] = fighting ? 0 : -1;
+			panel.money() = gold;
+			panel.bank() = bank;
+			panel.foes() = fighting ? 0 : -1;
 			if (fighting)
 				ReadFoes(m, hero, f);
 			return true;

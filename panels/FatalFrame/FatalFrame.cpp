@@ -3,6 +3,7 @@
 
 // Fatal Frame, US disc.
 
+#include "GamePanels/FatalFrameFrame.h"
 #include "GamePanels/Panel.h"
 
 namespace GamePanels
@@ -13,32 +14,33 @@ namespace GamePanels
 
 		bool ReadFatalFrame(const Memory& m, Frame& f)
 		{
+			FatalFrameFrame panel{f};
 			// Normal play with the camera. The high bit of the mode word stops play for the pause menu.
 			if (m.Read(0x252a70) != 0x600 || m.Read<u8>(BAG + 9) != 1)
 				return false;
-			f[Health] = m.Read<u16>(PLAYER + 0x14);
-			f[Capacity] = 500;
-			f[Held] = m.Read<u8>(PLAYER + 0x3a);
-			if (!f[Health] || f[Health] > f[Capacity] || f[Held] > 4)
+			panel.health() = m.Read<u16>(PLAYER + 0x14);
+			panel.capacity() = 500;
+			panel.held() = m.Read<u8>(PLAYER + 0x3a);
+			if (!panel.health() || panel.health() > panel.capacity() || panel.held() > 4)
 				return false;
 
 			// Film types 14, 37, 74 and 90, spirit stones, the two medicines and the stone mirror.
 			for (int i = 0; i < 8; i++)
 			{
-				f[Points + i] = m.Read<u8>(BAG + 1 + i);
-				if (f[Points + i] > (i == 7 ? 1 : 99))
+				panel.item(i) = m.Read<u8>(BAG + 1 + i);
+				if (panel.item(i) > (i == 7 ? 1 : 99))
 					return false;
 			}
-			f[Clip] = f[Held] ? f[Points + f[Held] - 1] : 0;
-			f[Score] = m.Read<s32>(CAMERA + 0x10);
-			f[Points + 11] = m.Read<s32>(0x252a7c);
-			f[Points + 12] = m.Read<s32>(0x252a78);
-			if (f[Score] < 0 || f[Score] > 99999999 || f[Points + 11] < 0 || f[Points + 12] < 0)
+			panel.clip() = panel.held() ? panel.item(panel.held() - 1) : 0;
+			panel.score() = m.Read<s32>(CAMERA + 0x10);
+			panel.record(0) = m.Read<s32>(0x252a7c);
+			panel.record(1) = m.Read<s32>(0x252a78);
+			if (panel.score() < 0 || panel.score() > 99999999 || panel.record(0) < 0 || panel.record(1) < 0)
 				return false;
 			for (int i = 0; i < 3; i++)
 			{
-				f[Points + 8 + i] = m.Read<u8>(CAMERA + i);
-				if (f[Points + 8 + i] > 3)
+				panel.upgrade(i) = m.Read<u8>(CAMERA + i);
+				if (panel.upgrade(i) > 3)
 					return false;
 			}
 			return true;
