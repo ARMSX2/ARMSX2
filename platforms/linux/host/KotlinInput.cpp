@@ -184,6 +184,17 @@ void KotlinUI::Input::Install()
 	InputManager::SetHostEventHandler(&HandleControllerEvent);
 }
 
+void KotlinUI::Input::Uninstall()
+{
+	InputManager::SetHostEventHandler(nullptr);
+	// Qt can receive the release of the button that selected Desktop Mode.
+	// Finish those presses now so they cannot repeat when the library reopens.
+	for (const auto& [key, button] : s_ui_buttons)
+		SendKey(button.device_id, SOURCE_GAMEPAD, button.key_code, button.scan_code, false, 0);
+	s_ui_buttons.clear();
+	s_repeating_button = 0;
+}
+
 void KotlinUI::Input::OnVisibilityChanged(bool visible)
 {
 	s_pass_through = true;

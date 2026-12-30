@@ -70,6 +70,7 @@ namespace KotlinUI
 	namespace Input
 	{
 		void Install();
+		void Uninstall();
 		// SDL owns the window only in the handheld frontend.
 		void InstallWindow();
 		void PollWindow();

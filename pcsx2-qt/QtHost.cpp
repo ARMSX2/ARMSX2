@@ -241,7 +241,7 @@ void EmuThread::stopFullscreenUI()
 	if (s_kotlin_fullscreen.exchange(false))
 	{
 		GSHostOverlay::SetPauseMenuHandler(nullptr);
-		InputManager::SetHostEventHandler(nullptr);
+		KotlinUI::Input::Uninstall();
 		GSHostOverlay::SetVisible(false, false);
 		KotlinUI::Input::OnVisibilityChanged(false);
 	}
