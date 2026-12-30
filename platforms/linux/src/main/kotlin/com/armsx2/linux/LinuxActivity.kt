@@ -44,7 +44,6 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
     private class LibraryResume(val file: File, val proceed: (Boolean?) -> Unit)
     private var libraryResume = mutableStateOf<LibraryResume?>(null)
 
-    override val toggleSoftwareRendering: () -> Unit = HostBridge::toggleSoftwareRendering
     override val returnToDesktop: (() -> Unit)? =
         if (HostBridge.hasDesktop()) HostBridge::returnToDesktop else null
 

@@ -18,7 +18,6 @@ object FakeCore {
     var canReset = true
     var copyTo: File? = null
     var desktop = false
-    @Volatile var hardware = true
     var circleConfirm = false
     private var frames = 0
     /** PCSX2.ini as the program holds it. */
@@ -98,9 +97,7 @@ object FakeCore {
             "pause" -> { NativeApp.vmSetPaused(true); null }
             "resume" -> { NativeApp.vmSetPaused(false); null }
             "shutdownVM" -> { game?.countDown(); null }
-            "isHardwareRenderer" -> hardware
-            "toggleSoftwareRendering" -> { hardware = !hardware; null }
-            "gameIniBeginWrite", "gameIniBeginWriteForSerial", "gameIniCommitWrite" -> true
+            "isHardwareRenderer", "gameIniBeginWrite", "gameIniBeginWriteForSerial", "gameIniCommitWrite" -> true
             else -> null
         }
         return answer ?: when (returnType) {

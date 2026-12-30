@@ -947,14 +947,6 @@ JNIEXPORT void JNICALL Java_com_armsx2_linux_HostBridge_answerResume(JNIEnv*, jc
 	Host::RunOnCPUThread([load]() { s_resume_answer = (load == JNI_TRUE); });
 }
 
-JNIEXPORT void JNICALL Java_com_armsx2_linux_HostBridge_toggleSoftwareRendering(JNIEnv*, jclass)
-{
-	Host::RunOnCPUThread([]() {
-		if (VMManager::HasValidVM())
-			MTGS::ToggleSoftwareRendering();
-	});
-}
-
 JNIEXPORT jboolean JNICALL Java_com_armsx2_linux_HostBridge_hasDesktop(JNIEnv*, jclass)
 {
 	return s_has_desktop.load() ? JNI_TRUE : JNI_FALSE;

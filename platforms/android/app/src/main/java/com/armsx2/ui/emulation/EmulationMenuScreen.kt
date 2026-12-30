@@ -900,14 +900,6 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
             kr.co.iefriends.pcsx2.NativeApp.saveScreenshot("")
             viewModel.resume()
         } else null,
-        MainActivityRuntime.instance?.toggleSoftwareRendering?.let { toggle ->
-            val hardware = kr.co.iefriends.pcsx2.NativeApp.isHardwareRenderer()
-            MenuAction(str(if (hardware) "action.toSoftware" else "action.toHardware"),
-                str("action.rendererSession"), "⇄", null, key = "switchRenderer") {
-                viewModel.resume()
-                toggle()
-            }
-        },
         MenuAction(close, "", "■", Danger, key = "close") {
             val auto = com.armsx2.runtime.AutoSaveOnExit.appliesTo(com.armsx2.ui.InGameOverlay.runningGameKey()) && !state.hardcore
             val message = when {
