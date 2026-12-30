@@ -3,8 +3,6 @@ package com.armsx2.ui.home
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import com.armsx2.GameInfo
-import com.armsx2.BuildConfig
-import com.armsx2.PlayTime
 import com.armsx2.data.library.GameLibraryRepository
 import com.armsx2.runtime.MainActivityRuntime
 import kotlinx.coroutines.CoroutineScope
@@ -13,26 +11,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
-import java.io.File
 import androidx.core.content.edit
 
-enum class HomeSort(val glyph: String, val label: String) {
-    Title("A–Z", "games.overflow.sortTitle"),
-    RecentlyPlayed("⇅", "games.overflow.sortRecent"),
-    Compatibility("★", "library.sortCompatibility"),
-    Type("▤", "library.sortType"),
-    Serial("#", "library.sortSerial"),
-    FileTitle("A–Z", "library.sortFileTitle"),
-    CRC("CRC", "library.sortCRC"),
-    TimePlayed("🕐", "library.sortTime"),
-    Size("MB", "library.sortSize");
-
-    companion object {
-        val choices = if (BuildConfig.LINUX) entries else listOf(Title, RecentlyPlayed, Compatibility)
-    }
-}
+enum class HomeSort { Title, RecentlyPlayed, Compatibility }
 
 enum class LibraryLayout { Grid, List, Shelf }
 
@@ -42,7 +23,6 @@ data class HomeUiState(
     val recentGames: List<GameInfo> = emptyList(),
     val query: String = "",
     val sort: HomeSort = HomeSort.Title,
-    val reverse: Boolean = false,
     val layout: LibraryLayout = LibraryLayout.Grid,
     /** Category the LIST layout is filtered to, or null for everything. Only List uses it —
      *  Grid and Shelf show categories as their own sections instead, the way Recently Played
@@ -61,7 +41,6 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private var loaded = false
     private var pendingInitialScan = false
     private var directories: List<String> = emptyList()
-    private var discKeys = emptyMap<android.net.Uri, Long>()
 
     var state = androidx.compose.runtime.mutableStateOf(HomeUiState())
         private set
@@ -84,8 +63,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 base = state.value.copy(
                     allGames = cached.games,
                     layout = layout,
-                    sort = sort.takeIf { it in HomeSort.choices } ?: HomeSort.Title,
-                    reverse = BuildConfig.LINUX && MainActivityRuntime.prefs.getBoolean(ReversePreference, false),
+                    sort = sort,
                     initialized = cached.games.isNotEmpty() || !pendingInitialScan,
                 ),
             )
@@ -152,43 +130,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSort(value: HomeSort) {
         MainActivityRuntime.prefs.edit { putString(SortPreference, value.name) }
-        if (value != state.value.sort) discKeys = emptyMap()
         state.value = buildState(state.value.copy(sort = value, selectedIndex = 0))
-    }
-
-    fun reverseOrder() {
-        val reverse = !state.value.reverse
-        MainActivityRuntime.prefs.edit { putBoolean(ReversePreference, reverse) }
-        state.value = buildState(state.value.copy(reverse = reverse, selectedIndex = 0))
-    }
-
-    /** The screen cancels this lookup on a change of sort, a new scan or a game launch. */
-    suspend fun updateSortKeys() {
-        val snapshot = state.value
-        if (snapshot.scanning) return
-        val sort = snapshot.sort
-        if (sort == HomeSort.CRC || sort == HomeSort.Size) {
-            val keys = withContext(Dispatchers.IO) {
-                snapshot.allGames.associate { game ->
-                    ensureActive()
-                    val discs = game.discs.ifEmpty { listOf(game.uri) }
-                    val key = if (sort == HomeSort.CRC) {
-                        if (com.armsx2.ArcadeOnly.isArcade(game)) 0L
-                        else com.armsx2.DiscIdentity.crcOf(discs.first())?.toLongOrNull(16) ?: 0L
-                    } else discs.sumOf { uri ->
-                        val file = File(com.armsx2.DiscIdentity.nativePath(uri))
-                        if (com.armsx2.arcade.Arcade.isAcGameName(file.name)) {
-                            val data = com.armsx2.arcade.Arcade.read(getApplication<Application>(), file.path)
-                            if (data == null) 0L else file.absoluteFile.parentFile!!.resolve(data.subdir).resolve(data.mediaSrc).length()
-                        } else file.length()
-                    }
-                    game.uri to key
-                }
-            }
-            if (state.value.sort != sort || state.value.allGames !== snapshot.allGames) return
-            discKeys = keys
-        } else if (sort != HomeSort.TimePlayed && sort != HomeSort.RecentlyPlayed) return
-        state.value = buildState(state.value)
     }
 
     fun toggleLayout() {
@@ -216,9 +158,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         state.value = buildState(state.value.copy(categoryFilter = category, selectedIndex = 0))
     }
 
-    fun launch(game: GameInfo, fastBoot: Boolean? = null) {
+    fun launch(game: GameInfo) {
         val launchPath = if (game.uri.scheme == "file") game.uri.path ?: game.uri.toString() else game.uri.toString()
-        MainActivityRuntime.launchGame(launchPath, game, fastBoot = fastBoot) {
+        MainActivityRuntime.launchGame(launchPath, game) {
             repository.markPlayed(game)
             state.value = buildState(state.value)
         }
@@ -282,27 +224,17 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         // sortKey(), not the displayed title: a Japanese title sorts by its kana reading
         // (GameDB name-sort), because sorting the kanji sorts by codepoint — which is the
         // "sort by name-sort" half of issue #338.
-        val title = compareBy<GameInfo> { it.sortKey(forceEn).lowercase() }
-        val order = when (base.sort) {
-            HomeSort.Title -> null
-            HomeSort.RecentlyPlayed -> if (BuildConfig.LINUX)
-                compareByDescending<GameInfo> { PlayTime.lastPlayedMillis(it.serial) }
-            else compareBy<GameInfo> { recentOrder[it.uri.toString()] ?: Int.MAX_VALUE }
-            HomeSort.Compatibility -> compareByDescending<GameInfo> { it.compatibility }
-            HomeSort.Type -> compareBy<GameInfo> {
-                when {
-                    com.armsx2.ArcadeOnly.isArcade(it) -> 4
-                    it.extension.equals("ELF", ignoreCase = true) -> 2
-                    it.platform == com.armsx2.GamePlatform.PS1 -> 1
-                    else -> 0
-                }
-            }
-            HomeSort.Serial -> compareBy<GameInfo> { it.serial.orEmpty() }
-            HomeSort.FileTitle -> compareBy<GameInfo> { it.uri.lastPathSegment.orEmpty().substringBeforeLast('.').lowercase() }
-            HomeSort.CRC, HomeSort.Size -> compareBy<GameInfo> { discKeys[it.uri] ?: 0L }
-            HomeSort.TimePlayed -> compareBy<GameInfo> { PlayTime.playedSeconds(it.serial) }
-        }?.then(title) ?: title
-        val sorted = filtered.sortedWith(if (base.reverse) order.reversed() else order)
+        val sorted = when (base.sort) {
+            HomeSort.Title -> filtered.sortedBy { it.sortKey(forceEn).lowercase() }
+            HomeSort.RecentlyPlayed -> filtered.sortedWith(
+                compareBy<GameInfo> { recentOrder[it.uri.toString()] ?: Int.MAX_VALUE }
+                    .thenBy { it.sortKey(forceEn).lowercase() },
+            )
+            HomeSort.Compatibility -> filtered.sortedWith(
+                compareByDescending<GameInfo> { it.compatibility }
+                    .thenBy { it.sortKey(forceEn).lowercase() },
+            )
+        }
         return base.copy(
             visibleGames = sorted,
             recentGames = recents,
@@ -320,6 +252,5 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         // ignored and everyone starts at Grid rather than mis-parsing "true"/"false".
         const val LayoutPreference = "library.layout.mode"
         const val SortPreference = "library.sort.mode"
-        const val ReversePreference = "library.sort.reverse"
     }
 }

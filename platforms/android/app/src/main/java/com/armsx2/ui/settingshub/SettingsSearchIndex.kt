@@ -334,10 +334,7 @@ private val BASE_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
  * compiled out — searching would offer a result that renders its own key as its title and leads
  * nowhere.
  */
-internal val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = BASE_SEARCH_INDEX + LSFG_SEARCH_INDEX +
-    if (com.armsx2.BuildConfig.LINUX) listOf("savestate.shutdown", "savestate.keepBackup", "savestate.compression", "savestate.level")
-        .map { SettingsSearchEntry(it, true, SettingsCategory.General, listOf("savestate.settings.advanced")) }
-    else emptyList()
+internal val SETTINGS_SEARCH_INDEX: List<SettingsSearchEntry> = BASE_SEARCH_INDEX + LSFG_SEARCH_INDEX
 
 internal fun hotkeySearchEntries(): List<SettingsSearchEntry> =
     com.armsx2.input.ControllerMappings.hotkeysInDisplayOrder.map { hotkey ->

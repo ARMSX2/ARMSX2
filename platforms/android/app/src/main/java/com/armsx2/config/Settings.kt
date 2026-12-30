@@ -716,16 +716,12 @@ data class NetworkSettings(
 /** Memory cards, the per-game BIOS and USB devices. Part of [Settings]. */
 data class SystemSettings(
 
-    // ---- Linux input, save states and screenshots ----
+    // ---- Linux input and save states ----
     val inputProfileName: String = "",
     val saveStateOnShutdown: Boolean = false,
     val backupSavestate: Boolean = true,
     val savestateCompressionType: Int = 2,
     val savestateCompressionRatio: Int = 1,
-    val screenshotSize: Int = 0,
-    val screenshotFormat: Int = 0,
-    val screenshotQuality: Int = 90,
-    val organizeScreenshotsByGame: Boolean = false,
 
     // ---- MemoryCards ----
     val memoryCardSlot1Enabled: Boolean = true,
@@ -1183,10 +1179,6 @@ data class Settings(
             put("EmuCore", "BackupSavestate", "bool", system.backupSavestate.toString())
             put("EmuCore", "SavestateCompressionType", "int", system.savestateCompressionType.toString())
             put("EmuCore", "SavestateCompressionRatio", "int", system.savestateCompressionRatio.toString())
-            put("EmuCore/GS", "ScreenshotSize", "int", system.screenshotSize.toString())
-            put("EmuCore/GS", "ScreenshotFormat", "int", system.screenshotFormat.toString())
-            put("EmuCore/GS", "ScreenshotQuality", "int", system.screenshotQuality.toString())
-            put("EmuCore/GS", "OrganizeScreenshotsByGame", "bool", system.organizeScreenshotsByGame.toString())
         }
         put("MemoryCards", "Slot1_Enable", "bool", system.memoryCardSlot1Enabled.toString())
         put("MemoryCards", "Slot1_Filename", "string", system.memoryCardSlot1Filename.cardFilename("mcd001.ps2"))
@@ -1651,10 +1643,6 @@ data class Settings(
                 backupSavestate = boolAt("EmuCore/BackupSavestate") ?: this.system.backupSavestate,
                 savestateCompressionType = intAt("EmuCore/SavestateCompressionType") ?: this.system.savestateCompressionType,
                 savestateCompressionRatio = intAt("EmuCore/SavestateCompressionRatio") ?: this.system.savestateCompressionRatio,
-                screenshotSize = intAt("EmuCore/GS/ScreenshotSize") ?: this.system.screenshotSize,
-                screenshotFormat = intAt("EmuCore/GS/ScreenshotFormat") ?: this.system.screenshotFormat,
-                screenshotQuality = intAt("EmuCore/GS/ScreenshotQuality") ?: this.system.screenshotQuality,
-                organizeScreenshotsByGame = boolAt("EmuCore/GS/OrganizeScreenshotsByGame") ?: this.system.organizeScreenshotsByGame,
                 memoryCardSlot1Enabled = boolAt("MemoryCards/Slot1_Enable") ?: this.system.memoryCardSlot1Enabled,
                 memoryCardSlot1Filename = strAt("MemoryCards/Slot1_Filename") ?: this.system.memoryCardSlot1Filename,
                 memoryCardSlot2Enabled = boolAt("MemoryCards/Slot2_Enable") ?: this.system.memoryCardSlot2Enabled,
@@ -2242,10 +2230,6 @@ data class Settings(
             put("backupSavestate", system.backupSavestate)
             put("savestateCompressionType", system.savestateCompressionType)
             put("savestateCompressionRatio", system.savestateCompressionRatio)
-            put("screenshotSize", system.screenshotSize)
-            put("screenshotFormat", system.screenshotFormat)
-            put("screenshotQuality", system.screenshotQuality)
-            put("organizeScreenshotsByGame", system.organizeScreenshotsByGame)
         }
         put("memoryCardSlot1Enabled", system.memoryCardSlot1Enabled)
         put("memoryCardSlot1Filename", system.memoryCardSlot1Filename)
@@ -2704,10 +2688,6 @@ data class Settings(
                     backupSavestate = json.optBoolean("backupSavestate", def.system.backupSavestate),
                     savestateCompressionType = json.optInt("savestateCompressionType", def.system.savestateCompressionType),
                     savestateCompressionRatio = json.optInt("savestateCompressionRatio", def.system.savestateCompressionRatio),
-                    screenshotSize = json.optInt("screenshotSize", def.system.screenshotSize),
-                    screenshotFormat = json.optInt("screenshotFormat", def.system.screenshotFormat),
-                    screenshotQuality = json.optInt("screenshotQuality", def.system.screenshotQuality),
-                    organizeScreenshotsByGame = json.optBoolean("organizeScreenshotsByGame", def.system.organizeScreenshotsByGame),
                     memoryCardSlot1Enabled = json.optBoolean("memoryCardSlot1Enabled", def.system.memoryCardSlot1Enabled),
                     memoryCardSlot1Filename = json.optString("memoryCardSlot1Filename", def.system.memoryCardSlot1Filename).cardFilename(def.system.memoryCardSlot1Filename),
                     biosFilename = json.optString("biosFilename", def.system.biosFilename),
@@ -2967,10 +2947,6 @@ data class Settings(
             if (current.system.backupSavestate != base.system.backupSavestate) j.put("backupSavestate", current.system.backupSavestate)
             if (current.system.savestateCompressionType != base.system.savestateCompressionType) j.put("savestateCompressionType", current.system.savestateCompressionType)
             if (current.system.savestateCompressionRatio != base.system.savestateCompressionRatio) j.put("savestateCompressionRatio", current.system.savestateCompressionRatio)
-            if (current.system.screenshotSize != base.system.screenshotSize) j.put("screenshotSize", current.system.screenshotSize)
-            if (current.system.screenshotFormat != base.system.screenshotFormat) j.put("screenshotFormat", current.system.screenshotFormat)
-            if (current.system.screenshotQuality != base.system.screenshotQuality) j.put("screenshotQuality", current.system.screenshotQuality)
-            if (current.system.organizeScreenshotsByGame != base.system.organizeScreenshotsByGame) j.put("organizeScreenshotsByGame", current.system.organizeScreenshotsByGame)
             if (current.system.memoryCardSlot1Enabled != base.system.memoryCardSlot1Enabled) j.put("memoryCardSlot1Enabled", current.system.memoryCardSlot1Enabled)
             if (current.system.memoryCardSlot1Filename != base.system.memoryCardSlot1Filename) j.put("memoryCardSlot1Filename", current.system.memoryCardSlot1Filename)
             if (current.system.biosFilename != base.system.biosFilename) j.put("biosFilename", current.system.biosFilename)
@@ -3336,10 +3312,6 @@ data class Settings(
                 backupSavestate = overrides.optBoolean("backupSavestate", base.system.backupSavestate),
                 savestateCompressionType = overrides.optInt("savestateCompressionType", base.system.savestateCompressionType),
                 savestateCompressionRatio = overrides.optInt("savestateCompressionRatio", base.system.savestateCompressionRatio),
-                screenshotSize = overrides.optInt("screenshotSize", base.system.screenshotSize),
-                screenshotFormat = overrides.optInt("screenshotFormat", base.system.screenshotFormat),
-                screenshotQuality = overrides.optInt("screenshotQuality", base.system.screenshotQuality),
-                organizeScreenshotsByGame = overrides.optBoolean("organizeScreenshotsByGame", base.system.organizeScreenshotsByGame),
                 memoryCardSlot1Enabled = if (overrides.has("memoryCardSlot1Enabled")) overrides.getBoolean("memoryCardSlot1Enabled") else base.system.memoryCardSlot1Enabled,
                 memoryCardSlot1Filename = if (overrides.has("memoryCardSlot1Filename")) overrides.getString("memoryCardSlot1Filename").cardFilename(base.system.memoryCardSlot1Filename) else base.system.memoryCardSlot1Filename,
                 biosFilename = if (overrides.has("biosFilename")) overrides.getString("biosFilename") else base.system.biosFilename,

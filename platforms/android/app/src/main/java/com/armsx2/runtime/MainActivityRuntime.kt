@@ -144,10 +144,6 @@ private const val COMBO_MIN_GAP_MS = 40L
 
 open class MainActivityRuntime : ComponentActivity() {
     open val returnToDesktop: (() -> Unit)? = null
-    open val bootDisc: ((String, Boolean) -> Boolean)? = null
-    open val copyGameSettings: ((String, String) -> Unit)? = null
-    open val coverDownloader: (@androidx.compose.runtime.Composable (List<GameInfo>, () -> Unit) -> Unit)? = null
-    open val resetPlayTime: ((String) -> Unit)? = null
 
     /** A desktop host can defer an ordinary library boot to offer its resume slot. */
     protected open fun askToResume(path: String, proceed: (Boolean?) -> Unit): Boolean = false
@@ -1008,8 +1004,6 @@ open class MainActivityRuntime : ComponentActivity() {
                     armBugReportMarker(identifyDisc = !arcadeLaunch)
                     if (arcadeLaunch)
                         runArcadeGame(m_szGamefile)
-                    else if (attempt?.fastBoot != null)
-                        requireNotNull(instance?.bootDisc)(m_szGamefile, attempt.fastBoot)
                     else
                         NativeApp.runVMThread(m_szGamefile)
                     vmReturned = true
@@ -1381,12 +1375,13 @@ open class MainActivityRuntime : ComponentActivity() {
             uri: String,
             info: GameInfo? = null,
             extras: com.armsx2.LaunchExtras.Extras? = null,
-            fastBoot: Boolean? = null,
             onStarted: (() -> Unit)? = null,
-        ): Boolean = launchGameImpl(GameLaunch(uri, info, extras, onStarted, fastBoot), null, fastBoot == null)
+        ): Boolean = launchGameImpl(uri, info, extras, onStarted, null, true)
 
-        private fun launchGameImpl(request: GameLaunch, resume: Boolean?, checkResume: Boolean): Boolean {
-            val (uri, info, extras) = request
+        private fun launchGameImpl(
+            uri: String, info: GameInfo?, extras: com.armsx2.LaunchExtras.Extras?,
+            onStarted: (() -> Unit)?, resume: Boolean?, checkResume: Boolean,
+        ): Boolean {
             if (uri.isBlank()) {
                 println("@@ANDROID_LAUNCH_REJECT@@ reason=blank_uri title=${info?.title ?: ""}")
                 return false
@@ -1397,6 +1392,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 return false
             }
             instance?.selectionJob?.cancel()
+            val request = GameLaunch(uri, info, extras, onStarted)
             println(
                 "@@ANDROID_LAUNCH_GAME@@ title=${info?.title ?: "<direct>"} " +
                     "uri=${uri.take(240)} state=${eState.value} runLoop=$vmRunLoopActive " +
@@ -1422,7 +1418,7 @@ open class MainActivityRuntime : ComponentActivity() {
             if (checkResume && extras == null && pendingFileLoadOnBoot == null && pendingSlotLoadOnBoot == null &&
                 eState.value == EmuState.STOPPED && !vmStopInProgress && !vmRunLoopActive &&
                 instance?.askToResume(bootPath) { load ->
-                    launchGameImpl(request, load, false)
+                    launchGameImpl(uri, info, extras, onStarted, load, false)
                 } == true) return true
             // A question still up was asked before this launch. Its answer, such as closing the game with its state
             // not saved, must not reach the game that starts.
@@ -1438,8 +1434,7 @@ open class MainActivityRuntime : ComponentActivity() {
             // onVmRunning once the game's CRC is set). Set here — not in start() — so
             // a manual Reset Game (which re-enters start() directly) doesn't re-load.
             if (resume == true) pendingSlotLoadOnBoot = -1
-            pendingAutoLoadOnBoot = request.fastBoot == null && resume == null &&
-                (if (game != null) AutoLoadOnBoot.appliesTo(game.settingsKey) else AutoLoadOnBoot.mayApply())
+            pendingAutoLoadOnBoot = resume == null && (if (game != null) AutoLoadOnBoot.appliesTo(game.settingsKey) else AutoLoadOnBoot.mayApply())
             // The core opens paths and documents, not file:// links, which another app may send.
             m_szGamefile = com.armsx2.DiscIdentity.nativePath(bootPath.toUri())
             synchronized(vmLifecycleLock) {

@@ -318,51 +318,7 @@ fun AppTab() {
             }
         }
         CollapsibleSection(str("savestate.settings.advanced")) {
-            if (com.armsx2.BuildConfig.LINUX) {
-                val overlay = com.armsx2.ui.InGameOverlay
-                val settings = overlay.settingsState.value
-                val system = settings.system
-                fun apply(value: com.armsx2.config.SystemSettings) = overlay.saveSettings(settings.copy(system = value))
-                ToggleRow(str("savestate.shutdown"), system.saveStateOnShutdown, str("savestate.shutdown.hint"), field = "saveStateOnShutdown") {
-                    apply(system.copy(saveStateOnShutdown = it))
-                }
-                ToggleRow(str("savestate.keepBackup"), system.backupSavestate, field = "backupSavestate") {
-                    apply(system.copy(backupSavestate = it))
-                }
-                SegmentedRow(str("savestate.compression"), listOf("None", "Deflate", "Zstandard"),
-                    system.savestateCompressionType, field = "savestateCompressionType") {
-                    apply(system.copy(savestateCompressionType = it))
-                }
-                SegmentedRow(str("savestate.level"), listOf("Low", "Medium", "High", "Very high"),
-                    system.savestateCompressionRatio, field = "savestateCompressionRatio") {
-                    apply(system.copy(savestateCompressionRatio = it))
-                }
-            }
             com.armsx2.ui.saves.AutoOptions(Modifier.fillMaxWidth(), advanced = true)
-        }
-        if (com.armsx2.BuildConfig.LINUX) {
-            CollapsibleSection(str("screenshots.title")) {
-                val overlay = com.armsx2.ui.InGameOverlay
-                val settings = overlay.settingsState.value
-                val system = settings.system
-                fun apply(value: com.armsx2.config.SystemSettings) = overlay.saveSettings(settings.copy(system = value))
-                SegmentedRow(str("screenshots.resolution"),
-                    listOf(str("screenshots.display"), str("screenshots.internal"), str("screenshots.raw")),
-                    system.screenshotSize, description = str("screenshots.aspect"), field = "screenshotSize") {
-                    apply(system.copy(screenshotSize = it))
-                }
-                SegmentedRow(str("screenshots.format"), listOf("PNG", "JPEG", "WebP"),
-                    system.screenshotFormat, field = "screenshotFormat") {
-                    apply(system.copy(screenshotFormat = it))
-                }
-                IntSliderRow(str("screenshots.quality"), system.screenshotQuality, 1, 100,
-                    valueFormatter = { "$it%" }, field = "screenshotQuality") {
-                    apply(system.copy(screenshotQuality = it))
-                }
-                ToggleRow(str("screenshots.byGame"), system.organizeScreenshotsByGame, field = "organizeScreenshotsByGame") {
-                    apply(system.copy(organizeScreenshotsByGame = it))
-                }
-            }
         }
         if (libraryMode) {
             CollapsibleSection(str("library.backupTransfer"), initiallyExpanded = true) {

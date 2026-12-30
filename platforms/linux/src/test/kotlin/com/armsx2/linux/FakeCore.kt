@@ -14,9 +14,6 @@ object FakeCore {
     private val profiles = mutableSetOf<String>()
     var resumePath = ""
     val played = linkedMapOf<String, Pair<Long, Long>>()
-    val checksums = mutableMapOf<String, String>()
-    var canReset = true
-    var copyTo: File? = null
     var desktop = false
     var circleConfirm = false
     private var frames = 0
@@ -46,22 +43,12 @@ object FakeCore {
         calls += name + a.joinToString(",", "(", ")")
         val answer: Any? = when (name) {
             "getInputProfiles" -> profiles.toTypedArray()
-            "getGameTitle" -> {
-                val serial = File(a[0] as String).name.substringBefore(' ')
-                val crc = checksums[serial] ?: return null
-                "title|$serial|$serial ($crc)"
-            }
             "saveInputProfile" -> profiles.add(a[0] as String) || a[1] == true
             "loadInputProfile" -> a[0] in profiles
             "resumePath" -> resumePath
             "getPlayHistory" -> played.flatMap { (serial, time) ->
                 listOf(serial, time.first.toString(), time.second.toString())
             }.toTypedArray()
-            "resetPlayTime" -> canReset && played.remove(a[0] as String) != null
-            "copyGameSettings" -> copyTo?.also {
-                check(a[0] == "SLUS-20312" && a[1] == "FF000001")
-                it.writeText("[SPU2/Output]\nStandardVolume = 73\n")
-            }?.let { arrayOf("SPU2/Output/StandardVolume", "73") }
             "hasDesktop" -> desktop
             "regionalCircleConfirm" -> circleConfirm
             "getPresentedFrameCount" -> ++frames
@@ -85,7 +72,7 @@ object FakeCore {
             // The serial is the first word of the file's name, if it looks like one.
             "getGameSerialFromFd" -> Files.readSymbolicLink(File("/proc/self/fd/${a[0]}").toPath()).fileName.toString().substringBefore(' ').takeIf { it.matches(Regex("[A-Z]{4}-\\d{5}")) }
             "getBiosInfoFromFd" -> com.armsx2.BiosInfo(0x0230, 1, "USA v02.30", "USA")
-            "runVMThread", "runWithBootMode" -> {
+            "runVMThread" -> {
                 val over = CountDownLatch(1)
                 game = over
                 NativeApp.vmSetPaused(false)

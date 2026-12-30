@@ -109,7 +109,7 @@ object LibraryKeyboard {
         listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
         listOf("'", ",", "?", "!", "(", ")", "@", "#", "+", "="),
         listOf("&", ":", ";", "\"", "%", "*", "/", ".", "-", "_"),
-        listOf("[", "]", "{", "}", "<", ">", "~", "|", "\\", "`") + if (com.armsx2.BuildConfig.LINUX) listOf("$") else emptyList(),
+        listOf("[", "]", "{", "}", "<", ">", "~", "|", "\\", "`"),
         listOf(SYMBOLS, "-", "_", SPACE, BACKSPACE, CLEAR, DONE),
     )
 

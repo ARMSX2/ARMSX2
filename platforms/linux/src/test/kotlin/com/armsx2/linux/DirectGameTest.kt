@@ -38,44 +38,32 @@ class DirectGameTest {
     }
 }
 
-private fun firstPauseAt(id: String): FakeHost {
-    val root = Files.createTempDirectory("armsx2-first-pause").toFile()
-    FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
-    FakeCore.bootFromHost()
-    val host = FakeHost(root, library = false)
-    HostBridge.adoptGame(File(root, "game.iso").path, "SLUS-20312", "Game", false)
-    HostBridge.openPauseMenu()
-    host.waitFor("pause") { FakeCore.visible && MainActivityRuntime.eState.value == EmuState.PAUSED }
-    host.settle()
-    host.press(host.confirm)
-    val rows = mutableListOf<String?>()
-    for (i in 0..8) {
-        rows += host.onUi { SettingsControllerNav.currentSelectedId() }
-        if (rows.last() == id) break
-        host.press(KeyEvent.KEYCODE_DPAD_DOWN)
-    }
-    assertEquals(id, rows.last(), rows.toString())
-    assertFalse(MainActivityRuntime.setupComplete.value)
-    return host
-}
-
 class FirstPauseTest {
     @Test fun navigateBeforeLibrarySetup() {
-        val host = firstPauseAt("pause.action.resume")
+        val root = Files.createTempDirectory("armsx2-first-pause").toFile()
+        FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
+        FakeCore.bootFromHost()
+        val host = FakeHost(root, library = false)
+        HostBridge.adoptGame(File(root, "game.iso").path, "SLUS-20312", "Game", false)
+        HostBridge.openPauseMenu()
+        host.waitFor("pause") { FakeCore.visible && MainActivityRuntime.eState.value == EmuState.PAUSED }
+        host.settle()
+        host.press(host.confirm)
+        val rows = mutableListOf<String?>()
+        for (i in 0..8) {
+            rows += host.onUi { SettingsControllerNav.currentSelectedId() }
+            if (rows.last() == "pause.action.resume") break
+            host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        }
+        assertEquals("pause.action.resume", rows.last(), rows.toString())
+        assertFalse(MainActivityRuntime.setupComplete.value)
+        host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        host.press(KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("pause.action.close", host.onUi { SettingsControllerNav.currentSelectedId() })
+        host.press(KeyEvent.KEYCODE_DPAD_UP)
+        host.press(KeyEvent.KEYCODE_DPAD_UP)
         host.press(host.confirm)
         host.waitFor("resume") { !FakeCore.visible && MainActivityRuntime.eState.value == EmuState.RUNNING }
-        FakeCore.endFromHost()
-        host.exit()
-    }
-}
-
-class ScreenshotTest {
-    @Test fun captureFromPauseMenu() {
-        val host = firstPauseAt("pause.action.screenshot")
-        host.picture("save-screenshot")
-        host.press(host.confirm)
-        host.waitFor("resume") { !FakeCore.visible && MainActivityRuntime.eState.value == EmuState.RUNNING }
-        assertEquals(listOf("saveScreenshot()"), FakeCore.calls.filter { it.startsWith("saveScreenshot(") })
         FakeCore.endFromHost()
         host.exit()
     }

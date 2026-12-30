@@ -47,8 +47,6 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
     override val returnToDesktop: (() -> Unit)? =
         if (HostBridge.hasDesktop()) HostBridge::returnToDesktop else null
 
-    override val bootDisc = HostBridge::runWithBootMode
-
     private var historyLoaded = false
 
     private suspend fun refreshHistory() {
@@ -59,26 +57,6 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
         }
         PlayTime.setHostHistory(records)
         historyLoaded = true
-    }
-
-    override val coverDownloader: @Composable (List<GameInfo>, () -> Unit) -> Unit = { games, close ->
-        CoverDownloader(games, close)
-    }
-
-    override val copyGameSettings: (String, String) -> Unit = { serial, crc ->
-        lifecycleScope.launch {
-            val ok = withContext(Dispatchers.IO) { SettingsSync.copyGameSettings(serial, crc) }
-            Toasts.show(com.armsx2.i18n.I18n.get(if (ok) "games.settingsCopied" else "games.copySettingsFailed"), 4000)
-        }
-    }
-
-    override val resetPlayTime: (String) -> Unit = { serial ->
-        lifecycleScope.launch {
-            if (withContext(Dispatchers.IO) { HostBridge.resetPlayTime(serial) })
-                refreshHistory()
-            else
-                Toasts.show(com.armsx2.i18n.I18n.get("games.resetTimeFailed"), 4000)
-        }
     }
 
     override fun askToResume(path: String, proceed: (Boolean?) -> Unit): Boolean {

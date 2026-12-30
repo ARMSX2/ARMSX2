@@ -528,7 +528,7 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
         return true
     }
 
-    /** Write both halves of a swap together. A running game keeps its cards until the next boot. */
+    /** A running game keeps its cards until the next boot. */
     private fun editCards(game: GameInfo?, failure: String, message: String?, edit: (org.json.JSONObject) -> Unit) {
         val serial = game?.settingsKey
         if (game != null && serial == null) return
@@ -595,26 +595,6 @@ class MemoryCardViewModel(application: Application) : AndroidViewModel(applicati
             it.remove("memoryCardSlot${slot}Filename")
         }
         if (state.value.error == null) ownCardStays(game, slot)?.let { state.value = state.value.copy(message = null, error = it) }
-    }
-
-    internal fun setSlotEnabled(game: GameInfo?, slot: Int, enabled: Boolean) {
-        editCards(game, I18n.get("memcard.slotFailed").format(slot), null) {
-            it.put("memoryCardSlot${slot}Enabled", enabled)
-        }
-    }
-
-    internal fun eject(game: GameInfo?, slot: Int) {
-        editCards(game, I18n.get("memcard.slotFailed").format(slot), null) {
-            it.put("memoryCardSlot${slot}Filename", "")
-        }
-    }
-
-    internal fun swapSlots(game: GameInfo?) {
-        val system = ConfigStore.resolveForGame(game?.settingsKey).system
-        editCards(game, I18n.get("memcard.swapFailed"), null) {
-            it.put("memoryCardSlot1Filename", system.memoryCardSlot2Filename)
-            it.put("memoryCardSlot2Filename", system.memoryCardSlot1Filename)
-        }
     }
 
     fun deletionBlockReason(item: MemoryCardItem): String? {

@@ -80,9 +80,6 @@ public final class HostBridge {
 	public static native boolean mapController(int port, String device);
 	// Triples of serial, total seconds, last played (Unix seconds).
 	public static native String[] getPlayHistory();
-	/** Alternating section/key and value strings, or null if the file could not be updated. */
-	public static native String[] copyGameSettings(String serial, String crc);
-	public static native boolean resetPlayTime(String serial);
 	public static native String[] getInputProfiles();
 	public static native boolean saveInputProfile(String name, boolean overwrite);
 	public static native boolean loadInputProfile(String name);
@@ -93,5 +90,4 @@ public final class HostBridge {
 	public static native void waitForVMEnd();
 	public static native void answerResume(boolean load);
 	public static native String resumePath(String disc);
-	public static native boolean runWithBootMode(String disc, boolean fastBoot);
 }

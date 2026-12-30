@@ -152,8 +152,6 @@ fun HomeScreen(
     val coverVersion = CustomCovers.version.value
     val customCoverMap = remember(coverVersion) { CustomCovers.loadAll(context) }
     var overflowMenu by remember { mutableStateOf(false) }
-    var downloadCovers by remember { mutableStateOf(false) }
-    val downloader = MainActivityRuntime.instance?.coverDownloader
     var showExitConfirm by remember { mutableStateOf(false) }
     var menuGame by remember { mutableStateOf<GameInfo?>(null) }
     // Separate from menuGame: the category sheet REPLACES the game menu rather than nesting
@@ -237,11 +235,6 @@ fun HomeScreen(
         }
     }
     LaunchedEffect(directories, nativeReady) { viewModel.load(directories, nativeReady) }
-    if (com.armsx2.BuildConfig.LINUX && nativeReady) {
-        val history = if (state.sort == HomeSort.TimePlayed || state.sort == HomeSort.RecentlyPlayed)
-            com.armsx2.PlayTime.revision.value else 0
-        LaunchedEffect(state.allGames, state.scanning, state.sort, history) { viewModel.updateSortKeys() }
-    }
     // Another screen changed what is in the game folders (an arcade game imported): scan again.
     val refreshRequest = com.armsx2.data.library.LibraryRefresh.requests.intValue
     LaunchedEffect(refreshRequest, nativeReady, directories) {
@@ -582,10 +575,7 @@ fun HomeScreen(
                             )
                             LibraryOverflowMenu(
                                 expanded = overflowMenu,
-                                onDownloadCovers = if (downloader != null) ({ downloadCovers = true }) else null,
                                 selectedSort = state.sort,
-                                reverse = state.reverse,
-                                onReverse = viewModel::reverseOrder,
                                 use3dCovers = CoverArtStyle.use3d.value,
                                 layout = state.layout,
                                 customNames = com.armsx2.CustomNames.enabled.value,
@@ -1050,20 +1040,6 @@ fun HomeScreen(
                     menuGame = null
                     viewModel.launch(game)
                 }
-                if (MainActivityRuntime.instance?.bootDisc != null &&
-                    !com.armsx2.ArcadeOnly.isArcade(game) &&
-                    !game.uri.toString().endsWith(".elf", ignoreCase = true) &&
-                    !game.extension.equals("ELF", ignoreCase = true)
-                ) {
-                    GameMenuAction("⏩", str("games.fastBoot"), "game-menu.fast") {
-                        menuGame = null
-                        viewModel.launch(game, fastBoot = true)
-                    }
-                    GameMenuAction("💿", str("games.fullBoot"), "game-menu.full") {
-                        menuGame = null
-                        viewModel.launch(game, fastBoot = false)
-                    }
-                }
                 // Save states for this game, straight from the library. Only offered when some
                 // exist — a "Load state" row that opens onto nothing is worse than no row.
                 val hasSaves by androidx.compose.runtime.produceState(initialValue = false, game.serial) {
@@ -1086,34 +1062,6 @@ fun HomeScreen(
                 GameMenuAction("⚙", str("action.settings"), "game-menu.settings") {
                     menuGame = null
                     onOpenGameSettings(game)
-                }
-                val resetTime = MainActivityRuntime.instance?.resetPlayTime
-                val serial = game.serial
-                val copySettings = MainActivityRuntime.instance?.copyGameSettings
-                val crc = menuCRC
-                if (copySettings != null && !serial.isNullOrBlank() && !crc.isNullOrBlank()) {
-                    val title = str("games.copySettings")
-                    val message = str("games.copySettingsPrompt").format(game.displayTitle(EnglishTitles.enabled.value), serial, crc)
-                    GameMenuAction("⚙", title, "game-menu.copySettings") {
-                        menuGame = null
-                        com.armsx2.ui.common.GlobalConfirm.ask(title, message, title, destructive = true) {
-                            copySettings(serial, crc)
-                        }
-                    }
-                }
-                if (resetTime != null && !serial.isNullOrBlank()) {
-                    val time = com.armsx2.PlayTime.formatPlayed(com.armsx2.PlayTime.playedSeconds(serial))
-                    if (time.isNotEmpty()) {
-                        val title = str("games.resetTime")
-                        val message = str("games.resetTimePrompt").format(game.displayTitle(EnglishTitles.enabled.value), serial, time)
-                        val reset = str("action.reset")
-                        GameMenuAction("🕐", title, "game-menu.resetTime", time) {
-                            menuGame = null
-                            com.armsx2.ui.common.GlobalConfirm.ask(title, message, reset, destructive = true) {
-                                resetTime(serial)
-                            }
-                        }
-                    }
                 }
                 // Per-game BIOS: open the BIOS manager scoped to THIS game (no need to load it),
                 // since the BIOS manager isn't reachable from the in-game menu.
@@ -1362,7 +1310,6 @@ fun HomeScreen(
         }
     }
 
-    if (downloadCovers && downloader != null) downloader(state.allGames) { downloadCovers = false }
     if (com.armsx2.CoverSource.editing.value) {
         CoverSourceSheet(onDismiss = { com.armsx2.CoverSource.editing.value = false })
     }
@@ -1698,10 +1645,7 @@ private fun GameMenuAction(
 @Composable
 private fun LibraryOverflowMenu(
     expanded: Boolean,
-    onDownloadCovers: (() -> Unit)?,
     selectedSort: HomeSort,
-    reverse: Boolean,
-    onReverse: () -> Unit,
     use3dCovers: Boolean,
     layout: LibraryLayout,
     customNames: Boolean,
@@ -1752,15 +1696,26 @@ private fun LibraryOverflowMenu(
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold,
         )
-        for (sort in HomeSort.choices) {
-            LibraryOverflowItem(sort.glyph, str(sort.label), selected = selectedSort == sort) {
-                closeThen { onSort(sort) }
-            }
+        LibraryOverflowItem(
+            glyph = "A–Z",
+            label = str("games.overflow.sortTitle"),
+            selected = selectedSort == HomeSort.Title,
+        ) {
+            closeThen { onSort(HomeSort.Title) }
         }
-        if (com.armsx2.BuildConfig.LINUX) {
-            LibraryOverflowItem("⇅", str("library.sortReverse"), selected = reverse) {
-                closeThen(onReverse)
-            }
+        LibraryOverflowItem(
+            glyph = "⇅",
+            label = str("games.overflow.sortRecent"),
+            selected = selectedSort == HomeSort.RecentlyPlayed,
+        ) {
+            closeThen { onSort(HomeSort.RecentlyPlayed) }
+        }
+        LibraryOverflowItem(
+            glyph = "★",
+            label = str("library.sortCompatibility"),
+            selected = selectedSort == HomeSort.Compatibility,
+        ) {
+            closeThen { onSort(HomeSort.Compatibility) }
         }
         OverflowSeparator()
         Text(
@@ -1872,9 +1827,6 @@ private fun LibraryOverflowMenu(
                     if (next != 0) com.armsx2.CoverRegionIndex.ensureBuilt(regionCtx)
                 }
             }
-        }
-        if (onDownloadCovers != null) {
-            LibraryOverflowItem("↓", "Download Covers") { closeThen(onDownloadCovers) }
         }
         // Where covers come from (#1086): xlenore's, or another repository or address.
         run {
@@ -2152,7 +2104,7 @@ private fun GameMetadata(game: GameInfo) {
             Text("★".repeat(game.compatibility), color = Color(0xFFFFC857), fontSize = 9.sp, maxLines = 1)
         }
         // Playtime and last-known achievement progress, shown only when there is something to show
-        // so an untouched library looks exactly as before. Playtime is per serial; the
+        // so an untouched library looks exactly as before. Playtime is app-side per serial; the
         // achievement counts are whatever the game last reported while running (the core cannot be
         // asked about a game it has not loaded).
         val rev = com.armsx2.PlayTime.revision.value
@@ -2618,7 +2570,7 @@ object HomeInputController {
     /** Cycle the library sort order (bound to L1). */
     fun cycleSort(): Boolean {
         val viewModel = owner ?: return false
-        val entries = HomeSort.choices
+        val entries = HomeSort.entries
         val next = entries[(viewModel.state.value.sort.ordinal + 1) % entries.size]
         viewModel.setSort(next)
         return true

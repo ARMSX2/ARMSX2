@@ -119,9 +119,14 @@ class SettingsTest {
         host.settle()
         assertTrue("gameIniPut(MemoryCards,Slot1_Filename,Game.ps2)" in FakeCore.calls, "the card is not among ${FakeCore.calls.filter { it.startsWith("gameIniPut") }}")
         FakeCore.calls.clear()
-        host.onUi { MemoryCardViewModel(app).eject(game, 1) }
+        // An empty filename set by the host must survive an unrelated edit.
+        host.onUi {
+            val overrides = checkNotNull(ConfigStore.loadOverrides("SLUS-20312"))
+            overrides.put("memoryCardSlot1Filename", "")
+            ConfigStore.saveOverrides("SLUS-20312", overrides)
+        }
         host.settle()
-        assertTrue("gameIniPut(MemoryCards,Slot1_Filename,)" in FakeCore.calls, "eject must export an explicit empty filename")
+        assertTrue("gameIniPut(MemoryCards,Slot1_Filename,)" in FakeCore.calls, "the game file must retain an explicit empty filename")
         assertEquals<Map<String, List<String>>>(moved, base(), "a per-game setting changed PCSX2.ini")
         host.exit()
     }
@@ -179,86 +184,32 @@ class CardSlotsTest {
 
 class CardControlsTest {
     @Test
-    fun switchAndSwapByController() {
+    fun assignAndClearByController() {
         val root = Files.createTempDirectory("armsx2-card-controls").toFile()
         File(root, "bios").mkdirs()
         File(root, "bios/scph39001.bin").writeBytes(ByteArray(4 * 1024 * 1024))
         val cards = File(root, "memcards").apply { mkdirs() }
-        File(cards, "Mcd001.ps2").writeText("one")
-        File(cards, "Mcd002.ps2").writeText("two")
+        val card = File(cards, "Game.ps2").apply { writeText("keep") }
         FakeCore.loadIni(File("src/test/resources/PCSX2.ini"))
         FakeCore.base["GameList/Paths"] = listOf(File(root, "games").apply { mkdirs() }.path)
         val host = FakeHost(root)
+        val game = GameInfo(uri = android.net.Uri.parse("file:///games/one/x.iso"), title = "X", serial = "SLUS-20312")
+        val before = FakeCore.base.toMap()
+        host.onUi { UiNavigator.navigate(AppRoute.MemoryCardManager(game)) }
+        host.settle()
         fun choose(id: String) {
             assertTrue(host.onUi { SettingsControllerNav.selectById(id) }, "missing $id")
             host.settle()
             host.press(host.confirm)
         }
-        host.onUi { UiNavigator.navigate(AppRoute.MemoryCardManager()) }
-        host.settle()
-        val before = FakeCore.base.toMap()
-        FakeCore.calls.clear()
-        choose("toggle:memcard.enable.2")
-        val disabled = before + ("MemoryCards/Slot2_Enable" to listOf("false"))
-        assertEquals(disabled, FakeCore.base.toMap())
-        choose("memcard.swap")
-        val swapped = disabled + mapOf("MemoryCards/Slot1_Filename" to listOf("Mcd002.ps2"),
-            "MemoryCards/Slot2_Filename" to listOf("Mcd001.ps2"))
-        assertEquals(swapped, FakeCore.base.toMap())
-        assertEquals(2, FakeCore.calls.count { it.startsWith("commitBaseSettings") })
-        val game = GameInfo(uri = android.net.Uri.parse("file:///games/one/x.iso"), title = "X", serial = "SLUS-20312")
-        host.onUi { UiNavigator.navigate(AppRoute.MemoryCardManager(game)) }
-        host.settle()
-        choose("toggle:memcard.enable.2")
-        choose("memcard.swap")
-        val system = host.onUi { ConfigStore.resolveForGame(game.settingsKey).system }
-        assertTrue(system.memoryCardSlot2Enabled)
-        assertEquals("Mcd001.ps2", system.memoryCardSlot1Filename)
-        assertEquals("Mcd002.ps2", system.memoryCardSlot2Filename)
-        assertEquals(swapped, FakeCore.base.toMap())
-        assertEquals("one", File(cards, "Mcd001.ps2").readText())
-        assertEquals("two", File(cards, "Mcd002.ps2").readText())
-        // Disabled slots have no active card row from which to restore the global choice.
-        choose("toggle:memcard.enable.2")
-        choose("memcard.global.2")
-        host.press(host.confirm) // Dismiss the slot-cleared message.
-        host.onUi {
-            val overrides = ConfigStore.loadOverrides(game.settingsKey!!)!!
-            assertTrue(!overrides.has("memoryCardSlot2Enabled") && !overrides.has("memoryCardSlot2Filename"))
-            assertEquals("Mcd001.ps2", overrides.getString("memoryCardSlot1Filename"))
-        }
-        assertEquals(swapped, FakeCore.base.toMap())
-        choose("memcard.eject.1")
-        host.onUi {
-            val ejected = ConfigStore.resolveForGame(game.settingsKey)
-            assertTrue(ejected.system.memoryCardSlot1Enabled)
-            assertEquals("", ejected.system.memoryCardSlot1Filename)
-            assertEquals("", Settings.fromJson(ejected.toJson()).system.memoryCardSlot1Filename)
-            assertEquals("Mcd002.ps2", ConfigStore.loadGlobal().system.memoryCardSlot1Filename)
-        }
-        choose("memcard.global.1")
-        host.press(host.confirm)
-        host.onUi {
-            assertEquals("Mcd002.ps2", ConfigStore.resolveForGame(game.settingsKey).system.memoryCardSlot1Filename)
-            UiNavigator.home()
-        }
-        host.settle()
-        host.onUi { UiNavigator.navigate(AppRoute.MemoryCardManager()) }
-        host.settle()
-        host.picture("memory-card-slots")
-        choose("memcard.eject.1")
-        val empty = swapped + ("MemoryCards/Slot1_Filename" to listOf(""))
-        assertEquals(empty, FakeCore.base.toMap())
-        host.onUi {
-            val reloaded = Settings().readFromIni(empty.mapValues { it.value.last() })
-            assertEquals("", Settings.fromJson(reloaded.toJson()).system.memoryCardSlot1Filename)
-        }
-        choose("toggle:memcard.enable.2")
-        choose("memcard.eject.2")
-        assertEquals(empty + mapOf("MemoryCards/Slot2_Enable" to listOf("true"),
-            "MemoryCards/Slot2_Filename" to listOf("")), FakeCore.base.toMap())
-        assertEquals("one", File(cards, "Mcd001.ps2").readText())
-        assertEquals("two", File(cards, "Mcd002.ps2").readText())
+        fun firstSlot() = host.onUi { ConfigStore.resolveForGame(game.settingsKey).system.memoryCardSlot1Filename }
+        choose("memcard.Game.ps2.slot1")
+        assertEquals("Game.ps2", firstSlot())
+        host.press(host.confirm) // Dismiss the assignment message.
+        choose("memcard.Game.ps2.slot1.global")
+        assertEquals("Mcd001.ps2", firstSlot())
+        assertEquals(before, FakeCore.base.toMap())
+        assertEquals("keep", card.readText())
         host.exit()
     }
 }
