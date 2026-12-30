@@ -9,7 +9,14 @@ internal object DarkCloud2Frames : PanelFrames {
     ).put(0, 0x00e80102).put(36, 0x300).put(35, 0xd1000000.toInt()).put(53, 0x70000000)
         .put(54, 12).put(GamePanelFrame.POINT_COUNT, "Key\nCase\nA long name for a tool\nAnother item")
 
+    fun dungeon() = bag().put(56, 2, 2, 128, 128, -45, 1, 2)
+        .put(GamePanelFrame.POINT_COUNT + 208, 0x07001500)
+        .put(GamePanelFrame.POINT_COUNT + 308, 10)
+        .put(GamePanelFrame.POINT_COUNT + 321, 128)
+        .put(GamePanelFrame.POINT_COUNT + 373, "Test floor")
+
     override fun usual() = listOf(
+        PanelGame.DarkCloud2 to dungeon(),
         PanelGame.DarkCloud2 to bag(2),
         PanelGame.DarkCloud2 to bag(143),
         PanelGame.DarkCloud2 to frame(

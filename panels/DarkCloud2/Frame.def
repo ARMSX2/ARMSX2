@@ -16,3 +16,24 @@ u4 high[SLOTS] Points+36
 s32 nameWords Points+54
 // The medal total shows even when it is one. Slot number from one, or zero when absent.
 u8 holder Points+55
+
+// The panel keeps the game's orientation. Coordinates are in 128ths of a tile.
+s32 scene Scene
+s32 across Points+56
+s32 down Points+57
+s32 playerX Points+58
+s32 playerZ Points+59
+s32 heading Points+60
+s32 marks Points+61
+s32 floorNumber Points+62
+
+// While on a floor, only the first NAME_WORDS of Crowd hold the bag's names.
+const NAME_WORDS 208
+const CELLS 400
+const MARKS 52
+u8 tile[CELLS] Crowd+208
+bool revealed[CELLS] Crowd+308
+u12 markX[MARKS] Crowd+321:0 1
+u12 markZ[MARKS] Crowd+321:12 1
+u8 kind[MARKS] Crowd+321:24 1
+text title Crowd+373 10

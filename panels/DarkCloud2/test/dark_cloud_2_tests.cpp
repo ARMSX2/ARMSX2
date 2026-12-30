@@ -10,10 +10,12 @@ using namespace GamePanelTest;
 TEST(GamePanels, DarkCloud2ReadsTheMenuGroundFromMainMemory)
 {
 	const auto shots = TexturesInMemory(Game::DarkCloud2, AllParts(Game::DarkCloud2));
-	ASSERT_EQ(shots.size(), 1u);
+	ASSERT_EQ(shots.size(), 3u);
 	EXPECT_FALSE(NeedsGraphicsMemory(shots));
 	EXPECT_STREQ(shots.front().texture.name, "leather");
 	EXPECT_EQ(shots.front().pixels.size(), 768u * 512u / 2u);
+	EXPECT_STREQ(shots[1].texture.name, "floor");
+	EXPECT_STREQ(shots[2].texture.name, "frame");
 }
 
 namespace
@@ -134,4 +136,64 @@ TEST(GamePanels, DarkCloud2FitsTheNamesOfAFullBag)
 	EXPECT_EQ(frame[Points + 35], 0x04040404);
 	EXPECT_EQ(frame[Points + 54], 360);
 	EXPECT_EQ(std::memcmp(&frame[Crowd], "Lengthy .\n", 10), 0);
+}
+
+TEST(GamePanels, DarkCloud2KeepsUnrevealedRoomsAndTheirContentsOffTheMap)
+{
+	GuestMemory mem = Bag();
+	constexpr u32 map = 0x1ea04c0, dungeon = 0x1ddb1f0, tiles = 0x1200000, grid = 0x1600000;
+	constexpr u32 player = 0x1100000, boxes = 0x1300000;
+	mem.Put(0x3772a0, dungeon);
+	mem.Put(0x3772c8, player);
+	mem.Put(0x3772c4, boxes);
+	mem.Put<u32>(player, 0x3756f0);
+	mem.Put(player + 0x10, 80.f);
+	mem.Put(player + 0x18, 0.f);
+	mem.Put(player + 0x24, -1.57f);
+	mem.Put<u32>(map, 0x1000000);
+	mem.Put(map + 4, tiles);
+	mem.Put<u32>(map + 8, 2);
+	mem.Put(map + 0x130, grid);
+	mem.Put<u32>(map + 0x134, 0x33aa80);
+	mem.Put<u16>(map + 0x138, 2);
+	mem.Put<u16>(map + 0x13a, 1);
+	mem.Put(map + 0x13c, 320.f);
+	mem.Put(map + 0x140, 320.f);
+	for (u32 i = 0; i < 2; i++)
+	{
+		const u32 piece = tiles + 0x310 * i;
+		mem.Put<u32>(piece, 0x3754d0);
+		mem.Put<u8>(piece + 0x70, 1);
+		mem.Put(piece + 0x1dc, 20 + i);
+		mem.Put(grid + 28 * i + 16, piece);
+	}
+	mem.Put<u16>(grid + 12, 1);
+	mem.Put<u8>(boxes + 0x64, 1);
+	mem.Put(boxes + 0x20, 320.f);
+	const Frame first = mem.Read(GAME);
+	EXPECT_EQ(first[Points + 56], 2);
+	EXPECT_EQ(first[Points + 58], 32);
+	EXPECT_EQ(first[Points + 60], -90);
+	EXPECT_EQ(first[Crowd + 208], 21);
+	EXPECT_EQ(first[Crowd + 308], 1);
+	EXPECT_EQ(first[Points + 61], 0);
+	mem.Put<u32>(dungeon + 0x64, 1);
+	const Frame paper = mem.Read(GAME);
+	EXPECT_EQ(paper[Crowd + 208], 0x1615);
+	EXPECT_EQ(paper[Crowd + 308], 1);
+	EXPECT_EQ(paper[Points + 61], 0);
+	mem.Put<u32>(dungeon + 0x64, 3);
+	const Frame detector = mem.Read(GAME);
+	EXPECT_EQ(detector[Points + 61], 1);
+	EXPECT_EQ(detector[Crowd + 321], 0x01000080);
+	mem.Put<u32>(dungeon + 0x64, 0);
+	mem.Put<u16>(grid + 28 + 12, 1);
+	const Frame walked = mem.Read(GAME);
+	EXPECT_EQ(walked[Crowd + 308], 3);
+	EXPECT_EQ(walked[Points + 61], 1);
+	mem.Put<u32>(dungeon + 0x58, 1);
+	EXPECT_EQ(mem.Read(GAME)[Points + 56], 0);
+	mem.Put<u32>(dungeon + 0x58, 0);
+	mem.Put(player + 0x10, NOT_A_NUMBER);
+	EXPECT_EQ(mem.Read(GAME)[Points + 56], 0);
 }

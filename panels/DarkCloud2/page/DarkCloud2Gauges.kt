@@ -6,19 +6,26 @@ package com.armsx2.gamepanel
 import com.armsx2.gamepanel.Pen.Companion.CENTER
 import com.armsx2.gamepanel.Pen.Companion.RIGHT
 
-/** Two rows of the game's six-column bag at a time. Turning the page leaves the game's cursor alone. */
+/** The dungeon map and bag can be browsed without changing the upper screen. */
 internal class DarkCloud2Gauges : GameGauges() {
     override val bar = BarColours(LEATHER, IVORY, BRASS)
     private var page = 0
     private var cursor = -1
+    private var showBag = false
+    private var follow = false
 
     override fun reset() {
         page = 0
         cursor = -1
+        showBag = false
+        follow = false
     }
 
     override fun sample(v: GamePanelFrame, now: Long): Boolean {
-        val next = DarkCloud2Frame(v).cursor
+        val data = DarkCloud2Frame(v)
+        val next = data.cursor
+        if (data.across == 0 || cursor != next) showBag = next >= 0
+        if (data.across == 0) follow = false
         if (next == cursor) return false
         cursor = next
         if (next in 0 until DarkCloud2Frame.SLOTS) page = next / PER_PAGE
@@ -39,6 +46,11 @@ internal class DarkCloud2Gauges : GameGauges() {
 
     override fun Pen.draw(v: GamePanelFrame) {
         val bag = DarkCloud2Frame(v)
+        val hasMap = bag.across in 1..20 && bag.down in 1..20
+        if (hasMap && !showBag) {
+            floorMap(bag)
+            return
+        }
         val slots = (bag.rows * DarkCloud2Frame.COLUMNS).coerceIn(1, DarkCloud2Frame.SLOTS)
         val pages = (slots + PER_PAGE - 1) / PER_PAGE
         page = page.coerceIn(0, pages - 1)
@@ -49,8 +61,10 @@ internal class DarkCloud2Gauges : GameGauges() {
         box(20f, at(17f), 214f, 102f * tall, SHADOW, 50f)
         box(24f, at(21f), 206f, 94f * tall, BRONZE, 47f)
         box(28f, at(25f), 198f, 86f * tall, PLUM, 44f)
-        label("Item", 48f, at(93f) + 4f, 68f, SHADOW, bold = true)
-        label("Item", 46f, at(93f), 68f, IVORY, bold = true)
+        val action = if (hasMap) "Map" else "Item"
+        label(action, 48f, at(93f) + 4f, 68f, SHADOW, bold = true)
+        label(action, 46f, at(93f), 68f, IVORY, bold = true)
+        if (hasMap) onTap(20f, at(17f), 214f, 102f * tall, holds = false) { showBag = false }
         arrow(318f, -1, pages)
         arrow(732f, 1, pages)
         box(378f, at(33f), 294f, 68f * tall, PLUM, 26f)
@@ -72,6 +86,112 @@ internal class DarkCloud2Gauges : GameGauges() {
             val name = if (count < 0) "" else names.getOrNull(nameIndex++).orEmpty().ifBlank { "?" }
             if (i >= start) slot(i, (i - start) / 2, name, count, i == bag.cursor, i + 1 == bag.holder)
         }
+    }
+
+    private fun Pen.floorMap(map: DarkCloud2Frame) {
+        val width = map.across
+        val height = map.down
+        val px = map.playerX / 128f
+        val pz = map.playerZ / 128f
+        var left = px
+        var right = px
+        var top = pz
+        var bottom = pz
+        for (i in 0 until width * height) {
+            if (map.tile(i) == 0) continue
+            left = minOf(left, (i % width).toFloat())
+            right = maxOf(right, (i % width).toFloat())
+            top = minOf(top, (i / width).toFloat())
+            bottom = maxOf(bottom, (i / width).toFloat())
+        }
+
+        box(16f, at(16f), 832f, 768f * tall, SHADOW, 26f)
+        box(20f, at(20f), 824f, 760f * tall, BRASS, 24f)
+        box(23f, at(23f), 818f, 754f * tall, BRONZE, 22f)
+        box(30f, at(30f), 804f, 740f * tall, INK_BLUE, 17f)
+        for (x in listOf(34f, 830f)) {
+            stud(x, at(34f))
+            stud(x, at(766f))
+        }
+
+        // Fit just the revealed part. A hidden room must not change the scale or center.
+        val size = if (follow) 165f else minOf(212f, 740f / (right - left + 1), 685f * tall / (bottom - top + 1))
+        val x0 = 432f - (if (follow) px else (left + right) / 2) * size
+        val y0 = 400f - (if (follow) pz else (top + bottom) / 2) * size
+        val x = x0 + size * px
+        val y = y0 + size * pz
+        canvas.save()
+        canvas.clipRect(40f, at(44f), 824f, at(756f))
+        for (i in 0 until width * height) {
+            val tile = map.tile(i) - 1
+            if (tile !in 0..191) continue
+            val tx = x0 + (i % width - .5f) * size
+            val ty = y0 + (i / width - .5f) * size
+            if (!pictures.cell(canvas, "floor", tile, 16, 16, 16, tx, ty, size, size)) {
+                box(tx + 1f, ty + 1f, size - 2f, size - 2f, 0xff447da5.toInt(), 2f)
+            }
+            if (!map.revealed(i)) box(tx, ty, size, size, 0x82081424.toInt(), 0f)
+        }
+        for (i in 0 until map.marks.coerceIn(0, DarkCloud2Frame.MARKS)) {
+            val mx = x0 + size * map.markX(i) / 128f
+            val my = y0 + size * map.markZ(i) / 128f
+            val kind = map.kind(i)
+            if (kind in MARK_COLOURS.indices) marker(mx, my, MARK_COLOURS[kind])
+        }
+
+        // The game's arrow points down at zero yaw.
+        val radius = (size * .24f).coerceIn(17f, 30f)
+        rotated(-map.heading.toFloat(), x, y) {
+            disc(x, y, radius * 1.18f, 0xb4091420.toInt())
+            if (!pictures.part(canvas, "frame", 196, 242, 208, 256, x - radius, y - radius, radius * 2, radius * 2)) {
+                for (sign in listOf(-1, 1)) {
+                    line(x, y + radius * .7f, x + sign * radius * .6f, y - radius * .6f, LIME, 8f)
+                }
+            }
+        }
+        canvas.restore()
+
+        val center = 1058f
+        box(864f, at(22f), 388f, 756f * tall, SHADOW, 24f)
+        box(867f, at(25f), 382f, 750f * tall, PLUM, 21f)
+        val heading = if (map.floorNumber > 0) "Floor ${map.floorNumber}" else "Floor Map"
+        label(heading, center, at(90f), 42f, BRASS, CENTER, bold = true)
+        val lines = labelLines(map.title.ifBlank { "Dungeon" }, 48f, 340f, most = 2, bold = true)
+        lines.forEachIndexed { i, text ->
+            label(text, center, at(174f + 54f * (i - (lines.size - 1) / 2f)), 48f, IVORY, CENTER, bold = true, width = 340f)
+        }
+        line(902f, at(241f), 1214f, at(241f), BRONZE, 3f)
+        label("Max", 898f, at(305f), 39f, IVORY, bold = true)
+        label("${map.health} / ${map.maximum}", 1219f, at(305f), 39f, ICE, RIGHT, bold = true, width = 205f)
+        val fraction = (map.health.toFloat() / map.maximum.coerceAtLeast(1)).coerceIn(0f, 1f)
+        val barY = at(345f)
+        if (!pictures.part(canvas, "frame", 0, 82, 202, 102, 887f, barY - 17f, 343f, 34f)) {
+            box(909f, barY - 14f, 303f, 21f, BRONZE, 9f)
+        }
+        if (fraction > 0f) {
+            box(917f, barY - 9f, 287f * fraction, 11f, 0xff399451.toInt(), 4f)
+            box(917f, barY - 9f, 287f * fraction, 4f, 0xffa4ef89.toInt(), 2f)
+        }
+        marker(922f, at(431f), MARK_COLOURS[0])
+        label("Monster", 955f, at(444f), 38f, IVORY)
+        marker(922f, at(499f), MARK_COLOURS[1])
+        label("Chest", 955f, at(512f), 38f, IVORY)
+        button(if (follow) "Whole map" else "Follow Max", 610f) { follow = !follow }
+        button("Item", 711f) { showBag = true }
+    }
+
+    private fun Pen.marker(x: Float, y: Float, colour: Int) {
+        disc(x, y, 13f, SHADOW)
+        disc(x, y, 10f, colour)
+        disc(x - 2.5f, y - 3f, 3f, IVORY)
+    }
+
+    private fun Pen.button(text: String, centerY: Float, action: () -> Unit) {
+        val y = at(centerY)
+        box(890f, y - 40f, 336f, 80f, BRONZE, 38f)
+        box(894f, y - 36f, 328f, 72f, LEATHER, 36f)
+        label(text, 1058f, y + 15f, 42f, IVORY, CENTER, bold = true)
+        onTap(889f, y - 50f, 338f, 100f, holds = false) { action() }
     }
 
     private fun Pen.stud(x: Float, y: Float) {
@@ -142,6 +262,9 @@ internal class DarkCloud2Gauges : GameGauges() {
     }
 
     private companion object {
+        const val INK_BLUE = 0xff101e2b.toInt()
+        const val LIME = 0xff6ded55.toInt()
+        val MARK_COLOURS = intArrayOf(0xffff3c36.toInt(), 0xffffb330.toInt(), 0xffffe765.toInt(), 0xffff45c4.toInt())
         const val PER_PAGE = 2 * DarkCloud2Frame.COLUMNS
         const val LEATHER = 0xff69452e.toInt()
         const val SHADOW = 0xff190f14.toInt()

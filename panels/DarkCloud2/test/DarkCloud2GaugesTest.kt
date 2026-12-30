@@ -9,6 +9,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DarkCloud2GaugesTest {
+    @Test fun floorFollowsThePlayerAndTheBagIsOneTapAway() {
+        val pen = NotingPen(896f)
+        val page = DarkCloud2Gauges()
+        val v = DarkCloud2Frames.dungeon()
+        page.sample(v, 0)
+        pen.page(page, v)
+        assertTrue(pen.has("Test floor") && pen.has("Floor 2"))
+        assertEquals(listOf(45f), pen.turns)
+        assertTrue(pen.tapOn("Follow Max"))
+        pen.page(page, v)
+        assertTrue(pen.has("Whole map"))
+        assertTrue(pen.tapOn("Item"))
+        pen.page(page, v)
+        assertTrue(pen.has("Key") && pen.tapOn("Map"))
+        pen.page(page, v)
+        assertTrue(pen.has("Test floor"))
+        v.values[Field.Selected.ordinal] = 143
+        page.sample(v, 1)
+        pen.page(page, v)
+        assertTrue(pen.has("Another item"))
+        v.values[Field.Selected.ordinal] = -1
+        page.sample(v, 2)
+        pen.page(page, v)
+        assertTrue(pen.has("Test floor"))
+    }
+
     @Test fun aGapDoesNotMoveLaterNamesOrMedalCounts() {
         val pen = NotingPen(896f)
         val page = DarkCloud2Gauges()

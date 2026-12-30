@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// Dark Cloud 2, US disc. Max's health and the shared item bag.
+// Dark Cloud 2, US disc. Underground Channel map, Max's health and the shared item bag.
 
 #include "GamePanels/DarkCloud2Frame.h"
 #include "GamePanels/Panel.h"
@@ -58,6 +58,144 @@ namespace GamePanels
 			return 1;
 		}
 
+		constexpr u32 MAP = 0x1ea04c0;
+		constexpr u32 DUNGEON = 0x1ddb1f0;
+
+		void FloorName(const Memory& m, DarkCloud2Frame data)
+		{
+			const u32 floor = m.Read(0x1e1ddc8);
+			const u32 rows = m.Object(DUNGEON + 0x18);
+			const u32 count = m.Read(DUNGEON + 0x1c);
+			if (!rows || count > 256 || !floor || floor > 99)
+				return;
+			for (u32 i = 0; i < count; i++)
+			{
+				const u32 node = rows + i * 0x70;
+				if (m.Read<u16>(node) != 1 || m.Read<u8>(node + 0x28) != floor)
+					continue;
+				const u32 name = m.Object(node + 0x24);
+				if (!name || name + 40 > m.bytes.size())
+					return;
+				const auto* start = m.bytes.data() + name;
+				const auto* end = std::find(start, start + 40, 0);
+				if (end != start && end < start + 40 &&
+					std::all_of(start, end, [](u8 c) { return c >= 32 && c < 127; }))
+				{
+					std::memcpy(data.title(), start, end - start);
+					data.setFloorNumber(floor);
+				}
+				return;
+			}
+		}
+
+		void ReadMap(const Memory& m, DarkCloud2Frame data)
+		{
+			// Map records survive the return to town. Check the controller, player and
+			// tile set before using them. The upper screen's Select setting is independent.
+			const u32 player = m.Object(0x3772c8);
+			if (m.Object(0x3772a0) != DUNGEON || m.Read<u16>(DUNGEON + 0x46) || m.Read(DUNGEON + 0x58) ||
+				(m.Read(DUNGEON + 8) & 0x100) || !player || m.Read(player) != 0x3756f0 ||
+				!m.Object(MAP) || m.Read(MAP + 0x134) != 0x33aa80)
+				return;
+
+			const u32 pieces = m.Object(MAP + 4);
+			const u32 count = m.Read(MAP + 8);
+			const u32 grid = m.Object(MAP + 0x130);
+			const u32 width = m.Read<u16>(MAP + 0x138);
+			const u32 height = m.Read<u16>(MAP + 0x13a);
+			const float dx = m.Read<float>(MAP + 0x13c);
+			const float dz = m.Read<float>(MAP + 0x140);
+			if (!grid || !pieces || !count || count > 400 || !width || !height || width > 20 || height > 20 ||
+				!(dx >= 1 && dx <= 4096 && dz >= 1 && dz <= 4096))
+				return;
+			const auto within = [=](float x, float z) {
+				return x >= 0 && x < width - 0.5f && z >= 0 && z < height - 0.5f;
+			};
+			const float x = m.Read<float>(player + 0x10) / dx;
+			const float z = m.Read<float>(player + 0x18) / dz;
+			const float yaw = m.Read<float>(player + 0x24);
+			if (!within(x, z) || !(std::abs(yaw) <= 6.29f))
+				return;
+
+			// The floor map reveals the layout. The detector reveals markers separately.
+			const u32 flags = m.Read(DUNGEON + 0x64);
+			bool any = false;
+			for (u32 i = 0; i < width * height; i++)
+			{
+				const u32 cell = grid + 28 * i;
+				const bool seen = m.Read<u16>(cell + 12) != 0;
+				if ((!seen && !(flags & 1)) || (m.Read<u16>(cell + 6) & 1))
+					continue;
+				const u32 piece = m.Object(cell + 16);
+				if (piece < pieces || piece >= pieces + count * 0x310 || (piece - pieces) % 0x310 ||
+					m.Read(piece) != 0x3754d0 || !m.Read<u8>(piece + 0x70))
+					continue;
+				const u32 tile = m.Read(piece + 0x1dc);
+				if (tile >= 192)
+					continue;
+				data.setTile(i, tile + 1);
+				data.setRevealed(i, seen);
+				any = true;
+			}
+			if (!any)
+				return;
+			data.setScene(1);
+			data.setAcross(width);
+			data.setDown(height);
+			data.setPlayerX(std::lround(x * 128));
+			data.setPlayerZ(std::lround(z * 128));
+			data.setHeading(std::lround(yaw * 180 / std::numbers::pi_v<float>));
+			FloorName(m, data);
+
+			const auto mark = [&](u32 pos, int kind) {
+				const float mx = m.Read<float>(pos) / dx;
+				const float mz = m.Read<float>(pos + 8) / dz;
+				if (!within(mx, mz))
+					return;
+				const u32 index = static_cast<u32>(mx + 0.5f) + width * static_cast<u32>(mz + 0.5f);
+				if (!(flags & 2) && !m.Read<u16>(grid + 28 * index + 12))
+					return;
+				const u32 n = data.marks();
+				data.setKind(n, kind);
+				data.setMarkX(n, std::lround(mx * 128));
+				data.setMarkZ(n, std::lround(mz * 128));
+				data.setMarks(n + 1);
+			};
+			const u32 enemies = m.Object(0x3772a8);
+			const u32 boxes = m.Object(0x3772c4);
+			for (u32 i = 0; i < 24; i++)
+			{
+				const u32 enemy = enemies ? m.Object(enemies + 0x484 + 4 * i) : 0;
+				if (enemy && m.Read<u16>(enemy + 0x68a) == 2 && m.Read<u16>(enemy + 0x730) != 1 &&
+					((flags & 2) || m.Read<float>(enemy + 0x12f4) <= m.Read<float>(enemy + 0x12fc)))
+					mark(enemy + 0x10, 0);
+				if (boxes && m.Read<u8>(boxes + i * 0x70 + 0x64) == 1)
+					mark(boxes + i * 0x70 + 0x20, 1);
+			}
+			for (u32 i = 0; i < 3; i++)
+				if (m.Read(0x1ea4b50 + 4 * i))
+					mark(0x1ea4b20 + 16 * i, 2);
+			if (m.Read(0x1ea5820))
+				mark(0x1ea51d0, 3);
+		}
+
+		bool FindSheet(Bytes bytes, Texture& t)
+		{
+			const Memory m{bytes};
+			const bool map = t.width == 256;
+			const u32 sheet = m.Object(map ? MAP + 12 : 0x37736c);
+			if (!sheet || !m.Text(sheet + 8, map ? "minimap1" : "frame") ||
+				m.Read<u16>(sheet + 2) != t.width || m.Read<u16>(sheet + 4) != t.height || m.Read<u16>(sheet + 6) != 8)
+				return false;
+			const u32 pixels = m.Object(sheet + 0x50);
+			const u32 palette = m.Object(sheet + 0x60);
+			if (!pixels || !palette)
+				return false;
+			t.pixels = pixels;
+			t.palette = palette;
+			return true;
+		}
+
 		bool ReadDarkCloud2(const Memory& m, Frame& f)
 		{
 			// A running event can leave a complete bag and menu cursor in memory.
@@ -110,7 +248,8 @@ namespace GamePanels
 				return false;
 
 			// Shorten long names only if the full list would exceed the frame.
-			constexpr size_t room = CROWD_COUNT * sizeof(s32);
+			ReadMap(m, data);
+			const size_t room = (data.across() ? DarkCloud2Frame::NAME_WORDS : CROWD_COUNT) * sizeof(s32);
 			const size_t limit = bytes > room ? room / used - 1 : 21;
 			char* text = reinterpret_cast<char*>(f.data() + Crowd);
 			size_t length = 0;
@@ -130,6 +269,8 @@ namespace GamePanels
 
 		constexpr Texture MENU[] = {
 			{"leather", 768, 512, 4, Layout::Linear, 0x5a9220, 0x5d9220, 0x82ec51d9, 0x12e0e1a2},
+			{"floor", 256, 192, 8, Layout::Upload, 0, 0, 0xe0d09af2, 0, 0, FindSheet},
+			{"frame", 384, 256, 8, Layout::Upload, 0, 0, 0xd371fd29, 0, 0, FindSheet},
 		};
 	} // namespace
 
