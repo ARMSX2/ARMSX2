@@ -285,7 +285,8 @@ object SecondScreen {
 
     private val isUp get() = gameScreen != null || presentation?.isShowing == true
 
-    private var presentation: Panel? = null
+    private var presentation: PanelWindow? = null
+    private var embeddedPanel: Panel? = null
     private var listener: DisplayManager.DisplayListener? = null
     private val handler = Handler(Looper.getMainLooper())
 
@@ -358,18 +359,29 @@ object SecondScreen {
         runCatching { dm?.unregisterDisplayListener(l) }
     }
 
-    /** Tear the panel down and put it back, so a layout change shows immediately. The panel is
-     *  built once in onCreate — cheaper than making every tile individually reconfigurable, and
-     *  the only thing that triggers it is a human editing the grid. */
+    /** An edit to the panel must leave the game's window and surface alone. */
     fun rebuild() {
         if (!isUp) return
-        val ctx = MainActivityRuntime.instance?.applicationContext ?: return
+        val activity = MainActivityRuntime.instance ?: return
+        if (gameScreen != null) {
+            val panel = Panel(activity)
+            showEmbedded(panel, panel.build())
+            return
+        }
         detach()
-        attach(ctx)
+        attach(activity.applicationContext)
+    }
+
+    private fun showEmbedded(panel: Panel, views: View) {
+        embeddedPanel?.stopTicking()
+        embeddedPanel = panel
+        mainScreenPanel.value = views
+        panel.startTicking()
     }
 
     fun detach() {
-        presentation?.stopTicking()
+        embeddedPanel?.stopTicking()
+        embeddedPanel = null
         runCatching { presentation?.dismiss() }
         presentation = null
         mainScreenPanel.value = null
@@ -381,7 +393,7 @@ object SecondScreen {
         applyOsdRouting()
         // The game's gauges and pictures outlive a panel that is only built again, or down while the
         // app is in the background. They go when no panel has taken this one's place.
-        handler.post { if (presentation == null && foreground) GamePanel.forget() }
+        handler.post { if (!isUp && foreground) GamePanel.forget() }
     }
 
     /** Fully release (activity destroy). */
@@ -539,7 +551,7 @@ object SecondScreen {
         if (swapped) {
             showSwapped(target.display)
         } else {
-            presentation = Panel(context, target.display).also { it.show() }
+            presentation = PanelWindow(context, target.display).also { it.show() }
         }
         applyOsdRouting()
     }
@@ -549,13 +561,11 @@ object SecondScreen {
         val screen = TvMode.Screen(activity, target)
         // Android closes the window by itself when its display goes or changes.
         screen.setOnDismissListener { if (gameScreen === screen) { detach(); refresh(activity) } }
-        val panel = Panel(activity, checkNotNull(activity.window.decorView.display))
-        val views = panel.viewsOnly()
+        val panel = Panel(activity)
+        val views = panel.build()
         screen.showGame()
         gameScreen = screen
-        presentation = panel
-        panel.startTicking()
-        mainScreenPanel.value = views
+        showEmbedded(panel, views)
     }
 
     private var retries = 0
@@ -563,8 +573,44 @@ object SecondScreen {
     private val retryRefresh = Runnable { retryContext?.let { refresh(it, retry = true) } }
     private val RETRY_MS = longArrayOf(50, 100, 200, 400, 800, 1600)
 
-    /** The panel itself. */
-    private class Panel(context: Context, display: Display) : Presentation(context, display) {
+    private class PanelWindow(context: Context, display: Display) : Presentation(context, display) {
+        private val panel = Panel(this.context, display)
+
+        override fun onCreate(savedInstanceState: Bundle?) {
+            super.onCreate(savedInstanceState)
+            setCancelable(false)
+            setCanceledOnTouchOutside(false)
+            // Tapping the panel must not cancel buttons held on the controller.
+            window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+            setContentView(panel.build())
+        }
+
+        @Deprecated("Dialog.onBackPressed", ReplaceWith(""))
+        override fun onBackPressed() = Unit
+
+        override fun show() {
+            try {
+                super.show()
+            } catch (e: Exception) {
+                // Android can refuse a window after onStart without calling onStop.
+                onStop()
+                throw e
+            }
+        }
+
+        override fun onStart() {
+            super.onStart()
+            panel.startTicking()
+        }
+
+        override fun onStop() {
+            panel.stopTicking()
+            super.onStop()
+        }
+    }
+
+    /** A null display means the panel shares the activity with the menus. */
+    private class Panel(private val context: Context, private val panelDisplay: Display? = null) {
 
         private lateinit var stats: TextView
         private lateinit var idleLabel: TextView
@@ -602,7 +648,7 @@ object SecondScreen {
                 if (ps2() != ps2) {
                     // PS2 Mode came or went (or its letters were read) while it was up: built again in the other look.
                     ticking = false
-                    handler.post { MainActivityRuntime.instance?.let { activity -> detach(); attach(activity) } }
+                    handler.post { rebuild() }
                     return
                 }
                 updateStats()
@@ -621,19 +667,8 @@ object SecondScreen {
             }
         }
 
-        override fun onCreate(savedInstanceState: Bundle?) {
-            super.onCreate(savedInstanceState)
-            // ★ A Presentation is a Dialog, so BACK dismissed it — and nothing re-showed it, since
-            // the panel is only (re)created when a display is added or removed. Reported by Shane
-            // [TDD]: "hit back on the bottom screen and I can't get it back". The panel is not a
-            // dialog the user opened, so it should not be dismissable; the App-settings toggle and
-            // unplugging the display are the ways out.
-            setCancelable(false)
-            setCanceledOnTouchOutside(false)
-            // A tap here must not take the input focus from the main screen: Android cancels every key held there,
-            // and the game would lose the controller until the main screen is touched again.
-            window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
-            dp = resources.displayMetrics.density
+        fun build(): View {
+            dp = context.resources.displayMetrics.density
             val pad = (dp * 14).toInt()
 
             // ★ Styled in code, not from a theme/XML. A Presentation gets the *system* dialog
@@ -685,7 +720,28 @@ object SecondScreen {
                 }
             }
             bar = PanelBar(context, topBarClock, barStatus, topBarBattery, pageSwitch, gap = (dp * 12).toInt())
-            rootView.addView(bar, lp())
+            if (panelDisplay != null) {
+                rootView.addView(bar, lp())
+            } else {
+                // Reserve a real touch target even with the clock hidden or the gauges showing.
+                val size = (dp * 48).toInt()
+                val menu = TextView(context).apply {
+                    styleAsTile(action = true)
+                    setPadding(0, 0, 0, 0)
+                    minLines = 1
+                    maxLines = 1
+                    text = "☰"
+                    textSize = 20f
+                    contentDescription = I18n.get("secondScreen.menu")
+                    setOnClickListener { com.armsx2.ui.InGameOverlay.open() }
+                }
+                val header = LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(menu, LinearLayout.LayoutParams(size, size).apply { marginEnd = (dp * 8).toInt() })
+                    addView(bar, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                }
+                rootView.addView(header, lp())
+            }
             // A hairline under it, so the bar reads as chrome and not as another tile.
             barRule = View(context).apply { setBackgroundColor(BORDER) }
             rootView.addView(
@@ -757,7 +813,7 @@ object SecondScreen {
                             // of the panel's height reads as a cover without crowding out the
                             // tiles people actually press, and the tile-height slider overrides
                             // it for anyone who wants it bigger.
-                            (resources.displayMetrics.heightPixels / 3).coerceAtLeast((dp * 96).toInt())
+                            (context.resources.displayMetrics.heightPixels / 3).coerceAtLeast((dp * 96).toInt())
                         }
                         else -> ViewGroup.LayoutParams.WRAP_CONTENT
                     }
@@ -784,25 +840,22 @@ object SecondScreen {
             // Scrollable, because the panel has no say in how tall it gets: the user picks how
             // many tiles are on it and how tall each one is, and a fixed root simply clipped
             // whatever did not fit off the bottom of the display with no indication it was there.
-            setContentView(
-                android.widget.ScrollView(context).apply {
-                    isFillViewport = true
-                    // Laid out the way ARMSX2's language reads, not the phone's (Armsx2LayoutDirection);
-                    // dressed as PS2 Mode, left to right as the console's screens are.
-                    layoutDirection = if (!ps2 && com.armsx2.i18n.I18n.isRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-                    addView(
-                        rootView,
-                        android.widget.FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ),
-                    )
-                },
-            )
+            val scroll = android.widget.ScrollView(context).apply {
+                isFillViewport = true
+                if (panelDisplay == null) {
+                    isFocusable = false
+                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                }
+                layoutDirection = if (!ps2 && I18n.isRtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                addView(rootView, android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                ))
+            }
             barTexts = listOfNotNull(topBarClock, topBarBattery, barStatus, pageSwitch).associateWith { it.textColors }
             switchTile = pageSwitch.background
             showPage()
             updateStats()
+            return scroll
         }
 
         /** Puts the bar in the colours of a game's gauges, or back in its own. */
@@ -877,6 +930,7 @@ object SecondScreen {
          *  same box with a press effect and a click. Returns null for a macro with nothing
          *  assigned — an empty macro tile is a button that does nothing. */
         private fun buildTile(tile: SecondScreenTile): View? {
+            if (tile == SecondScreenTile.NOT_HERE && panelDisplay == null) return null
             macroFor(tile)?.let { id ->
                 if (runCatching { com.armsx2.ui.touch.TouchControls.macroCodes(id).isEmpty() }
                         .getOrDefault(true)
@@ -1109,7 +1163,7 @@ object SecondScreen {
                         MainActivityRuntime.pause()
                     }
                 // The panel knows its own display; the settings screen does not.
-                SecondScreenTile.NOT_HERE -> ignoreDisplay((gameScreen ?: this).display?.name.orEmpty())
+                SecondScreenTile.NOT_HERE -> ignoreDisplay(panelDisplay?.name.orEmpty())
                 SecondScreenTile.SCREENSHOT ->
                     MainActivityRuntime.instance?.applicationContext?.let { Screenshots.capture(it) }
                 SecondScreenTile.ASPECT -> {
@@ -1404,33 +1458,6 @@ object SecondScreen {
             else -> "▱▱▱▱"
         }
 
-        /** Belt-and-braces with setCancelable(false): some OEM shells still route BACK here. */
-        @Deprecated("Dialog.onBackPressed", ReplaceWith(""))
-        override fun onBackPressed() {
-            // Intentionally nothing — the panel is not dismissable from the second screen.
-        }
-
-        /** The system can refuse the window after [onStart] has run. Then nothing else calls [onStop]. */
-        override fun show() {
-            try {
-                super.show()
-            } catch (e: Exception) {
-                onStop()
-                throw e
-            }
-        }
-
-        /** The panel's views without its window, for the main screen. They never take the controller's focus. */
-        fun viewsOnly(): View {
-            create()
-            val content = findViewById<ViewGroup>(android.R.id.content)
-            val views = content.getChildAt(0) as ViewGroup
-            content.removeView(views)
-            views.isFocusable = false
-            views.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-            return views
-        }
-
         fun startTicking() {
             ticking = true
             handler.post(tick)
@@ -1441,16 +1468,6 @@ object SecondScreen {
             ticking = false
             handler.removeCallbacks(tick)
             handler.removeCallbacks(gaugesTick)
-        }
-
-        override fun onStart() {
-            super.onStart()
-            startTicking()
-        }
-
-        override fun onStop() {
-            stopTicking()
-            super.onStop()
         }
     }
 }
