@@ -36,6 +36,7 @@
 #include <dlfcn.h>
 #include <mutex>
 #include <pthread.h>
+#include <utility>
 #include <vector>
 
 namespace
@@ -68,7 +69,7 @@ namespace
 	};
 
 	constexpr MethodName METHODS[NUM_METHODS] = {
-		{"run", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIFZ)V"},
+		{"run", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIFZLjava/lang/String;)V"},
 		{"gpuInit", "(JJJJIJJI)Z"},
 		{"gpuDraw", "(JIIII)I"},
 		{"gpuShutdown", "(Z)V"},
@@ -89,6 +90,9 @@ namespace
 	constexpr u32 UI_THREAD_STACK_SIZE = 8 * 1024 * 1024;
 
 	Threading::Thread s_ui_thread;
+	// Set before the UI thread starts. The answer is delivered on the CPU thread.
+	std::string s_resume_state;
+	std::optional<bool> s_resume_answer;
 	std::atomic<bool> s_started{false};
 	/// CPU thread: the pause menu was asked for before Java ran.
 	std::atomic<bool> s_open_menu_when_ready{false};
@@ -404,7 +408,8 @@ namespace
 
 		env->CallStaticVoidMethod(s_bridge, s_methods[RUN], ToJava(env, EmuFolders::DataRoot),
 			ToJava(env, EmuFolders::Resources), ToJava(env, ui), static_cast<jint>(width), static_cast<jint>(height),
-			static_cast<jfloat>(s_refresh_rate.load(std::memory_order_relaxed)), static_cast<jboolean>(library));
+			static_cast<jfloat>(s_refresh_rate.load(std::memory_order_relaxed)), static_cast<jboolean>(library),
+			ToJava(env, s_resume_state));
 		return !TakeException(env, "run");
 	}
 
@@ -456,7 +461,7 @@ bool KotlinUI::HasRun()
 	return s_ui_thread.Joinable();
 }
 
-void KotlinUI::Start(bool library)
+void KotlinUI::Start(bool library, std::string resume_state)
 {
 	if (s_started.exchange(true) || s_ui_thread.Joinable())
 		return;
@@ -471,9 +476,24 @@ void KotlinUI::Start(bool library)
 	});
 	MTGS::WaitGS(false);
 
+	s_resume_state = std::move(resume_state);
 	s_ui_thread.SetStackSize(UI_THREAD_STACK_SIZE);
 	s_ui_thread.Start([library, width, height, path = VMManager::GetDiscPath(), serial = VMManager::GetDiscSerial(),
 						  title = VMManager::GetTitle(false)]() { UIThreadMain(library, width, height, path, serial, title); });
+}
+
+std::optional<bool> KotlinUI::TakeResumeAnswer()
+{
+	return std::exchange(s_resume_answer, std::nullopt);
+}
+
+void KotlinUI::AdoptGame()
+{
+	Upcall(ADOPT_GAME, false, [](JNIEnv* env, jmethodID id) {
+		env->CallStaticVoidMethod(s_bridge, id, ToJava(env, VMManager::GetDiscPath()),
+			ToJava(env, VMManager::GetDiscSerial()), ToJava(env, VMManager::GetTitle(false)));
+		return true;
+	});
 }
 
 void KotlinUI::Stop()
@@ -728,6 +748,11 @@ JNIEXPORT void JNICALL Java_com_armsx2_linux_HostBridge_osdMessage(JNIEnv* env, 
 {
 	// One key: a new message takes the place of the last.
 	Host::AddKeyedOSDMessage("KotlinUI", FromJava(env, j_text), seconds);
+}
+
+JNIEXPORT void JNICALL Java_com_armsx2_linux_HostBridge_answerResume(JNIEnv*, jclass, jboolean load)
+{
+	Host::RunOnCPUThread([load]() { s_resume_answer = (load == JNI_TRUE); });
 }
 
 JNIEXPORT void JNICALL Java_com_armsx2_linux_HostBridge_exitApp(JNIEnv*, jclass)

@@ -109,7 +109,7 @@ namespace Pcsx2SDL
 	static void DrainCPUThreadQueue();
 	static void ShutdownVM();
 	static bool OpenBigPicture();
-	static bool OpenResumePrompt(const VMBootParameters& params);
+	static bool OpenResumePrompt(const VMBootParameters& params, std::string& resume_state);
 	static void StopGameListRefreshThread();
 } // namespace Pcsx2SDL
 
@@ -1266,20 +1266,30 @@ bool Pcsx2SDL::OpenBigPicture()
 	return true;
 }
 
-// A disc on the command line whose game has a resume state: Big Picture asks whether to load it, then boots the game itself.
+// Kotlin answers the pending command-line boot. Big Picture queues its own boot.
 // Returns false when there is nothing to ask or no way to, and the caller boots the disc.
-bool Pcsx2SDL::OpenResumePrompt(const VMBootParameters& params)
+bool Pcsx2SDL::OpenResumePrompt(const VMBootParameters& params, std::string& resume_state)
 {
 	std::string serial;
 	u32 crc = 0;
 	// Without a display nobody could see the question or answer it.
 	if (s_headless || !SDLFrontend::AsksToResume(params) ||
 		!GameList::GetSerialAndCRCForFilename(params.filename.c_str(), &serial, &crc) ||
-		!VMManager::HasSaveStateInSlot(serial.c_str(), crc, -1) || !OpenBigPicture())
+		!VMManager::HasSaveStateInSlot(serial.c_str(), crc, -1))
 	{
 		return false;
 	}
 
+#ifdef ENABLE_KOTLIN_UI
+	if (KotlinUI::IsAvailable() && !KotlinUI::HasRun() && MTGS::WaitForOpen())
+	{
+		resume_state = VMManager::GetSaveStateFileName(serial.c_str(), crc, -1);
+		KotlinUI::Start(true, resume_state);
+		return true;
+	}
+#endif
+	if (!OpenBigPicture())
+		return false;
 	bool opened = false;
 	MTGS::RunOnGSThread(
 		[&]() { opened = FullscreenUI::OpenResumePrompt(params.filename, serial, crc, params.fast_boot); });
@@ -1354,7 +1364,8 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 	// a game from the game-list page (which queues a VMManager::Initialize
 	// call back via Host::RunOnCPUThread). The answer to the resume prompt boots the same way.
 	std::optional<VMBootParameters> pending_boot;
-	if (!start_in_fsui && !OpenResumePrompt(initial_params))
+	std::string resume_state;
+	if (!start_in_fsui && !OpenResumePrompt(initial_params, resume_state))
 		pending_boot = std::move(initial_params);
 
 	bool clean_shutdown = true;
@@ -1402,6 +1413,25 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 			case VMState::Paused:
 			case VMState::Shutdown:
 			{
+#ifdef ENABLE_KOTLIN_UI
+				if (!resume_state.empty())
+				{
+					if (!KotlinUI::IsStarted())
+					{
+						// The native image failed to start. Let Big Picture ask instead.
+						resume_state.clear();
+						if (!OpenResumePrompt(initial_params, resume_state))
+							pending_boot = std::move(initial_params);
+					}
+					else if (const auto load = KotlinUI::TakeResumeAnswer())
+					{
+						if (*load)
+							initial_params.save_state = resume_state;
+						resume_state.clear();
+						pending_boot = std::move(initial_params);
+					}
+				}
+#endif
 				// If a CLI-supplied boot is pending, kick it now.
 				if (pending_boot.has_value())
 				{
@@ -1417,6 +1447,10 @@ void Pcsx2SDL::CPUThreadMain(VMBootParameters initial_params, bool start_in_fsui
 						break;
 					}
 					VMManager::SetState(VMState::Running);
+#ifdef ENABLE_KOTLIN_UI
+					if (KotlinUI::IsStarted())
+						KotlinUI::AdoptGame();
+#endif
 					continue;
 				}
 

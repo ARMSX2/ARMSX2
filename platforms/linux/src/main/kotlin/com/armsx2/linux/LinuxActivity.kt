@@ -37,12 +37,14 @@ import java.io.File
  * is Android's business and never runs. [create] does the part of that which is not, and [Content] shows the same screens.
  */
 class LinuxActivity private constructor() : MainActivityRuntime() {
+    internal val resumeFile = mutableStateOf<File?>(null)
     private val config = mutableStateOf(Configuration(resources.configuration))
 
     fun configurationChanged() { config.value = Configuration(resources.configuration) }
 
     /** A game the program started itself, from its command line, is running. */
     fun adoptGame(path: String, serial: String, title: String) {
+        resumeFile.value = null
         val file = File(path)
         currentGame.value = GameInfo(
             uri = Uri.fromFile(file), title = title.ifBlank { file.nameWithoutExtension }, serial = serial.takeIf { it.isNotBlank() }, extension = file.extension.uppercase(),
@@ -125,7 +127,9 @@ class LinuxActivity private constructor() : MainActivityRuntime() {
     ) {
         com.armsx2.ui.theme.Armsx2Theme {
             com.armsx2.arcade.ArcadeNotice()
-            if (!setupComplete.value || setupEditorVisible.value) com.armsx2.ui.onboarding.OnboardingScreen()
+            val stateFile = resumeFile.value
+            if (stateFile != null) ResumePrompt(stateFile)
+            else if (eState.value == EmuState.STOPPED && (!setupComplete.value || setupEditorVisible.value)) com.armsx2.ui.onboarding.OnboardingScreen()
             else {
                 MemoryCardQuestion()
                 GameEffects()

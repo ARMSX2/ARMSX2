@@ -67,7 +67,8 @@ object LinuxInput {
 
     /** Setup is the one place of the app without rows for a controller. There Compose's own focus is moved instead. */
     lateinit var focus: FocusManager
-    private val inSetup get() = (!MainActivityRuntime.setupComplete.value || MainActivityRuntime.setupEditorVisible.value) && !PadModals.visible
+    private val inSetup get() = MainActivityRuntime.eState.value == com.armsx2.EmuState.STOPPED &&
+        (!MainActivityRuntime.setupComplete.value || MainActivityRuntime.setupEditorVisible.value) && !PadModals.visible
     private var stick: FocusDirection? = null
 
     /** The control in setup that a press would work, to draw a ring around, or null. */

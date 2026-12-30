@@ -7,6 +7,7 @@
 
 #include <SDL3/SDL_events.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -27,7 +28,11 @@ namespace KotlinUI
 	/// has to find them in place, so that it passes on the faults that are not its own.
 	/// `library`: show the library. Otherwise a game runs, and the UI stays hidden until the pause menu is asked
 	/// for. The GS must be open.
-	void Start(bool library);
+	void Start(bool library, std::string resume_state = {});
+
+	/// CPU thread. The command-line disc waits for a choice before booting.
+	std::optional<bool> TakeResumeAnswer();
+	void AdoptGame();
 
 	/// Start() was called, and the UI has not failed since.
 	bool IsStarted();

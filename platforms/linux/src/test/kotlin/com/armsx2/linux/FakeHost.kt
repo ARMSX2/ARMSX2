@@ -17,7 +17,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 /** The program's side of the bridge: a UI thread, a thread that presents, and a controller. */
-class FakeHost(val root: File, val w: Int = 1280, val h: Int = 720, library: Boolean = true) {
+class FakeHost(val root: File, val w: Int = 1280, val h: Int = 720, library: Boolean = true, resumeState: String = "") {
     private val pixels = ByteBuffer.allocateDirect(w * h * 4)
     @Volatile private var lastFrame = System.nanoTime()
     @Volatile private var asked = false
@@ -38,7 +38,7 @@ class FakeHost(val root: File, val w: Int = 1280, val h: Int = 720, library: Boo
         FakeCore.onInvalidate = { synchronized(lock) { asked = true; lock.notifyAll() } }
         android.os.Looper.onFailure = java.util.function.Consumer { problems += it }
         thread("GS") { present() }
-        thread("UI") { HostBridge.run(root.path, "", ui.path, w, h, 60f, library) }
+        thread("UI") { HostBridge.run(root.path, "", ui.path, w, h, 60f, library, resumeState) }
         HostBridge.onDevice(3, "Test pad", 0x45e, 0x28e, true)
         kr.co.iefriends.pcsx2.NativeApp.hasNoNativeBinary = false
         waitFor("the first frame") { FakeCore.calls.any { it.startsWith("setVisible") || it == "invalidate()" } }

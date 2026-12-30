@@ -27,9 +27,9 @@ public final class HostBridge {
 
 	// ---- Called by the program ----
 
-	public static void run(String dataRoot, String resources, String uiDir, int w, int h, float refresh, boolean library) {
+	public static void run(String dataRoot, String resources, String uiDir, int w, int h, float refresh, boolean library, String resumeState) {
 		android.os.Looper.prepareMainLooper();
-		LinuxUi.INSTANCE.start(dataRoot, uiDir, w, h, refresh, library);
+		LinuxUi.INSTANCE.start(dataRoot, uiDir, w, h, refresh, library, resumeState);
 		synchronized (HostBridge.class) {
 			ui = new android.os.Handler(android.os.Looper.getMainLooper());
 			early.forEach(ui::post);
@@ -75,4 +75,5 @@ public final class HostBridge {
 	public static native String[] getInputOptions();
 	public static native void osdMessage(String text, float seconds);
 	public static native void exitApp();
+	public static native void answerResume(boolean load);
 }
