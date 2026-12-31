@@ -217,6 +217,9 @@ namespace gif_test_hooks
 	// Used by EeVu1Vif's Mscalf-stall test to force the GIF-busy code path.
 	extern bool g_force_path1_busy;
 
+	// Sees the path-1 bytes on their way to the ring, on the thread that sends them.
+	extern void (*g_path1_tap)(const u8* data, u32 size);
+
 	// When non-null, every completed GS packet is recorded here (its path and
 	// size in bytes) instead of going to MTGS, so a test sees the order in
 	// which the GIF unit granted the paths without a GS thread.
@@ -401,6 +404,8 @@ struct Gif_Path
 				gif_test_hooks::g_path1_sink->end(), pMem, pMem + size);
 			return;
 		}
+		if (gif_test_hooks::g_path1_tap && idx == GIF_PATH_1)
+			gif_test_hooks::g_path1_tap(pMem, size);
 #endif
 		if (size > buffSize - curSize)
 		{ // Move gsPack to front of buffer
