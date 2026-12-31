@@ -54,7 +54,13 @@ final class PS2Scene {
     static let fogIn: Float = 0.9
     /// When the menu's words and choices are up.
     static let menuFrame: Float = 555
+    /// The picture Reduce Motion holds: the boot is over, the ring is open and its orbs are evenly apart.
+    static let still: (seconds: Float, timeOfDay: Double) = (50, 39_497)
 
+    /// Set with Reduce Motion: no flights, and `draw` is given `still`.
+    var isStill = false {
+        didSet { if isStill { (arrivesNext, arrivedAt) = (false, nil) } }
+    }
     var onSound: (Sound) -> Void = { _ in }
     var onExit: () -> Void = {}
     var onOpen: (Opening) -> Void = { _ in }
@@ -177,13 +183,13 @@ final class PS2Scene {
         (frame, self.timeOfDay) = (f, timeOfDay)
         if arrivesNext { startArrival() }
         // The menu's room goes at once on the way into the Browser; its orbs fly on in the dark.
-        if let leave, f - leave.since >= 4 {
+        if let leave, isStill || f - leave.since >= 4 {
             gl.bind(target.texture, clear: true)
             orbs(f, timeOfDay)
             gl.bindScreen(screen, clear: true)
             gl.fill(SIMD4(repeating: 128))
             gl.flush(target.image, .opaque)
-            if f - leave.since >= 134 {
+            if isStill || f - leave.since >= 134 {
                 self.leave = nil
                 onOpen(.browser)
             }
@@ -240,6 +246,7 @@ final class PS2Scene {
 
     /// It breaks free the first frame from 40 on that it heads left, or at 90.
     private func startLeave() {
+        guard !isStill else { return onOpen(.browser) }
         arrivedAt = nil
         var at = frame + 40
         while at < frame + 90, ring(Self.leaver, at + 1).x - ring(Self.leaver, at).x >= -1 { at += 1 }
@@ -250,7 +257,7 @@ final class PS2Scene {
     }
 
     /// The menu comes up again from black, its orbs flying in, from the next frame drawn.
-    func arrive() { arrivesNext = true }
+    func arrive() { arrivesNext = !isStill }
 
     private func startArrival() {
         arrivesNext = false

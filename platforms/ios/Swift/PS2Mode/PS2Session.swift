@@ -268,6 +268,7 @@ final class PS2Session: NSObject, MTKViewDelegate {
         let seconds = Float(time), f = seconds * PS2Scene.fields
         // A film has a shape of its own.
         let shape = controller.layout == .dvd ? .full : PS2Choices.shape
+        scene.isStill = UIAccessibility.isReduceMotionEnabled
         guard scene.prepare([Float(screen.width), Float(screen.height)], scale, shape) else { return }
         controller.frame = f
         ui.begin(f)
@@ -302,7 +303,7 @@ final class PS2Session: NSObject, MTKViewDelegate {
         case PS2Controller.systemConfiguration? where !isInRoom: systemConfiguration(f, onto: screen)
         case PS2Controller.browser?, PS2Controller.systemConfiguration?: browser(f, onto: screen)
         default:
-            scene.draw(seconds, timeOfDay: Self.timeOfDay(), scale: scale, onto: screen, showsMenu: root == nil)
+            scene.draw(sceneClock.seconds, timeOfDay: sceneClock.timeOfDay, scale: scale, onto: screen, showsMenu: root == nil)
             if root != nil { ui.page(shown: min((f - enteredAt) / 10, 1)) }
         }
         ui.overlays()
@@ -318,9 +319,9 @@ final class PS2Session: NSObject, MTKViewDelegate {
         let level = controller.levels.last, made = SIMD3(renderer.width, renderer.height, scale)
         if stage?.made != made { stage = PS2Stage(renderer, bios).map { (made, $0) } }
         guard let stage = stage?.room else { return }
-        stage.draw(f, entered: entered, focus: level?.focus ?? 0, count: max(level?.children.count ?? 1, 1), date: PS2Clock.now) { intoCopy in
+        stage.draw(f, isStill: scene.isStill, entered: entered, focus: level?.focus ?? 0, count: max(level?.children.count ?? 1, 1), date: PS2Clock.now) { intoCopy in
             // The glass holds the orbs brighter than the room does.
-            scene.orbs(f, Self.timeOfDay(), glowAlpha: intoCopy ? 128 : 60)
+            scene.orbs(sceneClock.seconds * PS2Scene.fields, sceneClock.timeOfDay, glowAlpha: intoCopy ? 128 : 60)
         }
         renderer.bindScreen(screen, clear: true)
         renderer.fill(SIMD4(repeating: 128))
@@ -424,9 +425,11 @@ final class PS2Session: NSObject, MTKViewDelegate {
         }
         var flight: (frames: Float, opening: Bool)?
         if let current = controller.cardFlight {
-            let frames = f - current.since
+            // Reduce Motion goes straight to where the flight ends.
+            let frames = scene.isStill ? .infinity : f - current.since
             if frames >= (current.opening ? PS2CardStage.openFrames : PS2CardStage.closeFrames) {
                 controller.finishCardFlight()
+                if scene.isStill, current.opening { return }
             }
             flight = (frames, current.opening)
         }
@@ -455,6 +458,10 @@ final class PS2Session: NSObject, MTKViewDelegate {
     private static func timeOfDay() -> Double {
         let now = PS2Clock.now
         return now.timeIntervalSince(Calendar.current.startOfDay(for: now))
+    }
+
+    private var sceneClock: (seconds: Float, timeOfDay: Double) {
+        scene.isStill ? PS2Scene.still : (Float(time), Self.timeOfDay())
     }
 }
 

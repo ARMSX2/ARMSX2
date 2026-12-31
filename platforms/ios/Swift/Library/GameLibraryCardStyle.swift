@@ -113,6 +113,7 @@ private struct RunningCoverGlowPhase {
 struct GameCoverThemeGlowModifier: ViewModifier {
     let primaryColor: Color
     let secondaryColor: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var phase = RunningCoverGlowPhase.initial
 
     func body(content: Content) -> some View {
@@ -129,8 +130,9 @@ struct GameCoverThemeGlowModifier: ViewModifier {
                 x: -phase.x * 0.7,
                 y: -phase.y * 0.7
             )
-            .task {
-                while !Task.isCancelled {
+            .task(id: reduceMotion) {
+                if reduceMotion { phase = .initial }
+                while !reduceMotion, !Task.isCancelled {
                     let duration = Double.random(in: 0.8...1.35)
                     withAnimation(.easeInOut(duration: duration)) {
                         phase = .random()
