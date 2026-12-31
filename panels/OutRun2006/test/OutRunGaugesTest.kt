@@ -53,21 +53,39 @@ class OutRunGaugesTest {
         v: GamePanelFrame, height: Float = 896f, gauges: GameGauges = PanelGame.OutRun2006.gauges!!(), known: Map<String, FloatArray> = road,
     ) = NotingPen(height, Pictures(emptyMap(), known = known)).also { it.page(gauges, v) }
 
-    /** The round marks left and right of the border between the map and the rest, each as wide as it is. */
-    private fun NotingPen.marks(onTheMap: Boolean) =
-        shapes.filter { abs((it.right - it.left) - (it.bottom - it.top)) < .01f && (it.right < 720f) == onTheMap }
+    private fun NotingPen.discs() = shapes.filter { abs((it.right - it.left) - (it.bottom - it.top)) < .01f }
 
-    private fun NotingPen.courseMarks() = marks(onTheMap = false).filter { it.top > texts.first { t -> t.text == "Total Time" }.y }
+    /** The stage diagram sits directly below the map, the first plate drawn. */
+    private fun NotingPen.courseMarks() = discs().filter { it.right <= shapes.first().right && it.top > shapes.first().bottom }
+
+    @Test fun drivingInstrumentsHaveMostOfTheScreen() {
+        for (height in listOf(800f, 896f, 1049f)) for (gears in 5..6) {
+            val page = drawn(frame(Field.DialEnd to gears, Field.Gear to gears), height)
+            fun reading(text: String) = page.texts.single { it.text == text }
+            val tach = page.discs().maxBy { it.right - it.left }
+            val speed = reading("184")
+            val gear = reading("$gears")
+            assertTrue("tach starts in the first 40% of the page", tach.left < 512f)
+            assertTrue("tach diameter", tach.right - tach.left >= 285f)
+            assertTrue("speed beside the tach", speed.left > tach.right && speed.size >= 190f)
+            assertTrue("time limit", reading("54").size >= 170f)
+            assertTrue("current gear", gear.size >= 88f && gear.size > reading("4").size * 1.5f)
+            assertTrue("score is secondary", gear.size > reading("0023020").size)
+            assertEquals("route below the map", 31, page.courseMarks().size)
+            assertTrue("gear below the tach", gear.top > tach.bottom)
+        }
+    }
 
     @Test fun theChoiceOnlyChangesTheMap() {
         val v = frame()
         val gauges = OutRunGauges()
         val usual = drawn(v, gauges = gauges)
-        assertFalse(usual.has("GOALS  A B C D"))
+        assertFalse(usual.has("A B C D"))
         v.values[points + 26] = 1
         val fork = drawn(v, gauges = gauges)
-        assertTrue(fork.has("GOALS  A B C D"))
-        assertTrue(fork.has("GOALS  B C D E"))
+        assertEquals(2, fork.texts.count { it.text == "GOALS" })
+        assertTrue(fork.has("A B C D"))
+        assertTrue(fork.has("B C D E"))
         for (s in listOf("184", "km/h", "5", "54", "Total Time", "0023020")) {
             val before = usual.texts.first { it.text == s }
             val after = fork.texts.first { it.text == s }
@@ -75,22 +93,22 @@ class OutRunGaugesTest {
             assertEquals(before.y, after.y, .01f)
         }
         val speed = fork.texts.first { it.text == "184" }
-        assertTrue("speed is above the course", speed.y < 400f)
+        assertTrue("speed centered in upper half", (speed.top + speed.y) / 2 < 400f)
         assertTrue("larger than the countdown", speed.size > fork.texts.first { it.text == "54" }.size)
         assertTrue(gauges.tapped(v, 320f, 410f))
-        assertFalse(drawn(v, gauges = gauges).has("GOALS  A B C D"))
+        assertFalse(drawn(v, gauges = gauges).has("A B C D"))
         assertTrue(gauges.tapped(v, 320f, 410f))
-        assertTrue(drawn(v, gauges = gauges).has("GOALS  A B C D"))
+        assertTrue(drawn(v, gauges = gauges).has("A B C D"))
     }
 
     @Test fun followTheActualRoadsToTheGoals() {
         val v = frame(Field.Room to 4, Field.Lap to 3)
         v.values[points + 26] = 1
         val middle = drawn(v)
-        assertTrue(middle.has("GOALS  B C") && middle.has("GOALS  C D"))
+        assertTrue(middle.has("B C") && middle.has("C D"))
         v.values[points + 4] = stage(2, 1, 8, 7, true)
         val swapped = drawn(v)
-        assertTrue(swapped.texts.first { it.text == "GOALS  C D" }.left < swapped.texts.first { it.text == "GOALS  B C" }.left)
+        assertTrue(swapped.texts.first { it.text == "C D" }.left < swapped.texts.first { it.text == "B C" }.left)
         for (next in listOf(4, 7, 15)) {
             v.values[points + 4] = stage(2, 1, 7, next, true)
             assertFalse(drawn(v).texts.any { it.text.startsWith("GOAL") })
@@ -199,8 +217,13 @@ class OutRunGaugesTest {
             it.values[points + CAR + 1] = place(.5f, .4f)
             for (i in 2 until OutRunGauges.CARS) it.values[points + CAR + i] = -1
         }
-        fun away() = drawn(v, gauges = gauges).marks(onTheMap = true).also { assertEquals("only the one that is near", 2, it.size) }
-            .let { 480f - (it[0].top + it[0].bottom) / 2 }
+        fun away(): Float {
+            val page = drawn(v, gauges = gauges)
+            val map = page.shapes.first()
+            val cars = page.discs().filter { it.right <= map.right && it.bottom <= map.bottom }
+            assertEquals("only the one that is near", 2, cars.size)
+            return (map.top + map.bottom - cars[0].top - cars[0].bottom) / 2
+        }
         val before = away()
         assertTrue(gauges.tapped(v, 300f, 400f))
         assertTrue(away() > before + 40)
