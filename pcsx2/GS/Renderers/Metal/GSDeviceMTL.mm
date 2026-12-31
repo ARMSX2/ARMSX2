@@ -447,6 +447,8 @@ void GSDeviceMTL::EndRenderPass()
 	{
 		EndDebugGroup(m_current_render.encoder);
 		g_perfmon.Put(GSPerfMon::RenderPasses, 1);
+		if (const GSTexture* t = m_current_render.color_target ? m_current_render.color_target : m_current_render.depth_target)
+			g_perfmon.Put(GSPerfMon::RenderPassAreaPixels, static_cast<double>(t->GetWidth()) * t->GetHeight());
 		m_render_passes_since_submit++;
 		if (m_spin_timer)
 			[m_current_render.encoder updateFence:m_spin_fence afterStages:MTLRenderStageFragment];

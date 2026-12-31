@@ -308,9 +308,8 @@ void mVUbuildOptionsSentinel(microVU& mVU)
 		// disabled run. This field reclaims a zeroed reserved byte, so the
 		// recording-OFF sentinel is bit-identical to the pre-recording one.
 		u8  progCacheRecording;
-		// THREAD_VU1, not Speedhacks.vuThread, which is only half of it: the
-		// emitters pick a program end's interrupt raise, a D-bit check's FBRST
-		// address and VU0's VU1-register sync off the composite.
+		// THREAD_VU1: the emitters pick a program end's interrupt raise, a
+		// D-bit check's FBRST address and VU0's VU1-register sync off it.
 		u8  threadVU1;
 		// XgKickHack, which swaps a VI store for a whole cycle-by-cycle
 		// XGKICK sync at each kick and at every program end.
@@ -795,17 +794,10 @@ static void mVUdispatcherAB(mV)
 
 	if (isVU1)
 	{
-		// THREAD_VU1 = REC_VU1 && Speedhacks.vuThread.
-		// EnableVU1 = bit 3 of EmuConfig.Cpu.Recompiler.bitset.
-		// vuThread  = bit 4 of EmuConfig.Speedhacks.bitset.
-		a64::Label vu1DoEEAdjust;
-		armMoveAddressToReg(a64::x8, &EmuConfig.Cpu.Recompiler.bitset);
-		armAsm->Ldr(a64::w10, a64::MemOperand(a64::x8));
-		armAsm->Tbz(a64::w10, 3, &vu1DoEEAdjust);                // !EnableVU1 → !THREAD_VU1
+		// THREAD_VU1 = Speedhacks.vuThread (bit 4 of EmuConfig.Speedhacks.bitset).
 		armMoveAddressToReg(a64::x8, &EmuConfig.Speedhacks.bitset);
 		armAsm->Ldr(a64::w10, a64::MemOperand(a64::x8));
 		armAsm->Tbnz(a64::w10, 4, &eeSkipDone);                  // vuThread → THREAD_VU1, skip
-		armAsm->Bind(&vu1DoEEAdjust);
 	}
 
 	// cycles_passed = min(mVU.cycles, 3000) * EECycleSkip (w11)
@@ -2601,6 +2593,16 @@ namespace mvu_test_hooks
 		if (fd < 0 || read(fd, &v, sizeof(v)) != static_cast<ssize_t>(sizeof(v)))
 			return 0;
 		return v;
+	}
+} // namespace mvu_test_hooks
+#elif defined(PCSX2_RECOMPILER_TESTS)
+namespace mvu_test_hooks
+{
+	void EnableVu1InstructionCount(bool) {}
+	void GetVu1InstructionCount(u64& instructions, u64& dispatches)
+	{
+		instructions = 0;
+		dispatches = 0;
 	}
 } // namespace mvu_test_hooks
 #endif

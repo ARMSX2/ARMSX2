@@ -28,6 +28,7 @@ class VU_Thread final {
 	alignas(__cachelinesize) int  m_write_pos; // temporary write pos (local to the EE thread)
 	int  m_cached_read_pos = 0; // EE thread: the VU thread's read position as last read
 	int  m_reserved_end = 0; // EE thread: the ring is known free from m_write_pos up to here
+	int  m_wrap_pos = 0; // the end of the last lap, set by the EE thread before it publishes a position in the next one
 	// EE thread only: the ring holds items written since the VU thread was last notified.
 	bool m_notify_pending = false;
 	Threading::WorkSema semaEvent;
@@ -46,6 +47,7 @@ public:
 	std::atomic<unsigned int> vuCycles[4]; // Used for VU cycle stealing hack
 	u32 vuCycleIdx;  // Used for VU cycle stealing hack
 	u32 vuFBRST;
+	s32 kickAddr; // VU1 interpreter: the VI of an XGKICK whose packet has not left yet, or -1
 
 	enum InterruptFlag {
 		InterruptFlagFinish = 1 << 0,

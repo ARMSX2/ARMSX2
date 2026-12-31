@@ -1061,6 +1061,8 @@ __fi u32* GET_VU_MEM(VURegs* VU, u32 addr) // non-static, also used by sVU for n
 		return (u32*)(vuRegs[1].Mem + (addr & 0x3fff));
 	else if (addr & 0x4000)
 	{
+		if (THREAD_VU1)
+			vu1Thread.WaitVU();
 		if (((addr & 0x3ff) >> 4) == VU0_WINDOW_VU1_STATUS_QWORD)
 			vuAotNoteOutsideStatusRead();
 		return (u32*)((u8*)vuRegs[1].VF + (addr & 0x3ff)); // get VF and VI regs (they're mapped to 0x4xx0 in VU0 mem!)
@@ -1845,6 +1847,38 @@ static __ri void _vuXITOP(VURegs* VU)
 		VU->VI[_It_].US[0] = VU->GetVifRegs().itop & ((VU == &VU1) ? 0x3ff : 0xff);
 }
 
+static void _vuXGKICKTransferMTVU(u32 addr)
+{
+	addr = (addr & 0x3ff) * 16;
+	const u32 diff = 0x4000 - addr;
+	const u32 size = gifUnit.GetGSPacketSize(GIF_PATH_1, vuRegs[1].Mem, addr, ~0u, true);
+	if (size == 0)
+		return;
+
+	if (size > diff)
+	{
+		gifUnit.gifPath[GIF_PATH_1].CopyGSPacketData(&vuRegs[1].Mem[addr], diff);
+		gifUnit.TransferGSPacketData(GIF_TRANS_XGKICK, &vuRegs[1].Mem[0], size - diff);
+	}
+	else
+	{
+		gifUnit.TransferGSPacketData(GIF_TRANS_XGKICK, &vuRegs[1].Mem[addr], size);
+	}
+}
+
+// With MTVU and no XGKICK hack a packet leaves in one go, after the pair that follows XGKICK: a store there is part of it.
+void vu1KickLatch(u32 addr)
+{
+	vu1KickFire();
+	vu1Thread.kickAddr = static_cast<s32>(addr);
+}
+
+void vu1KickFire()
+{
+	if (vu1Thread.kickAddr >= 0)
+		_vuXGKICKTransferMTVU(std::exchange(vu1Thread.kickAddr, -1));
+}
+
 void _vuXGKICKTransfer(s32 cycles, bool flush)
 {
 	if (!VU1.xgkickenable)
@@ -1864,7 +1898,7 @@ void _vuXGKICKTransfer(s32 cycles, bool flush)
 			VUM_LOG("XGKICK reading new tag from %x", VU1.xgkickaddr);
 			u32 size = gifUnit.GetGSPacketSize(GIF_PATH_1, vuRegs[1].Mem, VU1.xgkickaddr, ~0u, flush);
 			VU1.xgkicksizeremaining = size & 0xFFFF;
-			VU1.xgkickendpacket = size >> 31;
+			VU1.xgkickendpacket = (THREAD_VU1 && !CHECK_XGKICKHACK) ? true : (size >> 31);
 			VU1.xgkickdiff = 0x4000 - VU1.xgkickaddr;
 
 			if (VU1.xgkicksizeremaining == 0)
@@ -1890,21 +1924,19 @@ void _vuXGKICKTransfer(s32 cycles, bool flush)
 
 		VUM_LOG("XGKICK Transferring %x bytes from %x size %x", transfersize * 0x10, VU1.xgkickaddr, VU1.xgkicksizeremaining);
 
-		// Would be "nicer" to do the copy until it's all up, however this really screws up PATH3 masking stuff
-		// So lets just do it the other way :)
-		/*if (THREAD_VU1)
+		if (THREAD_VU1)
 		{
 			if ((transfersize * 0x10) < VU1.xgkicksizeremaining)
 				gifUnit.gifPath[GIF_PATH_1].CopyGSPacketData(&VU1.Mem[VU1.xgkickaddr], transfersize * 0x10);
 			else
 				gifUnit.TransferGSPacketData(GIF_TRANS_XGKICK, &vuRegs[1].Mem[VU1.xgkickaddr], transfersize * 0x10);
 		}
-		else*/
-		//{
+		else
+		{
 			gifUnit.TransferGSPacketData(GIF_TRANS_XGKICK, &vuRegs[1].Mem[VU1.xgkickaddr], transfersize * 0x10);
-		//}
+		}
 
-		if ((VU0.VI[REG_VPU_STAT].UL & 0x100) && flush)
+		if (flush && (THREAD_VU1 || (VU0.VI[REG_VPU_STAT].UL & 0x100)))
 			VU1.cycle += transfersize * 2;
 
 		VU1.xgkickcyclecount -= transfersize * 2;
@@ -1919,12 +1951,15 @@ void _vuXGKICKTransfer(s32 cycles, bool flush)
 		{
 			VUM_LOG("XGKICK transfer finished");
 			VU1.xgkickenable = false;
-			VU0.VI[REG_VPU_STAT].UL &= ~(1 << 12);
-			// Check if VIF is waiting for the GIF to not be busy
-			if (vif1Regs.stat.VGW)
+			if (!THREAD_VU1)
 			{
-				vif1Regs.stat.VGW = false;
-				CPU_INT(DMAC_VIF1, 8);
+				VU0.VI[REG_VPU_STAT].UL &= ~(1 << 12);
+				// Check if VIF is waiting for the GIF to not be busy
+				if (vif1Regs.stat.VGW)
+				{
+					vif1Regs.stat.VGW = false;
+					CPU_INT(DMAC_VIF1, 8);
+				}
 			}
 		}
 	}
@@ -1941,6 +1976,12 @@ static __ri void _vuXGKICK(VURegs* VU)
 	if (VU->xgkickenable)
 		_vuXGKICKTransfer(0, true);
 
+	if (THREAD_VU1 && !CHECK_XGKICKHACK)
+	{
+		vu1KickLatch(VU->VI[_Is_].US[0]);
+		return;
+	}
+
 	u32 addr = (VU->VI[_Is_].US[0] & 0x3ff) * 16;
 	u32 diff = 0x4000 - addr;
 
@@ -1955,7 +1996,8 @@ static __ri void _vuXGKICK(VURegs* VU)
 	// XGKick command counts as one cycle for the transfer.
 	// Can be tested with Resident Evil: Outbreak, Kingdom Hearts, CART Fury.
 	VU->xgkickcyclecount = 1;
-	VU0.VI[REG_VPU_STAT].UL |= (1 << 12);
+	if (!THREAD_VU1)
+		VU0.VI[REG_VPU_STAT].UL |= (1 << 12);
 	VUM_LOG("XGKICK addr %x", addr);
 }
 

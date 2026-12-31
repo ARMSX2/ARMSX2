@@ -497,6 +497,9 @@ namespace VMManager
 		/// Resets/clears all execution/code caches.
 		void ClearCPUExecutionCaches();
 
+		/// Sets the EE thread's host FPCR: the configured one, or chop with FTZ and DAZ when the EE is interpreted.
+		void ApplyEEThreadFPCR();
+
 		/// The performance cores: every processor of at least 0.75 of the fastest one's capacity
 		/// (IopThread::PerformanceMask), one bit per processor number. 0 when the cores cannot be told apart or
 		/// there is no source for it on this platform (everything but Linux and Android).

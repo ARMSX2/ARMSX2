@@ -12,11 +12,14 @@
 #include <cstring>
 #include <csignal>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #if defined(__linux__)
 #include <sys/mman.h>
 #include <unistd.h>
+#elif defined(__APPLE__)
+#include <mach/mach.h>
 #endif
 
 // Satisfy HostSys's reference to the emulator's fault handler, which lives in the core.
@@ -164,3 +167,42 @@ TEST(HostSysDiscardSharedMemory, ZeroesTheRangeInEveryMapping)
 	area.reset();
 	HostSys::DestroySharedMemory(handle);
 }
+
+#if defined(__APPLE__)
+TEST(PageFaultHandler, SecondaryThreadKeepsItsPortWithoutInstall)
+{
+	bool ok = false;
+	bool preserved_port = false;
+	std::thread([&ok, &preserved_port]() {
+		const thread_act_t self = mach_thread_self();
+		mach_port_t sentinel = MACH_PORT_NULL;
+		ASSERT_EQ(mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &sentinel), KERN_SUCCESS);
+		ASSERT_EQ(mach_port_insert_right(mach_task_self(), sentinel, sentinel, MACH_MSG_TYPE_MAKE_SEND), KERN_SUCCESS);
+		ASSERT_EQ(thread_set_exception_ports(self, EXC_MASK_BAD_ACCESS, sentinel, EXCEPTION_DEFAULT, THREAD_STATE_NONE), KERN_SUCCESS);
+
+		ok = PageFaultHandler::InstallSecondaryThread();
+
+		exception_mask_t masks[EXC_TYPES_COUNT] = {};
+		mach_port_t ports[EXC_TYPES_COUNT] = {};
+		exception_behavior_t behaviors[EXC_TYPES_COUNT] = {};
+		thread_state_flavor_t flavors[EXC_TYPES_COUNT] = {};
+		mach_msg_type_number_t count = EXC_TYPES_COUNT;
+		if (thread_get_exception_ports(self, EXC_MASK_BAD_ACCESS, masks, &count, ports, behaviors, flavors) == KERN_SUCCESS)
+		{
+			preserved_port = (count == 1 && ports[0] == sentinel);
+			for (mach_msg_type_number_t i = 0; i < count; ++i)
+			{
+				if (MACH_PORT_VALID(ports[i]))
+					mach_port_deallocate(mach_task_self(), ports[i]);
+			}
+		}
+
+		thread_set_exception_ports(self, EXC_MASK_BAD_ACCESS, MACH_PORT_NULL, EXCEPTION_DEFAULT, THREAD_STATE_NONE);
+		mach_port_mod_refs(mach_task_self(), sentinel, MACH_PORT_RIGHT_RECEIVE, -1);
+		mach_port_deallocate(mach_task_self(), sentinel);
+		mach_port_deallocate(mach_task_self(), self);
+	}).join();
+	EXPECT_TRUE(ok);
+	EXPECT_TRUE(preserved_port);
+}
+#endif

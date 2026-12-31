@@ -3005,7 +3005,7 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 	EECycleRate::SyncToConfigured();
 	EECycleRateSampler::OnVMStart();
 	Internal::ClearCPUExecutionCaches();
-	FPControlRegister::SetCurrent(EmuConfig.Cpu.FPUFPCR);
+	Internal::ApplyEEThreadFPCR();
 	memBindConditionalHandlers();
 	SysMemory::Reset();
 	cpuReset();
@@ -4661,6 +4661,7 @@ void VMManager::LogCPUCapabilities()
 void VMManager::InitializeCPUProviders()
 {
 	pxAssert(!s_cpu_providers_initialized);
+	vu1Thread.Open();
 	if (!SysMemory::HasCodeMemory())
 	{
 		Console.Warning("Executable code memory is unavailable; skipping recompiler provider initialization");
@@ -4681,22 +4682,24 @@ void VMManager::InitializeCPUProviders()
 
 void VMManager::ShutdownCPUProviders()
 {
-	if (!s_cpu_providers_initialized)
-		return;
-
-	if (newVifDynaRec)
+	if (s_cpu_providers_initialized)
 	{
-		dVifRelease(1);
-		dVifRelease(0);
+		if (newVifDynaRec)
+		{
+			dVifRelease(1);
+			dVifRelease(0);
+		}
+
+		CpuMicroVU1.Shutdown();
+		CpuMicroVU0.Shutdown();
+
+		psxRec.Shutdown();
+		recCpu.Shutdown();
+
+		s_cpu_providers_initialized = false;
 	}
 
-	CpuMicroVU1.Shutdown();
-	CpuMicroVU0.Shutdown();
-
-	psxRec.Shutdown();
-	recCpu.Shutdown();
-
-	s_cpu_providers_initialized = false;
+	vu1Thread.Close();
 }
 
 void VMManager::UpdateCPUImplementations()
@@ -4764,20 +4767,18 @@ void VMManager::ClampRuntimeConfigToAvailableCPUProviders()
 		EmuConfig.Cpu.Recompiler.EnableIOP ||
 		EmuConfig.Cpu.Recompiler.EnableVU0 ||
 		EmuConfig.Cpu.Recompiler.EnableVU1 ||
-		EmuConfig.Cpu.Recompiler.EnableFastmem ||
-		EmuConfig.Speedhacks.vuThread;
+		EmuConfig.Cpu.Recompiler.EnableFastmem;
 
 	EmuConfig.Cpu.Recompiler.EnableEE = false;
 	EmuConfig.Cpu.Recompiler.EnableIOP = false;
 	EmuConfig.Cpu.Recompiler.EnableVU0 = false;
 	EmuConfig.Cpu.Recompiler.EnableVU1 = false;
 	EmuConfig.Cpu.Recompiler.EnableFastmem = false;
-	EmuConfig.Speedhacks.vuThread = false;
 
 	if (was_using_recompiler)
 	{
 		Console.Warning(
-			"Executable code memory is unavailable; using EE, IOP, VU0, and VU1 interpreters with fastmem and MTVU disabled");
+			"Executable code memory is unavailable; using EE, IOP, VU0, and VU1 interpreters with fastmem disabled (MTVU remains available)");
 	}
 }
 
@@ -4808,6 +4809,7 @@ void VMManager::Execute()
 		IopThread::VmHold iop_hold;
 		UpdateCPUImplementations();
 		Internal::ClearCPUExecutionCaches();
+		Internal::ApplyEEThreadFPCR();
 		vtlb_ResetFastmem();
 	}
 
@@ -4948,6 +4950,19 @@ void VMManager::Internal::DisableFastBoot()
 	// Stop fast forwarding boot if enabled.
 	if (EmuConfig.EnableFastBootFastForward && !s_elf_executed)
 		UpdateTargetSpeed();
+}
+
+void VMManager::Internal::ApplyEEThreadFPCR()
+{
+	FPControlRegister fpcr = EmuConfig.Cpu.FPUFPCR;
+	if (!CHECK_EEREC)
+	{
+		// The interpreters do the PS2's rounding in software and need the host to chop and to flush denormals.
+		fpcr.SetRoundMode(FPRoundMode::ChopZero);
+		fpcr = fpcr.SetFlushToZero(true);
+		fpcr = fpcr.SetDenormalsAreZero(true);
+	}
+	FPControlRegister::SetCurrent(fpcr);
 }
 
 bool VMManager::Internal::HasBootedELF()
@@ -5185,7 +5200,7 @@ void VMManager::CheckForCPUConfigChanges(const Pcsx2Config& old_config)
 	// The VU1 thread only starts programs, so when it is switched on the EE thread runs the one VU1 is in to its end. That
 	// is done with the old settings, which VU1's code and the cache file that new code goes to are for, and before
 	// ClearCPUExecutionCaches(), which drops both and VU1's place in the program.
-	const bool was_mtvu = old_config.Cpu.Recompiler.EnableVU1 && old_config.Speedhacks.vuThread;
+	const bool was_mtvu = old_config.Speedhacks.vuThread;
 	if (!was_mtvu && THREAD_VU1)
 	{
 		const auto cpu = std::exchange(EmuConfig.Cpu, old_config.Cpu);
@@ -5197,7 +5212,7 @@ void VMManager::CheckForCPUConfigChanges(const Pcsx2Config& old_config)
 		EmuConfig.Gamefixes = gamefixes;
 	}
 
-	FPControlRegister::SetCurrent(EmuConfig.Cpu.FPUFPCR);
+	Internal::ApplyEEThreadFPCR();
 
 	// Before the code cache is thrown away below, so no emitted code and the
 	// file it works on can disagree about what a slot holds.

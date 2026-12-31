@@ -507,7 +507,8 @@ namespace Placement
 
 		ThreadChoiceInputs vu1;
 		player(vu1, config.Speedhacks.VU1ThreadChoice, "EmuCore/Speedhacks", "VU1ThreadChoice");
-		vu1.impossible = replay || !config.Cpu.Recompiler.EnableVU1;
+		// The thread doesn't need the recompiler: it runs the VU1 interpreter too.
+		vu1.impossible = replay;
 		vu1.database = db.vu1_thread;
 		vu1.host_default = VMManager::Internal::VU1ThreadDefaultForHost();
 		d.vu1 = DecideThread(vu1);

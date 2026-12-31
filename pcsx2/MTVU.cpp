@@ -6,6 +6,7 @@
 #include "EECycleRateSampler.h"
 #include "Gif_Unit.h"
 #include "MTVU.h"
+#include "PerformanceMetrics.h"
 #include "Placement/ThreadObserver.h"
 #include "Placement/WaitPolicy.h"
 #include "VMManager.h"
@@ -143,6 +144,7 @@ void VU_Thread::Close()
 void VU_Thread::Reset()
 {
 	vuCycleIdx = 0;
+	kickAddr = -1;
 	m_ato_write_pos = 0;
 	m_write_pos = 0;
 	m_cached_read_pos = 0;
@@ -273,6 +275,7 @@ __ri void VU_Thread::WaitOnSize(s32 size, bool before_wrap)
 	// Hit on every VIF1 push, and almost always answered by one of the two breaks below,
 	// so the clock is not read until the first yield actually happens.
 	u64 wait_begin = 0;
+	u64 ring_begin = 0;
 	std::optional<Threading::SpinTimer> spin;
 	bool fresh = false;
 
@@ -304,6 +307,8 @@ __ri void VU_Thread::WaitOnSize(s32 size, bool before_wrap)
 			continue;
 		}
 		{          // Let MTVU run to free up buffer space
+			if (ring_begin == 0)
+				ring_begin = GetCPUTicks();
 			if (wait_begin == 0)
 				wait_begin = EECycleRateSampler::BeginWait();
 			if (!spin)
@@ -311,13 +316,20 @@ __ri void VU_Thread::WaitOnSize(s32 size, bool before_wrap)
 			KickStart();
 			// Locking might trigger a full flush of the ring buffer. Yield
 			// will be more aggressive, and only flush the minimal size.
-			// Performance will be smoother but it will consume extra CPU cycle
-			// on the EE thread (not an issue on 4 cores).
+			// A slow VU1 can keep the ring full for much of the frame. Past a short
+			// spin, nap instead: a full ring holds far more work than one nap.
 			spin->Yielding();
-			std::this_thread::yield();
+			const u64 now = GetCPUTicks();
+			static const u64 spin_ticks = GetTickFrequency() * SPIN_TIME_NS / 1000000000ull;
+			if (now - ring_begin < spin_ticks)
+				std::this_thread::yield();
+			else
+				Threading::SleepUntil(now + GetTickFrequency() / 4000); // 250 us
 		}
 	}
 
+	if (ring_begin != 0)
+		PerformanceMetrics::g_ee_wait_ring_ticks.fetch_add(GetCPUTicks() - ring_begin, std::memory_order_relaxed);
 	if (wait_begin != 0)
 		EECycleRateSampler::EndVU1Wait(wait_begin);
 	if (spin)
@@ -340,6 +352,7 @@ void VU_Thread::ReserveSpace(s32 size)
 	{
 		WaitOnSize(1, true); // Size of MTVU_NULL_PACKET
 		Write(MTVU_NULL_PACKET);
+		m_wrap_pos = m_write_pos;
 		// Reset local write pointer/position
 		m_write_pos = 0;
 		CommitWritePos();
@@ -538,7 +551,9 @@ void VU_Thread::WaitVU()
 	// everything written.
 	FlushKick();
 	const u64 wait_begin = EECycleRateSampler::BeginWait();
+	const u64 begin = GetCPUTicks();
 	semaEvent.WaitForEmpty();
+	PerformanceMetrics::g_ee_wait_vu_ticks.fetch_add(GetCPUTicks() - begin, std::memory_order_relaxed);
 	EECycleRateSampler::EndVU1Wait(wait_begin);
 }
 

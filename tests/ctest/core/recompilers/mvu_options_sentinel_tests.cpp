@@ -73,8 +73,8 @@ TEST(MvuOptionsSentinel, EverySettingTheEmittersReadReachesTheCacheKey)
 		// through SyncToConfigured(), and only VU0's mVUtestCycles reads it.
 		{"Speedhacks.EECycleRate",    nullptr, [&] { sh.EECycleRate = static_cast<s8>(sh.EECycleRate + 1); EECycleRate::SyncToConfigured(); }, 1},
 		{"Speedhacks.EECycleSkip",    nullptr, [&] { sh.EECycleSkip = static_cast<u8>(sh.EECycleSkip + 1); }},
-		// Reaches the emitters only as THREAD_VU1's other half.
-		{"Recompiler.EnableVU1",      [&] { sh.vuThread = true; }, [&] { rc.EnableVU1 = !rc.EnableVU1; }},
+		// THREAD_VU1 does not depend on EnableVU1, so EnableVU1 does not reach the emitters.
+		{"Recompiler.EnableVU1",      [&] { sh.vuThread = true; }, [&] { rc.EnableVU1 = !rc.EnableVU1; }, 0},
 		{"Recompiler.vu0Overflow",      nullptr, [&] { rc.vu0Overflow = !rc.vu0Overflow; }},
 		{"Recompiler.vu0ExtraOverflow", nullptr, [&] { rc.vu0ExtraOverflow = !rc.vu0ExtraOverflow; }},
 		{"Recompiler.vu0SignOverflow",  nullptr, [&] { rc.vu0SignOverflow = !rc.vu0SignOverflow; }},

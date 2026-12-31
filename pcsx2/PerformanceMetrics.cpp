@@ -32,6 +32,9 @@
 #include <unistd.h>
 #endif
 
+std::atomic<u64> PerformanceMetrics::g_ee_wait_vu_ticks{0}, PerformanceMetrics::g_ee_wait_ring_ticks{0},
+	PerformanceMetrics::g_ee_wait_gs_ticks{0}, PerformanceMetrics::g_gs_naps{0}, PerformanceMetrics::g_gs_nap_ticks{0};
+
 static const float UPDATE_INTERVAL = 0.5f;
 
 static float s_fps = 0.0f;
@@ -616,6 +619,17 @@ void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit, Common::Ti
 			static_cast<float>(s_log_accum_frames) / s_log_accum_time, s_cpu_thread_usage,
 			s_gs_thread_usage, gs_back, s_vu_thread_usage, iop, s_gpu_usage,
 			static_cast<unsigned long long>(s_frame_number));
+
+		const double ms = 1000.0 / static_cast<double>(GetTickFrequency());
+		const double frames = std::max(static_cast<double>(s_log_accum_frames), 1.0);
+		const u64 naps = g_gs_naps.exchange(0, std::memory_order_relaxed);
+		const u64 nap_ticks = g_gs_nap_ticks.exchange(0, std::memory_order_relaxed);
+		Console.WriteLn("PerfLog per frame: EE waits VU1 %.2f ms, ring %.2f ms, GS %.2f ms | GS naps %.1f of %.0f us | passes %.0f, %.2f Mpx",
+			g_ee_wait_vu_ticks.exchange(0, std::memory_order_relaxed) * ms / frames,
+			g_ee_wait_ring_ticks.exchange(0, std::memory_order_relaxed) * ms / frames,
+			g_ee_wait_gs_ticks.exchange(0, std::memory_order_relaxed) * ms / frames, naps / frames,
+			naps ? nap_ticks * ms * 1000.0 / naps : 0.0, g_perfmon.Get(GSPerfMon::RenderPasses),
+			g_perfmon.Get(GSPerfMon::RenderPassAreaPixels) / 1e6);
 		s_log_accum_time = 0.0f;
 		s_log_accum_frames = 0;
 	}
