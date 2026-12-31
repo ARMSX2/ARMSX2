@@ -1724,3 +1724,44 @@ SLES-51917:
     autoFlush: 2 # Upstream: fixes water rendering.
     halfPixelOffset: 3 # Upstream: fixes bloom misalignment, needs this harsh offset for autoflush.
     cpuFramebufferConversion: 1 # Upstream: fixes shield rendering.
+
+# coalesceRenderPasses: 1 for Area 51, all releases. J1coding, 2026-12-26. Tester report, iPad Air M2,
+# Metal, 1.25x: 25 to 50 fps in rooms full of glowing objects, GPU at 100%, 900 to 1270 render passes a frame.
+#
+# The game draws every glowing object into the picture and then into a mask, so each one cost two passes
+# over the whole picture. With this on, the mask draws wait and go together.
+#
+# Verified on the tester's GS dump of a darker room, with the null renderer set up as that iPad: 48 passes
+# and 14.7 Mpx a frame before, 31 and 7.8 after. Not timed on a device yet.
+#
+# gsHWFixes is replaced wholesale, so the upstream keys are restated.
+SLED-53440:
+  gsHWFixes:
+    coalesceRenderPasses: 1
+    halfPixelOffset: 2 # Upstream: fixes misaligned lighting and other effects.
+    textureInsideRT: 1 # Upstream: fixes shadows in some scenarios.
+    nativeScaling: 2 # Upstream: fixes lights.
+SLES-52570:
+  gsHWFixes:
+    coalesceRenderPasses: 1
+    halfPixelOffset: 5 # Upstream: fixes misaligned lighting and other effects.
+    textureInsideRT: 1 # Upstream: fixes shadows in some scenarios.
+    nativeScaling: 2 # Upstream: fixes lights.
+SLES-53075:
+  gsHWFixes:
+    coalesceRenderPasses: 1
+    halfPixelOffset: 5 # Upstream: fixes misaligned lighting and other effects.
+    textureInsideRT: 1 # Upstream: fixes shadows in some scenarios.
+    nativeScaling: 2 # Upstream: fixes lights.
+SLPM-66468:
+  gsHWFixes:
+    coalesceRenderPasses: 1
+    halfPixelOffset: 5 # Upstream: fixes misaligned lighting and other effects.
+    textureInsideRT: 1 # Upstream: fixes shadows in some scenarios.
+    nativeScaling: 2 # Upstream: fixes lights.
+SLUS-20595:
+  gsHWFixes:
+    coalesceRenderPasses: 1
+    halfPixelOffset: 5 # Upstream: fixes misaligned lighting and other effects.
+    textureInsideRT: 1 # Upstream: fixes shadows in some scenarios.
+    nativeScaling: 2 # Upstream: fixes lights.
