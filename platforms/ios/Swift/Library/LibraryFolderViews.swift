@@ -7,10 +7,12 @@ import ImageIO
 
 extension LibraryLayout.Folder {
     /// The tile's background: strong at the top left, fading out to the bottom right.
-    func fill(accent: Color) -> LinearGradient {
+    /// On a darkened background it stays dim, because every theme's text is light there.
+    func fill(accent: Color, isDim: Bool) -> LinearGradient {
         let color = color?.color ?? accent
+        let opacity = isDim ? min(1 - transparency, 0.35) : 1 - transparency
         return LinearGradient(
-            colors: [color.opacity(1 - transparency), color.opacity((1 - transparency) * 0.3)],
+            colors: [color.opacity(opacity), color.opacity(opacity * 0.3)],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
@@ -139,6 +141,7 @@ struct LibraryFolderButton: View {
     var metrics: GameLibraryCoverFlowMetrics?
 
     @Environment(\.uiAccentColour) private var accentColour
+    @Environment(\.isBackgroundDarkened) private var isBackgroundDarkened
     @State private var place = Place()
 
     /// Written on every scroll step, so it must not redraw anything.
@@ -150,7 +153,7 @@ struct LibraryFolderButton: View {
             controller.openFolder(folder.id, at: place.anchor)
         } label: {
             let tile = LibraryFolderTile(folder: folder, games: games, style: style, row: row, metrics: metrics)
-            let fill = folder.fill(accent: accentColour)
+            let fill = folder.fill(accent: accentColour, isDim: isBackgroundDarkened)
             if row {
                 tile.contentShape(.rect)
             } else {
@@ -167,7 +170,7 @@ struct LibraryFolderButton: View {
             verticalPaddingScale: style.resolvedGameCardVerticalPaddingScale
         )
         .background {
-            if row { RoundedRectangle(cornerRadius: radius).fill(folder.fill(accent: accentColour)) }
+            if row { RoundedRectangle(cornerRadius: radius).fill(folder.fill(accent: accentColour, isDim: isBackgroundDarkened)) }
         }
         .modifier(GameLibraryControllerFocusModifier(isFocused: focused, cornerRadius: radius))
         .contextMenu {
@@ -267,6 +270,7 @@ struct LibraryFolderStylePanel: View {
     @State var folder: LibraryLayout.Folder
 
     @Environment(\.uiAccentColour) private var accentColour
+    @Environment(\.isBackgroundDarkened) private var isBackgroundDarkened
     @State private var settings = SettingsStore.shared
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var photoFailed = false
@@ -337,7 +341,7 @@ struct LibraryFolderStylePanel: View {
             Form {
                 Section {
                     LibraryFolderTile(folder: folder, games: games, style: style)
-                        .background(folder.fill(accent: accentColour), in: .rect(cornerRadius: style.resolvedGameCardCornerRadius))
+                        .background(folder.fill(accent: accentColour, isDim: isBackgroundDarkened), in: .rect(cornerRadius: style.resolvedGameCardCornerRadius))
                         .frame(maxWidth: .infinity)
                         .listRowBackground(Color.clear)
                 }

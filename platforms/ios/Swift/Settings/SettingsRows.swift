@@ -311,7 +311,7 @@ struct SettingsLabel: View {
         HStack(spacing: 10) {
             SettingsRowText(title: title, line: line, changed: changed)
             Spacer(minLength: 0)
-            if let value { Text(value).foregroundStyle(.secondary).monospacedDigit() }
+            if let value { Text(value).panelSmallPrint().monospacedDigit() }
             SettingsInfoButton(title: title, text: info)
         }
 #if ARMSX2_PS2_MODE

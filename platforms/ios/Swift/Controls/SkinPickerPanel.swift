@@ -32,7 +32,7 @@ struct SkinPickerPanel: View {
                         if let message {
                             Text(settings.localized(message))
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .panelSmallPrint()
                         }
                         toggle("Set custom layout", id: "layout", isOn: $setsLayout)
                             .disabled(!canSetLayout)

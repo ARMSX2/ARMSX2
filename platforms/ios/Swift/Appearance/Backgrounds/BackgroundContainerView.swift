@@ -11,8 +11,7 @@ struct BackgroundContainerView: View {
     let size: CGSize
     var isPresentationActive = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.isBackgroundDarkened) private var isBackgroundDarkened
     @State private var videoPoster: UIImage?
     @State private var isRenderingEnabled = true
     @State private var inactiveReleaseTask: Task<Void, Never>?
@@ -28,8 +27,7 @@ struct BackgroundContainerView: View {
 
     private var effectiveDim: Double {
         let dim = settings.appearance.backgroundDim
-        if reduceTransparency || colorSchemeContrast == .increased { return max(dim, 0.55) }
-        return dim
+        return isBackgroundDarkened ? max(dim, 0.55) : dim
     }
 
     /// Cover previews are presentation-only. The saved dynamic palette remains
@@ -53,7 +51,9 @@ struct BackgroundContainerView: View {
                     DynamicBackgroundRendererView(
                         preferences: effectiveDynamicAppearancePreferences,
                         // A cover preview picks its text to suit its own colours.
-                        carriesDarkText: gameCoverThemePreview.preview == nil && settings.appearance.usesDarkText,
+                        // On a darkened background all text is light.
+                        carriesDarkText: gameCoverThemePreview.preview == nil && settings.appearance.usesDarkText
+                            && !isBackgroundDarkened,
                         allowsMainMenuThermalFallback: true
                     )
                     .environment(\.dynamicBackgroundPaused, !settings.appearance.dynamicBackgroundsEnabled)

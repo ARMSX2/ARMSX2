@@ -34,7 +34,7 @@ struct PadMacroStudio: View {
                             HStack {
                                 Text(macro.name)
                                 Spacer()
-                                Text(verbatim: PadMacro.length(macro.ms)).monospacedDigit().foregroundStyle(.secondary)
+                                Text(verbatim: PadMacro.length(macro.ms)).monospacedDigit().panelSmallPrint()
                             }
                             PadMacroTimeline(steps: macro.steps)
                                 .allowsHitTesting(false)

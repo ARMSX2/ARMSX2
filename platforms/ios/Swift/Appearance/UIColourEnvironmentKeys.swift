@@ -180,6 +180,28 @@ extension View {
     }
 }
 
+private struct PanelSmallPrintStyleKey: EnvironmentKey {
+    static let defaultValue = AnyShapeStyle(.secondary)
+}
+
+extension EnvironmentValues {
+    /// The colour of small print: the system's grey, but on a panel's glass one that is less faint.
+    var panelSmallPrintStyle: AnyShapeStyle {
+        get { self[PanelSmallPrintStyleKey.self] }
+        set { self[PanelSmallPrintStyleKey.self] = newValue }
+    }
+}
+
+private struct PanelSmallPrint: ViewModifier {
+    @Environment(\.panelSmallPrintStyle) private var style
+
+    func body(content: Content) -> some View { content.foregroundStyle(style) }
+}
+
+extension View {
+    func panelSmallPrint() -> some View { modifier(PanelSmallPrint()) }
+}
+
 private struct UISecondaryForegroundStyleModifier: ViewModifier {
     let color: Color?
 
@@ -198,6 +220,12 @@ extension View {
     func uiSecondaryForegroundStyle(_ color: Color?) -> some View {
         modifier(UISecondaryForegroundStyleModifier(color: color))
     }
+}
+
+extension EnvironmentValues {
+    /// Increase Contrast and Reduce Transparency darken the glass and the background, so a light theme's
+    /// dark text can't be read there.
+    var isBackgroundDarkened: Bool { accessibilityReduceTransparency || colorSchemeContrast == .increased }
 }
 
 /// Black or white, whichever reads better on the accent.

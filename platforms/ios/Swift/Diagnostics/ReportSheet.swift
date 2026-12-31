@@ -152,7 +152,7 @@ struct ReportSheet: View {
                         }
                         Text(settings.localized("Saved in Files > ARMSX2 > Reports."))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .panelSmallPrint()
                     }
                     if copied { Text(settings.localized("Summary copied.")) }
                     if let captureDropped { Text(settings.localized(captureDropped)).font(.caption) }
