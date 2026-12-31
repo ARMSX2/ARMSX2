@@ -55,7 +55,50 @@ class OutRunGaugesTest {
 
     /** The round marks left and right of the border between the map and the rest, each as wide as it is. */
     private fun NotingPen.marks(onTheMap: Boolean) =
-        shapes.filter { abs((it.right - it.left) - (it.bottom - it.top)) < .01f && (it.right < 770f) == onTheMap }
+        shapes.filter { abs((it.right - it.left) - (it.bottom - it.top)) < .01f && (it.right < 720f) == onTheMap }
+
+    private fun NotingPen.courseMarks() = marks(onTheMap = false).filter { it.top > texts.first { t -> t.text == "Total Time" }.y }
+
+    @Test fun theChoiceOnlyChangesTheMap() {
+        val v = frame()
+        val gauges = OutRunGauges()
+        val usual = drawn(v, gauges = gauges)
+        assertFalse(usual.has("GOALS  A B C D"))
+        v.values[points + 26] = 1
+        val fork = drawn(v, gauges = gauges)
+        assertTrue(fork.has("GOALS  A B C D"))
+        assertTrue(fork.has("GOALS  B C D E"))
+        for (s in listOf("184", "km/h", "5", "54", "Total Time", "0023020")) {
+            val before = usual.texts.first { it.text == s }
+            val after = fork.texts.first { it.text == s }
+            assertEquals(before.left, after.left, .01f)
+            assertEquals(before.y, after.y, .01f)
+        }
+        val speed = fork.texts.first { it.text == "184" }
+        assertTrue("speed is above the course", speed.y < 400f)
+        assertTrue("larger than the countdown", speed.size > fork.texts.first { it.text == "54" }.size)
+        assertTrue(gauges.tapped(v, 320f, 410f))
+        assertFalse(drawn(v, gauges = gauges).has("GOALS  A B C D"))
+        assertTrue(gauges.tapped(v, 320f, 410f))
+        assertTrue(drawn(v, gauges = gauges).has("GOALS  A B C D"))
+    }
+
+    @Test fun followTheActualRoadsToTheGoals() {
+        val v = frame(Field.Room to 4, Field.Lap to 3)
+        v.values[points + 26] = 1
+        val middle = drawn(v)
+        assertTrue(middle.has("GOALS  B C") && middle.has("GOALS  C D"))
+        v.values[points + 4] = stage(2, 1, 8, 7, true)
+        val swapped = drawn(v)
+        assertTrue(swapped.texts.first { it.text == "GOALS  C D" }.left < swapped.texts.first { it.text == "GOALS  B C" }.left)
+        for (next in listOf(4, 7, 15)) {
+            v.values[points + 4] = stage(2, 1, 7, next, true)
+            assertFalse(drawn(v).texts.any { it.text.startsWith("GOAL") })
+        }
+        v.values[points + 4] = stage(2, 1, 7, 8, true)
+        v.values[points + 8] = stage(3, 2, 8, 13, false)
+        assertFalse("never infer destinations from a broken route", drawn(v).texts.any { it.text.startsWith("GOAL") })
+    }
 
     // They cross from C++ as bare numbers.
     @Test fun theEmulatorPutsItsValuesWhereThePageLooks() {
@@ -126,28 +169,28 @@ class OutRunGaugesTest {
         for (text in listOf("Lap Time", "1'23\"456", "0'12\"043", "0'45\"083", "54")) assertTrue(text, pen.has(text))
         assertFalse(pen.texts.any { it.text.startsWith("-") })
         val times = pen.texts.filter { it.text == "1'23\"456" }.minOf { it.left }
-        val course = pen.marks(onTheMap = false).filter { it.bottom < 510f }
+        val course = pen.courseMarks()
         assertEquals(31, course.size)
         // A trial for one of the goals has only the stages on the way to it.
         for (i in 1 until 15) if (i !in listOf(1, 3, 6, 10)) v.values[points + i] = stage(0, 0, 15, 15, false)
-        assertEquals(11, drawn(v, known = emptyMap()).marks(onTheMap = false).count { it.bottom < 510f })
+        assertEquals(11, drawn(v, known = emptyMap()).courseMarks().size)
         assertTrue("the course has room beside them", course.maxOf { it.right } < times - 30)
     }
 
     @Test fun theCourseHasAllItsStages() {
         // Two rings for each of the fifteen, and one more around the one he is in.
         val page = drawn(frame(), known = emptyMap())
-        val course = page.marks(onTheMap = false).filter { it.bottom < 510f }
+        val course = page.courseMarks()
         assertEquals(31, course.size)
         assertEquals("five on the way", 5, course.map { (it.left + it.right).toInt() }.distinct().size)
         // One without forks is laid in lines of five.
         val line = frame().also { v -> for (i in 0 until 15) v.values[points + i] = stage(i, 0, if (i < 14) i + 1 else 15, if (i < 14) i + 1 else 15, i == 0) }
-        val folded = drawn(line, known = emptyMap()).marks(onTheMap = false).filter { it.bottom < 510f }
+        val folded = drawn(line, known = emptyMap()).courseMarks()
         assertEquals(31, folded.size)
         assertEquals(5, folded.map { (it.left + it.right).toInt() }.distinct().size)
         assertEquals(3, folded.map { (it.top + it.bottom).toInt() }.distinct().size)
         assertTrue(drawn(line.also { it.values[Field.Lap.ordinal] = 12 }).let { it.has("Stage") && it.has("12") })
-        assertEquals("without a course", 0, drawn(frame(Field.Laps to 0), known = emptyMap()).marks(onTheMap = false).count { it.bottom < 510f })
+        assertEquals("without a course", 0, drawn(frame(Field.Laps to 0), known = emptyMap()).courseMarks().size)
     }
 
     @Test fun aTapShowsWhatIsNear() {

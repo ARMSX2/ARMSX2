@@ -56,11 +56,12 @@ internal class OutRunGauges : GameGauges() {
         map(v, stages, top, bottom - top)
         val time = grow(150f, 196f)
         counts(v, top, time)
-        val total = top + time + GAP
-        total(v, total)
-        val dial = grow(286f, 350f)
-        course(v, stages, total + TOTAL + GAP, bottom - dial - GAP)
-        dial(v, bottom - dial, dial)
+        val dialTop = top + time + GAP
+        val dialHeight = grow(286f, 350f)
+        dial(v, dialTop, dialHeight)
+        val clockTop = dialTop + dialHeight + GAP
+        total(v, clockTop)
+        course(v, stages, clockTop + TOTAL + GAP, bottom)
     }
 
     // ---- Letters -----------------------------------------------------------------------------------------------------
@@ -93,11 +94,7 @@ internal class OutRunGauges : GameGauges() {
         plate(LEFT, y, MAP_WIDTH, h)
         val stage = stages.getOrNull(panel.room)
         if (stage != null) {
-            if (stage.name < NAMES) {
-                val left = stage.name % 3 * 252
-                val up = stage.name / 3 * 76
-                pictures.part(canvas, "names", left, up, left + 252, up + 76, LEFT + 20f, y + 14f, HEAD * 126 / 38, HEAD)
-            }
+            stageName(stage.name, LEFT + 20f, y + 14f, HEAD)
             if (stages.size > 1) {
                 // The game has these large numbers only up to five.
                 val right = LEFT + MAP_WIDTH - 20f
@@ -109,9 +106,13 @@ internal class OutRunGauges : GameGauges() {
         }
         if (panel.scene == 0) return
         onTap(LEFT, y, MAP_WIDTH, h) { near = !near }
+        val upper = y + HEAD + 24f
+        if (!near && panel.choosing && stage != null && fork(stages, stage, upper, y + h - 54f)) {
+            label(I18n.get("secondScreen.gauges.tapZoom"), LEFT + 26f, y + h - 18f, 32f, DIM)
+            return
+        }
         val road = pictures.numbers("road") ?: return
         if (road.size < 4) return
-        val upper = y + HEAD + 24f
         val room = 54f
         val lower = y + h - 24f // with the line about the tap below
         val side = min(MAP_WIDTH - 2 * room, lower - upper - 2 * room)
@@ -156,7 +157,7 @@ internal class OutRunGauges : GameGauges() {
             val ahead = (x(last) - x(before)) / long
             val along = (down(last) - down(before)) / long
             // Where the road of a stage ends it goes left or right, or the goal is there.
-            if (ways.size == 1 && stage != null && stage.left != NOTHING && stage.right != NOTHING) {
+            if (ways.size == 1 && stage != null && stage.left != stage.right && stage.left != NOTHING && stage.right != NOTHING) {
                 for (turn in listOf(-.7f, .7f)) {
                     val toX = ahead * cos(turn) - along * sin(turn)
                     val toY = ahead * sin(turn) + along * cos(turn)
@@ -176,6 +177,89 @@ internal class OutRunGauges : GameGauges() {
         canvas.restore()
         if (near) box(LEFT + 4f, y + h - 56f, 258f, 52f, PLATE, 0f) // the road can be there
         label(I18n.get("secondScreen.gauges.tapZoom"), LEFT + 26f, y + h - 18f, 32f, DIM)
+    }
+
+    private fun Pen.stageName(name: Int, x: Float, y: Float, h: Float): Boolean {
+        if (name !in 0 until NAMES) return false
+        val left = name % 3 * 252
+        val top = name / 3 * 76
+        return pictures.part(canvas, "names", left, top, left + 252, top + 76, x, y, h * 252 / 76, h)
+    }
+
+    /** Follow the links on the current course. In a five-stage drive the final column tells us the goal letter. */
+    private fun goals(stages: List<OutRunStage>, i: Int, row: Int): Int {
+        val s = stages.getOrNull(i) ?: return 0
+        if (s.row != row || row >= WAY) return 0
+        if (row == WAY - 1) return if (s.column < WAY && s.left == NOTHING && s.right == NOTHING) 1 shl s.column else 0
+        val a = goals(stages, s.left, row + 1)
+        val b = goals(stages, s.right, row + 1)
+        return if (a == 0 || b == 0) 0 else a or b
+    }
+
+    /** A tap still brings up the live road, including nearby cars, while the exits are on display. */
+    private fun Pen.fork(stages: List<OutRunStage>, stage: OutRunStage, top: Float, bottom: Float): Boolean {
+        if (stage.left == stage.right) return false
+        val left = goals(stages, stage.left, stage.row + 1)
+        val right = goals(stages, stage.right, stage.row + 1)
+        if (left == 0 || right == 0 || left == right) return false
+        val middle = LEFT + MAP_WIDTH / 2
+        val half = MAP_WIDTH / 2
+        val h = bottom - top
+        val sceneHeight = min(h * .30f, (half - 28f) * 80 / 130)
+        val caption = top + sceneHeight + 12f
+        val ends = caption + 190f
+        val start = bottom - 50f
+        val split = ends + (start - ends) * .56f
+        for (side in listOf(-1, 1)) {
+            val dest = stages[if (side < 0) stage.left else stage.right]
+            val reachable = if (side < 0) left else right
+            val x = middle + side * half / 2
+            val image = dest.name
+            val u = image % 5 * 130
+            val v = image / 5 * 80
+            val w = sceneHeight * 130 / 80
+            val preview = image < NAMES && pictures.part(canvas, "destinations", u, v, u + 130, v + 80, x - w / 2, top, w, sceneHeight)
+            val nameY = if (preview) caption else top + sceneHeight * .38f
+            val nameHeight = if (preview) 78f else 94f
+            if (!stageName(image, x - nameHeight * 126 / 76, nameY, nameHeight)) {
+                label(if (side < 0) "LEFT" else "RIGHT", x, nameY + 60f, 55f, TEXT, CENTER, bold = true)
+            }
+            val letters = (0 until WAY).filter { reachable and (1 shl it) != 0 }.joinToString(" ") { ('A' + it).toString() }
+            val text = if (letters.length == 1) "GOAL  $letters" else "GOALS  $letters"
+            write(CAPS, text, x, nameY + nameHeight + 39f, 38f, GOLD, CENTER, half - 46f)
+        }
+        for ((ink, width) in listOf(EDGE_COLOR to 45f, ROAD to 34f)) {
+            path.rewind()
+            for (side in listOf(-1, 1)) {
+                path.moveTo(middle, start + 8f)
+                path.lineTo(middle, split)
+                path.cubicTo(middle, ends, middle + side * 178f, split, middle + side * 219f, ends)
+            }
+            stroke(ink, width)
+            paint.strokeCap = Paint.Cap.BUTT
+            canvas.drawPath(path, paint)
+        }
+        for (side in listOf(-1, 1)) {
+            val x = middle + side * 219f
+            rotated(side * 46f, x, ends) {
+                path.rewind()
+                path.moveTo(x, ends - 51f)
+                path.lineTo(x - 33f, ends + 25f)
+                path.lineTo(x, ends + 10f)
+                path.lineTo(x + 33f, ends + 25f)
+                path.close()
+                stroke(EDGE_COLOR, 16f)
+                paint.strokeJoin = Paint.Join.ROUND
+                canvas.drawPath(path, paint)
+                stroke(TEXT, 9f)
+                paint.strokeJoin = Paint.Join.ROUND
+                canvas.drawPath(path, paint)
+                fill(if (side < 0) 0xff07952d.toInt() else 0xfff97400.toInt())
+                canvas.drawPath(path, paint)
+            }
+        }
+        arrow(middle, start, 0f)
+        return true
     }
 
     private fun Pen.arrow(x: Float, y: Float, degrees: Float) {
@@ -369,7 +453,7 @@ internal class OutRunGauges : GameGauges() {
     private fun Pen.dial(v: GamePanelFrame, y: Float, h: Float) {
         val panel = OutRun2006Frame(v)
         plate(COLUMN, y, WIDTH, h)
-        val size = min(h - GEAR - 34f, 236f)
+        val size = min(h - GEAR - 34f, 212f)
         val middleX = COLUMN + 14f + size / 2
         val middleY = y + (h - GEAR - 14f) / 2 + 2f
         disc(middleX, middleY, size / 2, EDGE_COLOR)
@@ -387,8 +471,8 @@ internal class OutRunGauges : GameGauges() {
         val right = COLUMN + WIDTH - 18f
         val room = right - middleX - size / 2 - 10f
         val digits = if (panel.turbo != 0) SLIPSTREAM else SPEED
-        number(digits, "%03d".format(Locale.ROOT, panel.speed), right, middleY + 34f, 120f, RIGHT, room)
-        word(if (panel.miles != 0) Word.Mph else Word.Kmh, right + 6f, middleY + 36f, 70f, RIGHT)
+        number(digits, "%03d".format(Locale.ROOT, panel.speed), right, middleY + 36f, 154f, RIGHT, room)
+        word(if (panel.miles != 0) Word.Mph else Word.Kmh, right + 6f, middleY + 28f, 74f, RIGHT)
 
         // The gears that the car has, with the one in use in the game's yellow.
         val gears = panel.dialEnd.coerceIn(5, 6)
@@ -397,7 +481,7 @@ internal class OutRunGauges : GameGauges() {
             val left = COLUMN + 14f + (i - 1) * wide
             val uses = panel.gear == i
             box(left + 3f, y + h - GEAR - 14f, wide - 6f, GEAR, if (uses) GOLD else EDGE_COLOR, 8f)
-            label("$i", left + wide / 2, y + h - 14f - GEAR / 2 + 15f, 42f, if (uses) EDGE_COLOR else DIM, CENTER, bold = true)
+            write(CAPS, "$i", left + wide / 2, y + h - 14f - GEAR / 2 + 15f, 42f, if (uses) EDGE_COLOR else DIM, CENTER)
         }
     }
 
@@ -409,6 +493,7 @@ internal class OutRunGauges : GameGauges() {
     }
 
     companion object {
+        val CAPS = RoadLettering("caps", (' '..'_').joinToString(""), 16, 66, 78, top = 5, base = 61, gap = 3, space = 24)
         val LARGE = RoadLettering("large", "0123456789", 5, 174, 180, top = 24, base = 150, gap = -42, space = 60)
         val SPEED = RoadLettering("speed", "0123456789", 5, 136, 136, top = 14, base = 112, gap = -36, space = 40)
         val SLIPSTREAM = RoadLettering("slipstream", "0123456789", 5, 136, 136, top = 14, base = 112, gap = -36, space = 40)
@@ -452,7 +537,7 @@ internal class OutRunGauges : GameGauges() {
         private const val TOTAL = 68f
         private const val GEAR = 58f
         private const val TIMES = 262f // how wide the list of them is
-        private const val MAP_WIDTH = 742f
+        private const val MAP_WIDTH = 690f
         private const val COLUMN = LEFT + MAP_WIDTH + 14f
         private const val WIDTH = 1280f - 20f - COLUMN
     }

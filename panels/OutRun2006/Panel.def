@@ -2,4 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 PANEL(OutRun2006, OutRunGauges())
+PANEL(OutRun2006US, OutRunGauges())
 DISC(OutRun2006, "SLES-53998", 0x03F8D7E0)
+DISC(OutRun2006US, "SLUS-21274", 0x38C16493)

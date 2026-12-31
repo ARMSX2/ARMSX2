@@ -265,9 +265,9 @@ namespace
 		return mem;
 	}
 
-	std::vector<Picture> Pictures(const GuestMemory& mem)
+	std::vector<Picture> Pictures(const GuestMemory& mem, Game game = GAME)
 	{
-		std::vector<Snapshot> shots = TexturesInMemory(GAME, AllParts(GAME));
+		std::vector<Snapshot> shots = TexturesInMemory(game, AllParts(game));
 		CaptureMain(shots, mem.Bytes());
 		Collector collector;
 		PublishTextures(shots, collector.Sink());
@@ -506,6 +506,82 @@ TEST(GamePanels, OutRun2006HasHimOnTheRoad)
 		south.Put(POINTS + 0x3c + i * 16 + 8, 8 * static_cast<float>(i));
 	}
 	EXPECT_EQ(south.Read(GAME)[Points + OUTRUN_CARS], static_cast<s32>(32768u << 16 | 16384u)) << "one that goes only south is in the middle";
+}
+
+TEST(GamePanels, OutRun2006ShowsTheChoiceUntilTheCarTakesABranch)
+{
+	GuestMemory mem = AtTheFork();
+	constexpr u32 choosing = Points + 26;
+	mem.Put<u32>(Car(0) + 0x5c, 0);
+	mem.Put<u32>(Car(0) + 0x60, 0);
+	mem.Put<u16>(Car(0) + 0x64, ROAD_LENGTH - 41);
+	EXPECT_EQ(mem.Read(GAME)[choosing], 0);
+	mem.Put<u16>(Car(0) + 0x64, ROAD_LENGTH - 40);
+	EXPECT_EQ(mem.Read(GAME)[choosing], 1);
+	mem.Put<u32>(Car(0) + 0x5c, 1);
+	mem.Put<s32>(Car(0) + 0x60, -1);
+	mem.Put<u16>(Car(0) + 0x64, 8);
+	EXPECT_EQ(mem.Read(GAME)[choosing], 1);
+	for (const u32 way : {100u, 101u})
+	{
+		mem.Put(Car(0) + 0x60, way);
+		EXPECT_EQ(mem.Read(GAME)[choosing], 0);
+	}
+	mem.Put<s32>(Car(0) + 0x60, -1);
+	for (const u32 right : {1u, ~0u})
+	{
+		mem.Put(Stage(0) + 0x28, right);
+		EXPECT_EQ(mem.Read(GAME)[choosing], 0);
+	}
+}
+
+TEST(GamePanels, OutRun2006USReadsTheAmericanTablesAndChecksEveryCall)
+{
+	constexpr Game us = Game::OutRun2006US;
+	GuestMemory mem = WithPictures();
+	auto& bytes = mem.Bytes();
+	const auto move = [&](u32 from, u32 to, u32 size) {
+		std::memmove(&bytes[to], &bytes[from], size);
+		std::fill_n(&bytes[from], std::min(size, to - from), 0);
+	};
+	move(MODE, 0x443f08, 12);
+	move(SHOWS, 0x5a43e8, 0x400);
+	move(0x5c5f44, 0x5c6944, 0x200);
+	move(CARS, 0x557b08, 4);
+	move(CAR_USED, 0x55d940, 1);
+	move(ROAD, 0x557868, 8);
+	move(STAGE_LIST, 0x35a868, 12);
+	move(STAGE_NAMES, 0x369e98, 0x100);
+	move(DIALS, 0x405430, 0x80);
+	move(GROUPS, 0x524630, 0x900);
+	mem.Put<u32>(0x589144, 1);
+	const Frame f = mem.Read(us);
+	ASSERT_EQ(f[Valid], 1);
+	EXPECT_EQ(f[Speed], 114);
+	EXPECT_EQ(f[TimeLeft], 54);
+	EXPECT_EQ(f[Score], 23020);
+	EXPECT_EQ(f[Laps], 15);
+	EXPECT_EQ(f[Points + 1] & 31, 2);
+	EXPECT_NE(f[Scene], 0);
+	EXPECT_EQ(mem.Read(GAME)[Valid], 0);
+	const auto pictures = Pictures(mem, us);
+	for (const auto name : ALL_PICTURES)
+		EXPECT_NE(Find(pictures, name), nullptr) << name;
+	for (const Call& call : CALLS)
+	{
+		const u32 word = call.word >= 0x0c060000 ? call.word + 0x14a : call.word;
+		mem.Put(call.address + (call.address >= 0x220000 ? 0x5f0 : 0x528), word);
+	}
+	const auto before = bytes;
+	OwnDisplay display;
+	ASSERT_TRUE(display.Update(us, bytes, ~0u, false));
+	EXPECT_EQ(Memory{bytes}.Read(0x1bdd10), 0u);
+	EXPECT_EQ(Memory{bytes}.Read(0x22ad3c), 0u);
+	ASSERT_TRUE(display.Update(us, bytes, 0, false));
+	EXPECT_EQ(bytes, before);
+	mem.Put<u32>(0x22ad3c, 1);
+	EXPECT_FALSE(display.Update(us, bytes, ~0u, false));
+	EXPECT_EQ(Memory{bytes}.Read(0x1bdd10), 0x0c06f9dau);
 }
 
 TEST(GamePanels, OutRun2006HasBothWaysOfAFork)
@@ -831,6 +907,59 @@ TEST(GamePanelArt, TakesTheLettersOfOutRun2006)
 	ASSERT_TRUE(dial);
 	ASSERT_EQ(dial->width, 126 * 3);
 	EXPECT_EQ(dial->pixels[(40 * 3 + 1) * dial->width + 24 * 3 + 1] & 0xffffff, ArgbColour(64 + 1 + 2 * 8) & 0xffffff);
+}
+
+TEST(GamePanelArt, OutRun2006ReadsTheMenuAlphabet)
+{
+	GuestMemory mem = Driving();
+	constexpr u32 font = 0xa00000, list = font + 0x40, picture = font + 0x80, palette = font + 0xc0;
+	mem.Put<u32>(GROUPS, 2);
+	mem.Put(GROUPS + 4, font);
+	mem.Put(GROUPS + 8, list);
+	mem.Put<u32>(font + 8, 4);
+	mem.Put(list + 3 * 4, picture);
+	const std::unique_ptr<GSLocalMemory> gs = std::make_unique<GSLocalMemory>();
+	const auto pixels = UploadPixels(*gs, 512, 256, 4, Squares);
+	std::copy(pixels.begin(), pixels.end(), &mem.Bytes()[font + 0x100]);
+	PutPicture(mem, picture, font + 0x100, palette, 512, 0x14, static_cast<u32>(pixels.size()), false);
+	mem.Put<u16>(picture + 0x2a, 128);
+	for (u32 c = 1; c < 16; c++)
+		mem.Put(palette + 4 * c, c == 1 ? 0x80000000u : 0x80ffffffu);
+	const auto pictures = Pictures(mem);
+	const Picture* caps = Find(pictures, "caps");
+	ASSERT_TRUE(caps);
+	EXPECT_EQ(caps->width, 16 * 66);
+	EXPECT_EQ(caps->height, 4 * 78);
+	EXPECT_EQ(caps->pixels[(88 * 3 + 1) * caps->width + 344 * 3 + 1], 0xffffffffu);
+	EXPECT_EQ(caps->pixels[(8 * 3 + 1) * caps->width + 8 * 3 + 1] >> 24, 0u) << "the shadow stays clear";
+}
+
+TEST(GamePanelArt, OutRun2006RejectsAnUnfamiliarMenuPack)
+{
+	Disc disc;
+	auto& description = disc.Add(16, 2048);
+	const auto put = [](u8* address, u32 value) { std::memcpy(address, &value, 4); };
+	std::memcpy(&description[1], "CD001", 5);
+	put(&description[158], 32);
+	put(&description[166], 2048);
+	auto& root = disc.Add(32, 2048);
+	root[0] = 43;
+	put(&root[2], 64);
+	put(&root[10], 0x800000);
+	root[32] = 10;
+	std::memcpy(&root[33], "SPRITE.PS2", 10);
+	auto& archive = disc.Add(64, 0x800000);
+	put(&archive[0], 1);
+	put(&archive[16], 0xe259af8c);
+	put(&archive[20], 0x100c0);
+	put(&archive[24], 6415387);
+	Collector collector;
+	for (const Game game : {GAME, Game::OutRun2006US})
+	{
+		EXPECT_NE(AllParts(game) & LASTING_PART, 0u);
+		EXPECT_FALSE(PublishDisc(game, disc.Reader(), collector.Sink(), 0, LASTING_PART));
+		EXPECT_TRUE(collector.pictures.empty());
+	}
 }
 
 TEST(GamePanelArt, FollowsAPictureOfOutRun2006ThatTheGameHasExpanded)

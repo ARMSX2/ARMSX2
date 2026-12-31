@@ -38,3 +38,4 @@ u16 east[CARS] Points+15:16 1
 u16 south[CARS] Points+15:0 1
 const WAY 5
 s32 won[WAY] Points+21
+bool choosing Points+26:0
