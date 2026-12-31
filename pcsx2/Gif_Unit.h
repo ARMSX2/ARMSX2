@@ -306,7 +306,7 @@ struct Gif_Path
 	s32 getReadAmount() { return readAmount.load(std::memory_order_acquire) + gsPack.readAmount; }
 	bool hasDataRemaining() const { return curOffset < curSize; }
 	// Programs pending from the VU1 thread are sent even after the thread is switched off.
-	bool isDone() const
+	__fi bool isDone() const
 	{
 		return !mtvu.fakePackets && (isMTVU() || (!hasDataRemaining() && (state == GIF_PATH_IDLE || state == GIF_PATH_WAIT)));
 	}
@@ -763,6 +763,14 @@ struct Gif_Unit
 			}
 			if (tranType == GIF_TRANS_MTVU)
 			{ // This is on the EE thread
+				if (!stat.APATH && CanDoGif() && !vif1Regs.stat.VGW && !checkPaths(1, 1, 1, true))
+				{ // Every path is idle, so the packet goes straight out, as Execute would send it
+					gifPath[GIF_PATH_3].dmaRewind = 0;
+					stat.OPH = 0;
+					AddCompletedGSPacket(path1.mtvu.fakePacket, GIF_PATH_1);
+					Gif_FinishIRQ();
+					return 0;
+				}
 				path1.mtvu.fakePackets++;
 				if (CanDoGif())
 					Execute(false, true);

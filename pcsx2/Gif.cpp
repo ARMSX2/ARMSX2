@@ -15,18 +15,18 @@
 alignas(16) GIF_Fifo gif_fifo;
 alignas(16) gifStruct gif;
 
-static __fi void GifDMAInt(int cycles)
+static __fi void GifDMAInt(int cycles, void (*schedule)(EE_EventType, s32) = CPU_INT)
 {
 	if (dmacRegs.ctrl.MFD == MFD_GIF)
 	{
 		if (!(cpuRegs.interrupt & (1 << DMAC_MFIFO_GIF)) || cpuRegs.eCycle[DMAC_MFIFO_GIF] < (u32)cycles)
 		{
-			CPU_INT(DMAC_MFIFO_GIF, cycles);
+			schedule(DMAC_MFIFO_GIF, cycles);
 		}
 	}
 	else if (!(cpuRegs.interrupt & (1 << DMAC_GIF)) || cpuRegs.eCycle[DMAC_GIF] < (u32)cycles)
 	{
-		CPU_INT(DMAC_GIF, cycles);
+		schedule(DMAC_GIF, cycles);
 	}
 }
 __fi void clearFIFOstuff(bool full)
@@ -253,7 +253,7 @@ __fi void gifInterrupt()
 	if (gifUnit.gsSIGNAL.queued)
 	{
 		GIF_LOG("Path 3 Paused");
-		GifDMAInt(128);
+		GifDMAInt(128, cpuSchedulePacingEvent);
 		CPU_SET_DMASTALL(DMAC_GIF, true);
 		if (gif_fifo.fifoSize == 16)
 			return;
@@ -745,7 +745,7 @@ void gifMFIFOInterrupt()
 
 	if (gifUnit.gsSIGNAL.queued)
 	{
-		GifDMAInt(128);
+		GifDMAInt(128, cpuSchedulePacingEvent);
 		CPU_SET_DMASTALL(DMAC_MFIFO_GIF, true);
 		return;
 	}

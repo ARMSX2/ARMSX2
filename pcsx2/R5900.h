@@ -465,6 +465,7 @@ enum EE_intProcessStatus
 	INT_RUNNING,
 	INT_REQ_LOOP
 };
+extern EE_intProcessStatus eeRunInterruptScan;
 
 enum EE_EventType
 {
