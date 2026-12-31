@@ -4,6 +4,7 @@
 #include "Common.h"
 
 #include "VUmicro.h"
+#include "VuCachedInterp.h"
 #include "VU1Trace.h"
 #include "GS.h"
 #include "Gif_Unit.h"
@@ -18,6 +19,9 @@
 
 extern void _vuFlushAll(VURegs* VU);
 extern void _vuXGKICKFlush(VURegs* VU);
+
+// As in VU0microInterp.cpp: one bit per pair at which the tape refused a retry from the stepping loop.
+static u64 s_retry_refused[VU1_PROGSIZE / 8 / 64];
 
 void _vu1ExecUpper(VURegs* VU, u32* ptr)
 {
@@ -300,6 +304,19 @@ void InterpVU1::Reset()
 	VU1.ialuwritepos = 0;
 	VU1.ialureadpos = 0;
 	VU1.ialucount = 0;
+	VuCachedInterp::Reset(1);
+	std::memset(s_retry_refused, 0, sizeof(s_retry_refused));
+}
+
+void InterpVU1::Clear(u32 addr, u32 size)
+{
+	VuCachedInterp::Clear(1, addr, size);
+	std::memset(s_retry_refused, 0, sizeof(s_retry_refused));
+}
+
+void InterpVU1::ClearCachedStateForLoad()
+{
+	std::memset(s_retry_refused, 0, sizeof(s_retry_refused));
 }
 
 void InterpVU1::SetStartPC(u32 startPC)
@@ -353,6 +370,10 @@ void InterpVU1::Execute(u32 cycles)
 	bool mtvuRunning = true;
 	bool mtvuDTStop = false;
 
+#ifdef PCSX2_RECOMPILER_TESTS
+	if (!mvu_divtrace::g_enabled.load(std::memory_order_relaxed))
+#endif
+		VuCachedInterp::Execute(1, cycles, startcycles, mtvu ? &mtvuRunning : nullptr);
 
 	while ((VU1.cycle - startcycles) < cycles)
 	{
@@ -396,6 +417,21 @@ void InterpVU1::Execute(u32 cycles)
 			++mvu_divtrace::g_interp_op_idx;
 		}
 #endif
+		// Once the state that turned the tape down has cleared, the rest of the run goes back to it.
+		const u32 pair = (VU1.VI[REG_TPC].UL & VU1_PROGMASK) >> 3;
+		const u64 pair_bit = 1ull << (pair & 63);
+		if (!VU1.branch && !VU1.ebit && !VU1.takedelaybranch && (VU1.VIBackupCycles == 0 || VU1.VIBackupCycles == 4) &&
+			(VU1.cycle - startcycles) < cycles && !(s_retry_refused[pair >> 6] & pair_bit)
+#ifdef PCSX2_RECOMPILER_TESTS
+			&& !mvu_divtrace::g_enabled.load(std::memory_order_relaxed)
+#endif
+		)
+		{
+			const u64 before = VU1.cycle;
+			VuCachedInterp::Execute(1, cycles, startcycles, mtvu ? &mtvuRunning : nullptr);
+			if (VU1.cycle == before)
+				s_retry_refused[pair >> 6] |= pair_bit;
+		}
 	}
 	// The MTVU thread closes the GS packet after this, also when the cycles ran out right after a kick.
 	if (mtvu)

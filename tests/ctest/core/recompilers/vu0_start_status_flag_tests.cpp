@@ -36,7 +36,7 @@ struct StatusSeen
 
 // Starts `body` (its first pair is an FSAND into vi1) with STATUS = `status`
 // and runs it to its end.
-StatusSeen StartAndReadStatus(u32 status, bool micro, const std::vector<vu::VuOp>& body)
+StatusSeen StartAndReadStatus(u32 status, const std::vector<vu::VuOp>& body)
 {
 	EeRecTestHarness h;
 	h.EnableVu0Capture();
@@ -48,8 +48,7 @@ StatusSeen StartAndReadStatus(u32 status, bool micro, const std::vector<vu::VuOp
 		std::memcpy(vuRegs[0].Micro + kVuBase + i * 8 + 0, &prog[i].lower, 4);
 		std::memcpy(vuRegs[0].Micro + kVuBase + i * 8 + 4, &prog[i].upper, 4);
 	}
-	if (micro)
-		CpuMicroVU0.Clear(kVuBase, static_cast<u32>(prog.size() * 8));
+	CpuVU0->Clear(kVuBase, static_cast<u32>(prog.size() * 8));
 	vuRegs[0].VI[1].UL = 0;
 	vuRegs[0].VI[REG_VPU_STAT].UL &= ~0xFFu;
 	vuRegs[0].VI[REG_STATUS_FLAG].UL = status;
@@ -78,11 +77,11 @@ TEST(Vu0StartStatusFlag, FirstReadSeesStatusOnBothVuEngines)
 	for (u32 status : StatusCases())
 	{
 		SCOPED_TRACE(status);
-		const StatusSeen interp = StartAndReadStatus(status, false, body);
+		const StatusSeen interp = StartAndReadStatus(status, body);
 		StatusSeen micro;
 		{
 			ScopedMicroVu0 vu0;
-			micro = StartAndReadStatus(status, true, body);
+			micro = StartAndReadStatus(status, body);
 		}
 		EXPECT_EQ(interp.first_read, status) << "interpreter: FSAND reads STATUS as it was set";
 		EXPECT_EQ(micro.first_read, interp.first_read) << "microVU: the start's status instances must hold STATUS";
@@ -104,11 +103,11 @@ TEST(Vu0StartStatusFlag, StickyBitsSurviveAFlagSettingProgram)
 	for (u32 status : StatusCases())
 	{
 		SCOPED_TRACE(status);
-		const StatusSeen interp = StartAndReadStatus(status, false, body);
+		const StatusSeen interp = StartAndReadStatus(status, body);
 		StatusSeen micro;
 		{
 			ScopedMicroVu0 vu0;
-			micro = StartAndReadStatus(status, true, body);
+			micro = StartAndReadStatus(status, body);
 		}
 		EXPECT_EQ(interp.after & status & 0xFC0, status & 0xFC0) << "interpreter: sticky bits set at the start stay set";
 		EXPECT_EQ(micro.after, interp.after) << "microVU: STATUS after the program";

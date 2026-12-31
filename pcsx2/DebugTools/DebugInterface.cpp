@@ -14,6 +14,7 @@
 #include "R3000A.h"
 #include "IopMem.h"
 #include "VMManager.h"
+#include "VuCachedInterp.h"
 #include "vtlb.h"
 
 #include "common/StringUtil.h"
@@ -483,6 +484,7 @@ u128 R5900DebugInterface::getRegister(int cat, int num)
 			}
 			break;
 		case EECAT_VU0I:
+			VuCachedInterp::SettleVu0();
 			result = u128::From32(VU0.VI[num].UL);
 			break;
 		case EECAT_GSPRIV:

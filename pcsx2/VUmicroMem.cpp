@@ -3,6 +3,7 @@
 
 #include "Common.h"
 #include "VUmicro.h"
+#include "VuCachedInterp.h"
 #include "MTVU.h"
 
 VuStateStore vuState;
@@ -59,6 +60,7 @@ bool SaveStateBase::vuMicroFreeze()
 {
 	if(IsSaving())
 		vu1Thread.WaitVU();
+	VuCachedInterp::SettleVu0();
 
 	if (!FreezeTag("vuMicroRegs"))
 		return false;
@@ -147,6 +149,14 @@ bool SaveStateBase::vuMicroFreeze()
 	Freeze(VU1.ialureadpos);
 	Freeze(VU1.ialuwritepos);
 	Freeze(VU1.ialucount);
+
+	if (IsLoading())
+	{
+		VuCachedInterp::Reset(0);
+		VuCachedInterp::Reset(1);
+		CpuIntVU0.ClearCachedStateForLoad();
+		CpuIntVU1.ClearCachedStateForLoad();
+	}
 
 	return IsOkay();
 }

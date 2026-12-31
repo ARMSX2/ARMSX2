@@ -6,6 +6,7 @@
 #include "Memory.h"
 #include "MemoryTypes.h"
 #include "VUmicro.h"
+#include "VuCachedInterp.h"
 #include "Counters.h"
 #include "IopCounters.h"
 #include "IopMem.h"
@@ -108,6 +109,7 @@ namespace ee_divtrace
 		}
 		// VU0 macro-visible state — opt-in (EERUNNER_VU0FP): catches COP2 macro
 		// divergence at the producing block instead of downstream in GPRs/memory.
+		VuCachedInterp::SettleVu0();
 		if (g_vu0_include)
 		{
 			for (int i = 0; i < 32; ++i)
@@ -318,6 +320,7 @@ namespace ee_divtrace
 			FullSnap& fs = g_snaps[idx - g_full_lo];
 			std::memcpy(&fs.cpu, &cpuRegs, sizeof(cpuRegisters));
 			std::memcpy(&fs.fpu, &fpuRegs, sizeof(fpuRegisters));
+			VuCachedInterp::SettleVu0();
 			std::memcpy(fs.vu0_vf, VU0.VF, 32 * 16);
 			std::memcpy(fs.vu0_vf + 32 * 16, &VU0.ACC, 16);
 			fs.vu0_vi_status = VU0.VI[REG_STATUS_FLAG].UL;

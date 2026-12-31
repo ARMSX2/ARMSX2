@@ -68,5 +68,9 @@ extern bool g_vif_test_c_unpack;
 /// generated unpacker or its cache.
 inline bool CanUseVifDynarec()
 {
+#ifdef PCSX2_RECOMPILER_TESTS
+	if (g_vif_test_c_unpack)
+		return false;
+#endif
 	return newVifDynaRec && SysMemory::HasCodeMemory();
 }

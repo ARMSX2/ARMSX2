@@ -76,6 +76,7 @@ add_pcsx2_test(recompiler_tests
 	mtvu_notify_tests.cpp
 	mtvu_ring_tests.cpp
 	mtvu_end_tests.cpp
+	mtvu_interp_tests.cpp
 	ee_rec_cycle_rate_tests.cpp
 	ee_rec_delay_slot_bracket_tests.cpp
 	ee_rec_divide_charge_tests.cpp
@@ -171,6 +172,7 @@ add_pcsx2_test(recompiler_tests
 	vu1_efu_p_pipeline_tests.cpp
 	vu1_xgkick_tests.cpp
 	vu1_xgkick_drain_tests.cpp
+	vu_cached_interp_tests.cpp
 	ee_vu1_vif_dispatch_tests.cpp
 	vif_fifo_tests.cpp
 	vif_mpg_wrap_tests.cpp

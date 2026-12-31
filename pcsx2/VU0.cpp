@@ -15,6 +15,7 @@
 
 #include "R5900OpcodeTables.h"
 #include "VUmicro.h"
+#include "VuCachedInterp.h"
 #include "Vif_Dma.h"
 #include "MTVU.h"
 
@@ -92,6 +93,11 @@ __fi void _vu0run(bool breakOnMbit, bool addCycles, bool sync_only) {
 
 	if (!(VU0.VI[REG_VPU_STAT].UL & 1)) return;
 
+	if (breakOnMbit)
+		vu0CatchUp();
+	else
+		g_vu0Ahead.owed = false; // the run below covers it
+
 	//VU0 is ahead of the EE and M-Bit is already encountered, so no need to wait for it, just catch up the EE
 	if ((VU0.flags & VUFLAG_MFLAGSET) && breakOnMbit && (s64)(cpuRegs.cycle - VU0.cycle) <= 0)
 	{
@@ -135,12 +141,23 @@ void _vu0FinishMicro() { _vu0run(0, 1, 0); } // Runs VU0 Micro Until E-Bit End
 void vu0Finish()	   { _vu0run(0, 0, 0); } // Runs VU0 Micro Until E-Bit End (doesn't stall EE)
 void vu0Sync()		   { _vu0run(0, 0, 1); } // Runs VU0 until it catches up (exact)
 
+// vu0Sync for a transfer of one VF register, or one of VI00 to VI15 at 32 and up. VU0 may run it later.
+static __fi void vu0SyncFor(u32 reg, bool ee_writes)
+{
+	if (EmuConfig.Cpu.Recompiler.EnableEE)
+		return vu0Sync();
+	if (!(VU0.VI[REG_VPU_STAT].UL & 1))
+		return;
+	intUpdateCPUCycles();
+	vu0SyncForTransfer(reg, ee_writes);
+}
+
 namespace R5900 {
 namespace Interpreter{
 namespace OpcodeImpl
 {
 	void LQC2() {
-		vu0Sync();
+		vu0SyncFor(_Ft_, true);
 		u32 addr = cpuRegs.GPR.r[_Rs_].UL[0] + (s16)cpuRegs.code;
 		if (_Ft_) {
 			memRead128(addr, VU0.VF[_Ft_].UQ);
@@ -154,7 +171,7 @@ namespace OpcodeImpl
 	//TODO: check this
 	// HUH why ? doesn't make any sense ...
 	void SQC2() {
-		vu0Sync();
+		vu0SyncFor(_Ft_, false);
 		u32 addr = _Imm_ + cpuRegs.GPR.r[_Rs_].UL[0];
 		memWrite128(addr, VU0.VF[_Ft_].UQ);
 	}
@@ -162,15 +179,17 @@ namespace OpcodeImpl
 
 
 void QMFC2() {
-	vu0Sync();
-
 	if (cpuRegs.code & 1) {
+		vu0Sync();
 		_vu0FinishMicro();
 	}
+	else
+		vu0SyncFor(_Fs_, false);
 
 #ifdef PCSX2_RECOMPILER_TESTS
 	if (g_cop2ReadHook && g_cop2StateHook) // diagnostic hooks (recompiler test harness); null in production
 	{
+		VuCachedInterp::SettleVu0();
 		g_cop2ReadHook(cpuRegs.pc, 0, _Fs_, VU0.VF[_Fs_].UL);
 		g_cop2StateHook(VU0.VI[REG_TPC].UL, VU0.VI[REG_Q].UL, VU0.VI[REG_MAC_FLAG].UL,
 			VU0.VI[REG_STATUS_FLAG].UL, VU0.VI[REG_CLIP_FLAG].UL);
@@ -183,11 +202,12 @@ void QMFC2() {
 }
 
 void QMTC2() {
-	vu0Sync();
-
 	if (cpuRegs.code & 1) {
+		vu0Sync();
 		_vu0WaitMicro();
 	}
+	else
+		vu0SyncFor(_Fs_, true);
 
 	if (_Fs_ == 0) return;
 	VU0.VF[_Fs_].UD[0] = cpuRegs.GPR.r[_Rt_].UD[0];
@@ -195,15 +215,22 @@ void QMTC2() {
 }
 
 void CFC2() {
-	vu0Sync();
-
 	if (cpuRegs.code & 1) {
+		vu0Sync();
 		_vu0FinishMicro();
+	}
+	else if (_Fs_ < REG_STATUS_FLAG)
+		vu0SyncFor(32 + _Fs_, false);
+	else
+	{
+		vu0Sync();
+		VuCachedInterp::SettleVu0();
 	}
 
 #ifdef PCSX2_RECOMPILER_TESTS
 	if (g_cop2ReadHook && g_cop2StateHook) // diagnostic hooks (recompiler test harness); null in production
 	{
+		VuCachedInterp::SettleVu0();
 		g_cop2ReadHook(cpuRegs.pc, 1, _Fs_, &VU0.VI[_Fs_].UL);
 		g_cop2StateHook(VU0.VI[REG_TPC].UL, VU0.VI[REG_Q].UL, VU0.VI[REG_MAC_FLAG].UL,
 			VU0.VI[REG_STATUS_FLAG].UL, VU0.VI[REG_CLIP_FLAG].UL);
@@ -227,13 +254,18 @@ void CFC2() {
 }
 
 void CTC2() {
-	vu0Sync();
-
 	if (cpuRegs.code & 1) {
+		vu0Sync();
 		_vu0WaitMicro();
 	}
+	else if (_Fs_ < REG_STATUS_FLAG)
+		vu0SyncFor(32 + _Fs_, true);
+	else
+		vu0Sync();
 
 	if (_Fs_ == 0) return;
+	if (_Fs_ >= REG_STATUS_FLAG)
+		VuCachedInterp::ForgetVu0Run();
 
 	switch(_Fs_) {
 		case REG_MAC_FLAG: // read-only

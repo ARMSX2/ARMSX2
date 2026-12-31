@@ -500,6 +500,18 @@
     <ClCompile Include="VU1microInterp.cpp">
       <Filter>System\Ps2\EmotionEngine\VU\Interpreter</Filter>
     </ClCompile>
+    <ClCompile Include="VuCachedInterp.cpp">
+      <Filter>System\Ps2\EmotionEngine\VU\Interpreter</Filter>
+    </ClCompile>
+    <ClCompile Include="arm64\VuPackedAdd.cpp">
+      <Filter>System\Ps2\EmotionEngine\VU\Interpreter</Filter>
+    </ClCompile>
+    <ClCompile Include="arm64\vuaot\VuAotDecode.cpp">
+      <Filter>System\Ps2\EmotionEngine\VU\Interpreter</Filter>
+    </ClCompile>
+    <ClCompile Include="arm64\vuaot\VuAotPipe.cpp">
+      <Filter>System\Ps2\EmotionEngine\VU\Interpreter</Filter>
+    </ClCompile>
     <ClCompile Include="VUflags.cpp">
       <Filter>System\Ps2\EmotionEngine\VU\Interpreter</Filter>
     </ClCompile>
@@ -1869,6 +1881,21 @@
       <Filter>System\Ps2\EmotionEngine\VU\Interpreter</Filter>
     </ClInclude>
     <ClInclude Include="VuMulBand.h">
+      <Filter>System\Ps2\EmotionEngine\VU\Interpreter</Filter>
+    </ClInclude>
+    <ClInclude Include="VuCachedInterp.h">
+      <Filter>System\Ps2\EmotionEngine\VU\Interpreter</Filter>
+    </ClInclude>
+    <ClInclude Include="VuNeonInterp.h">
+      <Filter>System\Ps2\EmotionEngine\VU\Interpreter</Filter>
+    </ClInclude>
+    <ClInclude Include="arm64\vuaot\VuAotDecode.h">
+      <Filter>System\Ps2\EmotionEngine\VU\Interpreter</Filter>
+    </ClInclude>
+    <ClInclude Include="arm64\vuaot\VuAotMvuTrace.h">
+      <Filter>System\Ps2\EmotionEngine\VU\Interpreter</Filter>
+    </ClInclude>
+    <ClInclude Include="arm64\vuaot\VuAotPipe.h">
       <Filter>System\Ps2\EmotionEngine\VU\Interpreter</Filter>
     </ClInclude>
     <ClInclude Include="Sif.h">

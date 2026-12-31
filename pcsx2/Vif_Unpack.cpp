@@ -122,7 +122,7 @@ static __fi u32 vifComponent(const u8* p, u32 vl, bool usn)
 // when y lies in x's 64-bit unit, else 0; V3's W is the next component-sized
 // field of the stream when it lies in the 64-bit unit of the element's last
 // byte, else 0.
-static void vifElementValues(u32* out, const u8* src, u32 upk, bool usn, u32 pos)
+static __fi void vifElementValues(u32* out, const u8* src, u32 upk, bool usn, u32 pos)
 {
 	const u32 vl = upk & 3;
 	const u32 vn = (upk >> 2) & 3;
@@ -551,6 +551,47 @@ static void vifFillValues(u32* out, const u8* src, u32 upk, bool usn, u32 pos)
 	out[3] = b;
 }
 
+// A whole skipping write without a mask, in mode 0 or 1: most unpacks. Any format but V4-5.
+template <u32 upk, bool usn, bool addRow>
+static void vifUnpackRun(u8* mem, u32 addrMask, vifStruct& vif, VIFregisters& vifRegs, const u8* data)
+{
+	constexpr u32 size = (4u >> (upk & 3)) * ((upk >> 2) + 1);
+	const u32 wl = vifRegs.cycle.wl;
+	const u32 skip = (vifRegs.cycle.cl - wl) * 16;
+	const u32 row[4] = {vif.MaskRow._u32[0], vif.MaskRow._u32[1], vif.MaskRow._u32[2], vif.MaskRow._u32[3]};
+	u32 addr = vif.tag.addr, num = vifRegs.num, cl = 0, pos = (vif.start_aligned & 1) * 4;
+	do
+	{
+		alignas(16) u32 v[4];
+		vifElementValues(v, data, upk, usn, pos & 7);
+		if constexpr (addRow)
+		{
+			for (int i = 0; i < 4; i++)
+				v[i] += row[i];
+		}
+		std::memcpy(mem + (addr & addrMask), v, sizeof(v));
+		data += size;
+		pos += size;
+		addr += 16;
+		if (++cl >= wl)
+		{
+			addr += skip;
+			cl = 0;
+		}
+	} while (--num);
+	vif.tag.addr = addr;
+	vif.cl = cl;
+	vifRegs.num = 0;
+}
+
+typedef void (*VifRunFn)(u8* mem, u32 addrMask, vifStruct& vif, VIFregisters& vifRegs, const u8* data);
+#define VifRunVN(vn, usn, row) vifUnpackRun<vn * 4, usn, row>, vifUnpackRun<vn * 4 + 1, usn, row>, vifUnpackRun<vn * 4 + 2, usn, row>, nullptr
+#define VifRunSet(usn, row) { VifRunVN(0, usn, row), VifRunVN(1, usn, row), VifRunVN(2, usn, row), VifRunVN(3, usn, row) }
+// [mode][usn][format], null for V4-5 and the formats that do not exist
+static const VifRunFn VifRuns[2][2][16] = {{VifRunSet(false, false), VifRunSet(true, false)}, {VifRunSet(false, true), VifRunSet(true, true)}};
+#undef VifRunSet
+#undef VifRunVN
+
 // size - size of the packet fragment incoming from DMAC.
 template <int idx, bool doMode, bool isFill>
 __ri void _nVifUnpackLoop(const u8* data)
@@ -574,6 +615,16 @@ __ri void _nVifUnpackLoop(const u8* data)
 	const u32 startPos = (vif.start_aligned & 1) * 4;
 
 	pxAssume(vif.cl == 0);
+
+	if constexpr (!isFill)
+	{
+		const VifRunFn run = (doMask || mode > 1) ? nullptr : VifRuns[mode][usn][upk];
+		if (run)
+		{
+			run(vuRegs[idx].Mem, idx ? 0x3ff0 : 0xff0, vif, vifRegs, data);
+			return;
+		}
+	}
 
 	do
 	{
