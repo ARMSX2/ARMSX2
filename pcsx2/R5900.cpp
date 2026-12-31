@@ -819,7 +819,7 @@ static __fi void cpuScheduleEvent(EE_EventType n, s32 delay)
 void cpuSchedulePacingEvent(EE_EventType n, s32 delay)
 {
 	// Internal polls bypass both the immediate DMA rescan and the EE timing fix.
-	pxAssert(n == DMAC_VIF1 || n == DMAC_GIF || n == DMAC_GIF_UNIT);
+	pxAssert(n == DMAC_VIF1 || n == DMAC_MFIFO_VIF || n == DMAC_GIF || n == DMAC_MFIFO_GIF || n == DMAC_GIF_UNIT);
 	pxAssert(delay > 0);
 	cpuScheduleEvent(n, delay);
 }

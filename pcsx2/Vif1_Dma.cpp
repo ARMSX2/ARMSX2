@@ -323,7 +323,10 @@ __fi void vif1Interrupt()
 		if ((isDirect && !gifUnit.CanDoPath2()) || (isDirectHL && !gifUnit.CanDoPath2HL()))
 		{
 			GUNIT_WARN("vif1Interrupt() - Waiting for Path 2 to be ready");
-			CPU_INT(DMAC_VIF1, 128);
+			if (gifUnit.gsSIGNAL.queued) // EETimingHack would retry every 8 cycles until the EE clears CSR.SIGNAL
+				cpuSchedulePacingEvent(DMAC_VIF1, 128);
+			else
+				CPU_INT(DMAC_VIF1, 128);
 			if (gifRegs.stat.APATH == 3)
 				vif1Regs.stat.VGW = 1; //We're waiting for path 3. Gunslinger II
 			CPU_SET_DMASTALL(DMAC_VIF1, true);
