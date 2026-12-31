@@ -29,6 +29,8 @@ if [[ "${1:-}" == "--app-store" ]]; then
 	<key>signingCertificate</key><string>Apple Distribution</string>
 	<key>provisioningProfiles</key><dict><key>${BUNDLE_ID:-com.armsx2.ios}</key><string>$PROFILE</string></dict>"
 	fi
+	# Trained on the Mac runner built as App Store code (no code memory, VIF unpacked in C).
+	export ARMSX2_PGO_PROFILE="${ARMSX2_PGO_PROFILE:-$ROOT_DIR/pgo/armsx2-ios-appstore.profdata}"
 	BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/build/device-appstore}"
 elif [[ "${1:-}" == "--fast" ]]; then
 	BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/build/device-fast}"

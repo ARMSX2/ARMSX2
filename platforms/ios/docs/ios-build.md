@@ -133,6 +133,63 @@ some variables to be optimised out.
 The project no longer regenerates itself. Re-run the generate script after
 adding or removing Swift files or shader presets.
 
+## The Speed Profile
+
+The interpreters and the code around them are compiled with a profile (PGO). It
+tells clang which paths run most. `build-ios-ipa.sh --app-store` uses
+`pgo/armsx2-ios-appstore.profdata` by itself. For any other build, set
+`ARMSX2_PGO_PROFILE` to the path of a `.profdata` file. Xcode opened from Finder
+or the Dock does not see the variable. The CMake setting of the same name is
+something else: it belongs to the Linux builds.
+
+Setting, changing or dropping that path rebuilds the whole core. A new file at
+the same path goes unnoticed, so remove the core's directory after replacing it.
+
+clang matches the profile by file name, function name and the shape of the
+function. A function that is renamed, moved to another file or reshaped loses
+its profile and runs slower, until the profile is trained again. A new or renamed
+interpreter file also has to be added to the list at the end of
+`pcsx2/CMakeLists.txt`.
+
+To train it, on a Mac and from the repository root:
+
+```sh
+CXXFLAGS=-DARMSX2_APP_STORE=1 tools/train-pgo.sh \
+  platforms/ios/pgo/armsx2-ios-appstore.profdata -- ./your-training-runs.sh
+```
+
+The script builds `pcsx2-eerunner` without test hooks. The flag makes it run as
+the App Store app does, with the interpreters and VIF unpacking in C. It is a
+compiler flag because CMake refuses to instrument a build with `ARMSX2_APP_STORE`
+on, so that no such core ends up in the app.
+
+The runner is a desktop build, so it needs the desktop libraries, plutovg and
+plutosvg among them. If CMake can't find one, set `CMAKE_PREFIX_PATH` to the
+folders they are installed in, separated by colons, for example
+`CMAKE_PREFIX_PATH=/path/to/deps:/opt/homebrew`.
+
+Your own script then starts the runner once per scene, without drawing, with the
+recompilers off, VU1 on its own thread and the IOP on the EE thread:
+
+```sh
+"$PCSX2_EERUNNER" --liverun --renderer null --frames 600 \
+  --savestate scene.p2s --iso game.iso \
+  --set EmuCore/CPU/Recompiler/EnableEE=false \
+  --set EmuCore/CPU/Recompiler/EnableIOP=false \
+  --set EmuCore/CPU/Recompiler/EnableVU0=false \
+  --set EmuCore/CPU/Recompiler/EnableVU1=false \
+  --set EmuCore/Speedhacks/vuThread=true \
+  --set EmuCore/Speedhacks/VU1ThreadChoice=1 \
+  --set EmuCore/Speedhacks/IOPThreadChoice=2
+```
+
+The profile in the repository comes from seven such runs, with Fast VU1 Math off
+and no web view. A title screen, a cold boot, a life simulation and two scenes in
+an open-world game ran for 600 frames, a platform shooter and a racing game for
+300. In the open-world and racing scenes a `--pad-script` walked or held the
+accelerator. Choose scenes that differ in the same way, and compare the speed
+with the old profile before replacing it.
+
 ## Keeping the App Store Branch in Step with Master
 
 The App Store version lives on its own branch, `app-store`. Master is merged into

@@ -38,6 +38,14 @@ if [[ "$PLATFORM" == *-appstore ]]; then
 	FLAGS+=(-DARMSX2_APP_STORE=ON)
 fi
 
+if [ -n "${ARMSX2_PGO_PROFILE:-}" ]; then
+	if [ ! -f "$ARMSX2_PGO_PROFILE" ]; then
+		echo "error: ARMSX2_PGO_PROFILE file not found: $ARMSX2_PGO_PROFILE" >&2
+		exit 1
+	fi
+	PGO_PROFILE="$(cd "$(dirname "$ARMSX2_PGO_PROFILE")" && pwd -P)/$(basename "$ARMSX2_PGO_PROFILE")"
+	FLAGS+=(-DPCSX2_PGO_PROFILE="$PGO_PROFILE")
+fi
 
 # Xcode runs build scripts with a minimal PATH, so the app passes absolute tool paths in.
 CMAKE="${ARMSX2_CMAKE:-cmake}"
