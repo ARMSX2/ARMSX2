@@ -157,6 +157,10 @@ public:
 private:
 	void ExecuteRingBuffer();
 
+	// Runs the ring in the web engine until it is empty. False: the VU thread goes on by itself from m_read_pos.
+	// Only defined with ENABLE_VU_WEB.
+	bool RunRingOnWeb();
+
 	void WaitOnSize(s32 size, bool before_wrap = false);
 	void ReserveSpace(s32 size);
 	// Makes room for an item: free without a look at the read position while the last reservation lasts.

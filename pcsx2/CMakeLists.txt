@@ -1423,6 +1423,13 @@ else()
 	target_link_libraries(PCSX2 PRIVATE CURL::libcurl)
 endif()
 
+if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "tvOS")
+	target_sources(PCSX2 PRIVATE VuWeb.mm VuWeb.h VuWebLink.h)
+	set_source_files_properties(VuWeb.mm PROPERTIES COMPILE_FLAGS -fobjc-arc SKIP_PRECOMPILE_HEADERS ON)
+	target_link_options(PCSX2_FLAGS INTERFACE "SHELL:-framework WebKit")
+	target_compile_definitions(PCSX2_FLAGS INTERFACE ENABLE_VU_WEB)
+endif()
+
 if(APPLE)
 	list(APPEND pcsx2GSSources
 		GS/Renderers/Metal/GSDeviceMTL.mm

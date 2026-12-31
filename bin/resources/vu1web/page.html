@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 ARMSX2 Dev Team -->
+<!-- SPDX-License-Identifier: GPL-3.0+ -->
+<meta charset="utf-8">
+<script>
+new Worker('worker.js'); // runs VU1
+
+// iOS gives a page that never draws a low priority, so change its colour, by too little to see, ten times a second.
+let light = false;
+setInterval(() => {
+  light = !light;
+  document.body.style.backgroundColor = light ? 'rgb(1,1,1)' : 'rgb(0,0,0)';
+}, 100);
+</script>
+<body></body>

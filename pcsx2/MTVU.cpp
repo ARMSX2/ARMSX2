@@ -12,6 +12,11 @@
 #include "VMManager.h"
 #include "Vif_Dma.h"
 #include "Vif_Dynarec.h"
+#include "VuWebLink.h"
+#ifdef ENABLE_VU_WEB
+#include "GS/GSVector.h"
+#include "VuWeb.h"
+#endif
 
 #include "common/SpinTime.h"
 
@@ -23,18 +28,10 @@ VU_Thread vu1Thread;
 // Rounds up a size in bytes for size in u32's
 static __fi u32 size_u32(u32 x) { return (x + 3) >> 2; }
 
-enum MTVU_EVENT
-{
-	MTVU_VU_EXECUTE,     // Execute VU program
-	MTVU_VU_WRITE_MICRO, // Write to VU micro-mem
-	MTVU_VU_WRITE_DATA,  // Write to VU data-mem
-	MTVU_VIF_WRITE_COL,  // Write to Vif col reg
-	MTVU_VIF_WRITE_ROW,  // Write to Vif row reg
-	MTVU_VIF_WRITE_ROW_PAIR, // Write two words of the Vif row reg
-	MTVU_VIF_UNPACK,     // Execute Vif Unpack
-	MTVU_NULL_PACKET,    // Go back to beginning of buffer
-	MTVU_RESET
-};
+static_assert(offsetof(vifStruct, StructEnd) - offsetof(vifStruct, tag) == MTVU_UNPACK_VIF_BYTES);
+static_assert(sizeof(VIFregistersMTVU) == MTVU_UNPACK_REGS_BYTES);
+static_assert(MTVU_UNPACK_REGS == (MTVU_UNPACK_VIF_BYTES + 3) / 4);
+static_assert(MTVU_UNPACK_SIZE == MTVU_UNPACK_REGS + MTVU_UNPACK_REGS_BYTES / 4);
 
 // Calls the vif unpack functions from the MTVU thread
 static void MTVU_Unpack(void* data, VIFregisters& vifRegs)
@@ -181,6 +178,11 @@ void VU_Thread::ExecuteRingBuffer()
 		if (m_shutdown_flag.load(std::memory_order_acquire))
 			break;
 
+#ifdef ENABLE_VU_WEB
+		if (VuWeb::Connection() && RunRingOnWeb())
+			continue;
+#endif
+
 		// The read position is published in batches, not per item: before a program runs (it can
 		// wait on the GS thread), at the wrap, every 256 KB, and when the ring is drained.
 		s32 committed = m_read_pos;
@@ -268,6 +270,237 @@ void VU_Thread::ExecuteRingBuffer()
 	semaEvent.Kill();
 }
 
+
+#ifdef ENABLE_VU_WEB
+static bool GetWebState(VuWebState* s, const VU_Thread& t)
+{
+	// Only a program that stopped before its end leaves anything in the pipes.
+	if (VU1.ebit || VU1.branch || VU1.takedelaybranch || VU1.fmaccount || VU1.ialucount || VU1.fdiv.enable ||
+		VU1.efu.enable || VU1.VIBackupCycles || VU1.xgkickenable)
+		return false;
+	std::memcpy(s->vf, VU1.VF, sizeof(s->vf));
+	for (u32 i = 0; i < 24; i++)
+		s->vi[i] = i < 16 ? VU1.VI[i].US[0] : VU1.VI[i].UL;
+	std::memcpy(s->acc, &VU1.ACC, sizeof(s->acc));
+	std::memcpy(s->row, &t.vif.MaskRow, sizeof(s->row));
+	std::memcpy(s->col, &t.vif.MaskCol, sizeof(s->col));
+	s->tpc = VU1.VI[REG_TPC].UL;
+	s->kick = t.kickAddr;
+	std::memcpy(s->mem, VU1.Mem, sizeof(s->mem));
+	return true;
+}
+
+static void SetWebState(const VuWebState& s, VU_Thread& t)
+{
+	std::memcpy(VU1.VF, s.vf, sizeof(s.vf));
+	for (u32 i = 0; i < 24; i++)
+	{
+		if (i < 16)
+			VU1.VI[i].US[0] = static_cast<u16>(s.vi[i]);
+		else
+			VU1.VI[i].UL = s.vi[i];
+	}
+	VU1.statusflag = s.vi[REG_STATUS_FLAG];
+	VU1.macflag = s.vi[REG_MAC_FLAG];
+	VU1.clipflag = s.vi[REG_CLIP_FLAG];
+	VU1.q.UL = s.vi[REG_Q];
+	VU1.p.UL = s.vi[REG_P];
+	std::memcpy(&VU1.ACC, s.acc, sizeof(s.acc));
+	std::memcpy(&t.vif.MaskRow, s.row, sizeof(s.row));
+	std::memcpy(&t.vif.MaskCol, s.col, sizeof(s.col));
+	VU1.VI[REG_TPC].UL = s.tpc;
+	t.kickAddr = s.kick;
+	std::memcpy(VU1.Mem, s.mem, sizeof(s.mem));
+}
+
+// Where each byte of a quadword is among the bytes that were kept, and how many those are.
+struct GifQuad
+{
+	alignas(16) u8 shuffle[16];
+	u32 bytes;
+};
+
+static constexpr auto s_gif_quads = [] {
+	std::array<GifQuad, 16> quads{};
+	for (u32 i = 0; i < 16; i++)
+		for (u32 b = 0; b < 16; b++)
+			quads[i].shuffle[b] = (VU_WEB_GIF_BYTES[i] >> b & 1) ? quads[i].bytes++ : 0x80;
+	return quads;
+}();
+
+// Writes the packet at p out in full. Returns its size, 0 if it isn't one. `to` holds 16 KB, and 16 bytes past end can
+// be read.
+static u32 UnpackGifPacket(u8* to, const u8*& p, const u8* end)
+{
+	const u8* const start = to;
+	const u8* const full = to + 0x4000;
+	for (;;)
+	{
+		if (end - p < 16 || full - to < 16)
+			return 0;
+		u32 tag[4];
+		std::memcpy(tag, p, 16);
+		std::memcpy(to, p, 16);
+		p += 16;
+		to += 16;
+		const u32 loops = tag[0] & 0x7FFF, format = tag[1] >> 26 & 3, regs = ((tag[1] >> 28) - 1 & 15) + 1;
+		const u32 bytes = (format == 0 ? regs * loops : format == 1 ? (regs * loops + 1) / 2 : loops) * 16;
+		if (bytes > static_cast<u32>(full - to))
+			return 0;
+		if (format == 0)
+		{
+			const GifQuad* order[16];
+			u32 kept = 0;
+			for (u32 i = 0; i < regs; i++)
+			{
+				order[i] = &s_gif_quads[tag[2 + i / 8] >> (i % 8 * 4) & 15];
+				kept += order[i]->bytes;
+			}
+			if (kept * loops > static_cast<size_t>(end - p))
+				return 0;
+			for (u32 loop = 0; loop < loops; loop++)
+			{
+				for (u32 i = 0; i < regs; i++, to += 16)
+				{
+					GSVector4i::store<true>(to, GSVector4i::load<false>(p).shuffle8(GSVector4i::load<true>(order[i]->shuffle)));
+					p += order[i]->bytes;
+				}
+			}
+		}
+		else
+		{
+			if (bytes > static_cast<size_t>(end - p))
+				return 0;
+			std::memcpy(to, p, bytes);
+			p += bytes;
+			to += bytes;
+		}
+		if (tag[0] & 0x8000)
+			return static_cast<u32>(to - start);
+	}
+}
+
+bool VU_Thread::RunRingOnWeb()
+{
+	// The VU thread's own fast math and the web engine's differ in the last bits, so it is one or the other for a game.
+	if (!EmuConfig.Speedhacks.vu1FastMath || CHECK_XGKICKHACK)
+		return false;
+
+	// What the web engine has. The EE writes VU1 itself only while the ring is empty, so it is enough to look then.
+	static VuWebState s_web, s_now;
+	static u8 s_micro[0x4000];
+	alignas(16) static u8 s_packet[0x4000];
+	static u32 s_connection = 0;
+
+	// A few messages at a time, so that the web engine has the next one when it is done with one, and none of them small
+	// while there is another. What a message holds leaves the ring when its answer is here: until then the VU thread can
+	// still run it itself.
+	static constexpr s32 kEnough = 128 * 1024;
+	s32 ends[3];
+	u32 waiting = 0;
+	s32 sent = m_read_pos;
+	const char* why = nullptr;
+	bool hung = false;
+	for (;;)
+	{
+		while (waiting < std::size(ends))
+		{
+			const s32 to = GetWritePos();
+			if (to == sent)
+				break;
+			const s32 end = to < sent ? m_wrap_pos : to;
+			if (waiting && to > sent && to - sent < kEnough)
+				break;
+			bool changed = false;
+			if (waiting == 0)
+			{
+				if (!GetWebState(&s_now, *this))
+					return false; // a program is half done
+				changed = s_connection != VuWeb::Connection() || std::memcmp(&s_now, &s_web, sizeof(s_now)) != 0 ||
+						  std::memcmp(s_micro, VU1.Micro, sizeof(s_micro)) != 0;
+			}
+			if (changed)
+			{
+				s_connection = VuWeb::Connection();
+				s_web = s_now;
+				std::memcpy(s_micro, VU1.Micro, sizeof(s_micro));
+			}
+			const u32 round = static_cast<u32>(EmuConfig.Cpu.VU1FPCR.GetRoundMode());
+			VuWeb::Send(VU_WEB_FAST | (EmuConfig.Speedhacks.vuFlagHack ? 0 : VU_WEB_ALL_FLAGS) | round << VU_WEB_ROUND_SHIFT,
+				changed ? &s_web : nullptr, s_micro, &buffer[sent], end - sent);
+			sent = to < end ? 0 : end;
+			ends[waiting++] = sent;
+		}
+		if (waiting == 0)
+			break;
+
+		std::span<const u8> answer;
+		const VuWeb::Answer got = VuWeb::Receive(&answer, waiting < std::size(ends));
+		if (got == VuWeb::Answer::NotYet)
+			continue;
+		if (got == VuWeb::Answer::Lost)
+			return false; // it may come back
+		if (got == VuWeb::Answer::Never)
+		{
+			why = "no answer";
+			hung = true;
+			break;
+		}
+		const u8* p = answer.data();
+		VuWebReply reply;
+		std::memcpy(&reply, p, sizeof(reply));
+		p += sizeof(reply);
+		const size_t rest = sizeof(s_web) + (reply.hasMicro ? sizeof(s_micro) : 0) + reply.programs * sizeof(VuWebProgram);
+		if (reply.failed || answer.size() - sizeof(reply) < rest)
+		{
+			why = "a program needs the VU thread";
+			break;
+		}
+		const u8* state = answer.data() + answer.size() - sizeof(s_web);
+		if (reply.hasMicro)
+		{
+			state -= sizeof(s_micro);
+			std::memcpy(s_micro, state + sizeof(s_web), sizeof(s_micro));
+			std::memcpy(VU1.Micro, s_micro, sizeof(s_micro));
+			CpuVU1->Clear(0, 0x4000);
+		}
+		const u8* const programs = state - reply.programs * sizeof(VuWebProgram);
+		std::memcpy(&s_web, state, sizeof(s_web));
+		SetWebState(s_web, *this);
+		m_read_pos = ends[0];
+		CommitReadPos();
+		waiting--;
+		std::copy_n(ends + 1, waiting, ends);
+
+		for (u32 i = 0; i < reply.programs; i++)
+		{
+			VuWebProgram program;
+			std::memcpy(&program, programs + i * sizeof(program), sizeof(program));
+			// One packet at a time, as XGKICK sends them.
+			const u8* const end = p + program.packetBytes;
+			while (p < end)
+			{
+				const u32 size = UnpackGifPacket(s_packet, p, end);
+				if (size == 0)
+					break;
+				gifUnit.TransferGSPacketData(GIF_TRANS_XGKICK, s_packet, size);
+			}
+			p = end;
+			VU1.cycle = program.cycles;
+			__atomic_store_n(&g_vu1_cycles_run, g_vu1_cycles_run + program.cycles, __ATOMIC_RELAXED);
+			CountVU1End();
+			gifUnit.gifPath[GIF_PATH_1].FinishGSPacketMTVU();
+			semaXGkick.Post();
+			vuCycles[vuCycleIdx].store(program.cycles, std::memory_order_release);
+			vuCycleIdx = (vuCycleIdx + 1) & 3;
+		}
+	}
+	if (!why)
+		return true;
+	VuWeb::Disconnect(why, hung);
+	return false;
+}
+#endif
 
 // Should only be called by ReserveSpace()
 __ri void VU_Thread::WaitOnSize(s32 size, bool before_wrap)

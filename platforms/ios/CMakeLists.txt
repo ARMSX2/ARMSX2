@@ -479,6 +479,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 
 	set(ARMSX2_APPLE_FRAMEWORKS
 		"-framework UIKit"
+		"-framework WebKit"
 		"-framework AVFoundation"
 		"-framework Metal"
 		"-framework MetalKit"
@@ -699,6 +700,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		set_source_files_properties("${IOS_SHADER_RESOURCE}" PROPERTIES
 			MACOSX_PACKAGE_LOCATION "Resources/${IOS_SHADER_SUBDIR}")
 	endforeach()
+	file(GLOB IOS_VU1WEB_RESOURCES "${ARMSX2_SHARED_RESOURCES}/vu1web/*")
+	target_sources(ARMSX2iOS PRIVATE ${IOS_VU1WEB_RESOURCES})
+	set_source_files_properties(${IOS_VU1WEB_RESOURCES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/vu1web)
 	target_sources(ARMSX2iOS PRIVATE ${IOS_SOUND_RESOURCES})
 	foreach(IOS_SOUND_RESOURCE IN LISTS IOS_SOUND_RESOURCES)
 		get_filename_component(IOS_SOUND_DIR "${IOS_SOUND_RESOURCE}" DIRECTORY)
