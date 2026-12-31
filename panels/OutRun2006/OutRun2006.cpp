@@ -197,10 +197,11 @@ namespace GamePanels
 				return road->ways[1].count && m.Read(its + WAY) == road->ways[1].number ? road->ways[1] : road->ways[0];
 			};
 			const auto place = [&](u32 its) { return way(its).At(m, std::min<u32>(m.Read<u16>(its + PART), way(its).count - 1)); };
-			// Each point is eight metres. Give the driver 320 metres before the junction, then follow
-			// the game's undecided way (-1) until it assigns a branch.
+			// Each point is eight metres. Show the exits 320 metres before the junction.
+			// On entry the old road's way (0) lasts one frame before the undecided way (-1).
 			const u32 point = m.Read<u16>(car + PART), length = way(car).count;
-			const bool near = m.Read(car + ROAD) ? m.Read<s32>(car + WAY) == -1 : point + 40 >= length;
+			const s32 branch = m.Read<s32>(car + WAY);
+			const bool near = m.Read(car + ROAD) ? (branch == -1 || (point == 0 && branch == 0)) : point + 40 >= length;
 			panel.setChoosing(near && point < length && panel.laps() && HasFork(p, m, car));
 			const u32 now = std::min(point, length - 2);
 			const auto from = way(car).At(m, now), to = way(car).At(m, now + 1);

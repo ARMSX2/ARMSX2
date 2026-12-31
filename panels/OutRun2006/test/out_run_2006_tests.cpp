@@ -518,7 +518,10 @@ TEST(GamePanels, OutRun2006ShowsTheChoiceUntilTheCarTakesABranch)
 	EXPECT_EQ(mem.Read(GAME)[choosing], 0);
 	mem.Put<u16>(Car(0) + 0x64, ROAD_LENGTH - 40);
 	EXPECT_EQ(mem.Read(GAME)[choosing], 1);
+	// Alpine changes the road one frame before it sets the undecided branch.
 	mem.Put<u32>(Car(0) + 0x5c, 1);
+	mem.Put<u16>(Car(0) + 0x64, 0);
+	EXPECT_EQ(mem.Read(GAME)[choosing], 1);
 	mem.Put<s32>(Car(0) + 0x60, -1);
 	mem.Put<u16>(Car(0) + 0x64, 8);
 	EXPECT_EQ(mem.Read(GAME)[choosing], 1);
