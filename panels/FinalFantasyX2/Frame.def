@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 members Members
+s32 selected Selected
+bool waiting Points+0:0
+bool preview Points+0:1
+bool special Points+0:2
+u5 nodes Points+0:8
+u5 cursor Points+0:16
+u5 current Points+0:24
+s32 visited Points+1
+s32 previewHp Points+2
+s32 previewMaxHp Points+3
+s32 previewMp Points+4
+s32 previewMaxMp Points+5
+text grid Points+6 7
+
+const PARTY 3
+u8 unit[PARTY] Points+13:0 12
+u8 dress[PARTY] Points+13:8 12
+bool ready[PARTY] Points+13:16 12
+bool casting[PARTY] Points+13:17 12
+bool queued[PARTY] Points+13:18 12
+s32 hp[PARTY] Points+14 12
+s32 maxHp[PARTY] Points+15 12
+u16 mp[PARTY] Points+16:0 12
+u16 maxMp[PARTY] Points+16:16 12
+s32 elapsed[PARTY] Points+17 12
+s32 duration[PARTY] Points+18 12
+text action[PARTY] Points+19 12 6
+
+const SLOTS 16
+u16 nodeX[SLOTS] Crowd+0:0 2
+u16 nodeY[SLOTS] Crowd+0:16 2
+u8 job[SLOTS] Crowd+1:0 2
+u16 paths[SLOTS] Crowd+1:8 2
+u3 gate[SLOTS] Crowd+1:24 2
+bool crossed[SLOTS] Crowd+1:27 2
+text description[PARTY] Crowd+32 20 20

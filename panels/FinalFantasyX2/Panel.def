@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(FinalFantasyX2, FinalFantasyX2Gauges())
+DISC(FinalFantasyX2, "SLUS-20672", 0x48FE0C71)
