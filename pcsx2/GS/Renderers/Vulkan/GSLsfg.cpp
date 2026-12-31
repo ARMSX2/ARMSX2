@@ -629,8 +629,14 @@ namespace GSLsfg
 			}
 		}
 
+		// Allow 3% jitter around the measured refresh period.
+		bool GameFillsDisplay()
+		{
+			return s_pace_period_ns > 0.0 && s_pace_period_ns <= 1.03 * s_pace_refresh_ns;
+		}
+
 		/// Desired display times for this frame's `count` presents, the last being the real frame.
-		/// False when the frame is not paced (the first frame, after a pause or a hitch).
+		/// False when the frame should go out as soon as it can.
 		bool PaceFrame(const VKSwapChain& chain, u32 count, u64* times)
 		{
 			const u64 now = MonotonicNs();
@@ -668,6 +674,13 @@ namespace GSLsfg
 			s_pace_period_ns = s_pace_period_ns > 0.0 ?
 				s_pace_period_ns + (static_cast<double>(interval) - s_pace_period_ns) / 8.0 :
 				static_cast<double>(interval);
+			// FIFO already spaces these pictures. Keep measuring the interval
+			// but don't queue a real picture several refreshes ahead.
+			if (count == 1 && GameFillsDisplay())
+			{
+				s_pace_real_ns = 0;
+				return false;
+			}
 
 			const double step = s_pace_period_ns / count;
 			// The last generated image is two slots before the next submission.
@@ -1849,12 +1862,9 @@ namespace GSLsfg
 		const size_t acquire_budget = swap_chain->GetExtraAcquirableImages();
 		const size_t per_frame_images = std::max<u32>(s_multiplier, 2u) - 1u;
 		static constexpr u64 kGeneratedAcquireTimeoutNs = 50ull * 1000 * 1000;
-		// Even a fixed multiplier cannot add a visible picture when the game
-		// fills the display. Allow 3% jitter around the measured refresh period.
-		// Real pictures keep updating the estimate as the game or panel changes.
-		const bool display_full = s_pace_period_ns > 0.0 && s_pace_period_ns <= 1.03 * s_pace_refresh_ns;
+		// Even a fixed multiplier cannot add a visible picture when the game fills the display.
 		const size_t wanted = s_frame_gen->WantedGenerations(
-			display_full ? 0 : std::min<size_t>(s_multiplier - 1u, acquire_budget));
+			GameFillsDisplay() ? 0 : std::min<size_t>(s_multiplier - 1u, acquire_budget));
 		const size_t available = s_frame_gen->GeneratedFrameCount();
 		const size_t generations = std::min(wanted, available);
 

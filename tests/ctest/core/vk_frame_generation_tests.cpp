@@ -1384,6 +1384,7 @@ TEST_P(VkTimedPicture, SkipsGenerationWhileGamePicturesFillTheDisplay)
 		{
 			EXPECT_EQ(presented, 1u);
 			EXPECT_FALSE(GSLsfg::IsPresentHeld());
+			EXPECT_FALSE(state.presents.back().time);
 		}
 	}
 	state.refresh_ns = 4'000'000;
@@ -1394,6 +1395,7 @@ TEST_P(VkTimedPicture, SkipsGenerationWhileGamePicturesFillTheDisplay)
 		Next(true);
 	}
 	EXPECT_TRUE(GSLsfg::IsPresentHeld());
+	EXPECT_TRUE(state.presents.back().time);
 }
 
 TEST_P(VkTimedPicture, AWaitThatCostsGamePicturesCountsEvenAtFullSpeed)
