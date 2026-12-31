@@ -25,7 +25,7 @@
 
 using namespace R5900;		// for OPCODE and OpcodeImpl
 
-extern int vu0branch, vu1branch;
+extern int vu0branch;
 
 static int branch2 = 0;
 static u32 cpuBlockCycles = 0;		// 3 bit fixed point version of cycle count
@@ -42,6 +42,38 @@ static __fi u32 intIssueEighths()
 	return 8 * (2 - ((cpuRegs.CP0.n.Config >> 18) & 0x1));
 }
 
+#ifdef PCSX2_RECOMPILER_TESTS
+static u64 s_issue_replays = 0;
+u64 intIssueReplayCountForTest() { return s_issue_replays; }
+#endif
+
+static __noinline void intMaterializeIssue()
+{
+	const NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::g_deferred.block;
+	if (!block)
+		return;
+#ifdef PCSX2_RECOMPILER_TESTS
+	++s_issue_replays;
+#endif
+
+	const u32 count = NoJITImprovements::g_deferred.count;
+	const bool delay_ran = NoJITImprovements::g_deferred.delay_ran;
+	const u32 eighths = NoJITImprovements::g_deferred.eighths;
+	const u32* const codes = &NoJITImprovements::g_ee_pool_code[block->pool_offset];
+	NoJITImprovements::g_deferred.block = nullptr;
+	// The tape left the state alone, at a path's start. A block that carries a path on starts where that path is.
+	NoJITImprovements::PathEntryState(*block, s_issue);
+
+	u32 cycles = 0;
+	u32 pc = block->start_pc;
+	for (u32 i = 0; i < count; ++i, pc += 4)
+		cycles += R5900::Issue::Step(s_issue, pc, codes[i]);
+	if (delay_ran)
+		cycles += R5900::Issue::Step(s_issue, pc, codes[block->instruction_count]);
+
+	cpuBlockCycles += cycles * eighths;
+}
+
 static __fi void intIssueStep(u32 pc, u32 code)
 {
 	cpuBlockCycles += R5900::Issue::Step(s_issue, pc, code) * intIssueEighths();
@@ -53,13 +85,21 @@ static void intIssueEndPath(R5900::Issue::Exit exit)
 	R5900::Issue::Reset(s_issue);
 }
 
-void intIssueLikelyNotTaken()
-{
-	intIssueEndPath(R5900::Issue::Exit::LikelyNotTaken);
-}
-
 void intIssuePathBreak()
 {
+	NoJITImprovements::g_branch_handled = true;
+	if (const NoJITImprovements::EEBlockHeader* const blk = NoJITImprovements::g_deferred.block)
+	{
+		if (!NoJITImprovements::g_deferred.delay_ran &&
+			(blk->flags & NoJITImprovements::BLOCK_FLAG_ENDS_WITH_BRANCH) == 0 &&
+			NoJITImprovements::g_deferred.count == blk->instruction_count) [[likely]]
+		{
+			cpuBlockCycles += NoJITImprovements::EEBlockHeader::Eighths(blk->not_taken_cost);
+			NoJITImprovements::g_deferred.block = nullptr;
+			return;
+		}
+		intMaterializeIssue();
+	}
 	intIssueEndPath(R5900::Issue::Exit::None);
 }
 static std::string disOut;
@@ -71,6 +111,12 @@ static u32 intLastBranchTo;
 
 void intEventTest();
 [[noreturn]] static void intExitExecution();
+
+static __fi void intBranchEventTest()
+{
+	if (static_cast<s64>(cpuRegs.cycle - cpuRegs.nextEventCycle) >= 0) [[unlikely]]
+		intEventTest();
+}
 
 // Charge raw block cycles for a syscall handler the interpreter
 // SKIPPED (FlushCache/iFlushCache under g_skip_flushcache_syscall), mirroring the
@@ -86,41 +132,22 @@ void intChargeSkippedHandlerCycles(u32 raw_block_cycles)
 
 void intUpdateCPUCycles()
 {
-	const bool lowcycles = (cpuBlockCycles <= 40);
-	const s8 cyclerate = EECycleRate::GetEffective();
-	u32 scale_cycles = 0;
-
-	if (cyclerate == 0 || lowcycles || cyclerate < -99 || cyclerate > 3)
-		scale_cycles = cpuBlockCycles >> 3;
-
-	else if (cyclerate > 1)
-		scale_cycles = cpuBlockCycles >> (2 + cyclerate);
-
-	else if (cyclerate == 1)
-		scale_cycles = (cpuBlockCycles >> 3) / 1.3f; // Adds a mild 30% increase in clockspeed for value 1.
-
-	else if (cyclerate == -1) // the mildest value.
-		// These values were manually tuned to yield mild speedup with high compatibility
-		scale_cycles = (cpuBlockCycles <= 80 || cpuBlockCycles > 168 ? 5 : 7) * cpuBlockCycles / 32;
-
-	else
-		scale_cycles = ((5 + (-2 * (cyclerate + 1))) * cpuBlockCycles) >> 5;
-
-	// Ensure block cycle count is never less than 1.
-	cpuRegs.cycle += (scale_cycles < 1) ? 1 : scale_cycles;
+	// A deferred block stays on the tape: the words it has run are charged as a debt, which its exit's
+	// whole-path total pays back. With no word run, the index would land in the previous block's slot.
+	u32 prefix_debt = 0;
+	if (const NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::g_deferred.block) [[unlikely]]
+	{
+		const u32 n = NoJITImprovements::g_deferred.count + (NoJITImprovements::g_deferred.delay_ran ? 1u : 0u);
+		if (n != 0)
+			prefix_debt = NoJITImprovements::g_ee_pool_prefix[block->pool_offset + n - 1u] *
+						  NoJITImprovements::g_deferred.eighths;
+		cpuBlockCycles += prefix_debt;
+	}
 
 #ifdef PCSX2_RECOMPILER_TESTS
 	const u32 raw_before = cpuBlockCycles;
 #endif
-
-	if (cyclerate > 1)
-	{
-		cpuBlockCycles &= (0x1 << (cyclerate + 2)) - 1;
-	}
-	else
-	{
-		cpuBlockCycles &= 0x7;
-	}
+	cpuRegs.cycle += NoJITImprovements::ScaleBlockCycles(cpuBlockCycles, EECycleRate::GetEffective());
 
 #ifdef PCSX2_RECOMPILER_TESTS
 	// Test hook: every charge scaled by (1024 + extra) / 1024, the fraction
@@ -133,13 +160,44 @@ void intUpdateCPUCycles()
 		s_acc &= 0x1FFF;
 	}
 #endif
+	cpuBlockCycles -= prefix_debt;
+}
+
+// A branch-likely not taken ends the block, as in the JIT: the clock moves on and events get their turn.
+void intIssueLikelyNotTaken()
+{
+	NoJITImprovements::g_branch_handled = true;
+	if (NoJITImprovements::g_deferred.block)
+	{
+		cpuBlockCycles += NoJITImprovements::EEBlockHeader::Eighths(NoJITImprovements::g_deferred.block->not_taken_cost);
+		NoJITImprovements::g_deferred.block = nullptr;
+	}
+	else
+	{
+		intIssueEndPath(R5900::Issue::Exit::LikelyNotTaken);
+	}
+	if (Cpu == &intCpu)
+	{
+		intUpdateCPUCycles();
+		intBranchEventTest();
+	}
+}
+
+// A branch not taken ends the block after its delay slot, as in the JIT. The path's tail is charged here, not by
+// the next Step, so the clock moves on before the next word runs.
+static __fi void intSettleNotTaken()
+{
+	if (!s_issue.complete || s_issue.branch_code == 0) [[likely]]
+		return;
+	intIssueEndPath(R5900::Issue::ExitFor(s_issue, s_issue.branch_pc + 8));
+	intUpdateCPUCycles();
+	intBranchEventTest();
 }
 
 #ifdef PCSX2_RECOMPILER_TESTS
-// Test-only counterpart of recEeScaleBlockCyclesForTest: the interpreter keeps
-// its own hand-written copy of the same seven formulas, so the characterization
-// table drives both and requires them to agree. Restores cpuBlockCycles and
-// cpuRegs.cycle.
+// Test-only counterpart of recEeScaleBlockCyclesForTest: the recompiler and the
+// interpreter each have their own copy of the formulas, and the test wants them
+// to agree. Restores cpuBlockCycles and cpuRegs.cycle.
 u32 intScaleBlockCyclesForTest(u32 raw_block_cycles, u32* out_remainder)
 {
 	const u32 saved_block = cpuBlockCycles;
@@ -226,7 +284,7 @@ static void intFinishBranch(u32 pc, u32 word)
 	if (PineStep::Active(BREAKPOINT_EE)) [[unlikely]]
 		intFinishStep();
 #endif
-	intEventTest();
+	intBranchEventTest();
 }
 
 template <bool guarded = false>
@@ -238,6 +296,7 @@ static void execI()
 	// Extra note: due to some cycle count issue PCSX2's internal debugger is
 	// not yet usable with the interpreter
 //#define EXTRA_DEBUG
+	intSettleNotTaken();
 #if (defined(EXTRA_DEBUG) || defined(PCSX2_DEVBUILD)) && (defined(ENABLE_PINE_DEBUGGER) || defined(ENABLE_QT_DEBUGGER))
 	// A taken branch executes its slot recursively. A fallthrough may
 	// reach it in the next iteration. Both were already checked.
@@ -279,6 +338,26 @@ static void execI()
 		cpuRegs.pc = pc + 4;
 	}
 #endif
+
+	// The first word of the pattern IsSceMpegIsEndPattern looks for, before reading the other two.
+	if (!guarded && CHECK_SKIPMPEGHACK && cpuRegs.branch == 0 && (cpuRegs.code & 0xffe0ffffu) == 0x8c800040u) [[unlikely]]
+	{
+		u32 tail[2];
+		if (vtlb_memSafeReadBytes(pc + 4, tail, sizeof(tail)) &&
+			NoJITImprovements::IsSceMpegIsEndPattern(cpuRegs.code, tail[0], tail[1]))
+		{
+			cpuRegs.GPR.n.v0.UD[0] = 1;
+			const u32 target = cpuRegs.GPR.n.ra.UL[0];
+			if (s_issue.steps != 0)
+				intIssueEndPath(R5900::Issue::Exit::None);
+			cpuBlockCycles += intIssueEighths();
+			intLastBranchTo = target;
+			cpuRegs.pc = target;
+			intUpdateCPUCycles();
+			intBranchEventTest();
+			return;
+		}
+	}
 
 	const OPCODE& opcode = GetCurrentInstruction();
 #if 0
@@ -379,28 +458,138 @@ static void execI()
 #endif
 }
 
-static bool execCachedI(u32 pc, u32 code, const OPCODE& opcode)
-{
-	// A previous instruction can redirect execution without using an opcode
-	// marked as a branch (for example, an exception). Stop at that boundary.
-	if (cpuRegs.pc != pc)
-		return false;
-
-	cpuRegs.pc = pc + 4;
-	cpuRegs.code = code;
-	intIssueStep(pc, code);
-	opcode.interpret();
-
+static u32 execEEBlock(
+	NoJITImprovements::EEBlockHeader& block
 #ifdef PCSX2_RECOMPILER_TESTS
-	if (ee_divtrace::g_enabled.load(std::memory_order_relaxed))
-		ee_divtrace::RecordSample(cpuRegs.pc);
+	, u32 park_pc = 0xFFFFFFFFu, u32 chain_budget = 0xFFFFFFFFu
 #endif
+)
+{
+	struct ScopedActiveBlock
+	{
+		explicit ScopedActiveBlock(u32 phys_page) { NoJITImprovements::BeginActiveBlock(phys_page); }
+		~ScopedActiveBlock() { NoJITImprovements::ClearActiveBlock(); }
+	} active_guard(block.phys_page);
 
-	return (opcode.flags & IS_BRANCH) == 0 && cpuRegs.pc == (pc + 4);
+	const u32 start_pc = block.start_pc;
+	const u32* const codes = &NoJITImprovements::g_ee_pool_code[block.pool_offset];
+	const NoJITImprovements::EEInterpretFn* const fns = &NoJITImprovements::g_ee_pool_fn[block.pool_offset];
+	const u8 flags = block.flags;
+	const bool ends_with_branch = (flags & NoJITImprovements::BLOCK_FLAG_ENDS_WITH_BRANCH) != 0;
+	const bool ends_issue_path = (flags & NoJITImprovements::BLOCK_FLAG_ENDS_ISSUE_PATH) != 0;
+
+	if (s_issue.complete ||
+		(s_issue.steps != 0 && (block.skip_mpeg != 0 || (!s_issue.branch_pending && (start_pc & 0xFFF) == 0))))
+	{
+		intIssueEndPath(
+			s_issue.complete ? R5900::Issue::ExitFor(s_issue, s_issue.branch_pc + 8) : R5900::Issue::Exit::None);
+	}
+
+	const u32 n = block.instruction_count;
+	// An address error in a taken branch's delay slot leaves cpuRegs.branch set. The tape does not clear it.
+	if (s_issue.steps == 0 && (ends_issue_path || block.goes_on) && cpuRegs.branch == 0)
+	{
+		const u32 eighths = intIssueEighths();
+		NoJITImprovements::g_deferred.block = &block;
+		NoJITImprovements::g_deferred.count = 0;
+		NoJITImprovements::g_deferred.delay_ran = false;
+		NoJITImprovements::g_deferred.eighths = eighths;
+		return NoJITImprovements::ExecuteEEBlockTape(
+			block, &cpuBlockCycles, eighths, &intLastBranchTo
+#ifdef PCSX2_RECOMPILER_TESTS
+			, park_pc, chain_budget
+#endif
+		);
+	}
+
+	u32 pc = start_pc;
+	for (u32 i = 0; i < n; ++i, pc += 4)
+	{
+		intSettleNotTaken();
+		if (cpuRegs.pc != pc || NoJITImprovements::ConsumeActiveBlockInvalidated()) [[unlikely]]
+			break;
+
+		cpuRegs.pc = pc + 4;
+		cpuRegs.code = codes[i];
+		intIssueStep(pc, codes[i]);
+		fns[i]();
+
+		if (ends_with_branch && i == n - 1)
+			break;
+		if (cpuRegs.pc != pc + 4 || NoJITImprovements::ConsumeActiveBlockInvalidated()) [[unlikely]]
+			break;
+	}
+	return 1u;
+}
+
+static __noinline void intCheckWaitLoop(u32 tar)
+{
+	bool can_skip = true;
+	if (tar != 0x81fc0)
+	{
+		if ((cpuRegs.pc - tar) < (4 * 10))
+		{
+			for (u32 i = tar; i < cpuRegs.pc; i += 4)
+			{
+				if (PSM(i) != 0)
+				{
+					can_skip = false;
+					break;
+				}
+			}
+		}
+		else
+			can_skip = false;
+	}
+
+	if (can_skip)
+	{
+		intUpdateCPUCycles();
+		if (static_cast<s64>(cpuRegs.nextEventCycle - cpuRegs.cycle) > 0)
+			cpuRegs.cycle = cpuRegs.nextEventCycle;
+		else
+			cpuRegs.nextEventCycle = cpuRegs.cycle;
+		eeFastForwardKind |= IopThread::FastForward::Interpreter;
+	}
+}
+
+namespace NoJITImprovements
+{
+	void IntMaterializeIssue()
+	{
+		intMaterializeIssue();
+	}
+
+	bool IntIsPathStart()
+	{
+		return s_issue.steps == 0;
+	}
+
+	void IntSetIssueState(const R5900::Issue::State& state)
+	{
+		s_issue = state;
+	}
+
+	void IntIssueEndPathForTarget(u32 target)
+	{
+		intIssueEndPath(R5900::Issue::ExitFor(s_issue, target));
+	}
+
+	void IntFinishTakenBranch(u32 target)
+	{
+		if (Cpu == &intCpu && intLastBranchTo == target && EmuConfig.Speedhacks.WaitLoop) [[unlikely]]
+			intCheckWaitLoop(target);
+		intLastBranchTo = target;
+		cpuRegs.pc = target;
+		cpuRegs.branch = 0;
+		intUpdateCPUCycles();
+		intBranchEventTest();
+	}
 }
 
 static __fi void _doBranch_shared(u32 tar)
 {
+	NoJITImprovements::g_branch_handled = true;
 #ifdef ENABLE_PINE_DEBUGGER
 	if (PineStep::Active(BREAKPOINT_EE)) [[unlikely]]
 	{
@@ -414,59 +603,66 @@ static __fi void _doBranch_shared(u32 tar)
 	}
 #endif
 	branch2 = cpuRegs.branch = 1;
-#ifdef ENABLE_PINE_DEBUGGER
-	if (PineCode::Active()) [[unlikely]]
-		execI<true>();
-	else
-#endif
-		execI();
 
-	// branch being 0 means an exception was thrown, since only the exception
-	// handler should ever clear it.
-
-	if( cpuRegs.branch != 0 )
+	if (NoJITImprovements::g_deferred.block &&
+		(NoJITImprovements::g_deferred.block->flags & NoJITImprovements::BLOCK_FLAG_HAS_CACHED_DELAY) != 0 &&
+		NoJITImprovements::g_deferred.count == NoJITImprovements::g_deferred.block->instruction_count &&
+		!NoJITImprovements::g_deferred.delay_ran)
 	{
+		const NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::g_deferred.block;
+		const u32 delay_pc = cpuRegs.pc;
+		const u32 delay_idx = block->pool_offset + block->instruction_count;
+		const u32 delay_code = NoJITImprovements::g_ee_pool_code[delay_idx];
+		const NoJITImprovements::EEInterpretFn delay_fn = NoJITImprovements::g_ee_pool_fn[delay_idx];
+		const u32 taken_eighths = NoJITImprovements::EEBlockHeader::Eighths(block->taken_cost);
+
+		cpuRegs.pc = delay_pc + 4;
+		cpuRegs.code = delay_code;
+		NoJITImprovements::g_deferred.delay_ran = true;
+		delay_fn();
+
+		// branch being 0 means an exception was thrown, since only the exception
+		// handler should ever clear it.
+		if (cpuRegs.branch == 0)
+			return;
+
+		if (NoJITImprovements::g_deferred.block)
+		{
+			cpuBlockCycles += taken_eighths;
+			NoJITImprovements::g_deferred.block = nullptr;
+		}
+		else
+		{
+			intIssueEndPath(R5900::Issue::ExitFor(s_issue, tar));
+		}
+	}
+	else
+	{
+		if (NoJITImprovements::g_deferred.block)
+			intMaterializeIssue();
+
+#ifdef ENABLE_PINE_DEBUGGER
+		if (PineCode::Active()) [[unlikely]]
+			execI<true>();
+		else
+#endif
+			execI();
+
+		// branch being 0 means an exception was thrown, since only the exception
+		// handler should ever clear it.
+		if (cpuRegs.branch == 0)
+			return;
+
 		// The path ends after its delay slot. (An exception in the slot ended
 		// it already, in cpuException.)
 		intIssueEndPath(R5900::Issue::ExitFor(s_issue, tar));
-
-		if (Cpu == &intCpu)
-		{
-			if (intLastBranchTo == tar && EmuConfig.Speedhacks.WaitLoop)
-			{
-				intUpdateCPUCycles();
-				bool can_skip = true;
-				if (tar != 0x81fc0)
-				{
-					if ((cpuRegs.pc - tar) < (4 * 10))
-					{
-						for (u32 i = tar; i < cpuRegs.pc; i += 4)
-						{
-							if (PSM(i) != 0)
-							{
-								can_skip = false;
-								break;
-							}
-						}
-					}
-					else
-						can_skip = false;
-				}
-
-				if (can_skip)
-				{
-					if (static_cast<s64>(cpuRegs.nextEventCycle - cpuRegs.cycle) > 0)
-						cpuRegs.cycle = cpuRegs.nextEventCycle;
-					else
-						cpuRegs.nextEventCycle = cpuRegs.cycle;
-					eeFastForwardKind |= IopThread::FastForward::Interpreter;
-				}
-			}
-		}
-		intLastBranchTo = tar;
-		cpuRegs.pc = tar;
-		cpuRegs.branch = 0;
 	}
+
+	if (Cpu == &intCpu && intLastBranchTo == tar && EmuConfig.Speedhacks.WaitLoop) [[unlikely]]
+		intCheckWaitLoop(tar);
+	intLastBranchTo = tar;
+	cpuRegs.pc = tar;
+	cpuRegs.branch = 0;
 }
 
 static void doBranch( u32 target )
@@ -538,7 +734,7 @@ void BEQ()  // Branch if Rs == Rt
 	if (cpuRegs.GPR.r[_Rs_].SD[0] == cpuRegs.GPR.r[_Rt_].SD[0])
 		doBranch(_BranchTarget_);
 	else
-		intEventTest();
+		intBranchEventTest();
 }
 
 void BNE()  // Branch if Rs != Rt
@@ -546,7 +742,7 @@ void BNE()  // Branch if Rs != Rt
 	if (cpuRegs.GPR.r[_Rs_].SD[0] != cpuRegs.GPR.r[_Rt_].SD[0])
 		doBranch(_BranchTarget_);
 	else
-		intEventTest();
+		intBranchEventTest();
 }
 
 /*********************************************************
@@ -620,7 +816,6 @@ void BEQL()    // Branch if Rs == Rt
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intEventTest();
 	}
 }
 
@@ -634,7 +829,6 @@ void BNEL()     // Branch if Rs != Rt
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intEventTest();
 	}
 }
 
@@ -648,7 +842,6 @@ void BLEZL()    // Branch if Rs <= 0
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intEventTest();
 	}
 }
 
@@ -662,7 +855,6 @@ void BGTZL()     // Branch if Rs >  0
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intEventTest();
 	}
 }
 
@@ -676,7 +868,6 @@ void BLTZL()     // Branch if Rs <  0
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intEventTest();
 	}
 }
 
@@ -690,7 +881,6 @@ void BGEZL()     // Branch if Rs >= 0
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intEventTest();
 	}
 }
 
@@ -705,7 +895,6 @@ void BLTZALL()   // Branch if Rs <  0 and link
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intEventTest();
 	}
 }
 
@@ -720,7 +909,6 @@ void BGEZALL()   // Branch if Rs >= 0 and link
 	{
 		cpuRegs.pc +=4;
 		intIssueLikelyNotTaken();
-		intEventTest();
 	}
 }
 
@@ -762,9 +950,17 @@ static void intReserve()
 
 static void intReset()
 {
+	NoJITImprovements::SettlePathGoesOn();
+	// A reset in a sync's event test would otherwise drop the cycles a deferred block still owes.
+	if (NoJITImprovements::g_deferred.block)
+		intMaterializeIssue();
+	NoJITImprovements::g_deferred = {};
+	NoJITImprovements::g_branch_handled = false;
 	R5900::Issue::Reset(s_issue);
+	cpuBlockCycles = 0;
 	cpuRegs.branch = 0;
 	branch2 = 0;
+	NoJITImprovements::ClearActiveBlock();
 #ifdef ENABLE_PINE_DEBUGGER
 	s_retireSlot = false;
 #endif
@@ -802,6 +998,10 @@ void intEventTest()
 // call it, and only from inside one of those two, which arm the buffer.
 [[noreturn]] static void intExitExecution()
 {
+	if (NoJITImprovements::g_deferred.block)
+		intMaterializeIssue();
+	// The jump skips ScopedActiveBlock's destructor.
+	NoJITImprovements::ClearActiveBlock();
 	if (CHECK_EEREC)
 		writebackCache();
 	fastjmp_jmp(&intJmpBuf, 1);
@@ -827,7 +1027,91 @@ static void intCancelInstruction()
 		intFinishStep();
 #endif
 	// See execute function.
+	if (NoJITImprovements::g_deferred.block)
+		intMaterializeIssue();
+	// The jump skips ScopedActiveBlock's destructor.
+	NoJITImprovements::ClearActiveBlock();
 	fastjmp_jmp(&intJmpBuf, 0);
+}
+
+namespace
+{
+	struct BootHookPcs
+	{
+		u32 elf_entry_point = VMManager::Internal::GetCurrentELFEntryPoint();
+		u32 eeload_main = g_eeloadMain;
+		u32 eeload_exec = g_eeloadExec;
+	};
+} // namespace
+
+static void intSetBootChainBarriers(const BootHookPcs& hooks)
+{
+	NoJITImprovements::SetChainBarrierPcs({EELOAD_START, hooks.eeload_main, hooks.eeload_exec, hooks.elf_entry_point});
+}
+
+// Fires the BIOS boot hook for the instruction at cpuRegs.pc. Returns true at the game ELF's entry point.
+static bool intBootHooks(BootHookPcs& hooks)
+{
+	if (cpuRegs.pc == EELOAD_START)
+	{
+		// The EELOAD _start function is the same across all BIOS versions afaik
+		const u32 mainjump = memRead32(EELOAD_START + 0x9c);
+		if (mainjump >> 26 == 3) // JAL
+			g_eeloadMain = ((EELOAD_START + 0xa0) & 0xf0000000U) | (mainjump << 2 & 0x0fffffffU);
+
+		hooks.eeload_main = g_eeloadMain;
+		intSetBootChainBarriers(hooks);
+	}
+	else if (cpuRegs.pc == hooks.eeload_main)
+	{
+		eeloadHook();
+		if (VMManager::Internal::IsFastBootInProgress())
+		{
+			// See comments on this code in iR5900.cpp's recRecompile()
+			const u32 typeAexecjump = memRead32(EELOAD_START + 0x470);
+			const u32 typeBexecjump = memRead32(EELOAD_START + 0x5B0);
+			const u32 typeCexecjump = memRead32(EELOAD_START + 0x618);
+			const u32 typeDexecjump = memRead32(EELOAD_START + 0x600);
+			if ((typeBexecjump >> 26 == 3) || (typeCexecjump >> 26 == 3) || (typeDexecjump >> 26 == 3)) // JAL to 0x822B8
+				g_eeloadExec = EELOAD_START + 0x2B8;
+			else if (typeAexecjump >> 26 == 3) // JAL to 0x82170
+				g_eeloadExec = EELOAD_START + 0x170;
+			else
+				Console.WriteLn("intExecute: Could not enable launch arguments for fast boot mode; unidentified BIOS version! Please report this to the PCSX2 developers.");
+
+			hooks.eeload_exec = g_eeloadExec;
+		}
+
+		hooks.elf_entry_point = VMManager::Internal::GetCurrentELFEntryPoint();
+		intSetBootChainBarriers(hooks);
+	}
+	else if (cpuRegs.pc == hooks.eeload_exec)
+	{
+		eeloadHook2();
+	}
+	else if (cpuRegs.pc == hooks.elf_entry_point)
+	{
+		VMManager::Internal::EntryPointCompilingOnCPUThread();
+		return true;
+	}
+	return false;
+}
+
+// One step of the loop that runs until the game ELF starts. Returns true at its entry point.
+// The hooks fire at block starts, as in the JIT, so blocks chain into anything but a hook PC.
+template <bool guarded>
+static bool intBootStep(BootHookPcs& hooks)
+{
+	intSettleNotTaken();
+	if (intBootHooks(hooks))
+		return true;
+	if constexpr (guarded)
+		execI<true>();
+	else if (NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
+		execEEBlock(*block);
+	else
+		execI();
+	return false;
 }
 
 #ifdef ENABLE_PINE_DEBUGGER
@@ -873,64 +1157,21 @@ static void intRun()
 	{
 		if (!VMManager::Internal::HasBootedELF())
 		{
-			// Avoid reloading every instruction.
-			u32 elf_entry_point = VMManager::Internal::GetCurrentELFEntryPoint();
-			u32 eeload_main = g_eeloadMain;
-			u32 eeload_exec = g_eeloadExec;
-
-			while (true)
-			{
-				execI<guarded>();
-
-				if (cpuRegs.pc == EELOAD_START)
-				{
-					// The EELOAD _start function is the same across all BIOS versions afaik
-					const u32 mainjump = memRead32(EELOAD_START + 0x9c);
-					if (mainjump >> 26 == 3) // JAL
-						g_eeloadMain = ((EELOAD_START + 0xa0) & 0xf0000000U) | (mainjump << 2 & 0x0fffffffU);
-
-					eeload_main = g_eeloadMain;
-				}
-				else if (cpuRegs.pc == eeload_main)
-				{
-					eeloadHook();
-					if (VMManager::Internal::IsFastBootInProgress())
-					{
-						// See comments on this code in iR5900.cpp's recRecompile()
-						const u32 typeAexecjump = memRead32(EELOAD_START + 0x470);
-						const u32 typeBexecjump = memRead32(EELOAD_START + 0x5B0);
-						const u32 typeCexecjump = memRead32(EELOAD_START + 0x618);
-						const u32 typeDexecjump = memRead32(EELOAD_START + 0x600);
-						if ((typeBexecjump >> 26 == 3) || (typeCexecjump >> 26 == 3) || (typeDexecjump >> 26 == 3)) // JAL to 0x822B8
-							g_eeloadExec = EELOAD_START + 0x2B8;
-						else if (typeAexecjump >> 26 == 3) // JAL to 0x82170
-							g_eeloadExec = EELOAD_START + 0x170;
-						else
-							Console.WriteLn("intExecute: Could not enable launch arguments for fast boot mode; unidentified BIOS version! Please report this to the PCSX2 developers.");
-
-						eeload_exec = g_eeloadExec;
-					}
-
-					elf_entry_point = VMManager::Internal::GetCurrentELFEntryPoint();
-				}
-				else if (cpuRegs.pc == eeload_exec)
-				{
-					eeloadHook2();
-				}
-				else if (cpuRegs.pc == elf_entry_point)
-				{
-					VMManager::Internal::EntryPointCompilingOnCPUThread();
-					break;
-				}
-			}
+			BootHookPcs hooks;
+			intSetBootChainBarriers(hooks);
+			while (!intBootStep<guarded>(hooks))
+				;
 		}
 		else
 		{
 			while (true)
 			{
+				intSettleNotTaken();
 				if constexpr (guarded)
 					execI<true>();
-				else if (!NoJITImprovements::ExecuteEEBlock(cpuRegs.pc, execCachedI))
+				else if (NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
+					execEEBlock(*block);
+				else
 					execI();
 			}
 		}
@@ -940,8 +1181,13 @@ static void intRun()
 static void intExecute()
 {
 #ifdef ENABLE_PINE_DEBUGGER
-	if (PineRetire::Guarded() || PineRetire::Calls() || PineStep::Active(BREAKPOINT_EE) || PineCode::Active())
+	// The block tape has none of the debugger's hooks, so any recording runs word by word.
+	if (PineRetire::Guarded() || PineRetire::Active() || PineRetire::Calls() || PineTrace::EEInstructions() ||
+		PineStep::Active(BREAKPOINT_EE) || PineCode::Active())
+	{
+		NoJITImprovements::SettlePathGoesOn();
 		intRun<true>();
+	}
 	else
 #endif
 		intRun<false>();
@@ -957,6 +1203,7 @@ static void intStep()
 	// with pc on the exception vector is exactly one completed "step".
 	if (fastjmp_set(&intJmpBuf) != 0)
 		return;
+	NoJITImprovements::SettlePathGoesOn();
 #ifdef ENABLE_PINE_DEBUGGER
 	if (PineRetire::Guarded() || PineRetire::Calls() || PineStep::Active(BREAKPOINT_EE) || PineCode::Active())
 	{
@@ -971,12 +1218,66 @@ static void intStep()
 		execI();
 }
 
+#ifdef PCSX2_RECOMPILER_TESTS
+u64 intEeExecuteCachedForTest(u32 park_pc, u32 max_iters)
+{
+	volatile u64 iters = 0;
+	if (fastjmp_set(&intJmpBuf) != 0)
+		return iters;
+
+	while (cpuRegs.pc != park_pc && iters < max_iters)
+	{
+		intSettleNotTaken();
+		if (NoJITImprovements::EEBlockHeader* const block = NoJITImprovements::LookupOrBuildEEBlock(cpuRegs.pc))
+		{
+			const u32 budget = static_cast<u32>(max_iters - iters - 1);
+			const u32 blocks_run = execEEBlock(*block, park_pc, budget);
+			iters = iters + blocks_run;
+		}
+		else
+		{
+			execI();
+			iters = iters + 1;
+		}
+	}
+	NoJITImprovements::SettlePathGoesOn();
+	return iters;
+}
+
+u64 intEeExecuteBootForTest(u32 park_pc, u32 max_iters)
+{
+	volatile u64 iters = 0;
+	if (fastjmp_set(&intJmpBuf) != 0)
+		return iters;
+
+	BootHookPcs hooks;
+	intSetBootChainBarriers(hooks);
+	while (cpuRegs.pc != park_pc && iters < max_iters)
+	{
+		if (intBootStep<false>(hooks))
+			break;
+		iters = iters + 1;
+	}
+	NoJITImprovements::SettlePathGoesOn();
+	return iters;
+}
+#endif
+
 static void intClear(u32 Addr, u32 Size)
 {
+	NoJITImprovements::SettlePathGoesOn();
+	if (NoJITImprovements::g_deferred.block)
+		intMaterializeIssue();
 	NoJITImprovements::InvalidateEEBlockCache(Addr, Size);
 }
 
 static void intShutdown() {
+	NoJITImprovements::SettlePathGoesOn();
+	NoJITImprovements::g_deferred = {};
+	NoJITImprovements::g_branch_handled = false;
+	R5900::Issue::Reset(s_issue);
+	cpuBlockCycles = 0;
+	NoJITImprovements::ClearActiveBlock();
 	NoJITImprovements::ResetEEBlockCache();
 }
 

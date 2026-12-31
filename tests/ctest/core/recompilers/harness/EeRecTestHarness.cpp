@@ -790,6 +790,7 @@ void EeRecTestHarness::SeedVu0Microprogram(u32 byte_offset, std::initializer_lis
 		std::memcpy(vu.Micro + ((base + 0) & mask), &nop.lower, 4);
 		std::memcpy(vu.Micro + ((base + 4) & mask), &nop.upper, 4);
 	}
+	CpuIntVU0.Clear(byte_offset, static_cast<u32>((pairs.size() + 1) * 8u));
 }
 
 namespace {
@@ -864,6 +865,7 @@ void EeRecTestHarness::EnableVu1VifCapture()
 	VuSnapshot::ZeroGlobals(1);
 	std::memset(vuRegs[1].Mem, 0, VU1_MEMSIZE);
 	std::memset(vuRegs[1].Micro, 0, VU1_PROGSIZE);
+	CpuIntVU1.Reset();
 	VU0.VI[REG_VPU_STAT].UL &= ~0xFF00u; // clear VU1 running/T/D bits
 
 	// Install the path 1 sink so any incidental XGKICK during VU1 termination
@@ -891,6 +893,7 @@ void EeRecTestHarness::SeedVu1Microprogram(u32 byte_offset, std::initializer_lis
 		std::memcpy(vu.Micro + ((base + 4) & mask), &p.upper, 4);
 		base += 8;
 	}
+	CpuIntVU1.Clear(byte_offset, static_cast<u32>(pairs.size() * 8u));
 }
 
 void EeRecTestHarness::SeedVu1Vf(u32 reg_idx, float x, float y, float z, float w)
@@ -970,6 +973,8 @@ void EeRecTestHarness::FireVif1Pass(bool jit)
 	// compiled blocks can't be reused against this test's seeded state.
 	if (jit)
 		CpuMicroVU1.Reset();
+	else
+		CpuIntVU1.Reset();
 
 	// The channel reads as running, as in a DMA: a command that has to wait then
 	// marks VIF1 as stalled.

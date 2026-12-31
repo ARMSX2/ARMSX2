@@ -6,6 +6,7 @@
 #include "SPR.h"
 #include "VUmicro.h"
 #include "MTVU.h"
+#include "no-jit-improvements.h"
 
 static bool spr0finished = false;
 static bool spr1finished = false;
@@ -79,11 +80,17 @@ static void memcpy_to_spr(u32 dst, u8* src, size_t size)
 	if (dst + size >= _16kb) {
 		size_t end = _16kb - dst;
 		memcpy(&psSu128(dst), src, end);
+		if (!CHECK_EEREC)
+			NoJITImprovements::InvalidateHostRange(&psSu128(dst), static_cast<u32>(end));
 
 		src += end;
 		memcpy(&psSu128(0)  , src, size - end);
+		if (!CHECK_EEREC)
+			NoJITImprovements::InvalidateHostRange(&psSu128(0), static_cast<u32>(size - end));
 	} else {
 		memcpy(&psSu128(dst), src, size);
+		if (!CHECK_EEREC)
+			NoJITImprovements::InvalidateHostRange(&psSu128(dst), static_cast<u32>(size));
 	}
 }
 
@@ -142,6 +149,8 @@ int  _SPR0chain()
 		// the cycle delay out of the way before the end.
 		partialqwc = std::min(spr0ch.qwc, 0x400 - ((spr0ch.sadr & 0x3fff) >> 4));
 		memcpy_from_spr((u8*)pMem, spr0ch.sadr, partialqwc*16);
+		if (!CHECK_EEREC && partialqwc > 0)
+			NoJITImprovements::InvalidateHostRange(pMem, static_cast<u32>(partialqwc) << 4);
 
 		// Clear VU mem also!
 		TestClearVUs(spr0ch.madr, partialqwc, true);
@@ -206,6 +215,8 @@ void _SPR0interleave()
 				// Clear VU mem also!
 				TestClearVUs(spr0ch.madr, spr0ch.qwc, true);
 				memcpy_from_spr((u8*)pMem, spr0ch.sadr, spr0ch.qwc*16);
+				if (!CHECK_EEREC && spr0ch.qwc > 0)
+					NoJITImprovements::InvalidateHostRange(pMem, static_cast<u32>(spr0ch.qwc) << 4);
 				break;
  		}
 		spr0ch.sadr += spr0ch.qwc * 16;

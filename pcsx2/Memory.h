@@ -191,24 +191,24 @@ extern bool memGetExtraMemMode();
 extern void memSetExtraMemMode(bool mode);
 extern void memMapVUmicro();
 
-#define memRead8 vtlb_memRead<mem8_t>
-#define memRead16 vtlb_memRead<mem16_t>
-#define memRead32 vtlb_memRead<mem32_t>
-#define memRead64 vtlb_memRead<mem64_t>
+#define memRead8 vtlb_memReadFast<mem8_t>
+#define memRead16 vtlb_memReadFast<mem16_t>
+#define memRead32 vtlb_memReadFast<mem32_t>
+#define memRead64 vtlb_memReadFast<mem64_t>
 
-#define memWrite8 vtlb_memWrite<mem8_t>
-#define memWrite16 vtlb_memWrite<mem16_t>
-#define memWrite32 vtlb_memWrite<mem32_t>
-#define memWrite64 vtlb_memWrite<mem64_t>
+#define memWrite8 vtlb_memWriteFast<mem8_t>
+#define memWrite16 vtlb_memWriteFast<mem16_t>
+#define memWrite32 vtlb_memWriteFast<mem32_t>
+#define memWrite64 vtlb_memWriteFast<mem64_t>
 
 static __fi void memRead128(u32 mem, mem128_t* out)
 {
-	r128_store(out, vtlb_memRead128(mem));
+	r128_store(out, vtlb_memRead128Fast(mem));
 }
 static __fi void memRead128(u32 mem, mem128_t& out) { memRead128(mem, &out); }
 
-static __fi void memWrite128(u32 mem, const mem128_t* val) { vtlb_memWrite128(mem, r128_load(val)); }
-static __fi void memWrite128(u32 mem, const mem128_t& val) { vtlb_memWrite128(mem, r128_load(&val)); }
+static __fi void memWrite128(u32 mem, const mem128_t* val) { vtlb_memWrite128Fast(mem, r128_load(val)); }
+static __fi void memWrite128(u32 mem, const mem128_t& val) { vtlb_memWrite128Fast(mem, r128_load(&val)); }
 
 extern void ba0W16(u32 mem, u16 value);
 extern u16 ba0R16(u32 mem);

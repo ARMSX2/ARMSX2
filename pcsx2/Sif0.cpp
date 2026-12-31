@@ -10,6 +10,7 @@
 #include "IopThread/IopBridge.h"
 #include "IopThread/OwnerAsserts.h"
 #include "IopThread/SharedWord.h"
+#include "no-jit-improvements.h"
 
 _sif sif0;
 
@@ -41,6 +42,8 @@ static __fi bool WriteFifoToEE()
 	}
 
 	sif0.fifo.read((u32*)ptag, readSize << 2);
+	if (!CHECK_EEREC && readSize > 0)
+		NoJITImprovements::InvalidateHostRange(ptag, static_cast<u32>(readSize) << 4);
 
 	// Clearing handled by vtlb memory protection and manual blocks.
 	//Cpu->Clear(sif0ch.madr, readSize*4);

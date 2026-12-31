@@ -11,6 +11,7 @@
 #include "common/WrappedMemCopy.h"
 #include "IopThread/IopBridge.h"
 #include "IopThread/SharedWord.h"
+#include "no-jit-improvements.h"
 
 #include "fmt/format.h"
 
@@ -154,6 +155,13 @@ __ri bool hwMFIFOWrite(u32 addr, const u128* data, uint qwc)
 		pxAssertMsg( PSM(dmacRegs.rbor.ADDR+ringsize-1) != NULL, "Scratchpad/MFIFO ringbuffer spans into invalid (unmapped) physical memory!" );
 		uint startpos = (addr & dmacRegs.rbsr.RMSK)/16;
 		MemCopy_WrappedDest( data, dst, startpos, ringsize, qwc );
+		if (!CHECK_EEREC && qwc > 0)
+		{
+			const u32 first_qwc = std::min<u32>(qwc, ringsize - startpos);
+			NoJITImprovements::InvalidateHostRange(dst + startpos, first_qwc << 4);
+			if (qwc > first_qwc)
+				NoJITImprovements::InvalidateHostRange(dst, std::min<u32>(qwc - first_qwc, ringsize) << 4);
+		}
 	}
 	else
 	{

@@ -553,6 +553,7 @@ static vtlbHandler
 	tlb_fallback_8,
 
 	vu0_micro_mem,
+	vu0_data_mem,
 	vu1_micro_mem,
 	vu1_data_mem,
 
@@ -584,7 +585,13 @@ void memMapVUmicro()
 
 	// VU0/VU1 memory (data)
 	// VU0 is 4k, mirrored 4 times across a 16k area.
-	vtlb_MapBlock(VU0.Mem,0x11004000,0x00004000,0x1000);
+	// The EE interpreter takes the handler, so that VU0 can catch up first (see vu0SyncForTransfer). A switch of the
+	// EE's CPU keeps the mapping, so VU0 may lag only while the handler is in place.
+	g_vu0MemUsesHandler = !CHECK_EEREC;
+	if (g_vu0MemUsesHandler)
+		vtlb_MapHandler(vu0_data_mem,0x11004000,0x00004000);
+	else
+		vtlb_MapBlock(VU0.Mem,0x11004000,0x00004000,0x1000);
 	// Note: In order for the below conditional to work correctly
 	// support needs to be coded to reset the memMappings when MTVU is
 	// turned off/on. For now we just always use the vu data handlers...
@@ -1276,6 +1283,7 @@ void memReset()
 	// Dynarec versions of VUs
 	vu0_micro_mem = vtlb_RegisterHandlerTempl1(vuMicro,0);
 	vu1_micro_mem = vtlb_RegisterHandlerTempl1(vuMicro,1);
+	vu0_data_mem  = vtlb_RegisterHandlerTempl1(vuData,0);
 	vu1_data_mem  = (1||THREAD_VU1) ? vtlb_RegisterHandlerTempl1(vuData,1) : 0;
 
 	//////////////////////////////////////////////////////////////////////////////////////////

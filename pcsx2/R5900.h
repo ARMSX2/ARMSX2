@@ -390,6 +390,15 @@ void intDoBranch(u32 target);
 void intIssueLikelyNotTaken();
 void intIssuePathBreak();
 
+#ifdef PCSX2_RECOMPILER_TESTS
+// Arms intJmpBuf and runs the production EE interpreter loop (execEEBlock +
+// execI fallback) until cpuRegs.pc == park_pc or max_iters loop iterations.
+u64 intEeExecuteCachedForTest(u32 park_pc, u32 max_iters);
+u64 intIssueReplayCountForTest();
+// The same until the game ELF starts: intExecute's boot loop, BIOS hooks included.
+u64 intEeExecuteBootForTest(u32 park_pc, u32 max_iters);
+#endif
+
 // Interpret a single instruction at cpuRegs.pc (recompiler per-opcode fallback).
 // See the implementation in Interpreter.cpp for the contract.
 
