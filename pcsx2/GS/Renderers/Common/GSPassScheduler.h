@@ -108,6 +108,15 @@ private:
 	/// True when this draw could see, or be seen by, a draw already queued in another run.
 	bool ConflictsWithQueued(const GSHWDrawConfig& config) const;
 
+	/// True when this draw writes the depth the run's last depth write left, so it changes none of it.
+	bool RepeatsDepth(const Run& run, const GSHWDrawConfig& config) const;
+
+	/// True when this draw replaces every pixel it covers and leaves the depth the run wrote as it is.
+	bool IsTwinOf(const Run& bases, const GSHWDrawConfig& config) const;
+
+	/// The run this draw may share its depth buffer with, as a twin.
+	Run* FindBases(const GSHWDrawConfig& config);
+
 	bool IsAttachmentOfAnyRun(const GSTexture* tex) const;
 	bool WasSampled(const GSTexture* tex) const;
 	bool NoteSampled(GSTexture* tex);
@@ -115,6 +124,14 @@ private:
 	std::array<Run, MAX_RUNS> m_runs;
 	u32 m_run_count = 0;
 	u32 m_queued = 0;
+
+	/// The two runs that share a depth buffer, if any: a game draws an object into the picture (a base) and then again
+	/// into a mask (its twin). The twins can wait for all bases: where a nearer object now hides one, that object's own
+	/// twin would have replaced the pixel anyway. A base still without its twin is emitted after the twins.
+	Run* m_bases = nullptr;
+	Run* m_twins = nullptr;
+	static constexpr size_t NONE = static_cast<size_t>(-1);
+	size_t m_unpaired = NONE; ///< the record of m_bases that wrote depth and has no twin yet
 
 	/// Every texture sampled by a queued draw, deduped. Bounded: overflow just forces a
 	/// flush, which is always safe.

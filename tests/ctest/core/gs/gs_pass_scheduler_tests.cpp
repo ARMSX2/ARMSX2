@@ -15,6 +15,7 @@
 
 #include <cstring>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace
@@ -72,6 +73,20 @@ namespace
 		GSVertex verts[3] = {};
 		std::vector<u16> indices;
 		GSRowDeviceCache cache = {};
+	};
+
+	/// A draw that keeps the nearest depth. The tag, 0 to 2, picks the first vertex, so each tag is a shape of its own.
+	class Solid : public Draw
+	{
+	public:
+		Solid(GSTexture* rt, GSTexture* ds, u16 tag)
+			: Draw(rt, ds, tag)
+		{
+			config.depth.ztst = ZTST_GEQUAL;
+			config.depth.zwe = true;
+			for (u16 i = 0; i < 3; i++)
+				verts[i].XYZ.X = i;
+		}
 	};
 
 	/// The device's draw entry points with CoalesceRenderPasses on. The parameter is RecordingDevice's row_path.
@@ -212,6 +227,55 @@ TEST(GSPassScheduler, RunsMayNotShareADepthBuffer)
 	ASSERT_EQ(sched.TryEnqueue(first.config), GSPassScheduler::Disposition::Queued);
 	Draw second(b.get(), z.get(), 1);
 	EXPECT_EQ(sched.TryEnqueue(second.config), GSPassScheduler::Disposition::NeedsFlush);
+}
+
+// A game may draw each object into the picture and again, as its twin, into a mask on the same depth buffer. The twins
+// wait and go together, and an object still without its twin comes after them.
+TEST(GSPassScheduler, TwinsShareTheDepthBufferAndGoTogether)
+{
+	auto picture = Target();
+	auto mask = Target();
+	auto z = Depth();
+	GSPassScheduler sched;
+	RecordingDevice dev;
+
+	Solid a(picture.get(), z.get(), 0), a_twin(mask.get(), z.get(), 0), b(picture.get(), z.get(), 1);
+	Solid b_twin(mask.get(), z.get(), 1), c(picture.get(), z.get(), 2);
+	for (Solid* d : {&a, &a_twin, &b, &b_twin, &c})
+		ASSERT_EQ(sched.TryEnqueue(d->config), GSPassScheduler::Disposition::Queued);
+
+	sched.Emit(&dev);
+	std::vector<std::pair<GSTexture*, u32>> order;
+	for (const Emitted& e : dev.emitted)
+		order.emplace_back(e.rt, e.first_index);
+	const std::vector<std::pair<GSTexture*, u32>> expected = {
+		{picture.get(), 0}, {picture.get(), 1}, {mask.get(), 0}, {mask.get(), 1}, {picture.get(), 2}};
+	EXPECT_EQ(order, expected);
+}
+
+// A mask draw that is not a twin, and a new object while the last one has no twin yet, cannot be moved.
+TEST(GSPassScheduler, OnlyATwinMayShareTheDepthBuffer)
+{
+	auto picture = Target();
+	auto mask = Target();
+	auto z = Depth();
+	GSPassScheduler sched;
+
+	Solid a(picture.get(), z.get(), 0), a_twin(mask.get(), z.get(), 0), b(picture.get(), z.get(), 1);
+	Solid b_twin(mask.get(), z.get(), 1), c(picture.get(), z.get(), 2), blended(mask.get(), z.get(), 0);
+	Solid discards(mask.get(), z.get(), 0), other_channels(mask.get(), z.get(), 1);
+	blended.config.blend.enable = true;
+	discards.config.alpha_test = GSHWDrawConfig::AlphaTestMode::KEEP;
+	other_channels.config.colormask.wrgba = 7;
+
+	ASSERT_EQ(sched.TryEnqueue(a.config), GSPassScheduler::Disposition::Queued);
+	EXPECT_EQ(sched.TryEnqueue(b_twin.config), GSPassScheduler::Disposition::NeedsFlush);
+	EXPECT_EQ(sched.TryEnqueue(blended.config), GSPassScheduler::Disposition::NeedsFlush);
+	EXPECT_EQ(sched.TryEnqueue(discards.config), GSPassScheduler::Disposition::NeedsFlush);
+	ASSERT_EQ(sched.TryEnqueue(a_twin.config), GSPassScheduler::Disposition::Queued);
+	ASSERT_EQ(sched.TryEnqueue(b.config), GSPassScheduler::Disposition::Queued);
+	EXPECT_EQ(sched.TryEnqueue(c.config), GSPassScheduler::Disposition::NeedsFlush);
+	EXPECT_EQ(sched.TryEnqueue(other_channels.config), GSPassScheduler::Disposition::NeedsFlush);
 }
 
 // The run cap forces a flush rather than growing without bound.
