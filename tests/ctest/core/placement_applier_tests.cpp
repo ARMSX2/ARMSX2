@@ -96,6 +96,21 @@ TEST(PlacementApplier, AFollowerOfThePrimesOwnerRunsOnTheRestOfItsClass)
 	EXPECT_EQ(FollowerMasks(plain), ThreadMasks(plain));
 }
 
+TEST(PlacementApplier, PausedHelpersCanUseTheFullCpusetAndResumeOffThePrime)
+{
+	Plan plan;
+	plan.helper_mask = 0x0F;
+	EXPECT_EQ(HelperMaskForPlan(plan, 0xFF, false), 0x0Fu);
+	EXPECT_EQ(HelperMaskForPlan(plan, 0xFF, true), 0xFFu);
+	EXPECT_EQ(HelperMaskForPlan(plan, 0x0F, true), 0x0Fu);
+	EXPECT_EQ(HelperMaskForPlan(plan, std::nullopt, true), ~u64(0));
+	EXPECT_EQ(HelperMaskForPlan(plan, 0xFF, false), 0x0Fu);
+	plan.helper_mask = 0xF8;
+	plan.prime = 0x80;
+	EXPECT_EQ(HelperMaskForPlan(plan, 0xF8, true), 0xF8u);
+	EXPECT_EQ(HelperMaskForPlan(plan, 0xF8, false), 0x78u);
+}
+
 TEST(PlacementApplier, ANothingMovedWindowKeepsThePlan)
 {
 	const auto granted = Granted(0xF0, 0xF0, 0, 0xF0, 0x0F);

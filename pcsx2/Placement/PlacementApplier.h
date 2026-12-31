@@ -113,7 +113,16 @@ namespace Placement
 	/// gives nothing (HostView.h, ChooseBound), with `capacity` the processors' capacities.
 	std::optional<u64> ReadBound(const std::vector<u32>& capacity);
 
-	/// Puts every helper thread on the helpers' mask again (after the debug socket changed its forced helper mask).
+	/// While paused the UI can share the frame threads' processors, including the prime.
+	constexpr u64 HelperMaskForPlan(const Plan& plan, std::optional<u64> bound, bool paused)
+	{
+		if (paused)
+			return bound.value_or(~u64(0));
+		const u64 rest = plan.helper_mask & ~plan.prime;
+		return rest ? rest : plan.helper_mask;
+	}
+
+	/// Reapply the current mask after a pause transition or a change to the debug override.
 	void PlaceHelpers();
 
 	/// The helpers' mask in effect, 0 before a plan.

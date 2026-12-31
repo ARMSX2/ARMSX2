@@ -721,6 +721,11 @@ void VMManager::SetState(VMState state, bool keep_taps)
 	if (state != VMState::Stopping && (state == VMState::Paused || old_state == VMState::Paused))
 	{
 		const bool paused = (state == VMState::Paused);
+#ifdef __ANDROID__
+		// Android's main thread is a helper. Restore gameplay placement before resuming the VM.
+		if (state != old_state)
+			Placement::PlaceHelpers();
+#endif
 		if (paused)
 		{
 			Internal::CancelTurboHold();
