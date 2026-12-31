@@ -192363,132 +192363,132 @@
         }
       }
     },
-    "Saved Data (PlayStation®)" : {
+    "Saved Data (PS1)" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "بيانات محفوظة (PlayStation®)"
+            "value" : "بيانات محفوظة (PS1)"
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "داتای پاشەکەوتکراو (PlayStation®)"
+            "value" : "داتای پاشەکەوتکراو (PS1)"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Speicherdaten (PlayStation®)"
+            "value" : "Speicherdaten (PS1)"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Datos Guardados (PlayStation®)"
+            "value" : "Datos Guardados (PS1)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Données sauvegardées (PlayStation®)"
+            "value" : "Données sauvegardées (PS1)"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dati salvati (PlayStation®)"
+            "value" : "Dati salvati (PS1)"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "セーブデータ (PlayStation®)"
+            "value" : "セーブデータ (PS1)"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "세이브 데이터 (PlayStation®)"
+            "value" : "세이브 데이터 (PS1)"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dados Salvos (PlayStation®)"
+            "value" : "Dados Salvos (PS1)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已保存的资料 (PlayStation®)"
+            "value" : "已保存的资料 (PS1)"
           }
         }
       }
     },
-    "Saved Data (PlayStation®2)" : {
+    "Saved Data (PS2)" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "بيانات محفوظة (PlayStation®2)"
+            "value" : "بيانات محفوظة (PS2)"
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "داتای پاشەکەوتکراو (PlayStation®2)"
+            "value" : "داتای پاشەکەوتکراو (PS2)"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Speicherdaten (PlayStation®2)"
+            "value" : "Speicherdaten (PS2)"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Datos Guardados (PlayStation®2)"
+            "value" : "Datos Guardados (PS2)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Données sauvegardées (PlayStation®2)"
+            "value" : "Données sauvegardées (PS2)"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dati salvati (PlayStation®2)"
+            "value" : "Dati salvati (PS2)"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "セーブデータ (PlayStation®2)"
+            "value" : "セーブデータ (PS2)"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "세이브 데이터 (PlayStation®2)"
+            "value" : "세이브 데이터 (PS2)"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dados Salvos (PlayStation®2)"
+            "value" : "Dados Salvos (PS2)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已保存的资料 (PlayStation®2)"
+            "value" : "已保存的资料 (PS2)"
           }
         }
       }

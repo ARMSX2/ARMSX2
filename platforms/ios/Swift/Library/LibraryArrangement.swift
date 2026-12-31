@@ -177,10 +177,11 @@ final class LibraryArrangement {
             openFolderID = nil
             searchResults = nil
         }
-        let updated: [LibraryItem] = layout.keys(in: openFolderID, games: gameKeys, played: played).compactMap { key in
+        let favorites = Set(games.filter(\.value.isFavorite).keys)
+        let updated: [LibraryItem] = layout.keys(in: openFolderID, games: gameKeys, played: played, favorites: favorites).compactMap { key in
             if let game = games[key] { return .game(game) }
             guard let folder = layout.folders.first(where: { $0.id == key }) else { return nil }
-            let members = folder.members.compactMap { games[$0] }
+            let members = layout.keys(in: key, games: gameKeys, favorites: favorites).compactMap { games[$0] }
             return members.isEmpty ? nil : .folder(folder, members)
         }
         if updated != items { items = updated }

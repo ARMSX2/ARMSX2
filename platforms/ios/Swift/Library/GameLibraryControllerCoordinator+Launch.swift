@@ -495,7 +495,7 @@ extension GameLibraryControllerCoordinator {
 
             withAnimation(.easeInOut(duration: 0.65)) {
                 nowRunningCardOpacity = 0
-                nowRunningCardScale = 0
+                if !reduceMotion { nowRunningCardScale = 0 }
             }
             try? await Task.sleep(for: .milliseconds(700))
             guard !Task.isCancelled else { return }

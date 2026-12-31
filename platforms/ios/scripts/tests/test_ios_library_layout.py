@@ -31,6 +31,14 @@ expect(layout.keys(in: nil, games: ["0"] + games), ["d", "F", "a", "0"], "new ga
 layout.move("c", beside: "b", after: false, in: "F", games: games)
 expect(layout.keys(in: "F", games: games), ["c", "b"], "moved inside the folder")
 
+// Favorites come first in a folder and keep their order there; without the star a game is back in its place.
+var starred = LibraryLayout.Folder(name: "S", members: games)
+starred.id = "S"
+let shelf = LibraryLayout(folders: [starred])
+expect(shelf.keys(in: "S", games: games, favorites: ["d", "b"]), ["b", "d", "a", "c"], "favorites in a folder")
+expect(shelf.keys(in: "S", games: games), games, "no favorites in a folder")
+expect(shelf.keys(in: nil, games: games, favorites: ["d"]), ["S"], "favorites outside a folder")
+
 // A drive that is gone hides its games but keeps their place.
 expect(layout.keys(in: nil, games: ["a", "b"]), ["F", "a"], "drive gone")
 expect(layout.keys(in: "F", games: ["a", "b"]), ["b"], "drive gone, folder")

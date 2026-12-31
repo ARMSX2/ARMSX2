@@ -28,6 +28,7 @@ struct SaveStatesPanel: View {
     @State private var focusOverride: String?
     @State private var keyboardRequest: SaveStateKeyboardRequest?
     @State private var autoSaveOpen = false
+    @State private var shared: ShareSheetItem?
 
     static let scopeKey = "runtime.save-states"
     private static let menuScope = "runtime.save-states.menu"
@@ -188,6 +189,7 @@ struct SaveStatesPanel: View {
             preferredInitialFocusLabel: focusOverride ?? (overlayOpen ? nil : targetRows.first?.first?.id),
             declaredTargetOrder: graph.order
         )
+        .sheet(item: $shared) { ActivityShareSheet(activityItems: [$0.url]) }
         // The keyboard has its own text bar; the Rename card under it only got in the way.
         .opacity(keyboardRequest == nil ? 1 : 0)
         .fullScreenCover(item: $keyboardRequest) { _ in
@@ -517,6 +519,7 @@ struct SaveStatesPanel: View {
                     metadataRevision &+= 1
                     closeMenu()
                 },
+                shareItem(for: row),
                 deleteItem(for: row),
             ]
         case .quick:
@@ -529,6 +532,7 @@ struct SaveStatesPanel: View {
                     menuSlot = nil
                     onOpenControllerMacros()
                 },
+                shareItem(for: row),
                 deleteItem(for: row),
             ]
         case .auto:
@@ -542,9 +546,16 @@ struct SaveStatesPanel: View {
                     menuSlot = nil
                     autoSaveOpen = true
                 },
-            ] + (row.occupied ? [deleteItem(for: row)] : [])
+            ] + (row.occupied ? [shareItem(for: row), deleteItem(for: row)] : [])
         case .olderAuto:
             []
+        }
+    }
+
+    private func shareItem(for row: SaveStateSlot) -> SaveStateMenuItem {
+        .init(id: "save-state.menu.share", title: settings.localized("Share"), systemImage: "square.and.arrow.up") {
+            closeMenu()
+            shared = ShareSheetItem(url: URL(fileURLWithPath: ARMSX2Bridge.saveStateDirectory()).appendingPathComponent(row.file.fileName))
         }
     }
 
