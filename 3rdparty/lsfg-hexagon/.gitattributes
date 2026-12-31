@@ -1,0 +1,2 @@
+build_dsp.sh text eol=lf
+dsp/** text eol=lf

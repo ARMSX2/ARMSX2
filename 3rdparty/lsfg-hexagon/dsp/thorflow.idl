@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The standalone FastRPC library for the LSFG flow engine on the compute DSP (unsigned PD).
+// qaic turns this into thorflow.h, thorflow_stub.c (Android side) and thorflow_skel.c (DSP side); the DSP
+// implementation is thorflow_dsp.cpp. Keep the interface small: new microbenchmarks go behind bench() by id,
+// new engine stages behind the engine's own parameter blob, so the IDL rarely changes.
+#include "AEEStdDef.idl"
+#include "remote.idl"
+
+interface thorflow : remote_handle64 {
+   // Empty-ish call: y = x + 1. Per-call overhead.
+   long ping(in long x, rout long y);
+
+   // Buffer-passing overhead: a and b are passed as sequence arguments (zero-copy when they are rpcmem).
+   // touch: 0 = do not touch, 1 = read 1 word per 4 KB of a and write 1 word per 4 KB of b,
+   // 2 = full checksum of a, b[i] = a[i] ^ 0x5a for the first min(len) bytes. res[0] = checksum, res[1] = DSP ticks.
+   long bufs(in sequence<octet> a, rout sequence<octet> b, in long touch, rout sequence<long long> res);
+
+   // Persistent mappings (fastrpc_mmap with FASTRPC_MAP_FD on the Android side): look the fd up on the DSP and
+   // keep it; slot 0..23. op 0 = map (HAP_mmap_get), 1 = unmap (HAP_mmap_put), 2 = checksum of the slot
+   // (with cache invalidate first when arg & 1), 3 = fill b[i] = (i + arg) & 255 then cache flush,
+   // 4 = unmap_all (unmap every mapped slot; ignores slot/fd/len/arg).
+   long fdop(in long op, in long slot, in long fd, in long len, in long arg, rout sequence<long long> res);
+
+   // Microbenchmarks and power: id selects the benchmark (see tf_bench.h), args are its integer parameters,
+   // res receives its results (64-bit integers: cycles, ticks, counts, checksums).
+   long bench(in long id, in sequence<long> args, rout sequence<long long> res);
+
+   // Engine: open(sizes and parameter blob), run(input/output images), close. See tf_engine.h.
+   long eopen(in sequence<long> cfg, in sequence<octet> blob, rout sequence<long long> info);
+   long erun(in sequence<octet> inp, rout sequence<octet> outp, rout sequence<long long> stats);
+   // The same with the images in persistent fd mappings (slots from fdop): no per-call mapping.
+   long erun_fd(in long in_slot, in long out_slot, rout sequence<long long> stats);
+   long eclose();
+   // TFE_PIPE_FLOW: one frame pair. inp holds every input image, outp the three outputs, offs their byte offsets
+   // (TFF_OFFS_N, tf_engine_abi.h); stats TFF_ST_*.
+   // part: 0 = the whole frame pair; 1 = levels 6..1 only; 2 = level 0 and the outputs (after a part-1 call on the
+   // same inputs). Two calls keep each under a 10 ms RPC polling window (QNN sets one for the whole process).
+   long frun(in sequence<octet> inp, rout sequence<octet> outp, in sequence<long> offs, in long part, rout sequence<long long> stats);
+   // Tier 1 persistent-fd TFE_PIPE_FRAME run (no per-call mapping).
+   long frun_fd(in long in_slot, in long in_off, in long in_len, in long out_slot, in long out_off, in long out_len,
+                in sequence<long> offs, in long part, rout sequence<long long> stats);
+   // Tier 2 unified mipmaps + flow + generate on persistent linear RGBA8 fd slots (args: TFG_ARGS_N).
+   long frame_gen_fd(in sequence<long> args, rout sequence<long long> stats);
+};
