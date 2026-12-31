@@ -69,6 +69,7 @@ import com.armsx2.ui.common.AchievementProgressLabel
 import com.armsx2.ui.common.ArmsBackdrop
 import com.armsx2.ui.common.CompletedSoftcoreColor
 import com.armsx2.ui.common.GameCoverArt
+import com.armsx2.ui.common.rememberGameCovers
 import com.armsx2.ui.common.MasteredHardcoreColor
 import com.armsx2.ui.common.ArmsTopBar
 import com.armsx2.ui.common.EmptyState
@@ -913,8 +914,9 @@ private fun LibraryProgressList(
                 modifier = Modifier.fillMaxWidth().height(220.dp),
             )
             else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val covers = rememberGameCovers()
                 rows.forEach { (game, progress) ->
-                    LibraryGameRow(game, progress) {
+                    LibraryGameRow(game, progress, covers) {
                         openedAt = scroll.value
                         game.serial?.let(onOpen)
                     }
@@ -925,7 +927,12 @@ private fun LibraryProgressList(
 }
 
 @Composable
-private fun LibraryGameRow(game: GameInfo, progress: com.armsx2.PlayTime.Progress, onOpen: () -> Unit) {
+private fun LibraryGameRow(
+    game: GameInfo,
+    progress: com.armsx2.PlayTime.Progress,
+    covers: Map<String, java.io.File>?,
+    onOpen: () -> Unit,
+) {
     val shape = RoundedCornerShape(17.dp)
     Surface(
         onClick = onOpen,
@@ -935,7 +942,7 @@ private fun LibraryGameRow(game: GameInfo, progress: com.armsx2.PlayTime.Progres
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
     ) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            GameCoverArt(game, Modifier.width(44.dp).aspectRatio(0.72f))
+            GameCoverArt(game, Modifier.width(44.dp).aspectRatio(0.72f), covers)
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(

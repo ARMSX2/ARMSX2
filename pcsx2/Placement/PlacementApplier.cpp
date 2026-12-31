@@ -10,6 +10,9 @@
 #include "PerformanceMetrics.h"
 #include "IopThread/IopThreadVm.h"
 #include "Config.h"
+#ifdef __ANDROID__
+#include "VMManager.h"
+#endif
 
 #include "common/Console.h"
 
@@ -98,9 +101,12 @@ namespace Placement
 				return forced;
 			if (!s_plan)
 				return 0;
-			// The prime is its owner's alone, helpers included.
-			const u64 mask = s_plan->helper_mask;
-			return (mask & ~s_plan->prime) ? (mask & ~s_plan->prime) : mask;
+#ifdef __ANDROID__
+			const bool paused = VMManager::GetState() == VMState::Paused;
+#else
+			constexpr bool paused = false;
+#endif
+			return HelperMaskForPlan(*s_plan, s_planned_bound, paused);
 		}
 
 		// The mask a follower of `leader` gets: the leader's forced mask, or FollowerMasks; 0 before a plan.

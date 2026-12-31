@@ -9,6 +9,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,14 +24,44 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
+import com.armsx2.CoverArtStyle
 import com.armsx2.CustomCovers
 import com.armsx2.GameInfo
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+internal suspend fun readGameCovers(scan: () -> Map<String, File>): Map<String, File> =
+    withContext(Dispatchers.IO) {
+        try {
+            scan()
+        } catch (_: SecurityException) {
+            emptyMap()
+        }
+    }
+
+/** Share one directory scan across the rows of a menu. Null means the scan is still running. */
+@Composable
+internal fun rememberGameCovers(): Map<String, File>? {
+    val context = LocalContext.current
+    return key(context, CustomCovers.version.value) {
+        produceState<Map<String, File>?>(null) {
+            value = readGameCovers { CustomCovers.loadAll(context) }
+        }.value
+    }
+}
 
 @Composable
-fun GameCoverArt(game: GameInfo, modifier: Modifier = Modifier) {
+fun GameCoverArt(game: GameInfo, modifier: Modifier = Modifier, covers: Map<String, File>? = rememberGameCovers()) {
     val context = LocalContext.current
-    val customCover = remember(game.uri, CustomCovers.version.value) {
-        CustomCovers.fileFor(context, game)
+    val clipped = modifier.clip(RoundedCornerShape(14.dp))
+    if (covers == null) {
+        GameCoverPlaceholder(game.title, game.serial, clipped)
+        return
+    }
+    val use3d = CoverArtStyle.use3d.value
+    val customCover = remember(game, covers, use3d) {
+        CustomCovers.matchIn(covers, game, use3d)
     }
     // Subscribe to the Cover Region choice so a change re-resolves the URL here too — game.coverUrl
     // hides the dependency inside a plain getter, which Compose cannot see.
@@ -41,7 +73,7 @@ fun GameCoverArt(game: GameInfo, modifier: Modifier = Modifier) {
             .crossfade(true)
             .build(),
         contentDescription = game.title,
-        modifier = modifier.clip(RoundedCornerShape(14.dp)),
+        modifier = clipped,
         contentScale = ContentScale.Crop,
         loading = { GameCoverPlaceholder(game.title, game.serial) },
         error = {
