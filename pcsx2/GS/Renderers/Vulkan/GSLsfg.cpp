@@ -1849,8 +1849,12 @@ namespace GSLsfg
 		const size_t acquire_budget = swap_chain->GetExtraAcquirableImages();
 		const size_t per_frame_images = std::max<u32>(s_multiplier, 2u) - 1u;
 		static constexpr u64 kGeneratedAcquireTimeoutNs = 50ull * 1000 * 1000;
+		// Even a fixed multiplier cannot add a visible picture when the game
+		// fills the display. Allow 3% jitter around the measured refresh period.
+		// Real pictures keep updating the estimate as the game or panel changes.
+		const bool display_full = s_pace_period_ns > 0.0 && s_pace_period_ns <= 1.03 * s_pace_refresh_ns;
 		const size_t wanted = s_frame_gen->WantedGenerations(
-			std::min<size_t>(s_multiplier - 1u, acquire_budget));
+			display_full ? 0 : std::min<size_t>(s_multiplier - 1u, acquire_budget));
 		const size_t available = s_frame_gen->GeneratedFrameCount();
 		const size_t generations = std::min(wanted, available);
 

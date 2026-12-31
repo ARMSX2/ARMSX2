@@ -1374,8 +1374,31 @@ TEST_P(VkTimedPicture, LeavesTimeForScanoutWhenTheCompositorReportsLatePictures)
 	EXPECT_LE(lead, 40'000'000 + state.refresh_ns);
 }
 
+TEST_P(VkTimedPicture, SkipsGenerationWhileGamePicturesFillTheDisplay)
+{
+	for (int i = 0; i < 8; i++)
+	{
+		GSLsfg::test_time_ns += 16'666'667;
+		const size_t presented = Next(true);
+		if (i > 3)
+		{
+			EXPECT_EQ(presented, 1u);
+			EXPECT_FALSE(GSLsfg::IsPresentHeld());
+		}
+	}
+	state.refresh_ns = 4'000'000;
+	PanelSync::display_changes.fetch_add(1, std::memory_order_relaxed);
+	for (int i = 0; i < 4; i++)
+	{
+		GSLsfg::test_time_ns += 16'666'667;
+		Next(true);
+	}
+	EXPECT_TRUE(GSLsfg::IsPresentHeld());
+}
+
 TEST_P(VkTimedPicture, AWaitThatCostsGamePicturesCountsEvenAtFullSpeed)
 {
+	state.refresh_ns = 4'000'000;
 	RunAtFullSpeed();
 	const auto now = Common::Timer::GetCurrentValue() + Common::Timer::ConvertSecondsToValue(2.0);
 	const auto picture = [this, now](int fields, bool wait) {
