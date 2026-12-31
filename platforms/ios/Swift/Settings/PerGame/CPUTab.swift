@@ -7,7 +7,9 @@ struct CPUTab: View {
     @Bindable var draft: PerGameSettingsDraft
     @State private var settings = SettingsStore.shared
 
+#if !ARMSX2_APP_STORE
     private static let cores: [(id: Int, title: String)] = [(1, "JIT"), (0, "Interpreter")]
+#endif
 
     var body: some View {
         PerGameTab(page: .cpu, draft: draft) {
@@ -17,7 +19,9 @@ struct CPUTab: View {
                                   isOn: settings.fastBoot)
                 }
                 speedhacks
+#if !ARMSX2_APP_STORE
                 recompilers
+#endif
                 advanced
             }
             .disabled(!draft.hasGameSettingsIdentity)
@@ -45,6 +49,7 @@ struct CPUTab: View {
         }
     }
 
+#if !ARMSX2_APP_STORE
     private var recompilers: some View {
         PerGameGroup("CPU Recompiler") {
             PerGamePicker("EE Core", id: "per-game.cpu.ee-core", selection: $draft.eeCoreType,
@@ -58,6 +63,7 @@ struct CPUTab: View {
                           isOn: settings.vu1Recompiler, options: Self.cores)
         }
     }
+#endif
 
     private var advanced: some View {
         PerGameGroup("Advanced CPU", note: draft.restartNote) {

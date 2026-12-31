@@ -20,7 +20,7 @@ class TestPS2ModeSettings(unittest.TestCase):
         )
 
     def root_panes(self):
-        groups = self.pane[self.pane.index("static let rootGroups"):self.pane.index("static var rootCases")]
+        groups = self.pane[self.pane.index("helpPanes"):self.pane.index("static var rootCases")]
         return set(re.findall(r"\.(\w+)", groups)) & self.panes()
 
     def panes(self):

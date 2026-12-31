@@ -96,8 +96,13 @@ enum ReportRedaction {
     private static let leftoverContainer = try! NSRegularExpression(
         pattern: #"(?:(?:/private)?/var/(?:mobile/)?|/Users/[^/\s"']+/Library/Developer/CoreSimulator/Devices/"# + uuid
             + #"/data/)[Cc]ontainers/(?:[A-Za-z]+/){1,2}"# + uuid)
+#if ARMSX2_APP_STORE
+    private static let nestedContainer = try! NSRegularExpression(
+        pattern: #"<container>/Documents/(?:Data/Application/"# + uuid + #"|Applications/[^/\n"']+?\.app)"#)
+#else
     private static let nestedContainer = try! NSRegularExpression(
         pattern: #"<container>/Documents/(?:(?:LiveContainer/)?Data/Application/"# + uuid + #"|Applications/[^/\n"']+?\.app)"#)
+#endif
     private static let simulatorRuntime = try! NSRegularExpression(
         pattern: #"[^\s"']*/Library/Developer/CoreSimulator/Profiles/Runtimes/[^/\n"']+\.simruntime/Contents/Resources/RuntimeRoot"#)
     private static let buildMachineUser = try! NSRegularExpression(pattern: #"/Users/(?!<)[^/\s"'<]+"#)

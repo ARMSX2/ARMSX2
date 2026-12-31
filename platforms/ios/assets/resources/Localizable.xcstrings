@@ -2796,71 +2796,6 @@
         }
       }
     },
-    "Could not reach the texture catalog. Check your connection and try again." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "تعذّر الوصول إلى فهرس الخامات. تحقق من اتصالك وحاول مرة أخرى."
-          }
-        },
-        "ckb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "نەگەیشتە کەتەلۆگی تێکسچەر. پەیوەندییەکەت بپشکنە و دووبارە هەوڵ بدەرەوە."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Texturkatalog ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudo acceder al catálogo de texturas. Comprueba tu conexión e inténtalo de nuevo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impossible de joindre le catalogue de textures. Vérifiez votre connexion et réessayez."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impossibile raggiungere il catalogo delle texture. Controlla la connessione e riprova."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "テクスチャカタログに接続できません。接続を確認して、もう一度お試しください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "텍스처 카탈로그에 연결할 수 없습니다. 연결을 확인하고 다시 시도하세요."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Não foi possível acessar o catálogo de texturas. Verifique sua conexão e tente novamente."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法连接纹理目录。请检查网络连接后重试。"
-          }
-        }
-      }
-    },
     "Crash" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -60803,6 +60738,71 @@
         }
       }
     },
+    "Skips the app intro and menu and starts the last game you played." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتخطى المقدمة والقائمة ويبدأ آخر لعبة."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دەستپێک و مێنیوی ئەپەکە تێدەپەڕێنێت و دوایین یاری کە کردووتە دەست پێدەکات."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Überspringt Intro und Menü und startet dein letztes Spiel."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salta la intro y el menú e inicia tu último juego."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passe l'intro et le menu et lance votre dernier jeu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salta intro e menu e avvia l'ultimo gioco."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリの起動画面とメニューを飛ばして最後に遊んだゲームを起動します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 인트로와 메뉴를 건너뛰고 마지막 게임을 시작합니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pula a abertura e o menu e inicia o último jogo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳过开场和菜单，直接启动上次玩的游戏。"
+          }
+        }
+      }
+    },
     "Has its own slot, never writes over yours." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -61774,6 +61774,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将重置启动、即时存档、金手指与补丁、速度修改、游戏修复、CPU 和纯模拟模式。同时重置音量、时间拉伸、声道互换、快进、帧率限制、目标 FPS、实时预览和 JIT 脚本。"
+          }
+        }
+      }
+    },
+    "This resets boot, save states, cheats and patches, speedhacks, game fixes, CPU and Emulation-Only Mode. It also resets volume, time stretch, channel swap, fast-forward, the frame limiter, FPS target and live preview." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يعيد ضبط الإقلاع وحفظ الحالة والغش والتصحيحات وحيل السرعة وإصلاحات الألعاب والمعالج ووضع المحاكاة فقط. وكذلك مستوى الصوت وتمديد الوقت وتبديل القنوات والتقديم السريع ومحدد الإطارات وFPS المستهدف والمعاينة المباشرة."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ئەمە دەستپێکردن، دۆخە پاشەکەوتکراوەکان، فێڵ و پاچەکان، دەستکارییەکانی خێرایی، چاکسازییەکانی یاری، CPU و دۆخی تەنها ئیمولەیشن دەگەڕێنێتەوە بۆ بنەڕەت. هەروەها بەرزیی دەنگ، کێشانی کات، ئاڵوگۆڕی کەناڵ، خێراکردن، سنووردانەری فرەیم، ئامانجی FPS و پێشبینینی ڕاستەوخۆ دەگەڕێنێتەوە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setzt Start, Save States, Cheats und Patches, Speedhacks, Spiel-Fixes, CPU und den Nur-Emulation-Modus zurück. Außerdem Lautstärke, Time Stretch, Kanaltausch, Vorlauf, Bildbegrenzer, FPS-Ziel und Live-Vorschau."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablece arranque, estados guardados, trucos y parches, speedhacks, arreglos de juegos, CPU y el modo solo emulación. También volumen, estiramiento temporal, intercambio de canales, avance rápido, limitador, FPS objetivo y vista previa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réinitialise démarrage, sauvegardes d'état, codes et correctifs, speedhacks, correctifs de jeux, CPU et mode émulation seule. Aussi le volume, l'étirement temporel, l'inversion des canaux, l'avance rapide, le limiteur, les FPS visés et l'aperçu en direct."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reimposta avvio, stati salvati, trucchi e patch, speedhack, correzioni dei giochi, CPU e modalità solo emulazione. Anche volume, time stretch, scambio canali, avanti veloce, limitatore, FPS obiettivo e anteprima live."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "起動、ステートセーブ、チートとパッチ、スピードハック、ゲーム修正、CPU、エミュレーション専用モードを戻します。音量、タイムストレッチ、チャンネル入れ替え、早送り、フレーム制限、目標FPS、ライブプレビューも戻ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "부팅, 상태 저장, 치트 및 패치, 스피드핵, 게임 수정, CPU, 에뮬레이션 전용 모드를 재설정합니다. 음량, 타임 스트레치, 채널 교체, 빨리 감기, 프레임 제한, 목표 FPS, 실시간 미리보기도 재설정됩니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redefine inicialização, estados salvos, cheats e patches, speedhacks, correções, CPU e o modo só emulação. Também volume, esticamento de tempo, troca de canais, avanço rápido, limitador, FPS alvo e prévia ao vivo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将重置启动、即时存档、金手指与补丁、速度修改、游戏修复、CPU 和纯模拟模式。同时重置音量、时间拉伸、声道互换、快进、帧率限制、目标 FPS 和实时预览。"
           }
         }
       }
@@ -232468,6 +232533,136 @@
         }
       }
     },
+    "Full Texts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vollständige Texte"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Textes complets"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testi completi"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Textos completos"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Textos completos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完整文本"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "النصوص الكاملة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全文"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전체 텍스트"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دەقە تەواوەکان"
+          }
+        }
+      }
+    },
+    "Source Code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quellcode"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code source"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codice sorgente"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código fuente"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código-fonte"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "源代码"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الشيفرة المصدرية"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ソースコード"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "소스 코드"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کۆدی سەرچاوە"
+          }
+        }
+      }
+    },
     "EE Recompiler is not enabled, this will significantly reduce performance." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -241109,6 +241304,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ڕەنگ لەسەر هەموو چوارگۆشەکان"
+          }
+        }
+      }
+    },
+    "Third-Party Licences" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lizenzen anderer"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licences tierces"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licenze di terze parti"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licencias de terceros"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licenças de terceiros"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第三方许可"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تراخيص الجهات الأخرى"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サードパーティのライセンス"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "타사 라이선스"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مۆڵەتەکانی لایەنی سێیەم"
           }
         }
       }

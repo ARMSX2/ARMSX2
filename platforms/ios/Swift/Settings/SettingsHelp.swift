@@ -4,7 +4,23 @@
 /// A row that passes its own `info:` keeps it. Keyed by the English title, so a title used
 /// twice for different things must pass its text at the row instead.
 enum SettingsHelp {
-    static func info(_ title: String) -> String? { texts[title] }
+    static func info(_ title: String) -> String? { texts[title] ?? buildTexts[title] }
+
+    // The texts that differ in the App Store build, which never has JIT.
+#if ARMSX2_APP_STORE
+    private static let buildTexts: [String: String] = [
+        "Automatic Load Last Game": "Skips the app intro and menu and starts the last game you played.",
+    ]
+#else
+    private static let buildTexts: [String: String] = [
+        "Automatic Load Last Game": "Skips the app intro and menu and starts the last game you played, after the JIT check.",
+        "Auto-open StikDebug/StosDebug": "Opens StikDebug or StosDebug for you when a game needs JIT and it is off. It waits a while before trying again.",
+        "EE Core": "The PS2's main CPU. JIT translates its code ahead and is far faster. Interpreter runs one instruction at a time and is only for finding a bug.",
+        "IOP": "The PS2's input and output CPU, for discs, controllers and memory cards. JIT is far faster than Interpreter.",
+        "VU0": "Vector unit 0, used for game maths and physics. JIT is far faster than Interpreter.",
+        "VU1": "Vector unit 1, which prepares the 3D graphics. JIT is far faster. Interpreter here alone fixes some games that crash or look wrong.",
+    ]
+#endif
 
     private static let roundMode = "How this unit rounds the results of its maths. The default suits nearly all games. Change it only for a game with a known problem, or games can crash."
     private static let clampMode = "How numbers too large for normal maths are handled. Normal suits nearly all games. Stronger modes fix some games but are slower."
@@ -102,10 +118,6 @@ enum SettingsHelp {
         "Skipdraw End": skipdraw,
 
         // CPU and Speedhacks
-        "EE Core": "The PS2's main CPU. JIT translates its code ahead and is far faster. Interpreter runs one instruction at a time and is only for finding a bug.",
-        "IOP": "The PS2's input and output CPU, for discs, controllers and memory cards. JIT is far faster than Interpreter.",
-        "VU0": "Vector unit 0, used for game maths and physics. JIT is far faster than Interpreter.",
-        "VU1": "Vector unit 1, which prepares the 3D graphics. JIT is far faster. Interpreter here alone fixes some games that crash or look wrong.",
         "EE FPU Round Mode": roundMode,
         "VU0 Round Mode": roundMode,
         "VU1 Round Mode": roundMode,
@@ -182,8 +194,6 @@ enum SettingsHelp {
         "Save when leaving the game": "Writes the auto-save slot when you leave the game.",
         "Save when battery is low": "Saves at once at 5% battery, then every minute until you charge.",
         "Undo lasts": "How long the Undo button stays after you load, overwrite or delete a save state.",
-
-        "Auto-open StikDebug/StosDebug": "Opens StikDebug or StosDebug for you when a game needs JIT and it is off. It waits a while before trying again.",
 
         // Memory Cards
         "Slot 1": "The card in the first memory card slot. Most games save here.",

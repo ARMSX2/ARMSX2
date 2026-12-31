@@ -6,6 +6,7 @@ import SwiftUI
 import UIKit
 #endif
 
+#if !ARMSX2_APP_STORE
 @MainActor
 enum StikDebugLauncher {
     private static let lastAutoOpenKey = "ARMSX2iOSLastStikDebugAutoOpenTime"
@@ -76,6 +77,7 @@ enum StikDebugLauncher {
         open(reason: "auto-\(reason)")
     }
 }
+#endif
 
 @MainActor
 @Observable

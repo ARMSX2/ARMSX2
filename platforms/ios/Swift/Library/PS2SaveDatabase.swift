@@ -1,6 +1,7 @@
 // PS2SaveDatabase.swift — saves that players shared in the Apollo Save Database
 // SPDX-License-Identifier: GPL-3.0+
 
+#if !ARMSX2_APP_STORE
 import Foundation
 
 struct PS2SharedSave: Identifiable, Sendable {
@@ -31,3 +32,4 @@ enum PS2SaveDatabase {
         return file
     }
 }
+#endif

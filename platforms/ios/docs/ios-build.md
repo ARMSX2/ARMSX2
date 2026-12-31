@@ -27,10 +27,14 @@ platforms/ios/CMakeLists.txt
 ## Clone
 
 ```sh
-git clone --recursive -b armsx2-ios https://github.com/ARMSX2/ARMSX2.git
+git clone --recursive https://github.com/ARMSX2/ARMSX2.git
 cd ARMSX2
 git submodule update --init --recursive
+cd platforms/ios
 ```
+
+The App Store version is on the branch `app-store`. The commands below run in
+`platforms/ios`, unless they say otherwise.
 
 ## Generate the Xcode Project
 
@@ -70,8 +74,29 @@ For a quicker development build, `./scripts/build-ios-ipa.sh --fast` compiles
 the Swift UI at `-Onone`. It builds in `build/device-fast`, writes
 `ARMSX2-iOS-development.ipa` there and shares `build/core-device`.
 
-`PS2_MODE=OFF` in front of either leaves out PS2 Mode and FFmpeg, which only its
-players use.
+`APP_STORE=ON ./scripts/build-ios-ipa.sh` builds it as an App Store release,
+which treats running without JIT as normal: no JIT prompt, badge or warnings.
+Its core is built apart, in `build/core-device-appstore`. The build fails when
+`scripts/check_app_store.py` still finds JIT code or private calls in the app.
+This build has no speed profile, so don't judge the speed by it.
+
+`TEAM_ID=YOUR_APPLE_TEAM_ID ./scripts/build-ios-ipa.sh --app-store` makes the
+build for App Store Connect. It archives the App Store release in
+`build/device-appstore`, exports it signed by your team and runs the same check
+on the exported app. Set `BUNDLE_ID` as well when the App Store record uses
+another identifier. The IPA is written to `build/device-appstore/app-store-export`;
+upload it with Transporter. The script never uploads.
+
+`PS2_MODE=OFF` in front of any of these leaves out PS2 Mode and FFmpeg, which only
+its players use.
+
+## Texts That Differ in the App Store App
+
+Text that only the sideloaded app may show goes inside `#if !ARMSX2_APP_STORE`.
+`scripts/app_store_strings.py` then drops it from the App Store app's language
+files too. It reads gates with one name only, so nest two gates instead of joining
+them with `&&`. For the info button of a setting, the two versions are in
+`buildTexts` in `Swift/Settings/SettingsHelp.swift`.
 
 ## Automatic Signing
 
@@ -107,6 +132,84 @@ some variables to be optimised out.
 
 The project no longer regenerates itself. Re-run the generate script after
 adding or removing Swift files or shader presets.
+
+## Keeping the App Store Branch in Step with Master
+
+The App Store version lives on its own branch, `app-store`. Master is merged into
+it before each App Store build, and only then. Weeks of changes can come in at
+once, so do the merge first, check it, and start the App Store build after that. A
+repair that master needs too goes to master and arrives here with the merge.
+
+These commands run in the root of the repository. `origin` is ARMSX2/ARMSX2 here;
+in a clone of a fork, use the name of the remote that points to it.
+
+1. Note which commit of master the branch already has, and merge:
+
+   ```sh
+   git fetch origin
+   old=$(git merge-base HEAD origin/master)
+   git merge origin/master
+   ```
+
+   Always use a merge commit, also when the merge goes in through a pull request.
+   Never squash, rebase or force-push this branch: Source Code in the app opens
+   the exact commit it was built from, so that commit has to stay on GitHub.
+
+2. Look at what master changed in the interpreters, also when git found no
+   conflict:
+
+   ```sh
+   git log -p "$old"..origin/master -- pcsx2/Interpreter.cpp pcsx2/R3000AInterpreter.cpp \
+     pcsx2/R5900OpcodeImpl.cpp pcsx2/R3000AOpcodeTables.cpp pcsx2/MMI.cpp pcsx2/FPU.cpp \
+     pcsx2/VUops.cpp pcsx2/VU0.cpp pcsx2/COP2.cpp
+   ```
+
+   The block interpreters have their own versions of many instructions, in
+   `pcsx2/no-jit-improvements.cpp`, `pcsx2/VuCachedInterp.cpp` and
+   `pcsx2/R3000AInterpreter.cpp`. Make the same change there. The tests in
+   `tests/ctest/core/recompilers` compare them with the step interpreters.
+
+3. Look at what master changed in the sources of the web view's engine:
+
+   ```sh
+   git diff --stat "$old" origin/master -- pcsx2/FPU.cpp pcsx2/VUops.cpp pcsx2/Vif_Unpack.cpp \
+     pcsx2/EeFpuModel.h pcsx2/VuEfuModel.h pcsx2/VuWebLink.h pcsx2/MTVU.cpp \
+     pcsx2/arm64/VuPackedAdd.cpp pcsx2/arm64/VuPackedAdd.h pcsx2/arm64/vuaot
+   ```
+
+   Nothing warns about an engine that is out of date, and the picture is then wrong
+   only on an iPhone without JIT. If this lists anything:
+
+   - `tools/vu1web/model.cpp` holds copies of code in `FPU.cpp` and `VUops.cpp`, and
+     `tools/vu1web/unpack.cpp` of code in `Vif_Unpack.cpp`. Carry a change in that
+     code over by hand.
+   - `MTVU.cpp` sends the messages that `tools/vu1web/serve.cpp` reads. When what
+     they hold changes, change `VuWebLink.h` and both sides.
+   - Then run `tools/vu1web/build.sh` and commit the new
+     `bin/resources/vu1web/engine.wasm` together with the source.
+
+4. Compare the comments:
+
+   ```sh
+   git diff origin/master HEAD -- pcsx2 common
+   ```
+
+   Where only a comment differs, take master's lines. A merge keeps ours without
+   asking, also when master has rewritten them.
+
+5. When a function with a speed profile changed, see the section above.
+
+6. Check the result:
+
+   - Run the core tests, the `unittests` target, on an arm64 machine. A normal
+     CMake build has them on; `.github/workflows/macos_build.yml` shows how to
+     configure it.
+   - Run `python3 -m unittest discover -s platforms/ios/scripts/tests` on a Mac. On
+     other systems many of these tests stop, because they need Xcode's tools.
+   - When master changed the graphics code, play a few GS dumps with the old and
+     the new build and compare the pictures.
+   - Build the app with `--app-store`, which runs the App Store check, and start a
+     game. Build the normal app too, and start a game with JIT.
 
 ## Notes
 

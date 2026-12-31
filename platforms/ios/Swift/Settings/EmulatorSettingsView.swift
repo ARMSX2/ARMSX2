@@ -22,6 +22,12 @@ struct EmulatorSettingsView: View {
         )
     }
 
+#if ARMSX2_APP_STORE
+    private static let resetMessage = "This resets boot, save states, cheats and patches, speedhacks, game fixes, CPU and Emulation-Only Mode. It also resets volume, time stretch, channel swap, fast-forward, the frame limiter, FPS target and live preview."
+#else
+    private static let resetMessage = "This resets boot, save states, cheats and patches, speedhacks, game fixes, CPU and Emulation-Only Mode. It also resets volume, time stretch, channel swap, fast-forward, the frame limiter, FPS target, live preview and JIT script."
+#endif
+
     var body: some View {
         SettingsForm(order: order) {
             SettingsGroup("Boot") {
@@ -33,9 +39,7 @@ struct EmulatorSettingsView: View {
                                info: "Loads the newest save state when a game starts. Skipped in RetroAchievements Hardcore Mode.",
                                default: false)
                 SettingsToggle("Automatic Load Last Game", id: "settings.emulator.automatic-load-last-game",
-                               isOn: $settings.automaticLoadLastGame,
-                               info: "Skips the app intro and menu and starts the last game you played, after the JIT check.",
-                               default: false)
+                               isOn: $settings.automaticLoadLastGame, default: false)
             }
 
             SettingsGroup("Save States") {
@@ -92,7 +96,11 @@ struct EmulatorSettingsView: View {
                 SettingsLink(.speedhacks, id: "settings.emulator.speedhacks", value: "10")
                 SettingsLink(.gameFixes, id: "settings.emulator.game-fixes", line: "Hacks for single games",
                              value: "20")
+#if ARMSX2_APP_STORE
+                SettingsLink(.cpu, id: "settings.emulator.cpu", value: "6")
+#else
                 SettingsLink(.cpu, id: "settings.emulator.cpu", line: "Recompilers, rounding, memory", value: "13")
+#endif
                 SettingsLink(.emulationOnly, id: "settings.emulator.emulation-only",
                              line: "Unloads menus while you play",
                              value: settings.emulationOnlyModeEnabled ? "On" : "Off")
@@ -103,7 +111,7 @@ struct EmulatorSettingsView: View {
                 ConfirmedSettingsResetButton(
                     settings.localized("Reset Emulator to Defaults"),
                     confirmationTitle: settings.localized("Reset Emulator Settings?"),
-                    confirmationMessage: settings.localized("This resets boot, save states, cheats and patches, speedhacks, game fixes, CPU and Emulation-Only Mode. It also resets volume, time stretch, channel swap, fast-forward, the frame limiter, FPS target, live preview and JIT script."),
+                    confirmationMessage: settings.localized(Self.resetMessage),
                     completionMessage: settings.localized("Defaults Restored"),
                     controllerTargetID: "settings.emulator.reset-defaults"
                 ) {

@@ -3,8 +3,34 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # --fast builds a development IPA with the Swift UI at -Onone.
+# --app-store archives the App Store flavour and exports it signed for App Store Connect.
+# It needs TEAM_ID and never uploads. ASC_KEY_ID and ASC_ISSUER_ID sign with an App Store Connect API key
+# from ~/.appstoreconnect/private_keys instead of an Xcode account. PROFILE, the name of an installed
+# App Store profile, signs manually with it and an Apple Distribution certificate from the keychain.
 FAST_SETTINGS=()
-if [[ "${1:-}" == "--fast" ]]; then
+APP_STORE_EXPORT=0
+if [[ "${1:-}" == "--app-store" ]]; then
+	if [[ -z "${TEAM_ID:-}" ]]; then
+		echo "error: --app-store needs TEAM_ID, the Apple team that owns the App Store record." >&2
+		exit 1
+	fi
+	APP_STORE_EXPORT=1
+	export APP_STORE=ON
+	ASC_AUTH=()
+	if [[ -n "${ASC_KEY_ID:-}" ]]; then
+		ASC_AUTH=(-authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
+			-authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "${ASC_ISSUER_ID:?ASC_KEY_ID needs ASC_ISSUER_ID}")
+	fi
+	PROVISIONING_UPDATES=(-allowProvisioningUpdates)
+	EXPORT_SIGNING="<key>signingStyle</key><string>automatic</string>"
+	if [[ -n "${PROFILE:-}" ]]; then
+		PROVISIONING_UPDATES=()
+		EXPORT_SIGNING="<key>signingStyle</key><string>manual</string>
+	<key>signingCertificate</key><string>Apple Distribution</string>
+	<key>provisioningProfiles</key><dict><key>${BUNDLE_ID:-com.armsx2.ios}</key><string>$PROFILE</string></dict>"
+	fi
+	BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/build/device-appstore}"
+elif [[ "${1:-}" == "--fast" ]]; then
 	BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/build/device-fast}"
 	IPA_NAME="${IPA_NAME:-ARMSX2-iOS-development.ipa}"
 	FAST_SETTINGS=(
@@ -22,6 +48,8 @@ PROJECT="$BUILD_DIR/ARMSX2iOS.xcodeproj"
 IPA_NAME="${IPA_NAME:-ARMSX2-iOS-unsigned.ipa}"
 APP_PATH="$BUILD_DIR/Release-iphoneos/ARMSX2iOS.app"
 STAGING_DIR="$BUILD_DIR/ipa-staging"
+ARCHIVE_PATH="$BUILD_DIR/ARMSX2iOS.xcarchive"
+EXPORT_DIR="$BUILD_DIR/app-store-export"
 BUILD_LOG="$BUILD_DIR/xcodebuild.log"
 ENTITLEMENTS_FILE="${ENTITLEMENTS_FILE:-$ROOT_DIR/Entitlements.plist}"
 SIGN_IDENTITY="${SIGN_IDENTITY:-}"
@@ -113,6 +141,28 @@ if ! grep -q "ARMSX2_HAS_LIBRASHADER" "$PROJECT/project.pbxproj"; then
 	echo "error: production project omitted librashader; refusing to package a shader-disabled IPA." >&2
 	exit 1
 fi
+if [[ "$APP_STORE_EXPORT" == 1 && "${PS2_MODE:-ON}" == ON ]] && ! grep -q "ARMSX2_HAS_FFMPEG" "$PROJECT/project.pbxproj"; then
+	echo "error: PS2 Mode's FFmpeg was not built; see the warning above." >&2
+	exit 1
+fi
+
+# An archive leaves the app here as a link into a folder Xcode then deletes, and a build cannot write through it.
+if [[ -L "$APP_PATH" ]]; then
+	rm "$APP_PATH"
+fi
+
+XCODEBUILD_ACTION=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build)
+if [[ "$APP_STORE_EXPORT" == 1 ]]; then
+	rm -rf "$ARCHIVE_PATH" "${APP_PATH%/*}"/*.dSYM
+	# CMake turns debug symbols off for Release, and Xcode then makes no dSYM. The archived app is still stripped.
+	XCODEBUILD_ACTION=(
+		GCC_GENERATE_DEBUGGING_SYMBOLS=YES
+		${PROVISIONING_UPDATES[@]+"${PROVISIONING_UPDATES[@]}"}
+		${ASC_AUTH[@]+"${ASC_AUTH[@]}"}
+		-archivePath "$ARCHIVE_PATH"
+		archive
+	)
+fi
 
 set +e
 xcodebuild \
@@ -120,11 +170,8 @@ xcodebuild \
 	-scheme ARMSX2iOS \
 	-configuration Release \
 	-sdk iphoneos \
-	CODE_SIGNING_ALLOWED=NO \
-	CODE_SIGNING_REQUIRED=NO \
-	CODE_SIGN_IDENTITY="" \
 	${FAST_SETTINGS[@]+"${FAST_SETTINGS[@]}"} \
-	build 2>&1 | tee "$BUILD_LOG"
+	"${XCODEBUILD_ACTION[@]}" 2>&1 | tee "$BUILD_LOG"
 XCODEBUILD_STATUS=${PIPESTATUS[0]}
 set -e
 
@@ -137,6 +184,47 @@ if [[ "$XCODEBUILD_STATUS" -ne 0 ]]; then
 		echo "  3. Open $BUILD_LOG and search above the CompileMetalFile line for the first shader error." >&2
 	fi
 	exit "$XCODEBUILD_STATUS"
+fi
+
+if [[ "$APP_STORE_EXPORT" == 1 ]]; then
+	# CMake's project puts them beside the app, where an archive doesn't look.
+	for dsym in ARMSX2iOS.app.dSYM ${ARMSX2_DISCORD_SDK:+ARMSX2Discord.framework.dSYM}; do
+		cp -R "${APP_PATH%/*}/$dsym" "$ARCHIVE_PATH/dSYMs/$dsym"
+	done
+	rm -rf "$EXPORT_DIR"
+	mkdir -p "$EXPORT_DIR"
+	cat > "$BUILD_DIR/ExportOptions.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>method</key>
+	<string>app-store-connect</string>
+	<key>destination</key>
+	<string>export</string>
+	$EXPORT_SIGNING
+	<key>teamID</key>
+	<string>$TEAM_ID</string>
+</dict>
+</plist>
+EOF
+	xcodebuild -exportArchive ${PROVISIONING_UPDATES[@]+"${PROVISIONING_UPDATES[@]}"} ${ASC_AUTH[@]+"${ASC_AUTH[@]}"} \
+		-archivePath "$ARCHIVE_PATH" \
+		-exportPath "$EXPORT_DIR" \
+		-exportOptionsPlist "$BUILD_DIR/ExportOptions.plist"
+
+	# The archive is signed for development; only the exported app carries the entitlements Apple sees.
+	EXPORTED_IPA="$(find "$EXPORT_DIR" -maxdepth 1 -name '*.ipa' -print -quit)"
+	CHECK_DIR="$BUILD_DIR/app-store-check"
+	rm -rf "$CHECK_DIR"
+	unzip -q "$EXPORTED_IPA" -d "$CHECK_DIR"
+	if ! python3 "$ROOT_DIR/scripts/check_app_store.py" "$CHECK_DIR/Payload/ARMSX2iOS.app"; then
+		rm -f "$EXPORTED_IPA"
+		exit 1
+	fi
+	echo "Created App Store IPA:"
+	echo "  $EXPORTED_IPA"
+	exit 0
 fi
 
 if [[ ! -d "$APP_PATH" ]]; then
@@ -179,6 +267,10 @@ if [[ -n "$SIGN_IDENTITY" || "$AD_HOC_SIGN" == "1" ]]; then
 
 	codesign --force --sign "$IDENTITY" --entitlements "$ENTITLEMENTS_FILE" --timestamp=none "$STAGED_APP"
 	codesign -d --entitlements :- "$STAGED_APP" 2>&1 | sed -n '1,80p'
+fi
+
+if [[ "${APP_STORE:-OFF}" == ON ]]; then
+	python3 "$ROOT_DIR/scripts/check_app_store.py" "$STAGED_APP" "$PROJECT/project.pbxproj"
 fi
 
 OUTPUT_IPA="$BUILD_DIR/$IPA_NAME"

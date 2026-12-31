@@ -87,10 +87,11 @@ namespace
         const uint64_t delta = frames >= s_prevFrames ? frames - s_prevFrames : frames;
         const double dt = static_cast<double>(ns - s_prevNs) / 1e9;
         const long long headroom = HeadroomMiB();
-        fprintf(stderr, "@@DIAG_PERF@@ t=%.1f fps=%.1f state=%d bg=%d headroom_mib=%lld mem_mib=%u thermal=%s\n",
+        fprintf(stderr, "@@DIAG_PERF@@ t=%.1f fps=%.1f state=%d bg=%d headroom_mib=%lld mem_mib=%u ee=%.0f gs=%.0f vu=%.0f gpu=%.0f thermal=%s\n",
             static_cast<double>(ns - s_startNs) / 1e9, dt > 0 ? static_cast<double>(delta) / dt : 0.0,
             static_cast<int>(VMManager::GetState()), s_background.load() ? 1 : 0,
-            headroom, FootprintMiB(), ThermalName());
+            headroom, FootprintMiB(), PerformanceMetrics::GetCPUThreadUsage(), PerformanceMetrics::GetGSThreadUsage(),
+            PerformanceMetrics::GetVUThreadUsage(), PerformanceMetrics::GetGPUUsage(), ThermalName());
         s_prevFrames = frames;
         s_prevNs = ns;
         // The memory pressure source is about the whole device; iOS also closes an app at its own limit.

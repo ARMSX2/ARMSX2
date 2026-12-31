@@ -85,8 +85,10 @@ private enum RootControllerAlertKind: Equatable {
     case copying
     case bios
     case restartVM
+#if !ARMSX2_APP_STORE
     case jitInitial
     case jitFinal
+#endif
     case navigationMode(MenuNavigationInputMode)
     case libraryExport
     case prompt(UUID)
@@ -113,7 +115,9 @@ struct RootView: View {
     @State private var showBootSplash = !GameSession.shared.automaticGameStartupPending
         && !PS2Mode.shared.isActive
 #endif
+#if !ARMSX2_APP_STORE
     @State private var showNoJITFinalConfirmation = false
+#endif
     @State private var rootControllerAlertSelection = 0
     @State private var menuControllerInput = MenuControllerInputRouter()
     @State private var bootSplashInputReleaseTask: Task<Void, Never>?
@@ -378,12 +382,15 @@ struct RootView: View {
                 MenuAudioPackManager.shared.playEvent(.uiToast)
             case .copying:
                 break
+#if !ARMSX2_APP_STORE
             case .jitInitial, .jitFinal:
                 break
+#endif
             case .navigationMode, .prompt:
                 MenuAudioPackManager.shared.playEvent(.uiToast)
             }
         }
+#if !ARMSX2_APP_STORE
         .onChange(
             of: session.pendingJITGameBoot != nil,
             initial: true
@@ -391,6 +398,7 @@ struct RootView: View {
             guard isPresented else { return }
             presentNoJITWarningEffects()
         }
+#endif
         .onDisappear {
             bootSplashInputReleaseTask?.cancel()
             bootSplashInputReleaseTask = nil
@@ -488,9 +496,11 @@ struct RootView: View {
         if let request = ControllerPrompt.shared.request {
             return .prompt(request.id)
         }
+#if !ARMSX2_APP_STORE
         if session.pendingJITGameBoot != nil {
             return showNoJITFinalConfirmation ? .jitFinal : .jitInitial
         }
+#endif
         if session.pendingRestartGame != nil { return .restartVM }
         if menuPresentationActive {
             if fileImporter.showImportAlert { return .fileImport }
@@ -559,8 +569,10 @@ struct RootView: View {
         case .copying: settings.localized("Copying…")
         case .bios: settings.localized(session.bootDisclaimerTitle)
         case .restartVM: settings.localized("Close Running Game?")
+#if !ARMSX2_APP_STORE
         case .jitInitial, .jitFinal:
             "⚠️ \(settings.localized("JIT Access Not Detected"))"
+#endif
         case .navigationMode(.controller):
             settings.localized("Use Controller Navigation?")
         case .navigationMode(.touch):
@@ -584,6 +596,7 @@ struct RootView: View {
             session.bootDisclaimerMessage ?? ""
         case .restartVM:
             session.replaceRunningQuestion(startsWith: session.pendingRestartGame)
+#if !ARMSX2_APP_STORE
         case .jitInitial:
             settings.localized(
                 "JIT access is not available. Match the StikDebug script to the JIT Script setting in Emulator settings."
@@ -592,6 +605,7 @@ struct RootView: View {
             settings.localized(
                 "Are you sure you want to continue?\nJIT access is required for 60 FPS.\n\nEXPECT TOO LOW PERFORMANCE.\nPROCEED AT YOUR OWN RISK!"
             )
+#endif
         case .navigationMode(.controller):
             settings.localized(
                 "Controller navigation will replace touch navigation and load controller focus only for the active screen."
@@ -643,6 +657,7 @@ struct RootView: View {
                     isDestructive: true
                 ),
             ]
+#if !ARMSX2_APP_STORE
         case .jitInitial, .jitFinal:
             [
                 .init(id: "cancel", title: settings.localized("Cancel")),
@@ -652,6 +667,7 @@ struct RootView: View {
                     isDestructive: true
                 ),
             ]
+#endif
         case .navigationMode:
             [
                 .init(id: "ok", title: settings.localized("OK")),
@@ -743,6 +759,7 @@ struct RootView: View {
                 session.pendingRestartGame = nil
                 menuControllerInput.playFeedback(.activate)
             }
+#if !ARMSX2_APP_STORE
         case .jitInitial:
             if index == 0 {
                 session.cancelPendingJITGameBoot()
@@ -761,6 +778,7 @@ struct RootView: View {
                 session.continuePendingJITGameBoot()
                 menuControllerInput.playFeedback(.activate)
             }
+#endif
         case .navigationMode(let mode):
             if index == 1 {
                 menuControllerInput.cancelNavigationModeSwitch(mode)
@@ -818,10 +836,12 @@ struct RootView: View {
         // Only its button stops a copy, not a tap beside the panel.
         case .copying:
             menuControllerInput.playFeedback(.boundary)
+#if !ARMSX2_APP_STORE
         case .jitInitial, .jitFinal:
             showNoJITFinalConfirmation = false
             session.cancelPendingJITGameBoot()
             menuControllerInput.playFeedback(.back)
+#endif
         case .navigationMode(let mode):
             menuControllerInput.cancelNavigationModeSwitch(mode)
             menuControllerInput.playFeedback(.back)
@@ -845,9 +865,11 @@ struct RootView: View {
             session.bootDisclaimerMessage = nil
         case .restartVM:
             session.pendingRestartGame = nil
+#if !ARMSX2_APP_STORE
         case .jitInitial, .jitFinal:
             showNoJITFinalConfirmation = false
             session.cancelPendingJITGameBoot()
+#endif
         case .navigationMode(let mode):
             menuControllerInput.cancelNavigationModeSwitch(mode)
         case .libraryExport:
@@ -858,8 +880,10 @@ struct RootView: View {
         menuControllerInput.playFeedback(feedback)
     }
 
+#if !ARMSX2_APP_STORE
     private func presentNoJITWarningEffects() {
         MenuAudioPackManager.shared.playEvent(.noJIT)
         settings.appearance.applyAutomaticNoJITAppearanceIfEligible()
     }
+#endif
 }

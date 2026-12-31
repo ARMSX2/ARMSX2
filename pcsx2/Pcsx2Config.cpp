@@ -498,12 +498,21 @@ Pcsx2Config::RecompilerOptions::RecompilerOptions()
 
 	// All recs are enabled by default.
 
+#ifdef ARMSX2_APP_STORE
+	EnableEE = false;
+	EnableEECache = false;
+	EnableIOP = false;
+	EnableVU0 = false;
+	EnableVU1 = false;
+	EnableFastmem = false;
+#else
 	EnableEE = true;
 	EnableEECache = false;
 	EnableIOP = true;
 	EnableVU0 = true;
 	EnableVU1 = true;
 	EnableFastmem = true;
+#endif
 	PauseOnTLBMiss = false;
 	EnableVUProgramCache = false; // default off; opt-in until the on-disk cache is validated on the target hardware
 	EnableVUAot = true; // default on (arm64 builds; the setting is ignored elsewhere); it also turns the VU program cache on

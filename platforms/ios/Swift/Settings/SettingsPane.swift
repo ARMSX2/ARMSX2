@@ -49,6 +49,12 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+#if ARMSX2_APP_STORE
+    private static let helpPanes: [SettingsPane] = [.help, .diagnostics]
+#else
+    private static let helpPanes: [SettingsPane] = [.help, .diagnostics, .jitStatus]
+#endif
+
     /// The cards of the main list, top to bottom.
     @MainActor static let rootGroups: [(title: String?, panes: [SettingsPane])] = [
         (nil, [.language]),
@@ -56,7 +62,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         ("Controls", [.virtualPad, .gameController]),
         ("Look", [.appearance, .shaders, .texturePacks]),
         ("Games and Saves", [.memoryCards, .retroAchievements] + (DiscordPresence.shared.link == .unavailable ? [] : [.discord]) + [.storage, .network]),
-        ("Help", [.help, .diagnostics, .jitStatus]),
+        ("Help", helpPanes),
         ("App", [.appIcon, .licenses]),
     ]
 
@@ -146,7 +152,11 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .emulationOnly:
             return "Emulation-Only Mode"
         case .jitStatus:
+#if ARMSX2_APP_STORE
+            return ""
+#else
             return "JIT Status"
+#endif
         case .compressGames:
             return "Compress Games"
         case .graphicsScreen:

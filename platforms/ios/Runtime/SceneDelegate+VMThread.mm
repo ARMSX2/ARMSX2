@@ -76,7 +76,7 @@ static void ARMSX2ResolveIdleVMPrewarm()
 
 extern "C" bool ARMSX2_IsIdleVMPrewarmResolved()
 {
-#if TARGET_OS_SIMULATOR
+#if TARGET_OS_SIMULATOR || defined(ARMSX2_APP_STORE)
     return true;
 #else
     return s_idleVMPrewarmResolved.load(std::memory_order_acquire);
@@ -139,7 +139,7 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
 // JIT availability check for real devices. The allocation path can use MAP_JIT,
 // dual-map, or legacy mprotect depending on what iOS/LiveContainer permits.
 - (void)checkJITAndStartVM {
-#if !TARGET_OS_SIMULATOR
+#if !TARGET_OS_SIMULATOR && !defined(ARMSX2_APP_STORE)
     // Do not change the process-wide backend request underneath an active VM.
     if (s_vmThreadActive.load(std::memory_order_acquire)) {
         [self startVMThread];
@@ -183,7 +183,7 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
 }
 
 - (void)prepareVMThreadForIdle {
-#if !TARGET_OS_SIMULATOR
+#if !TARGET_OS_SIMULATOR && !defined(ARMSX2_APP_STORE)
     ARMSX2ApplyJITScriptProtocol("idle-vm-prewarm");
     const bool jitAlive = DarwinMisc::IsJITAvailable() && DarwinMisc::ValidateJITAlive();
     if (!jitAlive) {
@@ -197,11 +197,15 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
     std::fprintf(stderr, "@@BOOT_IDLE_PREWARM@@ jit=1 action=prepare\n");
     std::fflush(stderr);
     [self startVMThreadRequestingBoot:NO];
+#else
+    ARMSX2ResolveIdleVMPrewarm();
 #endif
 }
 
 - (void)startVMThreadRequestingBoot:(BOOL)requestBoot {
+#ifndef ARMSX2_APP_STORE
     ARMSX2ApplyJITScriptProtocol("start-vm-thread");
+#endif
     bool requestedJIT = !DarwinMisc::iPSX2_FORCE_EE_INTERP;
     {
         std::unique_lock<std::mutex> lk(s_vmMutex);
@@ -227,6 +231,7 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
                 return;
             }
 
+#ifndef ARMSX2_APP_STORE
             // The persistent thread reuses the JIT memory from its first boot, so check the
             // grant before signaling it: after a revoke the recompiler would write into dead memory.
             if (requestedJIT && !DarwinMisc::ValidateJITAlive())
@@ -242,6 +247,7 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
                     15.0f);
 
             }
+#endif
 
             if (s_vmThreadUsesJIT == requestedJIT)
             {
@@ -290,9 +296,10 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
                     "EmuCore/CPU/Recompiler", "EnableFastmem",
                     EmuConfig.Cpu.Recompiler.EnableFastmem);
         }
+        s_vmInitComplete.store(false, std::memory_order_release);
+#ifndef ARMSX2_APP_STORE
         // Init watchdog: if CPUThreadInitialize hangs (a Universal TXM prepare that never
         // traps), show an error and return to the menu instead of a black screen.
-        s_vmInitComplete.store(false, std::memory_order_release);
         std::thread watchdog([]() {
             for (int i = 0; i < 150; i++) // 15 seconds at 100ms intervals
             {
@@ -316,6 +323,7 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
             }
         });
         watchdog.detach();
+#endif
         const bool cpuInitOk = VMManager::Internal::CPUThreadInitialize();
         s_vmInitComplete.store(true, std::memory_order_release);
         ARMSX2ResolveIdleVMPrewarm();
@@ -491,7 +499,9 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
                 auto lock = Host::GetSettingsLock();
                 ARMSX2EnsureIOSSpeedhackDefaults(s_settings_interface);
                 ARMSX2RepairIOSARM64JITSettings(s_settings_interface, "pre-vm-initialize");
+#ifndef ARMSX2_APP_STORE
                 ARMSX2MigrateJITScriptProtocolForIOS(s_settings_interface, "pre-vm-initialize");
+#endif
                 ARMSX2IOSSanitizeFolderSettings(s_settings_interface, EmuFolders::DataRoot, "pre-vm-initialize");
                 VMManager::Internal::LoadStartupSettings();
             }
@@ -508,7 +518,6 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
                 EmuConfig.Cpu.Recompiler.EnableVU0 = false;
                 EmuConfig.Cpu.Recompiler.EnableVU1 = false;
                 EmuConfig.Cpu.Recompiler.EnableFastmem = false;
-                EmuConfig.Speedhacks.vuThread = false;
             }
             // The INI read above can turn fastmem back on. If the 4 GB reservation failed at
             // boot, loads and stores would hit fastmem_base=0, so re-apply the sticky disable.
@@ -528,7 +537,9 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
                 DarwinMisc::iPSX2_FORCE_EE_INTERP ? 1 : 0);
             std::fflush(stderr);
 
+#ifndef ARMSX2_APP_STORE
             ARMSX2ApplyJITScriptProtocol("pre-vm-initialize");
+#endif
 
             if (!gameBIOS.empty()) {
                 EmuConfig.BaseFilenames.Bios = gameBIOS;

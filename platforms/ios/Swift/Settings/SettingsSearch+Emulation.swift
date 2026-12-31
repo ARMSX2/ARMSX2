@@ -2,7 +2,28 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 extension SettingsSearch {
-    static let emulation: [SettingsSearchEntry] = emulationRows + gameFixRows + graphicsHackRows
+    static let emulation: [SettingsSearchEntry] = emulationRows + jitRows + gameFixRows + graphicsHackRows
+
+#if ARMSX2_APP_STORE
+    private static let jitRows: [SettingsSearchEntry] = []
+#else
+    private static let jitRows: [SettingsSearchEntry] = [
+        .init("EE Core", .cpu, row: "settings.emulator.ee-core", words: "interpreter, jit, core"),
+        .init("IOP", .cpu, row: "settings.emulator.iop-core", words: "interpreter, jit, core"),
+        .init("VU0", .cpu, row: "settings.emulator.vu0-core", words: "interpreter, jit, core"),
+        .init("VU1", .cpu, row: "settings.emulator.vu1-core", words: "interpreter, jit, core"),
+        .init("Use VU1 Interpreter Preset", .cpu, row: "settings.emulator.vu1-interpreter-preset",
+              words: "broken, glitch, crash, freeze"),
+        .init("Use Full Interpreter Preset", .cpu, row: "settings.emulator.full-interpreter-preset",
+              words: "broken, glitch, crash, freeze"),
+        .init("Fastmem", .cpu, row: "settings.emulator.fastmem", words: "broken, glitch, crash, freeze"),
+        .init("Open StikDebug/StosDebug", .jitStatus, row: "settings.jit.open-stik-debug",
+              words: "stikdebug, slow, not working"),
+        .init("JIT Script", .jitStatus, row: "settings.jit.script", words: "stikdebug, slow, not working"),
+        .init("Auto-open StikDebug/StosDebug", .jitStatus, row: "settings.jit.auto-open-stik-debug",
+              words: "stikdebug, slow, not working"),
+    ]
+#endif
 
     private static let emulationRows: [SettingsSearchEntry] = [
         .init("Fast Boot", .emulator, row: "settings.emulator.fast-boot", words: "intro, logo, startup"),
@@ -44,21 +65,12 @@ extension SettingsSearch {
               words: "broken, glitch, crash, freeze"),
         .init("GameDB PNACH Patches", .gameFixes, row: "settings.emulator.gamedb-pnach-patches",
               words: "broken, glitch, crash, freeze"),
-        .init("EE Core", .cpu, row: "settings.emulator.ee-core", words: "interpreter, jit, core"),
-        .init("IOP", .cpu, row: "settings.emulator.iop-core", words: "interpreter, jit, core"),
-        .init("VU0", .cpu, row: "settings.emulator.vu0-core", words: "interpreter, jit, core"),
-        .init("VU1", .cpu, row: "settings.emulator.vu1-core", words: "interpreter, jit, core"),
-        .init("Use VU1 Interpreter Preset", .cpu, row: "settings.emulator.vu1-interpreter-preset",
-              words: "broken, glitch, crash, freeze"),
-        .init("Use Full Interpreter Preset", .cpu, row: "settings.emulator.full-interpreter-preset",
-              words: "broken, glitch, crash, freeze"),
         .init("EE FPU Round Mode", .cpu, row: "settings.emulator.ee-fpu-round",
               words: "rounding, broken physics, spikes"),
         .init("VU0 Round Mode", .cpu, row: "settings.emulator.vu0-round", words: "rounding, broken physics, spikes"),
         .init("VU1 Round Mode", .cpu, row: "settings.emulator.vu1-round", words: "rounding, broken physics, spikes"),
         .init("EE Clamp Mode", .cpu, row: "settings.emulator.ee-clamp", words: "rounding, broken physics, spikes"),
         .init("VU Clamp Mode", .cpu, row: "settings.emulator.vu-clamp", words: "rounding, broken physics, spikes"),
-        .init("Fastmem", .cpu, row: "settings.emulator.fastmem", words: "broken, glitch, crash, freeze"),
         .init("Enable Host Filesystem", .cpu, row: "settings.emulator.host-filesystem", words: "homebrew, elf"),
         .init("Emulation-Only Mode", .emulationOnly, row: "settings.emulator.emulation-only-mode",
               words: "old phone, menu gone, no menu"),
@@ -80,11 +92,6 @@ extension SettingsSearch {
               words: "old phone, menu gone, no menu"),
         .init("Clear Network Cache", .emulationOnly, row: "settings.emulator.emulation-only-mode",
               words: "old phone, menu gone, no menu"),
-        .init("Open StikDebug/StosDebug", .jitStatus, row: "settings.jit.open-stik-debug",
-              words: "stikdebug, slow, not working"),
-        .init("JIT Script", .jitStatus, row: "settings.jit.script", words: "stikdebug, slow, not working"),
-        .init("Auto-open StikDebug/StosDebug", .jitStatus, row: "settings.jit.auto-open-stik-debug",
-              words: "stikdebug, slow, not working"),
         .init("Internal Resolution", .graphics, row: "settings.graphics.resolution",
               words: "blurry, sharp, pixelated, jagged edges, smooth"),
         .init("Spatial Upscaler", .graphics, row: "settings.graphics.upscaler",

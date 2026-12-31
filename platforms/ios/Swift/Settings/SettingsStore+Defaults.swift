@@ -83,7 +83,9 @@ extension SettingsStore {
             gameFixes[option.key] = false
             ARMSX2Bridge.setINIBool("EmuCore/Gamefixes", key: option.key, value: false)
         }
+#if !ARMSX2_APP_STORE
         jitScriptProtocol = JITScriptProtocol.defaultValue
+#endif
     }
 
     /// Keep EE/IOP/VU0 fast while isolating suspected VU1 JIT regressions.
@@ -315,8 +317,10 @@ extension SettingsStore {
         appLanguage = .system
         controller.controllerMultitapMode = 0
         controller.resetControllerMacros()
+#if !ARMSX2_APP_STORE
         autoOpenStikDebug = false
         jitScriptProtocol = JITScriptProtocol.defaultValue
+#endif
 
         network.dev9HddEnabled = false
         network.dev9HddFile = "DEV9hdd.raw"

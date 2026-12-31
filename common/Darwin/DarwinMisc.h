@@ -15,6 +15,7 @@ namespace DarwinMisc {
     // Boot-scoped iOS capability override. When set, all CPU/VU/VIF/GS native
     // code generators are bypassed and the interpreter providers are selected.
     extern int iPSX2_FORCE_EE_INTERP;
+    extern bool appStoreBuild; // set by the app; running without JIT is normal there
     extern int iPSX2_FORCE_JIT_VERIFY;
     extern int iPSX2_CALL_TGT_X9;
     extern int iPSX2_CRASH_PACK;

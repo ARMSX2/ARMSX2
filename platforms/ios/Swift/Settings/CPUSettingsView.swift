@@ -6,7 +6,11 @@ import SwiftUI
 struct CPUSettingsView: View {
     @State private var settings = SettingsStore.shared
 
-    private static let order = [
+#if ARMSX2_APP_STORE
+    private static let jitRows: [String] = []
+    private static let memoryRows = ["settings.emulator.host-filesystem"]
+#else
+    private static let jitRows = [
         "settings.emulator.ee-core",
         "settings.emulator.iop-core",
         "settings.emulator.vu0-core",
@@ -14,17 +18,20 @@ struct CPUSettingsView: View {
         "settings.emulator.jit-status",
         "settings.emulator.vu1-interpreter-preset",
         "settings.emulator.full-interpreter-preset",
+    ]
+    private static let memoryRows = ["settings.emulator.fastmem", "settings.emulator.host-filesystem"]
+#endif
+    private static let order = jitRows + [
         "settings.emulator.ee-fpu-round",
         "settings.emulator.vu0-round",
         "settings.emulator.vu1-round",
         "settings.emulator.ee-clamp",
         "settings.emulator.vu-clamp",
-        "settings.emulator.fastmem",
-        "settings.emulator.host-filesystem",
-    ]
+    ] + memoryRows
 
     var body: some View {
         SettingsForm(order: Self.order) {
+#if !ARMSX2_APP_STORE
             SettingsGroup("CPU Recompiler", note: "Restart the game to apply.") {
                 SettingsToggle("EE Core", id: "settings.emulator.ee-core", isOn: Binding(
                     get: { settings.eeCoreType != 1 },
@@ -51,6 +58,7 @@ struct CPUSettingsView: View {
                     settings.applyFullInterpreterPreset()
                 }
             }
+#endif
 
             SettingsGroup("Advanced CPU", note: "Restart the game to apply.") {
                 SettingsNote("Can fix one game and break another.", warning: true)
@@ -67,10 +75,12 @@ struct CPUSettingsView: View {
             }
 
             SettingsGroup("Memory", note: "Restart the game to apply.") {
+#if !ARMSX2_APP_STORE
                 SettingsToggle("Fastmem", id: "settings.emulator.fastmem", isOn: $settings.fastmem,
                                line: "Turn off if 3D graphics are broken.",
                                info: "A faster way to reach PS2 memory. A few games draw broken 3D with it; turn it off for them.",
                                default: true)
+#endif
                 SettingsToggle("Enable Host Filesystem", id: "settings.emulator.host-filesystem",
                                isOn: $settings.hostFilesystem, line: "For homebrew, not for USB drives.",
                                info: "Lets PS2 homebrew and ELF tools open files through the host: device.",

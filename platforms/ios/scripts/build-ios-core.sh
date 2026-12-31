@@ -2,14 +2,14 @@
 set -euo pipefail
 
 # Configures and builds the PCSX2 core for one platform with Ninja into build/core-<platform>.
-# Usage: build-ios-core.sh <sim|device|catalyst> [--configure]
+# Usage: build-ios-core.sh <sim|device|catalyst>[-appstore] [--configure]
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PLATFORM="${1:-}"
 MODE="${2:-}"
 
 usage() {
-	echo "usage: build-ios-core.sh <sim|device|catalyst> [--configure]" >&2
+	echo "usage: build-ios-core.sh <sim|device|catalyst>[-appstore] [--configure]" >&2
 	exit 2
 }
 
@@ -17,7 +17,7 @@ if [ $# -gt 2 ] || { [ -n "$MODE" ] && [ "$MODE" != --configure ]; }; then
 	usage
 fi
 
-case "$PLATFORM" in
+case "${PLATFORM%-appstore}" in
 	sim)
 		SDK=iphonesimulator
 		FLAGS=(-DARMSX2_REAL_DEVICE=OFF -DARMSX2_MAC_CATALYST=OFF)
@@ -34,6 +34,10 @@ case "$PLATFORM" in
 		;;
 	*) usage ;;
 esac
+if [[ "$PLATFORM" == *-appstore ]]; then
+	FLAGS+=(-DARMSX2_APP_STORE=ON)
+fi
+
 
 # Xcode runs build scripts with a minimal PATH, so the app passes absolute tool paths in.
 CMAKE="${ARMSX2_CMAKE:-cmake}"

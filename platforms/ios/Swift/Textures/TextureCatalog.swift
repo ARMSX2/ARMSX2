@@ -17,7 +17,7 @@ struct TextureCatalogPack: Identifiable, Equatable, Sendable {
     let gameTitle: String
     let serials: [String]
     let authors: [String]
-    let source: URL
+    let source: URL?
     let download: URL
     let bytes: Int64
     let unpackedBytes: Int64
@@ -221,9 +221,23 @@ enum TextureCatalog {
         return (String(first) + (second.map(String.init) ?? "")).uppercased()
     }
 
+#if ARMSX2_APP_STORE
+    private static func isPaymentSite(_ url: URL) -> Bool {
+        let host = "." + (url.host()?.lowercased() ?? "")
+        return [".patreon.com", ".ko-fi.com", ".paypal.com", ".paypal.me", ".cash.app", ".buymeacoffee.com"]
+            .contains { host.hasSuffix($0) }
+    }
+#endif
+
     private static func pack(_ e: Entry, schema: Int) -> TextureCatalogPack? {
         let trimmed = { (s: String?) in s?.trimmingCharacters(in: .whitespaces) ?? "" }
         let https = { (s: String?) in URL(string: trimmed(s)).flatMap { $0.scheme == "https" ? $0 : nil } }
+#if ARMSX2_APP_STORE
+        // App Review wants payments to a creator to be in-app purchases.
+        let link = { (s: String?) in https(s).flatMap { isPaymentSite($0) ? nil : $0 } }
+#else
+        let link = https
+#endif
         let format = trimmed(e.format).isEmpty ? "zip" : trimmed(e.format).lowercased()
         let unpacked = e.decompressedSizeBytes ?? 0
         let digest = trimmed(e.sha256).lowercased()
@@ -236,7 +250,7 @@ enum TextureCatalog {
 
         // Split archives need joining, which this build does not do yet; the B2 catalogue has none.
         guard !id.isEmpty, plain, !trimmed(e.name).isEmpty, e.parts == nil,
-              let download = https(e.downloadUrl), let source = https(e.sourceUrl),
+              let download = https(e.downloadUrl), https(e.sourceUrl) != nil,
               let bytes = e.sizeBytes, (1...(4 << 30)).contains(bytes),
               digest.count == 64, digest.allSatisfy(\.isHexDigit), !serials.isEmpty, !authors.isEmpty,
               schema == 1 ? format == "zip" : (format == "tar+zstd" && (1...(16 << 30)).contains(unpacked))
@@ -245,14 +259,14 @@ enum TextureCatalog {
         // No creators list at all means the authors; an empty list means nobody is known.
         let creators = e.creators.map { $0.compactMap(\.value) }?.compactMap { c in
             trimmed(c.name).isEmpty ? nil : TextureCreator(
-                name: trimmed(c.name), page: https(c.page?.value), avatar: https(c.avatar?.value),
-                tip: https(c.tip?.value), socials: https(c.socials?.value))
+                name: trimmed(c.name), page: link(c.page?.value), avatar: https(c.avatar?.value),
+                tip: https(c.tip?.value), socials: link(c.socials?.value))
         } ?? authors.map { TextureCreator(name: $0) }
         let optional = { (s: String?) in trimmed(s).isEmpty ? nil : trimmed(s) }
 
         return TextureCatalogPack(
             id: id, name: trimmed(e.name), gameTitle: trimmed(e.gameTitle), serials: serials,
-            authors: authors, source: source, download: download, bytes: bytes,
+            authors: authors, source: link(e.sourceUrl), download: download, bytes: bytes,
             unpackedBytes: schema == 1 ? 0 : unpacked, sha256: digest, isTarZstd: schema != 1,
             revision: e.archiveRevision ?? 0, creators: creators, type: optional(e.type),
             completeness: optional(e.completeness), fileCount: e.fileCount.flatMap { $0 > 0 ? $0 : nil },

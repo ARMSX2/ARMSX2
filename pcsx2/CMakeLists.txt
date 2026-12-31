@@ -1122,11 +1122,12 @@ elseif(LINUX)
 	list(APPEND pcsx2USBHeaders
 		USB/usb-eyetoy/cam-linux.h
 	)
-elseif(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "tvOS")
+elseif(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "tvOS" AND NOT ARMSX2_APP_STORE)
 	# cam-macos.mm asks AVCaptureDeviceDiscoverySession for
 	# AVCaptureDeviceTypeExternalUnknown, which is marked unavailable on tvOS.
 	# There it takes the same no-op backend as every other platform without a
-	# camera; iOS keeps the one it always had.
+	# camera; iOS keeps the one it always had. An App Store build takes the no-op
+	# one as well, or Apple asks for a camera purpose string.
 	list(APPEND pcsx2USBSources
 		USB/usb-eyetoy/cam-macos.mm
 	)

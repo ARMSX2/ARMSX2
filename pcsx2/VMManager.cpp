@@ -5864,22 +5864,27 @@ void VMManager::WarnAboutUnsafeSettings()
 	}
 
 	messages.clear();
-	if (!EmuConfig.Cpu.Recompiler.EnableEE)
+#ifdef __APPLE__
+	const bool warn_no_recompiler = !DarwinMisc::appStoreBuild;
+#else
+	constexpr bool warn_no_recompiler = true;
+#endif
+	if (warn_no_recompiler && !EmuConfig.Cpu.Recompiler.EnableEE)
 	{
 		append(ICON_FA_CIRCLE_EXCLAMATION,
 			TRANSLATE_SV("VMManager", "EE Recompiler is not enabled, this will significantly reduce performance."));
 	}
-	if (!EmuConfig.Cpu.Recompiler.EnableVU0)
+	if (warn_no_recompiler && !EmuConfig.Cpu.Recompiler.EnableVU0)
 	{
 		append(ICON_FA_CIRCLE_EXCLAMATION,
 			TRANSLATE_SV("VMManager", "VU0 Recompiler is not enabled, this will significantly reduce performance."));
 	}
-	if (!EmuConfig.Cpu.Recompiler.EnableVU1)
+	if (warn_no_recompiler && !EmuConfig.Cpu.Recompiler.EnableVU1)
 	{
 		append(ICON_FA_CIRCLE_EXCLAMATION,
 			TRANSLATE_SV("VMManager", "VU1 Recompiler is not enabled, this will significantly reduce performance."));
 	}
-	if (!EmuConfig.Cpu.Recompiler.EnableIOP)
+	if (warn_no_recompiler && !EmuConfig.Cpu.Recompiler.EnableIOP)
 	{
 		append(ICON_FA_CIRCLE_EXCLAMATION,
 			TRANSLATE_SV("VMManager", "IOP Recompiler is not enabled, this will significantly reduce performance."));
@@ -5899,7 +5904,7 @@ void VMManager::WarnAboutUnsafeSettings()
 		append(ICON_FA_CIRCLE_EXCLAMATION,
 			TRANSLATE_SV("VMManager", "INTC Spin Detection is not enabled, this may reduce performance."));
 	}
-	if (!EmuConfig.Cpu.Recompiler.EnableFastmem)
+	if (warn_no_recompiler && !EmuConfig.Cpu.Recompiler.EnableFastmem)
 		append(ICON_FA_CIRCLE_EXCLAMATION, TRANSLATE_SV("VMManager", "Fastmem is not enabled, this will reduce performance."));
 	if (!EmuConfig.Speedhacks.vu1Instant)
 	{

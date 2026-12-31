@@ -529,10 +529,12 @@ final class SettingsStore {
         }
     }
 
+#if !ARMSX2_APP_STORE
     var autoOpenStikDebug: Bool = false { didSet { commit(Self._autoOpenStikDebugConfig, autoOpenStikDebug) } }
     var jitScriptProtocol = JITScriptProtocol.defaultValue {
         didSet { commit(Self._jitScriptProtocolConfig, jitScriptProtocol) }
     }
+#endif
 
     let network: Network
     let dynamicThumbsticks: DynamicThumbsticks
@@ -766,9 +768,11 @@ final class SettingsStore {
         osdShowDeviceStats = Self._osdShowDeviceStatsConfig.load(default: loadedOsdPreset != .off)
         controller = Controller()
         appLanguage = Self._appLanguageConfig.load()
+#if !ARMSX2_APP_STORE
         autoOpenStikDebug = Self._autoOpenStikDebugConfig.load()
         // Not load(): older builds wrote names this enum no longer spells that way.
         jitScriptProtocol = Self.loadedJITScriptProtocol()
+#endif
         // The migration above already wrote these INI values.
         framePacingPreset = FramePacingPreset(rawValue: Int(ARMSX2Bridge.getINIInt("ARMSX2iOS/FramePacing", key: "Preset", defaultValue: Int32(FramePacingPreset.optimal.rawValue)))) ?? .optimal
         adaptiveResolutionEnabled = Self._adaptiveResolutionEnabledConfig.load()

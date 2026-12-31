@@ -1624,12 +1624,17 @@ bool vtlb_Core_Alloc()
 			vtlbdata.fastmem_base, vtlbdata.fastmem_base + (FASTMEM_AREA_SIZE - 1));
 	}
 
-	Error error;
-	if (!PageFaultHandler::Install(&error))
+#ifndef ARMSX2_APP_STORE
+	if (SysMemory::HasCodeMemory())
 	{
-		Host::ReportErrorAsync("Failed to install page fault handler.", error.GetDescription());
-		return false;
+		Error error;
+		if (!PageFaultHandler::Install(&error))
+		{
+			Host::ReportErrorAsync("Failed to install page fault handler.", error.GetDescription());
+			return false;
+		}
 	}
+#endif
 
 #if defined(ARCH_ARM64) && defined(__linux__)
 	// A fault the handler cannot take gets a post-mortem in the log.

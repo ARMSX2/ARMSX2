@@ -127,8 +127,12 @@ enum ReportSummary {
         out += "Device model: \(device.model)\niOS version: \(device.osVersion) (\(device.osBuild))\nRAM: \(device.ramMiB) MiB\n"
         out += "App version: \(device.appVersion) (\(device.appBuild))\n"
 
+#if ARMSX2_APP_STORE
+        out += "Build: App Store\n"
+#else
         let jit = jitFacts(facts)
         out += "\n## JIT\nJIT method: \(jit.method)\nJIT came up: \(jit.up)\nTXM: \(jit.txm)\nJIT fallback cause: \(jit.cause)\n"
+#endif
 
         out += "\n## Game\n"
         out += "Serial: \(game.map { $0.serial.isEmpty ? unknown : $0.serial } ?? unknown)\n"

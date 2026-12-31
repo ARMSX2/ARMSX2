@@ -305,7 +305,7 @@ std::unique_ptr<SharedMemoryMappingArea> SharedMemoryMappingArea::Create(size_t 
 
 	uint flags = MAP_ANONYMOUS | MAP_PRIVATE;
 	uint prot = PROT_NONE;
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(ARMSX2_APP_STORE)
 	if (jit) {
 		flags |= MAP_JIT;
 #if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR

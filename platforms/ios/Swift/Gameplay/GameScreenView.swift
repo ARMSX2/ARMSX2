@@ -520,6 +520,7 @@ struct GameScreenView: View {
 
     @ViewBuilder
     private var noJITLabel: some View {
+#if !ARMSX2_APP_STORE
         if noJITFallbackActive {
             Text(settings.localized("No JIT"))
                 .font(.caption.weight(.semibold))
@@ -530,6 +531,7 @@ struct GameScreenView: View {
                 .allowsHitTesting(false)
                 .accessibilityLabel(settings.localized("No JIT mode"))
         }
+#endif
     }
 
     private func enterEmulationOnlyModeIfReady() {
@@ -773,7 +775,7 @@ struct GameScreenView: View {
         let identity = runtimePadLayoutIdentity(from: runtimeSettings)
         // Some titles report their settings serial before save states are ready.
         let gameReady = identity != nil || ARMSX2Bridge.hasValidSaveStateGame()
-        let noJITActive = ARMSX2Bridge.isNoJITFallbackActive()
+        let noJITActive = ARMSX2Bridge.isNoJITFallbackActive() && !ARMSX2Bridge.isAppStoreBuild()
         if vmMenuAvailable != vmRunning {
             vmMenuAvailable = vmRunning
         }

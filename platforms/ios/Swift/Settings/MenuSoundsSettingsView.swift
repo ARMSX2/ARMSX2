@@ -25,6 +25,12 @@ struct MenuSoundsSettingsView: View {
     @State private var isRemoveConfirmationPresented = false
     @State private var audioPackMessage: AudioPackMessage?
 
+#if ARMSX2_APP_STORE
+    private static let sounds = MenuAudioPackManager.Sound.allCases.filter { $0 != .noJIT }
+#else
+    private static let sounds = MenuAudioPackManager.Sound.allCases
+#endif
+
     var body: some View {
         SettingsForm(order: order) {
             audioPackSection
@@ -154,7 +160,7 @@ struct MenuSoundsSettingsView: View {
             )
 
             if audioPack.customUIAudioEnabled {
-                ForEach(MenuAudioPackManager.Sound.allCases, id: \.self) { sound in
+                ForEach(Self.sounds, id: \.self) { sound in
                     customSoundRow(sound)
                 }
             }
@@ -297,7 +303,7 @@ struct MenuSoundsSettingsView: View {
         }
         order += ["settings.audio.ui-volume", "settings.audio.custom"]
         if audioPack.customUIAudioEnabled {
-            for sound in MenuAudioPackManager.Sound.allCases {
+            for sound in Self.sounds {
                 if audioPack.hasSound(sound) { order.append(Self.soundTarget(sound, "play")) }
                 if !audioPack.isWorking {
                     order.append(Self.soundTarget(sound, "choose"))
@@ -512,7 +518,11 @@ private extension MenuAudioPackManager.Sound {
         case .launchGame:
             return "Launch Game"
         case .noJIT:
+#if ARMSX2_APP_STORE
+            return ""
+#else
             return "No JIT"
+#endif
         }
     }
 }

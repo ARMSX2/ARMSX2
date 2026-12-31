@@ -74,6 +74,10 @@ bool ARMSX2RepairIOSARM64JITSettings(SettingsInterface* si, const char* reason)
 {
     if (!si)
         return false;
+#ifdef ARMSX2_APP_STORE
+    // No recompilers to repair, and the VU1 thread's Auto turns it on by itself.
+    return false;
+#endif
     if (DarwinMisc::iPSX2_FORCE_EE_INTERP) {
         std::fprintf(stderr,
             "@@IOS_JIT_POLICY@@ reason=%s forced_interp=1 action=skip_recompiler_repair\n",
@@ -183,6 +187,7 @@ ARMSX2BootSettings ARMSX2ResolveBootSettingsForISO(const std::string& isoPath)
     return boot;
 }
 
+#ifndef ARMSX2_APP_STORE
 int ARMSX2GetIOSMajorVersion()
 {
     NSOperatingSystemVersion version = [[NSProcessInfo processInfo] operatingSystemVersion];
@@ -255,6 +260,7 @@ void ARMSX2ApplyJITScriptProtocol(const char* reason)
         reason ? reason : "unknown", ARMSX2GetIOSMajorVersion(), jitProtocol.c_str());
     std::fflush(stderr);
 }
+#endif
 
 void ARMSX2DisableRetroAchievementsHardcoreForIOS(SettingsInterface* si, const char* reason)
 {

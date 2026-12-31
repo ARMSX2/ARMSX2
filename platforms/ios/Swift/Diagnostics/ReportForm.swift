@@ -13,7 +13,9 @@ enum ReportKind: String, CaseIterable, Identifiable, Codable {
     case audio = "Audio"
     case controls = "Controls"
     case save = "Save problem"
+#if !ARMSX2_APP_STORE
     case jit = "JIT won't enable"
+#endif
     case setup = "BIOS / setup"
 
     var id: String { rawValue }

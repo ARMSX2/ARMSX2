@@ -55,7 +55,9 @@ struct RootLifecycleModifier: ViewModifier {
                 }
             }
             menuControllerInput.setMenuActive(menuScreenActive)
+#if !ARMSX2_APP_STORE
             StikDebugLauncher.autoOpenIfNeeded(reason: "app launch")
+#endif
             DiscordPresence.shared.launch()
             ShaderCatalogInstaller.sweepStagedDownloads()
             let textureRoot = TexturePackLibrary.root

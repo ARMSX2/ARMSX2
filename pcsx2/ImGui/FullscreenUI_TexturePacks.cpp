@@ -1479,8 +1479,10 @@ namespace
 				const Cat::TexturePackCreator& lead = pack->creators.front();
 				if (!lead.page.empty())
 					TextRow(ICON_FA_LINK, FSUI_NSTR("Creator Page"), lead.page);
+#ifndef ARMSX2_APP_STORE
 				if (!lead.tip.empty())
 					TextRow(ICON_FA_HEART, FSUI_NSTR("Tip the Creator"), lead.tip);
+#endif
 				if (!lead.socials.empty())
 					TextRow(ICON_FA_LINK, FSUI_NSTR("Socials"), lead.socials);
 			}

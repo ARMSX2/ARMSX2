@@ -68,7 +68,11 @@ struct SettingsDestination: View {
         case .emulationOnly:
             EmulationOnlySettingsView()
         case .jitStatus:
+#if !ARMSX2_APP_STORE
             JITStatusSettingsView()
+#else
+            EmptyView()
+#endif
         case .graphicsScreen:
             GraphicsScreenSettingsView()
         case .graphicsQuality:

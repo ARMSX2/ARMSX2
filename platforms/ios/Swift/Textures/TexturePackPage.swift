@@ -102,8 +102,11 @@ struct TexturePackPage: View {
     }
 
     private var targets: [String] {
-        let links: [(String, URL?)] = [("creator", pack.lead?.page), ("source", pack.source), ("tip", pack.lead?.tip),
-                                       ("socials", pack.lead?.socials)]
+        var links: [(String, URL?)] = [("creator", pack.lead?.page), ("source", pack.source)]
+#if !ARMSX2_APP_STORE
+        links.append(("tip", pack.lead?.tip))
+#endif
+        links.append(("socials", pack.lead?.socials))
         return links.compactMap { $0.1 == nil ? nil : "texture-pack.\($0.0)" }
             + (canUninstall ? ["texture-pack.uninstall"] : []) + ["texture-pack.report", "texture-pack.hide"]
             + (model.active == pack.id && model.progress != nil ? ["texture-pack.cancel"] : [])
@@ -146,14 +149,18 @@ struct TexturePackPage: View {
         } else {
             tileFace(title: name, subtitle: creatorLine) { creatorFace(lead) }
         }
-        linkTile("source", title: settings.localized("Source ↗"), url: pack.source) {
-            gradient(sourceColours(pack.source), icon: "arrow.up.right.square")
+        if let source = pack.source {
+            linkTile("source", title: settings.localized("Source ↗"), url: source) {
+                gradient(sourceColours(source), icon: "arrow.up.right.square")
+            }
         }
+#if !ARMSX2_APP_STORE
         if let tip = lead?.tip {
             linkTile("tip", title: settings.localized("Tip the creator ↗"), url: tip) {
                 gradient([Color(red: 0.85, green: 0.23, blue: 0.45), Color(red: 1, green: 0.61, blue: 0.33)], icon: "heart.fill")
             }
         }
+#endif
         if let socials = lead?.socials {
             let youtube = ["youtube.com", "youtu.be"].contains(host(socials))
             linkTile("socials", title: settings.localized("Socials ↗"), url: socials) {
