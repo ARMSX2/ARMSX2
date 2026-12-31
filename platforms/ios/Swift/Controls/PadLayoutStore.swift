@@ -90,9 +90,14 @@ enum PadSizeAxis {
 
 enum PadLayoutMetrics {
     static let minimumTouchLength: CGFloat = 55
+    /// What a touch area may shrink to on a full pad.
+    static let smallestTouchLength: CGFloat = 44
     static let minControlScale: CGFloat = 0.5
     static let maxControlScale: CGFloat = 7.0
     static let opacityRange: ClosedRange<CGFloat> = 0.1...1
+
+    /// The landscape strip with the editor's bar, the menu button and the No JIT label.
+    static func landscapeBar(width: CGFloat) -> CGRect { CGRect(x: 0, y: 0, width: width, height: 114) }
 
     static func visibleLength(baseLength: CGFloat, visibleScale: CGFloat) -> CGFloat {
         baseLength * visibleScale

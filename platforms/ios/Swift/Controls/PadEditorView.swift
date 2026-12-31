@@ -87,10 +87,16 @@ struct PadEditorView: View {
         return editsCurrentLayout || store.preset(id: context.presetID).map { $0.source != .builtIn } ?? false
     }
 
-    /// A V2 skin plays its own layout, so the editor draws the built-in look under a banner.
-    private var overridingSkin: VPadSkinDescriptor? {
-        let skin = context.skinDescriptor ?? VPadSkinLibraryStore.shared.selectedDescriptor
-        return skin.manifestVersion == 2 ? skin : nil
+    private var shownSkin: VPadSkinDescriptor {
+        context.skinDescriptor ?? VPadSkinLibraryStore.shared.selectedDescriptor
+    }
+
+    /// The full skin's own layout, which play draws in place of the pad's.
+    private func fullSkin(landscape: Bool, largeLayout: Bool) -> SkinManifestRuntimeLayout? {
+        SkinManifestRuntimeLayout.cached(
+            for: shownSkin, isLandscape: landscape, device: largeLayout ? .ipad : .iphone,
+            screenClass: SkinManifestRuntimeLayout.currentScreenClass()
+        )
     }
 
     /// The layout on screen. A game on the default layout opens that preset with presetID nil, so Update stays off.
@@ -270,12 +276,16 @@ struct PadEditorView: View {
         let live = portraitSplit(width: geo.size.width, deckHeight: deckHeight, bottom: geo.safeAreaInsets.bottom, fold: fold)
         let key = splitKey(live, [geo.size.width, geo.size.height, fold?.minY, fold?.height])
         let split = heldSplit.flatMap { $0.key == key ? ($0.gameHeight, $0.fit) : nil } ?? (live.gameHeight, live.fit)
+        let framed = fullSkin(landscape: false, largeLayout: largeLayout)?.screenFrame != nil
         return VStack(spacing: 0) {
             PadEditorGameArea(backdrop: backdrop, labelTop: barFrame.maxY).frame(height: split.0)
-            if let fold { scrim.frame(height: fold.height) }
+            if let fold, !framed { scrim.frame(height: fold.height) }
             ZStack {
-                Color.black
-                measured(padArea(landscape: false, bottom: geo.safeAreaInsets.bottom, fit: split.1, largeLayout: largeLayout))
+                // A skin's frame can reach below the game area, where the paused game shows through it.
+                Color.black.opacity(framed && backdrop == .pausedGame ? 0 : 1)
+                measured(padArea(
+                    landscape: false, bottom: geo.safeAreaInsets.bottom, fit: split.1, largeLayout: largeLayout, deckTop: framed ? split.0 : 0
+                ))
             }
         }
         .ignoresSafeArea([.container, .keyboard], edges: .bottom)
@@ -286,10 +296,6 @@ struct PadEditorView: View {
 
     private var scrim: some View {
         OverlayTheme.scrimBase.opacity(reduceTransparency ? 0.8 : 0.6)
-    }
-
-    private var shownSkin: VPadSkinDescriptor? {
-        overridingSkin == nil ? context.skinDescriptor : VPadSkinLibraryStore.defaultDescriptor
     }
 
     private func portraitSplit(width: CGFloat, deckHeight: CGFloat, bottom: CGFloat, fold: CGRect?) -> (gameHeight: CGFloat, fit: PadPortraitFit?) {
@@ -316,12 +322,16 @@ struct PadEditorView: View {
         let key = splitKey(live, [short, deckHeight])
         // Held as the canvas holds it.
         let split = heldSplit.flatMap { $0.key == key ? ($0.gameHeight, $0.fit) : nil } ?? (live.gameHeight, live.fit)
-        let pad = slot.isLandscape ? CGSize(width: long, height: short) : CGSize(width: short, height: deckHeight - split.0)
+        // A skin with a frame for the game covers the whole screen.
+        let framed = !slot.isLandscape && fullSkin(landscape: false, largeLayout: usesLargeLayout(windowSize: screen))?.screenFrame != nil
+        let deckTop = framed ? split.0 : 0
+        let pad = slot.isLandscape ? CGSize(width: long, height: short) : CGSize(width: short, height: deckHeight - split.0 + deckTop)
         let scale = PadEditorPreview<EmptyView>.scale(pad, screen: screen)
         return measured(PadEditorPreview(slot: slot, pad: pad, scale: scale) {
             padArea(landscape: slot.isLandscape, side: !slot.isLandscape ? 0 : turns ? max(insets.top, side) : side, bottom: bottom, fit: split.1,
-                    largeLayout: usesLargeLayout(windowSize: screen), scale: scale)
-        })
+                    largeLayout: usesLargeLayout(windowSize: screen), scale: scale, deckTop: deckTop)
+                .padding(.top, deckTop)
+        }, deckTop: deckTop * scale)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(scrim)
         .ignoresSafeArea()
@@ -331,19 +341,24 @@ struct PadEditorView: View {
     }
 
     /// Outside any scale effect, so the frame is the one on screen.
-    private func measured(_ pad: some View) -> some View {
-        pad.onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.rootSpace)) } action: { padFrame = $0 }
+    private func measured(_ pad: some View, deckTop: CGFloat = 0) -> some View {
+        pad.onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.rootSpace)) } action: {
+            padFrame = CGRect(x: $0.minX, y: $0.minY + deckTop, width: $0.width, height: $0.height - deckTop)
+        }
     }
 
-    /// `side` and `bottom` are the safe area insets the pad reaches into.
+    /// `side` and `bottom` are the safe area insets the pad reaches into, `deckTop` the height a full skin covers above it.
     private func padArea(
-        landscape: Bool, side: CGFloat = 0, bottom: CGFloat = 0, fit: PadPortraitFit? = nil, largeLayout: Bool, scale: CGFloat = 1
+        landscape: Bool, side: CGFloat = 0, bottom: CGFloat = 0, fit: PadPortraitFit? = nil, largeLayout: Bool, scale: CGFloat = 1, deckTop: CGFloat = 0
     ) -> some View {
         GeometryReader { pad in
+            let v2 = fullSkin(landscape: landscape, largeLayout: largeLayout)
+            let canvas = CGSize(width: pad.size.width, height: pad.size.height + deckTop)
+            let fixed = v2?.fixedAreas(canvasSize: canvas, deckTop: deckTop, fitsDeck: fit != nil && !landscape)
             let placesButtons = ControllerAsset.placesButtons(shownSkin, isLandscape: landscape)
             let isBuiltIn = editor.stored.isDefault(landscape: landscape) && !placesButtons
             let builtIn = PadDefaultLayout(size: pad.size, side: side, bottom: bottom, landscape: landscape, stickScale: analogStickScale)
-            let defaults = placesButtons ? (landscape ? PadLayoutStore.oldLandscape : PadLayoutStore.oldPortrait)
+            let defaults = v2 != nil ? [:] : placesButtons ? (landscape ? PadLayoutStore.oldLandscape : PadLayoutStore.oldPortrait)
                 : fit.map { PadDefaultLayout.reference(deckWidth: pad.size.width / $0.scale, stickScale: analogStickScale) } ?? builtIn.positions
             ZStack {
                 // In try mode the pad is drawn as play draws it and takes touches, which the bridge mutes.
@@ -353,8 +368,12 @@ struct PadEditorView: View {
                     skinDescriptor: shownSkin,
                     largeLayout: largeLayout,
                     fitScale: fit?.scale ?? (isBuiltIn ? builtIn.scale : nil),
-                    onShortcut: { _ in }
+                    onShortcut: { _ in },
+                    preloadedV2Layout: v2,
+                    usesParentV2Layout: true,
+                    deckTop: deckTop
                 )
+                .padding(.top, -deckTop)
                 .allowsHitTesting(editor.trying)
                 .accessibilityHidden(!editor.trying)
                 PadEditorMarks(editor: editor, showGrid: preferences.grid && !editor.trying, showTouchAreas: touchAreas || editor.trying)
@@ -371,7 +390,7 @@ struct PadEditorView: View {
             .onChange(
                 of: PadArea(
                     size: pad.size, fit: fit, analogStickScale: analogStickScale,
-                    fold: scale < 1 ? nil : pad.activeFold(book: true), scale: scale, defaults: defaults
+                    fold: scale < 1 ? nil : pad.activeFold(book: true), scale: scale, defaults: defaults, fixed: fixed
                 ),
                 initial: true
             ) { _, area in
@@ -467,8 +486,8 @@ struct PadEditorView: View {
             .transition(.opacity)
             if let open = drop {
                 card(open, room: room, windowSlot: windowSlot).padEditorDropScope(controllerInput) { drop = nil }
-            } else if let skin = overridingSkin, !editor.dragging, !editor.trying {
-                PadEditorSkinBanner(name: skin.displayName) { askDefaultSkin(skin) }
+            } else if editor.area.fixed != nil, !editor.dragging, !editor.trying {
+                PadEditorSkinBanner(name: shownSkin.displayName) { askDefaultSkin(shownSkin) }
                     .frame(maxWidth: barFrame.width > 0 ? barFrame.width : nil)
             }
         }
@@ -754,33 +773,5 @@ struct PadEditorView: View {
         } catch {
             saveFailed(error)
         }
-    }
-}
-
-private struct PadEditorSkinBanner: View {
-    let name: String
-    let onUseDefault: () -> Void
-    private let settings = SettingsStore.shared
-    @Environment(\.uiAccentColour) private var accent
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "paintpalette").font(.body).foregroundStyle(OverlayTheme.warm)
-                .accessibilityHidden(true)
-            Text(String(format: settings.localized("“%@” sets its own layout in game. You're editing the layout underneath it."), name))
-                .font(.subheadline)
-                .foregroundStyle(OverlayTheme.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: onUseDefault) {
-                Text(settings.localized("Use Default Skin")).font(.body).foregroundStyle(accent)
-                    .frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .fixedSize()
-        }
-        .padding(12)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-        .background(OverlayFrostBackground().clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)))
     }
 }

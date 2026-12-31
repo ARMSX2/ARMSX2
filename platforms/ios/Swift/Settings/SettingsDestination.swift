@@ -81,6 +81,8 @@ struct SettingsDestination: View {
             UpscalingHacksSettingsView()
         case .hardwareFixes:
             HardwareFixesSettingsView()
+        case .virtualPadButtonSkin:
+            VirtualPadButtonSkinPage()
         case .virtualPadSkins:
             VirtualPadSkinsPage()
         case .virtualPadButtons:

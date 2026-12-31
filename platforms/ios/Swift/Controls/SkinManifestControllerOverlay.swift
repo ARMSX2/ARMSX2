@@ -49,7 +49,7 @@ struct SkinManifestControllerOverlay<InputZones: View>: View {
 
             if layout.debug {
                 ForEach(layout.controls) { control in
-                    let hit = v2HitRect(control, transform: transform)
+                    let hit = layout.hitRect(control, transform: transform)
                     Rectangle()
                         .stroke(.yellow.opacity(0.5), lineWidth: 1)
                         .frame(width: hit.width, height: hit.height)
@@ -67,21 +67,10 @@ struct SkinManifestControllerOverlay<InputZones: View>: View {
         transform.rect(control.visualFrame)
     }
 
-    private func v2HitRect(_ control: SkinManifestRuntimeLayout.Control, transform: SkinManifestRuntimeLayout.V2CanvasTransform) -> CGRect {
-        let visual = v2VisualRect(control, transform: transform)
-        let insets = control.hitInsets
-        return CGRect(
-            x: visual.minX - insets.left * transform.scaleX,
-            y: visual.minY - insets.top * transform.scaleY,
-            width: visual.width + (insets.left + insets.right) * transform.scaleX,
-            height: visual.height + (insets.top + insets.bottom) * transform.scaleY
-        )
-    }
-
     @ViewBuilder
     private func v2ControlView(_ control: SkinManifestRuntimeLayout.Control, transform: SkinManifestRuntimeLayout.V2CanvasTransform, assetsDirectory: URL, descriptor: VPadSkinDescriptor) -> some View {
         let visual = v2VisualRect(control, transform: transform)
-        let hit = v2HitRect(control, transform: transform)
+        let hit = layout.hitRect(control, transform: transform)
         let knobSize: CGSize? = {
             if let kw = control.knobWidth, let kh = control.knobHeight {
                 CGSize(width: kw * transform.scaleX, height: kh * transform.scaleY)

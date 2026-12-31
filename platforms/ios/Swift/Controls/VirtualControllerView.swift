@@ -24,6 +24,7 @@ struct VirtualControllerView: View {
     /// The scale of a layout sized for its area, which keeps skins and touch areas inside a portrait deck.
     /// Sticks get it through their layout scale, the L3/R3 badge from here.
     var fitScale: CGFloat? = nil
+    var unplacedExtras: Set<String> = []
     /// Runs a shortcut button. Nil leaves those buttons out.
     var onShortcut: ((PadShortcut) -> Void)? = nil
     var onPauseMenu: (() -> Void)? = nil
@@ -116,19 +117,21 @@ struct VirtualControllerView: View {
                     .environment(\.padSkinDescriptor, descriptor)
                     .environment(\.padUsesFullSkin, usesFullSkin)
                 }
-                let deckHeight = geo.size.height - deckTop
+                let deck = CGSize(width: geo.size.width, height: geo.size.height - deckTop)
+                let fixed = activeV2?.fixedAreas(canvasSize: geo.size, deckTop: deckTop, fitsDeck: fitScale != nil && !isLandscape)
+                let placed = fixed.map { layoutSnapshot.placingExtras(size: deck, landscape: isLandscape, around: $0, unplaced: unplacedExtras) } ?? layoutSnapshot
                 Group {
                     if let onShortcut {
                         ForEach(PadShortcut.allCases.filter { isVisible($0.id) }) { shortcut in
-                            let p = pos(shortcut.id, landscape: isLandscape)
+                            let p = placed.position(for: shortcut.id, landscape: isLandscape)
                             PadShortcutButton(shortcut: shortcut, position: p, run: onShortcut)
-                                .position(x: p.x * geo.size.width, y: deckTop + p.y * deckHeight)
+                                .position(x: p.x * deck.width, y: deckTop + p.y * deck.height)
                         }
                     }
                     ForEach(layoutSnapshot.customButtons.filter { isVisible($0.id) }) { button in
-                        let p = pos(button.id, landscape: isLandscape)
+                        let p = placed.position(for: button.id, landscape: isLandscape)
                         PadCustomButtonView(button: button, position: p)
-                            .position(x: p.x * geo.size.width, y: deckTop + p.y * deckHeight)
+                            .position(x: p.x * deck.width, y: deckTop + p.y * deck.height)
                     }
                 }
                 .environment(\.padOpacity, Double(settings.controller.padOpacity))

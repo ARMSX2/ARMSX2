@@ -167923,67 +167923,67 @@
         }
       }
     },
-    "“%@” sets its own layout in game. You're editing the layout underneath it." : {
+    "“%@” places its own buttons. You can add extra buttons and move those." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„%@“ legt im Spiel ein eigenes Layout fest. Du bearbeitest das darunterliegende Layout."
+            "value" : "„%@“ platziert seine Tasten selbst. Du kannst zusätzliche Tasten hinzufügen und diese verschieben."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "« %@ » définit sa propre disposition en jeu. Vous modifiez la disposition sous-jacente."
+            "value" : "« %@ » place ses propres boutons. Vous pouvez ajouter des boutons supplémentaires et les déplacer."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«%@» imposta un proprio layout durante il gioco. Stai modificando il layout sottostante."
+            "value" : "«%@» posiziona i propri pulsanti. Puoi aggiungere pulsanti extra e spostarli."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«%@» define su propio diseño en el juego. Estás editando el diseño que hay debajo."
+            "value" : "«%@» coloca sus propios botones. Puedes añadir botones adicionales y moverlos."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@” define o próprio layout no jogo. Você está editando o layout que fica por baixo."
+            "value" : "“%@” posiciona os próprios botões. Você pode adicionar botões extras e movê-los."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”会在游戏中使用自己的布局，你正在编辑的是其下层的布局。"
+            "value" : "“%@”会自行安排按键位置。你可以添加额外按键并移动它们。"
           }
         },
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "‏«%@» يحدد تخطيطه الخاص داخل اللعبة. أنت تعدّل التخطيط الذي تحته."
+            "value" : "‏«%@» يضع أزراره بنفسه. يمكنك إضافة أزرار إضافية وتحريكها."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「%@」はゲーム内で独自のレイアウトを設定します。ここではその下にあるレイアウトを編集しています。"
+            "value" : "「%@」のボタンの位置は固定です。追加したボタンは動かせます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“%@”은(는) 게임에서 자체 레이아웃을 설정합니다. 지금은 그 아래의 레이아웃을 편집하고 있습니다."
+            "value" : "“%@”은(는) 버튼 위치가 정해져 있습니다. 추가 버튼을 넣고 옮길 수 있습니다."
           }
         },
         "ckb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "‏«%@» لە ناو یاریدا ڕیزبەندیی خۆی دادەنێت. تۆ دەستکاریی ئەو ڕیزبەندییە دەکەیت کە لە ژێریدایە."
+            "value" : "‏«%@» دوگمەکانی خۆی دادەنێت. دەتوانیت دوگمەی زیادە زیاد بکەیت و بیانجوڵێنیت."
           }
         }
       }

@@ -32,37 +32,37 @@ struct ControllerSkinArtworkPreview: View {
         GeometryReader { proxy in
             let width = proxy.size.width
             let height = proxy.size.height
-            let unit = min(width / 9.2, height / 4.5)
+            let unit = min(width / 7.4, height / 3.7)
 
             ZStack {
                 shoulder(.L2, label: "L2", unit: unit)
-                    .position(x: width * 0.16, y: height * 0.19)
+                    .position(x: width * 0.09, y: height * 0.12)
                 shoulder(.L1, label: "L1", unit: unit)
-                    .position(x: width * 0.29, y: height * 0.19)
+                    .position(x: width * 0.27, y: height * 0.12)
                 shoulder(.R1, label: "R1", unit: unit)
-                    .position(x: width * 0.71, y: height * 0.19)
+                    .position(x: width * 0.73, y: height * 0.12)
                 shoulder(.R2, label: "R2", unit: unit)
-                    .position(x: width * 0.84, y: height * 0.19)
+                    .position(x: width * 0.91, y: height * 0.12)
 
                 dpad(unit: unit)
-                    .position(x: width * 0.20, y: height * 0.57)
+                    .position(x: width * 0.15, y: height * 0.62)
 
                 padButton(.select, label: "SELECT", size: unit * 0.80)
-                    .position(x: width * 0.45, y: height * 0.43)
+                    .position(x: width * 0.42, y: height * 0.40)
                 padButton(.start, label: "START", size: unit * 0.80)
-                    .position(x: width * 0.55, y: height * 0.43)
+                    .position(x: width * 0.58, y: height * 0.40)
 
                 analogStick(isLeft: true, unit: unit)
-                    .position(x: width * 0.40, y: height * 0.73)
+                    .position(x: width * 0.39, y: height * 0.76)
                 analogStick(isLeft: false, unit: unit)
-                    .position(x: width * 0.60, y: height * 0.73)
+                    .position(x: width * 0.61, y: height * 0.76)
 
                 faceButtons(unit: unit)
-                    .position(x: width * 0.80, y: height * 0.57)
+                    .position(x: width * 0.85, y: height * 0.62)
             }
             .frame(width: width, height: height)
         }
-        .padding(8)
+        .padding(2)
     }
 
     private func shoulder(

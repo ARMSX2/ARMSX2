@@ -135,10 +135,14 @@ class SkinBezelAndPauseTests(unittest.TestCase):
     def test_game_screen_and_emulation_only_gate_screen_rect_on_pad(self):
         for name, text in (("GameScreenView", self.game), ("EmulationOnlyGameView", self.emu_only)):
             with self.subTest(file=name):
-                self.assertGreaterEqual(text.count("pad != nil ? activeV2?.resolvedScreenRect("), 2)
+                gate = "framesGame(pad)" if name == "GameScreenView" else "pad != nil"
+                self.assertGreaterEqual(text.count(gate + " ? activeV2?.resolvedScreenRect("), 2)
                 self.assertIn("usesParentV2Layout: true", text)
                 self.assertIn("Color.black", text)
                 self.assertIn(".clipped()", text)
+
+    def test_the_layout_editor_keeps_the_game_in_the_frame(self):
+        self.assertIn("pad != nil || overlay.overlayRoute == .pausedPresenting(.padLayout)", block(self.game, "private func framesGame("))
 
     def test_pause_resume_hides_default_menu_button_but_keeps_nojit_label(self):
         self.assertIn("activeV2?.showsPauseButton(in: canvasSize, fitsDeck: false) == true", self.game)

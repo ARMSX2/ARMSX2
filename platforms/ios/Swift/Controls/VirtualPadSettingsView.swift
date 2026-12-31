@@ -67,15 +67,7 @@ struct VirtualPadSettingsView: View {
             }
 
             SettingsGroup("Appearance") {
-                SettingsPicker("Button Skin", id: "settings.virtual-pad.button-skin",
-                               selection: Binding<String>(
-                                   get: { skinLibrary.selectedSkinID },
-                                   set: { selectVirtualPadSkin(id: $0) }
-                               ),
-                               options: skinLibrary.allDescriptors.map { ($0.id, $0.displayName) },
-                               line: selectedSkinLine,
-                               info: "The look of the on-screen buttons. One game can use its own skin in its game settings.",
-                               default: VPadSkinLibraryStore.defaultDescriptor.id)
+                VirtualPadSkinRow(skins: skinLibrary.allDescriptors, selected: skinLibrary.selectedDescriptor, line: selectedSkinLine)
                 NumberRow(.padOpacity, value: Bindable(settings.controller).padOpacity, settings: settings)
                     .settingsRow("settings.virtual-pad.opacity",
                                  info: "How see-through the on-screen buttons are. Lower shows more of the game.")
@@ -128,5 +120,79 @@ struct VirtualPadSettingsView: View {
         guard let layout = skinLibrary.selectedDescriptor.linkedLayoutPresetID,
               layout != layoutPresets.globalPresetID else { return nil }
         return "This skin has its own layout. Choose it above."
+    }
+}
+
+/// The skin in use with its picture, and the way to the page with all of them. PS2 Mode chooses from a list.
+private struct VirtualPadSkinRow: View {
+    private static let pane = SettingsPane.virtualPadButtonSkin, id = "settings.virtual-pad.button-skin"
+    private static let info = "The look of the on-screen buttons. One game can use its own skin in its game settings."
+
+    let skins: [VPadSkinDescriptor]
+    let selected: VPadSkinDescriptor
+    let line: String?
+    @State private var settings = SettingsStore.shared
+    @Environment(\.openSettingsPane) private var openSettingsPane
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(action: open) {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        SettingsRowText(title: Self.pane.title, line: selected.displayName, changed: selected.id != VPadSkinLibraryStore.defaultDescriptor.id)
+                        if let line { SettingsRowLine(line) }
+                    }
+                    Spacer(minLength: 0)
+                    ControllerSkinArtworkPreview(descriptor: selected)
+                        .frame(width: 112, height: 56)
+                        .accessibilityHidden(true)
+                    Image(systemName: "chevron.forward")
+                        .font(.footnote.weight(.semibold))
+                        .opacity(0.6)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle().inset(by: SettingsRowText.tapMargin))
+            }
+            .buttonStyle(.plain)
+            SettingsInfoButton(title: Self.pane.title, text: Self.info)
+        }
+        .controllerAccessibilityActionTarget(id: Self.id, label: settings.localized(Self.pane.title), action: open)
+#if ARMSX2_PS2_MODE
+        .ps2Choice(Self.id, settings.localized(Self.pane.title),
+                   selection: Binding(get: { selected.id }, set: { selectVirtualPadSkin(id: $0) }),
+                   options: skins.map { (id: $0.id, title: settings.localized($0.displayName)) })
+        .ps2Details(line, Self.info)
+#endif
+        .settingsRowBackground(rowID: Self.id)
+    }
+
+    private func open() { openSettingsPane(Self.pane, nil) }
+}
+
+/// Every skin with a large picture. A tap uses it at once.
+struct VirtualPadButtonSkinPage: View {
+    @State private var settings = SettingsStore.shared
+    @State private var skinLibrary = VPadSkinLibraryStore.shared
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                    ForEach(skinLibrary.allDescriptors) { skin in
+                        let name = settings.localized(skin.displayName), use = { selectVirtualPadSkin(id: skin.id) }
+                        SkinTile(name: name, isSelected: skin.id == skinLibrary.selectedSkinID, cornerRadius: 26, artwork: {
+                            ControllerSkinArtworkPreview(descriptor: skin)
+                        }, onSelect: use)
+                            .background { SettingsCardBackground().clipShape(.rect(cornerRadius: 26)) }
+                            .controllerAccessibilityActionTarget(id: "settings.virtual-pad.button-skin.\(skin.id)", label: name, action: use)
+                            .id(skin.id)
+                    }
+                }
+                .padding(16)
+            }
+            .onAppear { proxy.scrollTo(skinLibrary.selectedSkinID, anchor: .center) }
+        }
+        .navigationTitle(settings.localized(SettingsPane.virtualPadButtonSkin.title))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
