@@ -24951,6 +24951,201 @@
         }
       }
     },
+    "Dark Game Menus" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dunkle Spielmenüs"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menus de jeu sombres"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menu di gioco scuri"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menús del juego oscuros"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menus do jogo escuros"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "深色游戏菜单"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قوائم داكنة للعبة"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ゲームメニューを暗くする"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "어두운 게임 메뉴"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مێنیوە تاریکەکانی یاری"
+          }
+        }
+      }
+    },
+    "A dark layer behind the text." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine dunkle Schicht hinter dem Text."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un voile sombre derrière le texte."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uno strato scuro dietro il testo."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una capa oscura detrás del texto."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma camada escura atrás do texto."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在文字后面加一层深色底。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "طبقة داكنة خلف النص."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字の後ろを暗くします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "글자 뒤에 어두운 막을 깝니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "چینێکی تاریک لە پشت دەقەکە."
+          }
+        }
+      }
+    },
+    "Adds a dark layer to the pause menu, a game's own settings and the menu you get by holding a game, so text is easier to read on a bright cover." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Legt eine dunkle Schicht in das Pausenmenü, die Einstellungen eines Spiels und das Menü, das beim Gedrückthalten eines Spiels aufgeht, damit Text auf einem hellen Cover besser lesbar ist."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoute un voile sombre au menu pause, aux réglages d'un jeu et au menu qui s'ouvre en maintenant un jeu, pour que le texte soit plus lisible sur une jaquette claire."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiunge uno strato scuro al menu di pausa, alle impostazioni di un gioco e al menu che si apre tenendo premuto un gioco, per rendere più leggibile il testo su una copertina chiara."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añade una capa oscura al menú de pausa, a los ajustes propios de un juego y al menú que se abre al mantener pulsado un juego, para que el texto se lea mejor sobre una carátula clara."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adiciona uma camada escura ao menu de pausa, às configurações próprias de um jogo e ao menu que abre ao manter um jogo pressionado, para que o texto fique mais fácil de ler sobre uma capa clara."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为暂停菜单、游戏自己的设置以及长按游戏打开的菜单加上一层深色底，让文字在明亮的封面上更易阅读。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يضيف طبقة داكنة إلى قائمة الإيقاف المؤقت وإعدادات اللعبة والقائمة التي تُفتح بالضغط المطوّل على لعبة، ليسهل قراءة النص فوق غلاف ساطع."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一時停止メニュー、ゲーム個別の設定、ゲームを長押しして開くメニューを暗くし、明るいカバーの上でも文字を読みやすくします。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일시정지 메뉴, 게임별 설정, 게임을 길게 눌러 여는 메뉴에 어두운 막을 깔아 밝은 커버 위에서도 글자를 읽기 쉽게 합니다."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "چینێکی تاریک بۆ مێنیوی ڕاگرتن، ڕێکخستنەکانی خودی یارییەک و ئەو مێنیوەی بە ڕاگرتنی پەنجە لەسەر یارییەک دەکرێتەوە زیاد دەکات، تا دەق لەسەر بەرگێکی ڕووناک ئاسانتر بخوێنرێتەوە."
+          }
+        }
+      }
+    },
     "Cover Result" : {
       "extractionState" : "manual",
       "localizations" : {

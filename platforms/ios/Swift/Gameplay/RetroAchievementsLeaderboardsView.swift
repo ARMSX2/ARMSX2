@@ -60,7 +60,7 @@ struct RetroAchievementsLeaderboardsView: View {
         List {
             if leaderboards.isEmpty {
                 Text(settings.localized("This game has no leaderboards."))
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
             }
             ForEach(leaderboards) { board in
                 NavigationLink(value: RetroLeaderboardRoute.board(board)) {
@@ -70,7 +70,7 @@ struct RetroAchievementsLeaderboardsView: View {
                         if !board.description.isEmpty {
                             Text(board.description)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .panelSmallPrint()
                                 .lineLimit(2)
                         }
                     }
@@ -93,6 +93,7 @@ struct RetroLeaderboardDetailView: View {
     let settings: SettingsStore
     let board: RetroLeaderboard
 
+    @Environment(\.panelSmallPrintStyle) private var smallPrintStyle
     @State private var page = RetroLeaderboardPage()
     @State private var loading = false
     @State private var error: String?
@@ -106,7 +107,7 @@ struct RetroLeaderboardDetailView: View {
                 Section {
                     Text(board.description)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .panelSmallPrint()
                 }
             }
             if let error {
@@ -127,7 +128,7 @@ struct RetroLeaderboardDetailView: View {
                 }
             } else if !loading && error == nil {
                 Text(settings.localized("Nobody has a score here yet."))
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
             }
         }
         .overlay {
@@ -145,7 +146,7 @@ struct RetroLeaderboardDetailView: View {
         HStack(spacing: 12) {
             Text("#\(entry.rank)")
                 .font(.subheadline.monospacedDigit().weight(.semibold))
-                .foregroundStyle(entry.rank <= 3 ? .yellow : .secondary)
+                .foregroundStyle(entry.rank <= 3 ? AnyShapeStyle(.yellow) : smallPrintStyle)
                 .frame(minWidth: 44, alignment: .leading)
             Text(entry.user)
                 .font(.subheadline.weight(entry.isSelf ? .bold : .regular))

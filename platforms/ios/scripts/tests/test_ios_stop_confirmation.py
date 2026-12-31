@@ -27,7 +27,7 @@ class StopConfirmation(unittest.TestCase):
 
     def test_it_is_glass_on_ios_26_and_frosted_before(self):
         self.assertIn("if #available(iOS 26, *)", self.view)
-        self.assertIn("glassSurface(clear: true, cornerRadius: 28)", self.view)
+        self.assertIn("overlayPanelSurface(clear: true, cornerRadius: 28)", self.view)
         self.assertIn("OverlayFrostBackground()", self.view)
 
     def test_controller_input_keeps_the_alert_contract(self):

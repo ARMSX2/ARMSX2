@@ -13,6 +13,7 @@ struct GameplayControllerShortcutHelpOverlay: View {
     var overPauseMenu = false
     /// Just the tiles, for a footer row inside the pause card.
     var inCard = false
+    @Environment(\.uiBottomTabBarUnselectedColour) private var unselectedColour
 
     static let height: CGFloat = 52
     private static let bottomPadding: CGFloat = 6
@@ -120,7 +121,7 @@ struct GameplayControllerShortcutHelpOverlay: View {
     }
 
     private var themedSecondaryTextColor: Color {
-        overPauseMenu || inCard ? .white.opacity(0.78) : settings.appearance.controllerBottomTabBarUnselectedColor
+        overPauseMenu || inCard ? .white.opacity(0.78) : unselectedColour
     }
 
     private func macroBadge(_ binding: ControllerMacroBinding) -> some View {

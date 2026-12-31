@@ -311,7 +311,7 @@ struct SettingsLabel: View {
         HStack(spacing: 10) {
             SettingsRowText(title: title, line: line, changed: changed)
             Spacer(minLength: 0)
-            if let value { Text(value).foregroundStyle(.secondary).monospacedDigit() }
+            if let value { Text(value).panelSmallPrint().monospacedDigit() }
             SettingsInfoButton(title: title, text: info)
         }
 #if ARMSX2_PS2_MODE
@@ -320,7 +320,7 @@ struct SettingsLabel: View {
     }
 }
 
-private struct SettingsRowText: View {
+struct SettingsRowText: View {
     /// A plain button only takes taps on its label, this reaches the edge of the row.
     static let tapMargin: CGFloat = -12
 

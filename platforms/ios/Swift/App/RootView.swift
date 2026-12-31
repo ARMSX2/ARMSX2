@@ -110,10 +110,11 @@ struct RootView: View {
     @State private var fileImporter = FileImportHandler.shared
 #if !ARMSX2_PS2_MODE
     @State private var showBootSplash = !GameSession.shared.automaticGameStartupPending
+        && !UIAccessibility.isReduceMotionEnabled
 #else
     @State private var ps2Mode = PS2Mode.shared
     @State private var showBootSplash = !GameSession.shared.automaticGameStartupPending
-        && !PS2Mode.shared.isActive
+        && !PS2Mode.shared.isActive && !UIAccessibility.isReduceMotionEnabled
 #endif
 #if !ARMSX2_APP_STORE
     @State private var showNoJITFinalConfirmation = false
@@ -454,6 +455,15 @@ struct RootView: View {
     /// Leaving PS2 Mode plays the app's intro, as opening the app does.
     @MainActor
     private func showBootSplashAgain() {
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            appState.hideStatusBar = settings.appearance.hideMenuStatusBar
+            Task {
+                // The library has to be back first, or the pause menu's music starts.
+                try? await Task.sleep(for: .milliseconds(240))
+                MenuAudioPackManager.shared.introDidFinish()
+            }
+            return
+        }
         showBootSplash = true
         appState.hideStatusBar = settings.appearance.hideIntroStatusBar
         menuControllerInput.setLaunchInputInterceptor { finishBootSplash() }

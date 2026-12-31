@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #if ARMSX2_PS2_MODE
-import Foundation
 import simd
+import UIKit
 
 /// The Browser's room as the BIOS draws it, the orb on its chosen item, and its memory cards: the
 /// BIOS's own model of one (ICOBPS2M) in 3D under the menu's camera. Flown into, the chosen card turns
@@ -98,6 +98,9 @@ final class PS2CardStage {
     private var glide: (from: SIMD2<Float>, to: SIMD2<Float>, since: Float) = (.zero, .zero, 0)
     private var orbSeen = Float.infinity
 
+    /// The frame Reduce Motion holds, with the open glow in the middle of its swing.
+    private static let stillFrame: Float = 976
+
     /// Once open the glow breathes, a swing every 209 frames, which it grows into.
     private static func glowSize(_ frame: Float) -> Float {
         let step = max(frame / 6, 0), whole = Int(step)
@@ -114,10 +117,11 @@ final class PS2CardStage {
         if shown < orbSeen { glide = (place, place, shown) }
         if place != glide.to { glide = (glided(shown), place, shown) }
         orbSeen = shown
-        var at = glided(shown)
-        var size = Self.glowSize(shown)
+        let isStill = UIAccessibility.isReduceMotionEnabled
+        var at = isStill ? place : glided(shown)
+        var size = Self.glowSize(isStill ? Self.stillFrame : shown)
         var white = min(max(shown / 30, 0), 1)
-        if let leaving {
+        if let leaving, !isStill {
             let s = max(leaving - 6, 0), go = 1 - (1 + s / 24) * exp(-s / 24)
             at += SIMD2(260, -18.7) * go
             size = 75 + (size - 75) * exp(-s / 36)

@@ -120,7 +120,7 @@ struct RetroAchievementsGamePanel: View {
                         Section {
                             Text(settings.localized("No achievements match this filter."))
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .panelSmallPrint()
                         }
                     }
                     ForEach(groupedEntries, id: \.title) { group in
@@ -263,7 +263,7 @@ struct RetroAchievementsGamePanel: View {
                         }
                         Text(progressText)
                             .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .panelSmallPrint()
                     }
                 }
 
@@ -273,7 +273,7 @@ struct RetroAchievementsGamePanel: View {
                 if !richPresence.isEmpty {
                     Label(richPresence, systemImage: "quote.bubble")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .panelSmallPrint()
                 }
             }
             .padding(.vertical, 4)
@@ -315,7 +315,7 @@ struct RetroAchievementsGamePanel: View {
             VStack(spacing: 10) {
                 Image(systemName: "trophy")
                     .font(.largeTitle)
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
                 Text(emptyTitle)
                     .font(.headline)
                     .multilineTextAlignment(.center)
@@ -329,7 +329,7 @@ struct RetroAchievementsGamePanel: View {
                 } else {
                     Text(settings.localized("Start a supported game with RetroAchievements enabled, then reopen this panel."))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .panelSmallPrint()
                         .multilineTextAlignment(.center)
                 }
             }
@@ -486,7 +486,7 @@ private struct RetroAchievementRow: View {
                 if !entry.description.isEmpty {
                     Text(entry.description)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .panelSmallPrint()
                         .lineLimit(3)
                 }
 
@@ -498,11 +498,11 @@ private struct RetroAchievementRow: View {
                     if !entry.measuredProgress.isEmpty {
                         Text(entry.measuredProgress)
                             .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .panelSmallPrint()
                     } else if entry.measuredPercent > 0 && entry.measuredPercent < 100 {
                         Text("\(Int(entry.measuredPercent.rounded()))%")
                             .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .panelSmallPrint()
                     }
 
                     Spacer(minLength: 0)
@@ -527,7 +527,7 @@ private struct RetroAchievementRow: View {
                         }
                     }
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
                 }
             }
         }

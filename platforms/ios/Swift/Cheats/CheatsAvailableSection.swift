@@ -35,7 +35,7 @@ struct CheatsAvailableSection: View {
             } else {
                 Text(settings.localized("No patch download source is configured. Add one in Advanced or import a file below."))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
             }
 
             if store.hasConfiguredCheatDatabase {
@@ -59,7 +59,7 @@ struct CheatsAvailableSection: View {
                     ProgressView()
                     Text(settings.localized("Downloading…"))
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .panelSmallPrint()
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(settings.localized("Download in progress"))
@@ -91,7 +91,7 @@ struct CheatsAvailableSection: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(offer.name)
-                        if !offer.summary.isEmpty { Text(offer.summary).font(.caption).foregroundStyle(.secondary) }
+                        if !offer.summary.isEmpty { Text(offer.summary).font(.caption).panelSmallPrint() }
                     }
                     Spacer()
                     Image(systemName: isInstalled ? "checkmark" : "plus.circle.fill")

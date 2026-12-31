@@ -247,7 +247,7 @@ struct CompressGamesView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     if let symbol {
-                        Image(systemName: symbol).foregroundStyle(.secondary)
+                        Image(systemName: symbol).panelSmallPrint()
                     }
                     Text(title)
                         .font(.body.weight(.medium))
@@ -255,7 +255,7 @@ struct CompressGamesView: View {
                 }
                 Text(detail)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
                 if let progress {
                     ProgressView(value: progress)
                 }

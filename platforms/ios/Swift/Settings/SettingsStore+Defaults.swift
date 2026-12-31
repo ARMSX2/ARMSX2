@@ -231,6 +231,7 @@ extension SettingsStore {
         appearance.gameCardZoomAnimationEnabled = true
         appearance.favoriteGlowingEffectEnabled = false
         appearance.gameMenuCoverColoursEnabled = true
+        appearance.darkGameMenus = false
         appearance.hideGameplayStatusBar = true
         appearance.hideIntroStatusBar = true
         appearance.hideMenuStatusBar = true

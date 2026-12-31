@@ -47,7 +47,7 @@ struct PerGameShaderSection: View {
                         Text(settings.localized("Preset"))
                         Spacer()
                         Text(presetName)
-                            .foregroundStyle(.secondary)
+                            .panelSmallPrint()
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Image(systemName: "chevron.forward")

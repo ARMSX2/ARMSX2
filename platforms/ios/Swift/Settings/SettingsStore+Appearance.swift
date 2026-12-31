@@ -254,13 +254,17 @@ extension SettingsStore.Appearance {
     var controllerContextMenuColor: Color {
         customRoleColor("context-menu-colour") ?? controllerContextMenuPalette?.semanticInterfaceTextColor
             ?? controllerEffectiveThemePreset.readabilityOverrides?.contextPrimary
-            ?? controllerTextAppearance.contentColor
-            ?? .primary
+            ?? lightText(controllerTextAppearance.contentColor)
+            ?? .white
     }
     var controllerContextMenuSecondaryColor: Color {
         controllerEffectiveThemePreset.readabilityOverrides?.contextSecondary
-            ?? controllerTextAppearance.secondaryColor
-            ?? .secondary
+            ?? lightText(controllerTextAppearance.secondaryColor)
+            ?? .white.opacity(0.78)
+    }
+    /// Menus are dark glass, on which a theme's dark text can't be read.
+    private func lightText(_ colour: Color?) -> Color? {
+        colour.flatMap { onAccent($0) == .black ? $0 : nil }
     }
     var controllerQuickMenuTextAppearance: ControllerTextAppearance {
         guard let readability = controllerEffectiveThemePreset.readabilityOverrides

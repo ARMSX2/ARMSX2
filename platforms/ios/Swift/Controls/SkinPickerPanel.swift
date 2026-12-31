@@ -32,7 +32,7 @@ struct SkinPickerPanel: View {
                         if let message {
                             Text(settings.localized(message))
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .panelSmallPrint()
                         }
                         toggle("Set custom layout", id: "layout", isOn: $setsLayout)
                             .disabled(!canSetLayout)
@@ -59,7 +59,7 @@ struct SkinPickerPanel: View {
                 }
             }
             .clearNavigationContainerBackground()
-            .glassSurface(clear: false, cornerRadius: 26)
+            .overlayPanelSurface()
             .controllerAccessibilityNavigation(
                 controllerInput: controllerInput,
                 scopeKey: "skin-picker",

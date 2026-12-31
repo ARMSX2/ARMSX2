@@ -217,7 +217,7 @@ struct ReportCaptureSection: View {
                 }
                 Text(settings.localized("Lets the team load the game at this exact point."))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
                 if model.stateOn, model.state?.timing == .afterPause {
                     Text(settings.localized("Saved after the game ran on, because a memory card was busy."))
                         .font(.caption)
@@ -238,7 +238,7 @@ struct ReportCaptureSection: View {
         }
         Text(settings.localized("Replay data of the next moment of the game, so the team can see exactly what you saw. It is not a video."))
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .panelSmallPrint()
         if model.captureOn {
             let layout = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))

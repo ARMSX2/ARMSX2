@@ -75,7 +75,7 @@ struct NumberOverrideRow: View {
             Spacer()
             Text(PerGameText.same(globalText))
                 .font(.callout.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .panelSmallPrint()
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 .layoutPriority(1)
             Button(settings.localized("Change"), action: change)

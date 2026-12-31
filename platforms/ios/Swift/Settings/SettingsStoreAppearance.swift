@@ -88,6 +88,11 @@ extension SettingsStore {
                 )
             }
         }
+        var darkGameMenus: Bool = false {
+            didSet {
+                UserDefaults.standard.set(darkGameMenus, forKey: "ARMSX2iOSDarkGameMenus")
+            }
+        }
         var hideGameplayStatusBar: Bool = true {
             didSet {
                 UserDefaults.standard.set(
@@ -512,6 +517,7 @@ extension SettingsStore {
             gameMenuCoverColoursEnabled = UserDefaults.standard.object(
                 forKey: "ARMSX2iOSGameMenuCoverColoursEnabled"
             ) as? Bool ?? true
+            darkGameMenus = UserDefaults.standard.bool(forKey: "ARMSX2iOSDarkGameMenus")
             hideGameplayStatusBar = UserDefaults.standard.object(
                 forKey: "ARMSX2iOSHideGameplayStatusBar"
             ) as? Bool ?? true

@@ -189,6 +189,7 @@ struct GameLibraryNowRunningCard: View {
                     } label: {
                         Image(systemName: "stop.circle")
                     }
+                    .accessibilityLabel(controller.settings.localized("Stop Emulation"))
                     .buttonStyle(.bordered)
                     .stopTouchArea(controller)
                     .modifier(controller.nowRunningControllerFocus(.stop, controllerInput: controllerInput, menuTabIsActive: menuTabIsActive))
@@ -279,6 +280,7 @@ struct GameLibraryNowRunningCoverCard: View {
                     } label: {
                         Image(systemName: "stop.circle")
                     }
+                    .accessibilityLabel(controller.settings.localized("Stop Emulation"))
                     .buttonStyle(.bordered)
                     .stopTouchArea(controller)
                     .modifier(controller.nowRunningControllerFocus(.stop, controllerInput: controllerInput, menuTabIsActive: menuTabIsActive))

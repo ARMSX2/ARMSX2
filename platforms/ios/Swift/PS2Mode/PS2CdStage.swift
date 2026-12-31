@@ -3,8 +3,8 @@
 
 #if ARMSX2_PS2_MODE
 import CoreGraphics
-import Foundation
 import simd
+import UIKit
 
 /// The CD Player as the BIOS draws it. Its camera: frame x = 320 + 990 X / Z, frame y = 224 + 942 Y / Z.
 ///
@@ -107,7 +107,8 @@ final class PS2CdStage {
             gl.flush(image, player > 0 ? .alpha : .opaque, depth: .nearer)
         }
         // It comes from the distance along its own line of sight, its size growing evenly.
-        let near = isComing ? min((player * Self.switchFrames + 1.5) / 31.5, 1) : player
+        let near: Float = UIAccessibility.isReduceMotionEnabled ? (isComing ? 1 : 0)
+            : isComing ? min((player * Self.switchFrames + 1.5) / 31.5, 1) : player
         if player > 0, near > 0.01 {
             // Going back it stands square, from the press on.
             let a = isComing ? turned * 2 * .pi / 2048 : 0, c = cos(a), s = sin(a)

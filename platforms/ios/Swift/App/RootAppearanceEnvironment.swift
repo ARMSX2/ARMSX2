@@ -7,6 +7,11 @@ struct RootAppearanceEnvironment: ViewModifier {
     @State private var settings = SettingsStore.shared
     @State private var frameRates = UIFrameRateSettings.shared
     @State private var gameCoverThemePreview = GameCoverThemePreviewStore.shared
+    @Environment(\.isBackgroundDarkened) private var isBackgroundDarkened
+
+    private func readable(_ text: Color) -> Color {
+        isBackgroundDarkened && onAccent(text) == .white ? .white : text
+    }
 
     private var coverPreviewAccentColor: Color {
         gameCoverThemePreview.preview?.accentColor
@@ -14,13 +19,13 @@ struct RootAppearanceEnvironment: ViewModifier {
     }
 
     private var coverPreviewPrimaryTextColor: Color {
-        gameCoverThemePreview.preview?.primaryTextColor
-            ?? (settings.appearance.controllerTextAppearance.contentColor ?? .primary)
+        readable(gameCoverThemePreview.preview?.primaryTextColor
+            ?? (settings.appearance.controllerTextAppearance.contentColor ?? .primary))
     }
 
     private var coverPreviewSecondaryTextColor: Color {
-        gameCoverThemePreview.preview?.secondaryTextColor
-            ?? settings.appearance.controllerTextAppearance.unselectedColor
+        readable(gameCoverThemePreview.preview?.secondaryTextColor
+            ?? settings.appearance.controllerTextAppearance.unselectedColor)
     }
 
     /// The cover analyzer may choose dark text for a bright dynamic background, but every
@@ -28,27 +33,32 @@ struct RootAppearanceEnvironment: ViewModifier {
     /// using the cover-derived accent for its focus and symbols.
     private var coverPreviewContextMenuPrimaryTextColor: Color {
         gameCoverThemePreview.preview == nil
-            ? settings.appearance.controllerContextMenuColor
+            ? readable(settings.appearance.controllerContextMenuColor)
             : .white
     }
 
     private var coverPreviewContextMenuSecondaryTextColor: Color {
         gameCoverThemePreview.preview == nil
-            ? settings.appearance.controllerContextMenuSecondaryColor
+            ? readable(settings.appearance.controllerContextMenuSecondaryColor)
             : Color(red: 0.86, green: 0.91, blue: 0.96)
     }
 
     private var coverPreviewTextAppearance: ControllerTextAppearance {
-        guard let preview = gameCoverThemePreview.preview else {
-            return settings.appearance.controllerTextAppearance
-        }
         var appearance = settings.appearance.controllerTextAppearance
-        appearance.normalColor = preview.primaryTextColor
-        appearance.secondaryColor = preview.secondaryTextColor
-        appearance.titleColor = preview.primaryTextColor
-        appearance.contentColor = preview.primaryTextColor
-        appearance.unselectedColor = preview.secondaryTextColor
-        appearance.focusedColor = preview.accentColor
+        if let preview = gameCoverThemePreview.preview {
+            appearance.normalColor = preview.primaryTextColor
+            appearance.secondaryColor = preview.secondaryTextColor
+            appearance.titleColor = preview.primaryTextColor
+            appearance.contentColor = preview.primaryTextColor
+            appearance.unselectedColor = preview.secondaryTextColor
+            appearance.focusedColor = preview.accentColor
+        }
+        appearance.normalColor = appearance.normalColor.map(readable)
+        appearance.secondaryColor = appearance.secondaryColor.map(readable)
+        appearance.titleColor = readable(appearance.titleColor)
+        appearance.contentColor = appearance.contentColor.map(readable)
+        appearance.unselectedColor = readable(appearance.unselectedColor)
+        appearance.focusedColor = readable(appearance.focusedColor)
         return appearance
     }
 
@@ -56,7 +66,7 @@ struct RootAppearanceEnvironment: ViewModifier {
         content
             .uiSecondaryForegroundStyle(
                 gameCoverThemePreview.preview == nil
-                    ? settings.appearance.controllerTextAppearance.contentColor
+                    ? settings.appearance.controllerTextAppearance.contentColor.map(readable)
                     : coverPreviewPrimaryTextColor
             )
             .tint(coverPreviewAccentColor)
@@ -74,8 +84,8 @@ struct RootAppearanceEnvironment: ViewModifier {
             )
             .environment(
                 \.uiTitleTextColour,
-                gameCoverThemePreview.preview?.primaryTextColor
-                    ?? settings.appearance.controllerTextAppearance.titleColor
+                readable(gameCoverThemePreview.preview?.primaryTextColor
+                    ?? settings.appearance.controllerTextAppearance.titleColor)
             )
             .environment(
                 \.uiContentTextColour,
@@ -83,13 +93,13 @@ struct RootAppearanceEnvironment: ViewModifier {
             )
             .environment(
                 \.uiTabTitleColour,
-                gameCoverThemePreview.preview?.primaryTextColor
-                    ?? settings.appearance.controllerTabTitleColor
+                readable(gameCoverThemePreview.preview?.primaryTextColor
+                    ?? settings.appearance.controllerTabTitleColor)
             )
             .environment(
                 \.uiTabSubtitleColour,
-                gameCoverThemePreview.preview?.secondaryTextColor
-                    ?? settings.appearance.controllerTabSubtitleColor
+                readable(gameCoverThemePreview.preview?.secondaryTextColor
+                    ?? settings.appearance.controllerTabSubtitleColor)
             )
             .environment(
                 \.uiBottomTabBarColour,
@@ -97,18 +107,18 @@ struct RootAppearanceEnvironment: ViewModifier {
             )
             .environment(
                 \.uiBottomTabBarUnselectedColour,
-                gameCoverThemePreview.preview?.secondaryTextColor
-                    ?? settings.appearance.controllerBottomTabBarUnselectedColor
+                readable(gameCoverThemePreview.preview?.secondaryTextColor
+                    ?? settings.appearance.controllerBottomTabBarUnselectedColor)
             )
             .environment(
                 \.uiCardTitleColour,
-                gameCoverThemePreview.preview?.primaryTextColor
-                    ?? settings.appearance.controllerCardTitleColor
+                readable(gameCoverThemePreview.preview?.primaryTextColor
+                    ?? settings.appearance.controllerCardTitleColor)
             )
             .environment(
                 \.uiCardSubtitleColour,
-                gameCoverThemePreview.preview?.secondaryTextColor
-                    ?? settings.appearance.controllerCardSubtitleColor
+                readable(gameCoverThemePreview.preview?.secondaryTextColor
+                    ?? settings.appearance.controllerCardSubtitleColor)
             )
             .environment(
                 \.uiContextMenuColour,

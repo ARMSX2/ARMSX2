@@ -287,7 +287,7 @@ struct GamepadSettingsView: View {
                         Text(row.keys)
                         Spacer()
                         Text(settings.localized(row.name))
-                            .foregroundStyle(.secondary)
+                            .panelSmallPrint()
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -390,7 +390,7 @@ struct GamepadSettingsView: View {
                 // Right: PS2 function name (secondary)
                 Text(settings.localized(btn.name))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
             }
             .id(mappingVersion)
         }
@@ -638,7 +638,7 @@ struct LocalMultiplayerSettingsView: View {
                     Text(settings.localized("Current Mode"))
                     Spacer()
                     Text(settings.localized(multitapModeTitle(settings.controller.controllerMultitapMode)))
-                        .foregroundStyle(.secondary)
+                        .panelSmallPrint()
                 }
             }
         }

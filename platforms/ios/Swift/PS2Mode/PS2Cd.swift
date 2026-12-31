@@ -452,7 +452,7 @@ final class PS2Cd {
         player.turnBack()
         // Its cube turns while a track plays, holds while it is paused, and stands square again stopped.
         switch player.state {
-        case .playing: if switching >= PS2CdStage.switchFrames { turned += step }
+        case .playing: if switching >= PS2CdStage.switchFrames, !UIAccessibility.isReduceMotionEnabled { turned += step }
         case .paused: break
         case .stopped: turned = 0
         }
@@ -519,7 +519,7 @@ extension PS2Ui {
         }
         // The orb glides between the cubes.
         let to = PS2CdStage.project(PS2CdStage.face(focus, top: cd.top, of: count, isUpper: false) + [0, 0.6, 0])
-        let at = cd.orb.map { $0 + (to - $0) * (1 - exp(-step / 3)) } ?? to
+        let at = UIAccessibility.isReduceMotionEnabled ? to : cd.orb.map { $0 + (to - $0) * (1 - exp(-step / 3)) } ?? to
         cd.orb = at
         room.glow(at: at, size: 122.9, [118, 118, 118, 128 * alpha])
         let first = cd.top * columns, last = min(count, first + columns * PS2CdStage.rowsShown)
