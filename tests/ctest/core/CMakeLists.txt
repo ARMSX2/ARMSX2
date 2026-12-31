@@ -194,6 +194,7 @@ if(USE_VULKAN)
 		)
 		target_compile_definitions(vk_frame_generation_tests PRIVATE
 			ARMSX2_HAS_LSFG=1
+			ARMSX2_LSFG_TEST_CLOCK=1
 			ARMSX2_SOURCE_RESOURCES="${CMAKE_SOURCE_DIR}/bin/resources"
 		)
 		target_include_directories(vk_frame_generation_tests PRIVATE ${vulkan_dir}/FrameGen)
