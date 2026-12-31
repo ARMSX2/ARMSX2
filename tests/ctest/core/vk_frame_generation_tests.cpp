@@ -21,6 +21,7 @@
 
 static u32 s_interpolators_made;
 static u32 s_interpolator_stops; ///< times it was told that pictures will be missing
+static u32 s_warmup_pictures;
 
 namespace Vulkan
 {
@@ -35,6 +36,11 @@ namespace Vulkan
 	size_t FrameGen::WantedGenerations(size_t capacity)
 	{
 		s_interpolator_stops += capacity == 0;
+		if (capacity && s_warmup_pictures)
+		{
+			s_warmup_pictures--;
+			return 0;
+		}
 		return capacity;
 	}
 	size_t FrameGen::GeneratedFrameCount() const { return LSFG_MAX_GENERATIONS; }
@@ -1210,6 +1216,7 @@ namespace
 		{
 			state.on_present = {};
 			GSLsfg::test_time_ns = 0;
+			s_warmup_pictures = 0;
 			GSConfig.LsfgTargetRate = 0;
 			VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 0.0f);
 			PerformanceMetrics::Clear();
@@ -1420,6 +1427,12 @@ TEST_P(VkTimedPicture, MeasuresTheGameDuringARestBeforeRetrying)
 	for (int i = 0; i < 30; i++)
 		picture(2);
 	ASSERT_TRUE(GSLsfg::IsGenerating());
+	// The adaptive pacer can spend the whole retry warming up. Start
+	// judging the cost when the first interpolated picture goes out.
+	s_warmup_pictures = 35;
+	for (int i = 0; i < 36; i++)
+		picture(2);
+	ASSERT_TRUE(GSLsfg::IsPresentHeld());
 	// At the slower rate the GPU finishes before each poll, but the game
 	// now needs an extra field for three of every six pictures.
 	for (int i = 0; i < 6; i++)

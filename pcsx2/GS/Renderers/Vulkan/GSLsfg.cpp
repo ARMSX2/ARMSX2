@@ -520,9 +520,16 @@ namespace GSLsfg
 		constexpr u32 KEPT_UP = 240; ///< after this many pictures, the next rest is a short one again
 		bool s_gpu_behind = false; ///< for the picture that is presented next
 		bool s_waited = false;
-		u64 s_last_picture_field = 0;
-		u64 s_fields_per_picture = 0; ///< game cadence without a wait for generated pictures
-		u64 s_retry_fields = 0; ///< fields per picture measured with interpolation suspended
+		struct GameCadence
+		{
+			u64 last_field = 0;
+			u64 last_unblocked_interval = 0;
+			u64 plain_fields = 0;
+			u32 plain_pictures = 0;
+			u64 fields_per_picture = 0;
+			u32 probe_left = 0;
+		};
+		GameCadence s_cadence;
 		u32 s_behind = 0; ///< one bit for each picture, the last one lowest
 		u32 s_pictures = 0; ///< since it last rested
 		u32 s_rest = 0; ///< how long it last rested
@@ -1317,26 +1324,55 @@ namespace GSLsfg
 			s_gpu_behind = true;
 	}
 
-	// Use the whole rest, even when a target change ends it early. Require
-	// at least one window of pictures so a single hitch doesn't set the rate.
-	static u64 RestPictureInterval(u64 field)
+	// A game can skip pictures to keep running at full speed. Count guest
+	// fields between its pictures, including those seen during a rest.
+	static void NotePictureInterval(bool generated, bool waited)
 	{
-		const u32 pictures = s_rest - s_rest_left;
-		if (pictures < std::bit_width(BEHIND_WINDOW) || field <= s_last_picture_field)
-			return 0;
-		return (field - s_last_picture_field + pictures / 2) / pictures;
+		GameCadence& c = s_cadence;
+		const u64 field = PerformanceMetrics::GetFrameNumber();
+		if (field < c.last_field)
+			c = {};
+		const u64 last = std::exchange(c.last_field, field);
+		if (!last || field == last)
+			return;
+		const u64 fields = field - last;
+		if (!waited)
+			c.last_unblocked_interval = fields;
+		else if (c.last_unblocked_interval && fields > c.last_unblocked_interval)
+			s_gpu_behind = true;
+
+		// Adaptive warmup can take longer than the probe. Measure the game
+		// until interpolation actually starts, even across a target change.
+		if (!generated)
+		{
+			c.plain_fields += fields;
+			c.plain_pictures++;
+			return;
+		}
+		if (c.plain_pictures >= std::bit_width(BEHIND_WINDOW))
+		{
+			c.fields_per_picture = (c.plain_fields + c.plain_pictures / 2) / c.plain_pictures;
+			c.probe_left = SHORTEST_REST;
+		}
+		c.plain_fields = c.plain_pictures = 0;
+		// The slower game can give the GPU time to finish before every poll.
+		if (c.probe_left)
+		{
+			c.probe_left--;
+			if (fields > c.fields_per_picture)
+				s_gpu_behind = true;
+		}
 	}
 
 	void NotePlainPresent(bool new_picture)
 	{
 		if (!s_active)
 			return;
-		if (new_picture && s_rest_left != 0 && --s_rest_left == 0)
+		if (new_picture && s_rest_left != 0)
 		{
-			const u64 field = PerformanceMetrics::GetFrameNumber();
-			s_retry_fields = RestPictureInterval(field);
-			s_last_picture_field = field;
-			s_resting.store(false, std::memory_order_relaxed);
+			NotePictureInterval(false, false);
+			if (--s_rest_left == 0)
+				s_resting.store(false, std::memory_order_relaxed);
 		}
 		NoteFramesDisplayed(1, 0);
 	}
@@ -1345,7 +1381,6 @@ namespace GSLsfg
 	{
 		s_gpu_behind = false;
 		s_waited = false;
-		s_last_picture_field = s_fields_per_picture = s_retry_fields = 0;
 		s_behind = s_pictures = s_rest = s_rest_left = 0;
 		s_resting.store(false, std::memory_order_relaxed);
 	}
@@ -1360,9 +1395,7 @@ namespace GSLsfg
 		// IsGenerating() gates the next picture. Keep the display clock, held
 		// presents and Vulkan synchronization intact.
 		s_applied_target_rate = target;
-		const u64 interval = s_rest_left ? RestPictureInterval(PerformanceMetrics::GetFrameNumber()) : 0;
 		ResetGpuBackoff();
-		s_retry_fields = interval;
 	}
 
 	void Shutdown()
@@ -1397,6 +1430,7 @@ namespace GSLsfg
 		s_peak_game = {};
 		s_captured = false;
 		s_presents = {};
+		s_cadence = {};
 		ResetGpuBackoff();
 
 		s_display_fps.store(0.0f, std::memory_order_relaxed);
@@ -1707,25 +1741,7 @@ namespace GSLsfg
 	/// Whether the generated pictures are left out from here on, because the GPU is behind.
 	static bool StartsToRest()
 	{
-		// A game can skip a picture to keep running at full speed. Count a wait
-		// that coincides with a longer gap between the game's own pictures.
-		const u64 field = PerformanceMetrics::GetFrameNumber();
-		const bool waited = std::exchange(s_waited, false);
-		if (s_last_picture_field && field > s_last_picture_field)
-		{
-			const u64 fields = field - s_last_picture_field;
-			// A slower game can give the GPU enough time to finish every
-			// picture. Compare the first pictures of a retry with the rate
-			// during the rest even when none of the fence polls fails.
-			if (s_retry_fields && s_pictures && s_pictures < SHORTEST_REST &&
-				s_presents.count > 1 && fields > s_retry_fields)
-				s_gpu_behind = true;
-			if (!waited)
-				s_fields_per_picture = fields;
-			else if (s_fields_per_picture && fields > s_fields_per_picture)
-				s_gpu_behind = true;
-		}
-		s_last_picture_field = field;
+		NotePictureInterval(s_pictures && s_presents.count > 1, std::exchange(s_waited, false));
 		s_behind = (s_behind << 1) | (std::exchange(s_gpu_behind, false) ? 1u : 0u);
 		s_pictures++;
 		if (std::popcount(s_behind & BEHIND_WINDOW) < BEHIND_LIMIT)
@@ -1734,7 +1750,6 @@ namespace GSLsfg
 		Console.WriteLn("LSFG: GPU busy, suspending generation for %u pictures (%.1f fps, %.1f%% speed).",
 			s_rest, PerformanceMetrics::GetInternalFPS(), PerformanceMetrics::GetSpeed());
 		s_behind = s_pictures = 0;
-		s_fields_per_picture = 0;
 		s_resting.store(true, std::memory_order_relaxed);
 		// It has not seen the pictures in between when it goes on, so it must not make one from the last it saw.
 		(void)s_frame_gen->WantedGenerations(0);
