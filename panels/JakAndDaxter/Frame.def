@@ -1,0 +1,16 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 balance Money
+s32 orbs Orbs
+s32 orbLimit OrbsCap
+s32 goals Goals
+s32 cells Points+0
+s32 cellLimit Points+1
+s32 flies Points+2
+s32 totalCells Points+3
+s32 gate Points+4
+text area Points+5 8
+text objective[3] Points+13 12 12
+s32 totalOrbs Points+49
+s32 totalFlies Points+50

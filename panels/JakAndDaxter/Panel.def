@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(JakAndDaxter, JakAndDaxterGauges())
+DISC(JakAndDaxter, "SCUS-97124", 0x472E7699)
