@@ -91,6 +91,7 @@ import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.ui.InGameOverlay
 import com.armsx2.ui.achievements.AchievementItem
 import com.armsx2.ui.common.GameCoverArt
+import com.armsx2.ui.common.rememberGameCovers
 import com.armsx2.ui.settings.controllerFocusable
 import com.armsx2.ui.settings.overrideMarker
 import com.armsx2.ui.touch.TouchControls
@@ -465,7 +466,8 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
                                 modifier = Modifier.controllerFocusable("menu.discs.close", onConfirm = DiscSwap::close),
                             ) { Text(str("action.close")) }
                         }
-                        discChoices.orEmpty().forEachIndexed { index, game -> DiscChoiceRow(game, "menu.disc.$index") }
+                        val covers = rememberGameCovers()
+                        discChoices.orEmpty().forEachIndexed { index, game -> DiscChoiceRow(game, "menu.disc.$index", covers) }
                         DiscChoiceBrowse()
                     }
                 }
@@ -1370,7 +1372,7 @@ private fun ActionGrid(actions: List<MenuAction>) {
 
 /** One disc of the game in the chooser: its cover, its number and its file. */
 @Composable
-private fun DiscChoiceRow(game: com.armsx2.GameInfo, id: String) {
+private fun DiscChoiceRow(game: com.armsx2.GameInfo, id: String, covers: Map<String, java.io.File>?) {
     val inDrive = DiscSwap.inDrive(game)
     val selected = com.armsx2.ui.settings.SettingsControllerNav.isSelected(id)
     val choose = { DiscSwap.choose(game) }
@@ -1387,7 +1389,7 @@ private fun DiscChoiceRow(game: com.armsx2.GameInfo, id: String) {
         ),
     ) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            GameCoverArt(game, Modifier.width(38.dp).height(52.dp))
+            GameCoverArt(game, Modifier.width(38.dp).height(52.dp), covers)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 val file = game.fileName.orEmpty()
