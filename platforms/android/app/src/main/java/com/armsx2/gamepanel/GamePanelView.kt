@@ -18,6 +18,14 @@ import android.view.ViewConfiguration
 @SuppressLint("ViewConstructor")
 internal class GamePanelView(context: Context) : View(context) {
     private var fit = GamePanelFit(0, 0)
+    var stretch: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            fit = GamePanelFit(width, height, value)
+            groundAbove.invalidateSelf()
+            invalidate()
+        }
     private val pen = Pen()
     private var shownPictures: Pictures? = null
     private var shownRevision = -1
@@ -57,7 +65,7 @@ internal class GamePanelView(context: Context) : View(context) {
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        fit = GamePanelFit(w, h)
+        fit = GamePanelFit(w, h, stretch)
         groundAbove.invalidateSelf()
     }
 
@@ -88,7 +96,7 @@ internal class GamePanelView(context: Context) : View(context) {
     private inline fun drawing(canvas: Canvas, from: Float, to: Float, content: Pen.() -> Unit) {
         canvas.save()
         canvas.translate(fit.offsetX, fit.offsetY)
-        canvas.scale(fit.scale, fit.scale)
+        canvas.scale(fit.scaleX, fit.scaleY)
         pen.canvas = canvas
         pen.pictures = GamePanel.pictures
         pen.gameFont = GamePanel.gauges?.gameFont

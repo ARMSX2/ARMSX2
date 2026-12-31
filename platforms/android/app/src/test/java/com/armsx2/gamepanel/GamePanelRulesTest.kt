@@ -376,6 +376,16 @@ class GamePanelRulesTest {
         near(0f, fit.y(50f))
     }
 
+    @Test fun stretchedFitFillsBothAxesWithoutLetterboxing() {
+        val fit = GamePanelFit(1920, 400, stretch = true)
+        near(1920f / 1280f, fit.scaleX)
+        near(400f / 800f, fit.scaleY)
+        near(0f, fit.offsetX)
+        near(0f, fit.offsetY)
+        near(1280f, fit.x(1920f))
+        near(800f, fit.y(400f))
+    }
+
     // ---- Lists that have nothing in them ----
 
     @Test fun aPictureWithoutHeightIsOneThatGoes() {

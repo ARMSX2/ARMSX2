@@ -39,6 +39,8 @@ private val BASE_SEARCH_INDEX: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry("app.blockHome", true, SettingsCategory.General),
     SettingsSearchEntry("tvmode.label", true, SettingsCategory.General),
     SettingsSearchEntry("secondScreen.label", true, SettingsCategory.General),
+    SettingsSearchEntry("secondScreen.floating", true, SettingsCategory.General),
+    SettingsSearchEntry("secondScreen.floating.keepAspect", true, SettingsCategory.General),
     SettingsSearchEntry("secondScreen.swap", true, SettingsCategory.General),
     SettingsSearchEntry("app.theme", true, SettingsCategory.General),
     SettingsSearchEntry("app.toolbarPosition", true, SettingsCategory.General),

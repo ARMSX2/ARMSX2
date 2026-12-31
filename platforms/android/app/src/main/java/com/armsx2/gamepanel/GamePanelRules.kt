@@ -212,10 +212,12 @@ internal data class BarText(val text: String, val scale: Float) {
  * Fits the drawing, laid out for [WIDTH] by [HEIGHT], into a view: one scale for both directions, centred. The rest of
  * the view belongs to the background, so the visible area is given in the drawing's own units too.
  */
-internal class GamePanelFit(viewWidth: Int, viewHeight: Int) {
+internal class GamePanelFit(viewWidth: Int, viewHeight: Int, stretch: Boolean = false) {
     val scale: Float = min(viewWidth / WIDTH, viewHeight / HEIGHT)
-    val offsetX: Float = (viewWidth - WIDTH * scale) / 2
-    val offsetY: Float = (viewHeight - HEIGHT * scale) / 2
+    val scaleX: Float = if (stretch) viewWidth / WIDTH else scale
+    val scaleY: Float = if (stretch) viewHeight / HEIGHT else scale
+    val offsetX: Float = if (stretch) 0f else (viewWidth - WIDTH * scale) / 2
+    val offsetY: Float = if (stretch) 0f else (viewHeight - HEIGHT * scale) / 2
 
     val left: Float get() = x(0f)
     val top: Float get() = y(0f)
@@ -223,8 +225,8 @@ internal class GamePanelFit(viewWidth: Int, viewHeight: Int) {
     val bottom: Float get() = HEIGHT - top
 
     /** A position in the view, in the drawing's units. */
-    fun x(viewX: Float): Float = if (scale > 0) (viewX - offsetX) / scale else 0f
-    fun y(viewY: Float): Float = if (scale > 0) (viewY - offsetY) / scale else 0f
+    fun x(viewX: Float): Float = if (scaleX > 0) (viewX - offsetX) / scaleX else 0f
+    fun y(viewY: Float): Float = if (scaleY > 0) (viewY - offsetY) / scaleY else 0f
 
     companion object {
         const val WIDTH = 1280f
