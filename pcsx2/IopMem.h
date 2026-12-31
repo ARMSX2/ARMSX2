@@ -74,6 +74,7 @@ extern u32  iopMemRead32(u32 mem);
 extern void iopMemWrite8 (u32 mem, u8 value);
 extern void iopMemWrite16(u32 mem, u16 value);
 extern void iopMemWrite32(u32 mem, u32 value);
+extern void psxIntNotifyRamWrite(u32 mem, u32 bytes);
 
 // NOTE: Does not call MMIO handlers.
 extern int iopMemSafeCmpBytes(u32 mem, const void* src, u32 size);

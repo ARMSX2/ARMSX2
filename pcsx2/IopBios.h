@@ -66,6 +66,7 @@ namespace R3000A
 	void irxImportLog(const std::string& libnameptr, u16 index, const char* funcname);
 	void irxImportLog_rec(u32 import_table, u16 index, const char* funcname);
 	int irxImportExec(u32 import_table, u16 index);
+	bool irxImportIsHandled(u32 import_table, u16 index);
 
 	namespace ioman
 	{

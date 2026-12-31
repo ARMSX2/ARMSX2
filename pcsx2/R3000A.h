@@ -192,10 +192,18 @@ extern R3000Acpu psxRec;
 
 extern void psxReset();
 extern void psxException(u32 code, u32 step);
+static constexpr u32 iopWaitCycles = 384; // Keep inline with EE wait cycle max.
 extern void iopEventTest();
 // Single IOP interpreter step (execI wrapper); consumed by the arm64 IOP recompiler's
 // interpreter-fallback path. Defined in R3000AInterpreter.cpp.
 extern void iopExecuteOneInst();
+
+#ifdef PCSX2_RECOMPILER_TESTS
+void psxIntSetTapeEnabledForTest(bool enabled);
+u64 psxIntGetTapeOpCountForTest();
+u64 psxIntGetTapeChainCountForTest();
+u64 psxIntGetTapeIdleTripsSkippedForTest();
+#endif
 
 int psxIsBreakpointNeeded(u32 addr);
 int psxIsMemcheckNeeded(u32 pc);
