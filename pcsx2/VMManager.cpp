@@ -14,6 +14,7 @@
 #include "Elfheader.h"
 #include "EECycleRate.h"
 #include "EECycleRateSampler.h"
+#include "EeFpuModel.h"
 #include "FastForwardResolution.h"
 #include "FW.h"
 #include "GS.h"
@@ -2996,6 +2997,8 @@ VMBootResult VMManager::Initialize(const VMBootParameters& boot_params, Error* e
 	// generated for it. The thread itself starts once the devices are open.
 	IopThread::ChooseMode();
 	UpdateCPUImplementations();
+	if (Cpu == &intCpu || CpuVU0 == &CpuIntVU0 || CpuVU1 == &CpuIntVU1)
+		EeFpuModel::Kept::StartFill();
 	mmap_ResetBlockTracking();
 	memSetExtraMemMode(EmuConfig.Cpu.ExtraMemory);
 	vuAotResetStickyTripwire();
@@ -3185,6 +3188,7 @@ void VMManager::Shutdown(bool save_resume_state)
 	EECycleRateSampler::OnVMShutdown();
 
 	SetTimerResolutionIncreased(false);
+	EeFpuModel::Kept::StopFill();
 
 	// Everything below touches the devices the IOP owns; the thread is gone before any of them close.
 	IopThread::VmHold iop_hold;

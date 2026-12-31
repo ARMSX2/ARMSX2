@@ -4,6 +4,9 @@
 #pragma once
 #include "common/Pcsx2Types.h"
 
+#include <atomic>
+#include <bit>
+
 /*	The recompilers call this mid-block, where a plain AAPCS call would cost
 	them their register allocators. preserve_all moves the cost into the callee,
 	which saves the general registers its digit loop uses and no vector
@@ -73,6 +76,50 @@ namespace EeFpuModel
 	// live across a second.
 	EEFPU_MODEL_CALL u32 RecipSqrt(u32 a, u32 t);
 
+	// The divide unit's kept answers: what it adds to the truncated 24-bit quotient, 0 or 1.
+	namespace Kept
+	{
+		// 1.0 / x is most VU DIVs and the divisor alone decides, so every divisor has 2 bits: 0 not run yet, 1 T, 2 T+1.
+		// Any thread may write them; an entry only goes from 0 to its value.
+		extern std::atomic<u8> g_recip[1u << 21];
+
+		// The latest answers for other dividends. An entry is one word, operands and answer together, so threads can
+		// share them: another thread's entry either matches in full or is a miss.
+		inline constexpr u32 BITS = 10;
+		extern std::atomic<u64> g_divide[1u << BITS];
+
+		inline u32 Slot(u64 key)
+		{
+			return static_cast<u32>((key * 0x9E3779B97F4A7C15ull) >> (64 - BITS));
+		}
+
+		inline u64 DivideKey(u32 sma, u32 smb)
+		{
+			return (static_cast<u64>(sma) << 25) | (static_cast<u64>(smb) << 1);
+		}
+
+		// Takes the significands with their hidden bits. More than 1: not kept.
+		inline u64 DivideUp(u32 sma, u32 smb)
+		{
+			if (sma == 0x800000u)
+			{
+				const u32 i = smb & 0x7FFFFFu;
+				return ((g_recip[i >> 2].load(std::memory_order_relaxed) >> ((i & 3u) * 2u)) & 3u) - 1u;
+			}
+			const u64 key = DivideKey(sma, smb);
+			return g_divide[Slot(key)].load(std::memory_order_relaxed) ^ key;
+		}
+
+		// One bit per square root the cap leaves open, indexed by the significand and the exponent's parity: 1 is T+1.
+		// Written only before g_roots_ready is set.
+		extern u64 g_root_up[1u << 18];
+		extern std::atomic<bool> g_roots_ready;
+
+		// Works out every root first, then every reciprocal on a background thread; stopping does not wait for it.
+		void StartFill();
+		void StopFill();
+	} // namespace Kept
+
 #ifdef PCSX2_RECOMPILER_TESTS
 	/*	The divide unit's digit recurrence on the two 24-bit significands, hidden
 		bit in, cap shortcut included, in the form Divide normalises: 25 bits when
@@ -82,6 +129,13 @@ namespace EeFpuModel
 	{
 		u32 DivideSignificand(u32 ma, u32 mb);
 		u32 DivideSignificandPortable(u32 ma, u32 mb);
+		// How many times Divide and SqrtBits have fallen through to the digits.
+		u64 DivideRecurrenceRuns();
+		// The whole of what StartFill does, on this thread.
+		void FillReciprocals();
+		void FillRoots();
+		// The root's 24-bit significand from the digits, cap shortcut included, without the table.
+		u32 SqrtSignificand(u32 m);
 	} // namespace Internal
 #endif
 
