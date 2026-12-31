@@ -269,6 +269,7 @@ add_pcsx2_test(recompiler_tests
 	vu_passthrough_tests.cpp
 	vu_operand_magnitude_tests.cpp
 	vu_mul_deficit_tests.cpp
+	vu_neon_interp_conformance_tests.cpp
 	vu_packed_add_tests.cpp
 	vm_reset_tests.cpp
 )

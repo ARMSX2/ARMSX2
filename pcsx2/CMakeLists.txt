@@ -313,6 +313,7 @@ set(pcsx2Headers
 	VUflags.h
 	VUmicro.h
 	VuMulBand.h
+	VuNeonInterp.h
 	VUops.h)
 
 # CDVD sources

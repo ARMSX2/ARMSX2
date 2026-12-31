@@ -1327,6 +1327,7 @@
     <ClInclude Include="VUflags.h" />
     <ClInclude Include="VUops.h" />
     <ClInclude Include="VuMulBand.h" />
+    <ClInclude Include="VuNeonInterp.h" />
     <ClInclude Include="Sif.h" />
     <ClInclude Include="Sifcmd.h" />
     <ClInclude Include="Vif.h" />

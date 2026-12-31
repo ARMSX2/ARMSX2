@@ -155,4 +155,72 @@ namespace EeFpuModel
 		// rest.
 		EEFPU_MODEL_CALL u64 MulDeficit(u64 fs, u64 ft, u64 product);
 	} // namespace Slot
+
+	EEFPU_MODEL_CALL bool MulOneUlpLow(u32 fs, u32 ft);
+
+	// The host's own singles, in whatever mode it rounds, inside the VU FMAC's bounds (VuNeonInterp.h). Nothing here
+	// raises O or U; callers clear both, and run the full model wherever AddSubOperand or Mul says no.
+	namespace Chop
+	{
+		// Zero or a field in [25, 253]: a nonzero sum stays in 2^-125 to 2^128, where the masked host add is eeRoundToSingle().
+		inline bool AddSubOperand(u32 w)
+		{
+			const u32 mag = w & 0x7FFFFFFFu;
+			return mag == 0 || (mag >> 23) - 25u <= 253u - 25u;
+		}
+
+		inline u32 AddSub(u32 a, u32 b, bool issub)
+		{
+			const u32 ea = (a >> 23) & 0xFFu;
+			const u32 eb = (b >> 23) & 0xFFu;
+			const u32 diff = ea > eb ? ea - eb : eb - ea;
+			const u32 keep = (diff < 25u ? (~0u << diff) >> 1 : 0u) | 0x80000000u;
+			if (ea > eb)
+				b &= keep;
+			else
+				a &= keep;
+			b ^= issub ? 0x80000000u : 0u;
+			return std::bit_cast<u32>(std::bit_cast<float>(a) + std::bit_cast<float>(b));
+		}
+
+		// A zero field is a signed zero. Fields in [1, 254] summing to [175, 378]
+		// keep the product in [2^-79, 2^126) and any tail above 2^-126.
+		inline bool Mul(u32 fs, u32 ft, u32& out)
+		{
+			const u32 es = (fs >> 23) & 0xFFu;
+			const u32 et = (ft >> 23) & 0xFFu;
+			if (es == 0 || et == 0)
+			{
+				out = (fs ^ ft) & 0x80000000u;
+				return true;
+			}
+			if (es == 255 || et == 255 || es + et - 175u > 378u - 175u)
+				return false;
+
+			u32 w = std::bit_cast<u32>(std::bit_cast<float>(fs) * std::bit_cast<float>(ft));
+			const u64 prod = static_cast<u64>(0x800000u | (fs & 0x7FFFFFu)) * (0x800000u | (ft & 0x7FFFFFu));
+			const u64 tail = prod & ((u64{1} << (23 + (prod >> 47))) - 1u);
+			if (tail == 0)
+			{
+				// A negative Booth digit among digits 0..4, or bit 11 against bits 13..15.
+				const u32 run = (((ft << 1) & ft) << 1) & ft;
+				w -= ((ft & 0x2AAu) | (((run ^ (ft << 4) ^ ft) >> 15) & 1u)) != 0;
+			}
+			else if (tail < 0x8000u && MulOneUlpLow(fs, ft))
+			{
+				w -= 1;
+			}
+			out = w;
+			return true;
+		}
+
+		inline bool MulAdd(u32 acc, u32 fs, u32 ft, bool issub, u32& out)
+		{
+			u32 product;
+			if (!AddSubOperand(acc) || !Mul(fs, ft, product))
+				return false;
+			out = AddSub(acc, product, issub);
+			return true;
+		}
+	} // namespace Chop
 } // namespace EeFpuModel

@@ -37,3 +37,5 @@ extern void _vuTestLowerStalls(VURegs * VU, _VURegsNum *VUregsn);
 extern void _vuAddUpperStalls(VURegs * VU, _VURegsNum *VUregsn);
 extern void _vuAddLowerStalls(VURegs * VU, _VURegsNum *VUregsn);
 extern void _vuXGKICKTransfer(s32 cycles, bool flush);
+extern void vu1KickLatch(u32 addr);
+extern void vu1KickFire();
