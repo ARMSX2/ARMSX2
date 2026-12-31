@@ -158,6 +158,7 @@ static void ARMSX2ApplyPerGameSettingsOverrides(NSMutableDictionary<NSString*, i
     };
 
     static constexpr const char* kBoolSnapshotKeys[][2] = {
+        {"EmuCore/Speedhacks", "vu1FastMath"},
         {"EmuCore", "EnableWideScreenPatches"},
         {"EmuCore", "EnableNoInterlacingPatches"},
         {"EmuCore/GS", "ShaderChainEnabled"},

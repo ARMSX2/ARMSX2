@@ -42,6 +42,11 @@ struct CPUTab: View {
             PerGamePicker("VU1 Thread", id: "per-game.cpu.vu1-thread", selection: $draft.perGameVU1Thread,
                           global: settings.vu1ThreadChoice, options: SettingsOptions.threadChoice)
             PerGameNote("Runs VU1 on its own thread. Faster in most games.")
+            if SpeedhacksSettingsView.withoutJIT {
+                PerGamePicker("Fast VU1 Math", id: "per-game.cpu.vu1-fast-math", selection: $draft.perGameVU1FastMath,
+                              isOn: settings.vu1FastMath)
+                PerGameNote("Faster in 3D-heavy games, less exact.")
+            }
             PerGamePicker("Dynamic Pacing", id: "per-game.cpu.dynamic-pacing", selection: $draft.perGameDynamicPacing,
                           same: SettingsOptions.useGlobalID, global: SettingsOptions.useGlobalID,
                           globalTitle: "Game Database", options: [(0, "Off"), (1, "On")])

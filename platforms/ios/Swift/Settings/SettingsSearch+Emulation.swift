@@ -52,6 +52,7 @@ extension SettingsSearch {
         .init("VU1 Thread", .speedhacks, row: "settings.emulator.vu1-thread", words: "MTVU, slow, threads"),
         .init("VU1 Instant", .speedhacks, row: "settings.emulator.vu1-instant", words: "slow, lag, speed, stutter"),
         .init("VU Flag Hack", .speedhacks, row: "settings.emulator.vu-flag-hack", words: "slow, lag, speed, stutter"),
+        .init("Fast VU1 Math", .speedhacks, row: "settings.emulator.vu1-fast-math", words: "slow, lag, speed, stutter, fps, jit"),
         .init("Wait Loop Detection", .speedhacks, row: "settings.emulator.wait-loop-detection",
               words: "slow, lag, speed, stutter"),
         .init("INTC Stat Hack", .speedhacks, row: "settings.emulator.intc-stat-hack",

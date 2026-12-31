@@ -59,6 +59,9 @@ extension SettingsStore {
     static let _vuFlagHackConfig = Setting<Bool>(
         section: "EmuCore/Speedhacks", key: "vuFlagHack", default: true,
         codec: .bool)
+    static let _vu1FastMathConfig = Setting<Bool>(
+        section: "EmuCore/Speedhacks", key: "vu1FastMath", default: true,
+        codec: .bool)
     static let _enableCheatsConfig = Setting<Bool>(
         section: "EmuCore", key: "EnableCheats", default: false,
         suppressible: false,

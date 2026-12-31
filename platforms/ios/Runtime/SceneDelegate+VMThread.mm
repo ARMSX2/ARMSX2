@@ -3,6 +3,8 @@
 
 #import <UIKit/UIKit.h>
 
+#include <SDL3/SDL.h>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -27,6 +29,7 @@
 #include "pcsx2/PerformanceMetrics.h"
 #include "pcsx2/R5900.h"
 #include "pcsx2/VMManager.h"
+#include "pcsx2/VuWeb.h"
 #include "pcsx2/vtlb.h"
 
 #include "IconsFontAwesome.h"
@@ -60,6 +63,24 @@ bool ARMSX2JITWorkerBusy()
     // Before the worker exists there is no arena (the canary skips g_code_rw_base==0),
     // so this only matters while CPUThreadInitialize is in flight.
     return !s_vmInitComplete.load(std::memory_order_acquire);
+}
+
+// Without JIT, Fast VU1 Math runs in a web view, where JavaScriptCore compiles it. VM thread only.
+void ARMSX2UpdateVU1Web()
+{
+    static bool s_running = false;
+    const bool run = VMManager::HasValidVM() && (DarwinMisc::iPSX2_FORCE_EE_INTERP || !SysMemory::HasCodeMemory()) &&
+                     !EmuConfig.Cpu.Recompiler.EnableVU1 && EmuConfig.Speedhacks.vu1FastMath;
+    if (run == s_running)
+        return;
+    s_running = run;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (run)
+            VuWeb::Start(SDL_GetPointerProperty(SDL_GetWindowProperties(Host::g_sdl_window), SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER, nullptr),
+                Path::Combine(EmuFolders::Resources, "vu1web"));
+        else
+            VuWeb::Stop();
+    });
 }
 
 static void ARMSX2ResolveIdleVMPrewarm()
@@ -583,6 +604,7 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
                 if (MTGS::IsOpen())
                     MTGS::ApplySettings();
                 VMManager::SetState(VMState::Running);
+                ARMSX2UpdateVU1Web();
                 if (s_vmPauseWanted.load())
                     VMManager::SetPaused(true);
                 ARMSX2_PostRuntimeMenuStateChanged();
@@ -612,6 +634,7 @@ static void ARMSX2PostVMDidShutdown(NSString* bootFailure = nil, NSString* detai
                 }
 
                 VMManager::Shutdown(false);
+                ARMSX2UpdateVU1Web();
             } else {
                 Console.Error("VM Thread: VMManager::Initialize failed!");
                 if (bootResult == VMBootResult::BIOSNotFound)

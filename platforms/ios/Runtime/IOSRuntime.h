@@ -161,6 +161,7 @@ void ARMSX2IOSSanitizeFolderSettings(SettingsInterface* si, const std::string& d
                                      const char* reason);
 void ARMSX2IOSApplyRetroAchievementsOverlayDefaults(SettingsInterface* si, const char* reason);
 void ARMSX2ApplyIOSOsdPresetFromConfig(const char* reason);
+void ARMSX2UpdateVU1Web();
 float ARMSX2SanitizedNominalScalar(float scalar);
 void ARMSX2SanitizeFrameLimiterConfig(const char* reason);
 void ARMSX2IOSLogMemoryCardConfig(const char* reason);

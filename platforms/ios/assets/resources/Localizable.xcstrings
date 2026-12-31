@@ -180533,6 +180533,201 @@
         }
       }
     },
+    "Fast VU1 Math" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "رياضيات VU1 السريعة"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بیرکاریی خێرای VU1"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schnelle VU1-Mathematik"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Matemáticas rápidas de VU1"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calcul VU1 rapide"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calcolo VU1 veloce"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高速VU1演算"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "빠른 VU1 연산"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Matemática rápida da VU1"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快速 VU1 运算"
+          }
+        }
+      }
+    },
+    "Faster in 3D-heavy games, less exact." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أسرع في الألعاب ثلاثية الأبعاد الثقيلة، وأقل دقة."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "خێراترە لە یارییە قورسەکانی 3D، کەمتر وردە."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schneller in 3D-lastigen Spielen, weniger genau."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más rápido en juegos 3D exigentes, menos exacto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus rapide dans les jeux 3D lourds, moins exact."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Più veloce nei giochi 3D pesanti, meno preciso."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3Dの重いゲームで速くなりますが、精度は下がります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3D가 많은 게임에서 빠르지만 덜 정확합니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mais rápido em jogos 3D pesados, menos exato."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 3D 负载重的游戏中更快，但精度较低。"
+          }
+        }
+      }
+    },
+    "Without JIT, VU1 normally does its math exactly as a PS2 does. This uses the phone's own float math instead, as the JIT does. Game logic stays exact, but some models or effects can look slightly off." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بدون JIT، تُجري VU1 حساباتها عادةً تمامًا كما يفعل PS2. يستخدم هذا الخيار بدلًا من ذلك حساب الفاصلة العائمة الخاص بالهاتف، كما يفعل JIT. يبقى منطق اللعبة دقيقًا، لكن قد تبدو بعض النماذج أو المؤثرات مختلفة قليلًا."
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بەبێ JIT، VU1 بە ئاسایی بیرکارییەکەی ڕێک وەک PS2 ئەنجام دەدات. ئەمە لە جیاتی ئەوە بیرکاریی خاڵی گەڕۆکی خودی مۆبایلەکە بەکاردەهێنێت، وەک JIT دەیکات. لۆجیکی یارییەکە ورد دەمێنێتەوە، بەڵام لەوانەیە هەندێک مۆدێل یان کاریگەری کەمێک جیاواز دەربکەون."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne JIT rechnet VU1 normalerweise genau wie eine PS2. Diese Option nutzt stattdessen die Gleitkomma-Rechnung des Telefons, wie es der JIT tut. Die Spiellogik bleibt exakt, aber manche Modelle oder Effekte können leicht abweichen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin JIT, VU1 normalmente hace sus cálculos exactamente como una PS2. Esto usa en su lugar la coma flotante del propio teléfono, como hace el JIT. La lógica del juego sigue siendo exacta, pero algunos modelos o efectos pueden verse ligeramente distintos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sans JIT, VU1 calcule normalement exactement comme une PS2. Cette option utilise plutôt les calculs en virgule flottante du téléphone, comme le JIT. La logique du jeu reste exacte, mais certains modèles ou effets peuvent paraître légèrement différents."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Senza JIT, VU1 di norma esegue i calcoli esattamente come una PS2. Questa opzione usa invece i calcoli in virgola mobile del telefono, come fa il JIT. La logica di gioco resta esatta, ma alcuni modelli o effetti possono apparire leggermente diversi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JITなしでは、VU1は通常PS2とまったく同じように演算します。この設定ではJITと同じく、代わりに端末自体の浮動小数点演算を使います。ゲームのロジックは正確なままですが、一部のモデルやエフェクトがわずかに違って見えることがあります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JIT 없이 VU1은 보통 PS2와 똑같이 연산합니다. 이 설정은 JIT처럼 대신 기기 자체의 부동소수점 연산을 사용합니다. 게임 로직은 정확하게 유지되지만 일부 모델이나 효과가 약간 다르게 보일 수 있습니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem JIT, a VU1 normalmente faz seus cálculos exatamente como um PS2. Esta opção usa em vez disso a matemática de ponto flutuante do próprio aparelho, como o JIT faz. A lógica do jogo continua exata, mas alguns modelos ou efeitos podem parecer um pouco diferentes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不使用 JIT 时，VU1 通常完全按 PS2 的方式运算。此选项改用设备自身的浮点运算，与 JIT 相同。游戏逻辑保持精确，但部分模型或特效可能看起来略有不同。"
+          }
+        }
+      }
+    },
     "A CHD holds the same game in less space. Each one is read back and compared with the original before you are asked to delete it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -236169,6 +236364,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MTVU، خاو، تریدەکان"
+          }
+        }
+      }
+    },
+    "slow, lag, speed, stutter, fps, jit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "langsam, ruckelt, Tempo, Geschwindigkeit, fps, jit"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lent, lag, vitesse, saccades, fps, ips, jit"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lento, lag, velocità, scatti, fps, jit"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lento, lag, velocidad, tirones, fps, jit"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lento, lag, velocidade, travando, fps, jit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "慢, 卡顿, 速度, 掉帧, fps, 帧率, jit"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بطيء، تقطيع، سرعة، تأخير، fps، jit"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遅い, 重い, 速度, カクつく, ラグ, fps, jit"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "느림, 렉, 속도, 끊김, 버벅임, fps, jit"
+          }
+        },
+        "ckb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "خاو، وەستان، خێرایی، پچڕان، fps، jit"
           }
         }
       }

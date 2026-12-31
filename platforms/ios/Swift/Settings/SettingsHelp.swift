@@ -127,6 +127,7 @@ enum SettingsHelp {
         "EE Cycle Skip": "Skips main CPU work. Faster in some games, but it can break their timing, and each step is riskier.",
         "GS Multi-threading": "Draws on a second CPU thread. Can be faster on iPads with M chips, slower on iPhones. Auto keeps it off.",
         "VU1 Thread": "Auto lets the emulator choose for each game. On and Off always apply.",
+        "Fast VU1 Math": "Without JIT, VU1 normally does its math exactly as a PS2 does. This uses the phone's own float math instead, as the JIT does. Game logic stays exact, but some models or effects can look slightly off.",
         "Fast Boot": "Starts the game at once and skips the PS2 logo. A few games only work with it off.",
 
         // Game Fixes

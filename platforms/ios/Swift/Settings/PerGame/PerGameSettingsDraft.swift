@@ -125,6 +125,7 @@ final class PerGameSettingsDraft {
     var perGameVU1: Int
     // -1 same as all games, else SettingsOptions.threadChoice.
     var perGameVU1Thread: Int
+    var perGameVU1FastMath: Int
     var perGameGSSplit: Int
     var perGameEEFpuRound: Int
     var perGameVU0Round: Int
@@ -280,6 +281,7 @@ final class PerGameSettingsDraft {
         perGameVU0 = Self.loadedPerGameBool("EmuCore/CPU/Recompiler", "EnableVU0", useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameVU1 = Self.loadedPerGameBool("EmuCore/CPU/Recompiler", "EnableVU1", useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameVU1Thread = Self.loadedPerGameInt("EmuCore/Speedhacks", "VU1ThreadChoice", globalDefault: 0, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
+        perGameVU1FastMath = Self.loadedPerGameBool("EmuCore/Speedhacks", "vu1FastMath", useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameGSSplit = Self.loadedPerGameInt("EmuCore/GS", "GSSplitChoice", globalDefault: 0, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameEEFpuRound = Self.loadedPerGameInt("EmuCore/CPU", "FPU.Roundmode", globalDefault: 3, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
         perGameVU0Round = Self.loadedPerGameInt("EmuCore/CPU", "VU0.Roundmode", globalDefault: 3, useCurrent: useCurrent, iso: perGameISO, snapshot: iniSnapshot)
@@ -394,6 +396,7 @@ final class PerGameSettingsDraft {
         hasher.combine(perGameVU0)
         hasher.combine(perGameVU1)
         hasher.combine(perGameVU1Thread)
+        hasher.combine(perGameVU1FastMath)
         hasher.combine(perGameGSSplit)
         hasher.combine(perGameHWDownloadMode)
         hasher.combine(perGameCPUCLUT)

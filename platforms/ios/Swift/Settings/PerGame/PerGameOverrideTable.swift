@@ -276,6 +276,7 @@ struct PerGameOverride {
             same: PerGameSettingsDraft.signedUseGlobalSentinel),
         int(.cpu, "EmuCore/Speedhacks", "EECycleSkip", \.eeCycleSkip),
         vu1Thread,
+        bool(.cpu, "EmuCore/Speedhacks", "vu1FastMath", \.perGameVU1FastMath),
         bool(.cpu, "EmuCore/Speedhacks", "DynamicPacing", \.perGameDynamicPacing),
         eeCore,
         bool(.cpu, "EmuCore/CPU/Recompiler", "EnableIOP", \.perGameIOP),

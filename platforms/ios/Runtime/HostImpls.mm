@@ -266,7 +266,7 @@ namespace Host
     void RequestExitBigPicture() {}
     void OnInputDeviceConnected(std::string_view, std::string_view) {}
     void RequestExitApplication(bool) {}
-    void CheckForSettingsChanges(const Pcsx2Config&) {}
+    void CheckForSettingsChanges(const Pcsx2Config&) { ARMSX2UpdateVU1Web(); }
     void OnAchievementsRefreshed()
     {
         ARMSX2_PostRetroAchievementsStateChanged();

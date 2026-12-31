@@ -71,6 +71,7 @@ extension SettingsStore {
         intcStat = true
         eeCycleSkip = 0
         vuFlagHack = true
+        vu1FastMath = true
         enableCheats = false
         enablePatches = true
         enableGameFixes = true

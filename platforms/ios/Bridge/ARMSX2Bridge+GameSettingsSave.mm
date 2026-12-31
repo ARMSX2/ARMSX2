@@ -48,6 +48,7 @@ static constexpr ARMSX2PerGameINIKey kARMSX2PerGameSettingKeys[] = {
     {"EmuCore/Speedhacks", "EECycleRate"},
     {"EmuCore/Speedhacks", "EECycleSkip"},
     {"EmuCore/Speedhacks", "VU1ThreadChoice"},
+    {"EmuCore/Speedhacks", "vu1FastMath"},
     {"EmuCore/Speedhacks", "IOPThreadChoice"},
     {"EmuCore/Speedhacks", "DynamicPacing"},
     {"EmuCore/GS", "GSSplitChoice"},
