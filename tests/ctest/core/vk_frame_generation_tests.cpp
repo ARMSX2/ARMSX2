@@ -1384,7 +1384,9 @@ TEST_P(VkTimedPicture, SkipsGenerationWhileGamePicturesFillTheDisplay)
 		{
 			EXPECT_EQ(presented, 1u);
 			EXPECT_FALSE(GSLsfg::IsPresentHeld());
-			EXPECT_FALSE(state.presents.back().time);
+			const auto& time = state.presents.back().time;
+			ASSERT_TRUE(time);
+			EXPECT_LE(time->desiredPresentTime - GSLsfg::test_time_ns, 2 * state.refresh_ns);
 		}
 	}
 	state.refresh_ns = 4'000'000;

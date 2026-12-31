@@ -674,13 +674,6 @@ namespace GSLsfg
 			s_pace_period_ns = s_pace_period_ns > 0.0 ?
 				s_pace_period_ns + (static_cast<double>(interval) - s_pace_period_ns) / 8.0 :
 				static_cast<double>(interval);
-			// FIFO already spaces these pictures. Keep measuring the interval
-			// but don't queue a real picture several refreshes ahead.
-			if (count == 1 && GameFillsDisplay())
-			{
-				s_pace_real_ns = 0;
-				return false;
-			}
 
 			const double step = s_pace_period_ns / count;
 			// The last generated image is two slots before the next submission.
@@ -688,7 +681,9 @@ namespace GSLsfg
 			// longer lead can hold up the next group in the FIFO.
 			const u32 unused = chain.GetExtraAcquirableImages() + 1 - count;
 			const double refresh = static_cast<double>(s_pace_refresh_ns);
-			const double room = (unused + 2) * step + refresh;
+			// At the panel rate single pictures still need regular timestamps.
+			// Leave one refresh for rendering and one for scanout.
+			const double room = count == 1 && GameFillsDisplay() ? 2 * refresh : (unused + 2) * step + refresh;
 			const u64 max_lead = std::max(s_pace_refresh_ns, static_cast<u64>(std::min(room, 100'000'000.0)));
 			LearnLead(swap_chain, now, max_lead);
 
