@@ -521,7 +521,7 @@ namespace GSLsfg
 		bool s_gpu_behind = false; ///< for the picture that is presented next
 		bool s_waited = false;
 		u64 s_last_picture_field = 0;
-		u64 s_fields_per_picture = 0; ///< last interval without a wait for generated pictures
+		u64 s_fields_per_picture = 0; ///< game cadence without a wait for generated pictures
 		u32 s_behind = 0; ///< one bit for each picture, the last one lowest
 		u32 s_pictures = 0; ///< since it last rested
 		u32 s_rest = 0; ///< how long it last rested
@@ -1321,7 +1321,15 @@ namespace GSLsfg
 		if (!s_active)
 			return;
 		if (new_picture && s_rest_left != 0 && --s_rest_left == 0)
+		{
+			// No interpolation ran during the rest. Measure over the whole
+			// interval so an occasional skipped field doesn't set the rate.
+			const u64 field = PerformanceMetrics::GetFrameNumber();
+			if (field > s_last_picture_field)
+				s_fields_per_picture = (field - s_last_picture_field + s_rest / 2) / s_rest;
+			s_last_picture_field = field;
 			s_resting.store(false, std::memory_order_relaxed);
+		}
 		NoteFramesDisplayed(1, 0);
 	}
 
@@ -1696,10 +1704,15 @@ namespace GSLsfg
 		if (s_last_picture_field && field > s_last_picture_field)
 		{
 			const u64 fields = field - s_last_picture_field;
-			if (!waited)
-				s_fields_per_picture = fields;
-			else if (s_fields_per_picture && fields > s_fields_per_picture)
+			// A slower game can give the GPU enough time to finish every
+			// picture. Judge the first pictures of a retry against the rate
+			// during the rest before learning from the new intervals.
+			const bool retry = s_rest && s_pictures < SHORTEST_REST && s_fields_per_picture;
+			if ((waited || (retry && s_pictures && s_presents.count > 1)) &&
+				s_fields_per_picture && fields > s_fields_per_picture)
 				s_gpu_behind = true;
+			if (!retry && !waited)
+				s_fields_per_picture = fields;
 		}
 		s_last_picture_field = field;
 		s_behind = (s_behind << 1) | (std::exchange(s_gpu_behind, false) ? 1u : 0u);
@@ -1710,7 +1723,7 @@ namespace GSLsfg
 		Console.WriteLn("LSFG: GPU busy, suspending generation for %u pictures (%.1f fps, %.1f%% speed).",
 			s_rest, PerformanceMetrics::GetInternalFPS(), PerformanceMetrics::GetSpeed());
 		s_behind = s_pictures = 0;
-		s_last_picture_field = s_fields_per_picture = 0;
+		s_fields_per_picture = 0;
 		s_resting.store(true, std::memory_order_relaxed);
 		// It has not seen the pictures in between when it goes on, so it must not make one from the last it saw.
 		(void)s_frame_gen->WantedGenerations(0);

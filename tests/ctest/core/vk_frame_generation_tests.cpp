@@ -1400,6 +1400,37 @@ TEST_P(VkTimedPicture, SkipsGenerationWhileGamePicturesFillTheDisplay)
 	EXPECT_TRUE(state.presents.back().time);
 }
 
+TEST_P(VkTimedPicture, MeasuresTheGameDuringARestBeforeRetrying)
+{
+	RunAtFullSpeed();
+	const auto now = Common::Timer::GetCurrentValue() + Common::Timer::ConvertSecondsToValue(2.0);
+	const auto picture = [this, now](int fields, bool ready = true) {
+		for (int i = 0; i < fields; i++)
+			PerformanceMetrics::Update(i == 0, false, now);
+		GSLsfg::test_time_ns += fields * 16'666'667;
+		Next(ready);
+	};
+	for (int i = 0; i < 5; i++)
+		picture(2);
+	for (int i = 0; i < 3; i++)
+		picture(2, false);
+	ASSERT_FALSE(GSLsfg::IsGenerating());
+	for (int i = 0; i < 30; i++)
+		picture(2);
+	ASSERT_TRUE(GSLsfg::IsGenerating());
+	// At the slower rate the GPU finishes before each poll, but the game
+	// now needs an extra field for three of every six pictures.
+	for (int i = 0; i < 6; i++)
+		picture(2 + i % 2);
+	ASSERT_FALSE(GSLsfg::IsGenerating());
+	// A real change of game rate persists without generation.
+	for (int i = 0; i < 60; i++)
+		picture(3);
+	for (int i = 0; i < 12; i++)
+		picture(3);
+	EXPECT_TRUE(GSLsfg::IsGenerating());
+}
+
 TEST_P(VkTimedPicture, AWaitThatCostsGamePicturesCountsEvenAtFullSpeed)
 {
 	state.refresh_ns = 4'000'000;
