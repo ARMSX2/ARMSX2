@@ -1210,6 +1210,7 @@ namespace
 		{
 			state.on_present = {};
 			GSLsfg::test_time_ns = 0;
+			GSConfig.LsfgTargetRate = 0;
 			VMManager::Internal::SetLimiterForTests(LimiterModeType::Nominal, 0.0f);
 			PerformanceMetrics::Clear();
 			VkHeldPicture::TearDown();
@@ -1403,6 +1404,7 @@ TEST_P(VkTimedPicture, SkipsGenerationWhileGamePicturesFillTheDisplay)
 TEST_P(VkTimedPicture, MeasuresTheGameDuringARestBeforeRetrying)
 {
 	RunAtFullSpeed();
+	GSConfig.LsfgTargetRate = 60;
 	const auto now = Common::Timer::GetCurrentValue() + Common::Timer::ConvertSecondsToValue(2.0);
 	const auto picture = [this, now](int fields, bool ready = true) {
 		for (int i = 0; i < fields; i++)
@@ -1423,9 +1425,20 @@ TEST_P(VkTimedPicture, MeasuresTheGameDuringARestBeforeRetrying)
 	for (int i = 0; i < 6; i++)
 		picture(2 + i % 2);
 	ASSERT_FALSE(GSLsfg::IsGenerating());
+	// Switching targets interrupts this rest. Retry immediately and use
+	// the pictures already measured to check the new target.
+	for (int i = 0; i < 15; i++)
+		picture(2);
+	GSConfig.LsfgTargetRate = 0;
+	picture(2);
+	ASSERT_TRUE(GSLsfg::IsGenerating());
+	for (int i = 0; i < 6; i++)
+		picture(2 + i % 2);
+	ASSERT_FALSE(GSLsfg::IsGenerating());
 	// A real change of game rate persists without generation.
-	for (int i = 0; i < 60; i++)
+	for (int i = 0; i < 30; i++)
 		picture(3);
+	ASSERT_TRUE(GSLsfg::IsGenerating());
 	for (int i = 0; i < 12; i++)
 		picture(3);
 	EXPECT_TRUE(GSLsfg::IsGenerating());
