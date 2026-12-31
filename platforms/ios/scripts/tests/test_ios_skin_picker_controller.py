@@ -25,6 +25,14 @@ class SkinPickerController(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn("SkinPickerPanel(", read(swift(name)))
 
+    def test_the_settings_page_shows_every_skin_and_a_controller_reaches_them(self):
+        source = without_comments(read(swift("VirtualPadSettingsView.swift")))
+        self.assertIn("openSettingsPane(Self.pane, nil)", block(source, "private struct VirtualPadSkinRow"))
+        page = block(source, "struct VirtualPadButtonSkinPage")
+        for part in ("skinLibrary.allDescriptors", "SkinTile(", "controllerAccessibilityActionTarget("):
+            with self.subTest(part=part):
+                self.assertIn(part, page)
+
 
 if __name__ == "__main__":
     unittest.main()

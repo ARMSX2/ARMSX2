@@ -320,7 +320,7 @@ struct SettingsLabel: View {
     }
 }
 
-private struct SettingsRowText: View {
+struct SettingsRowText: View {
     /// A plain button only takes taps on its label, this reaches the edge of the row.
     static let tapMargin: CGFloat = -12
 

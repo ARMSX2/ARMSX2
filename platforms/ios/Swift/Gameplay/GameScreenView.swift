@@ -78,17 +78,19 @@ struct GameScreenView: View {
                     ) : nil
                     let canvasSize = CGSize(width: max(0, screen.width - padInsets.leading - padInsets.trailing), height: screen.height)
                     let activeV2 = activeV2Layout(descriptor: effectivePadSkinDescriptor, isLandscape: true, screen: screen)
-                    let screenRect = pad != nil ? activeV2?.resolvedScreenRect(in: canvasSize, fitsDeck: false) : nil
+                    let screenRect = framesGame(pad) ? activeV2?.resolvedScreenRect(in: canvasSize, fitsDeck: false) : nil
                     let hidesDefaultMenuButton = pad != nil && activeV2?.showsPauseButton(in: canvasSize, fitsDeck: false) == true
                     // Landscape: full-screen layout so pad coordinates match the layout editor.
                     ZStack {
-                        if let screenRect, let pad {
+                        if let screenRect {
                             Color.black
                             ZStack {
                                 framedGameSurface(screenRect: screenRect)
-                                virtualPadView(pad: pad, isLandscape: true, screen: screen, activeV2: activeV2)
-                                    .id(padRebuildToken)
-                                    .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                                if let pad {
+                                    virtualPadView(pad: pad, isLandscape: true, screen: screen, activeV2: activeV2)
+                                        .id(padRebuildToken)
+                                        .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                                }
                             }
                             .frame(width: canvasSize.width, height: canvasSize.height)
                             .padding(padInsets)
@@ -114,6 +116,19 @@ struct GameScreenView: View {
                             .environment(\.layoutDirection, .leftToRight)
                             .padding(padInsets)
                             .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                        if showsToastOverGame {
+                            let foot = canvasSize.height - geo.safeAreaInsets.bottom - 24
+                            GameplayStatusToast(
+                                banner: feedback.statusBanner,
+                                foot: CGPoint(x: screenRect?.midX ?? canvasSize.width / 2, y: min(foot, (screenRect?.maxY ?? .infinity) - 8)),
+                                taken: {
+                                    pad?.frames(
+                                        size: canvasSize, landscape: true, stickScale: settings.controller.analogStickScale, v2: activeV2, deckTop: 0
+                                    ) ?? []
+                                }
+                            )
+                            .padding(padInsets)
+                        }
                     }
                     .ignoresSafeArea()
                 } else {
@@ -132,20 +147,22 @@ struct GameScreenView: View {
                     )
                     let activeV2 = activeV2Layout(descriptor: effectivePadSkinDescriptor, isLandscape: false, screen: screen)
                     let portraitCanvasSize = CGSize(width: geo.size.width, height: deckHeight)
-                    let screenRect = pad != nil ? activeV2?.resolvedScreenRect(in: portraitCanvasSize, fitsDeck: false) : nil
+                    let screenRect = framesGame(pad) ? activeV2?.resolvedScreenRect(in: portraitCanvasSize, fitsDeck: false) : nil
                     let padCanvasSize = screenRect != nil ? portraitCanvasSize
                         : CGSize(width: geo.size.width, height: deckHeight - gameHeight - (fold?.height ?? 0))
                     let hidesDefaultMenuButton = activeV2?.showsPauseButton(in: padCanvasSize, fitsDeck: pad?.scale != nil) == true && pad != nil
 
                     Group {
-                        if let screenRect, let pad {
+                        if let screenRect {
                             ZStack {
                                 Color.black
                                 framedGameSurface(screenRect: screenRect)
-                                virtualPadView(pad: pad, isLandscape: false, screen: screen, activeV2: activeV2, deckTop: gameHeight)
-                                    .frame(width: geo.size.width, height: deckHeight)
-                                    .id(padRebuildToken)
-                                    .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                                if let pad {
+                                    virtualPadView(pad: pad, isLandscape: false, screen: screen, activeV2: activeV2, deckTop: gameHeight)
+                                        .frame(width: geo.size.width, height: deckHeight)
+                                        .id(padRebuildToken)
+                                        .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                                }
                             }
                             .frame(width: geo.size.width, height: deckHeight)
                         } else {
@@ -184,6 +201,22 @@ struct GameScreenView: View {
                                 .padding(.top, 8)
                                 .padding(.trailing, 4)
                                 .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
+                        }
+                    }
+                    .overlay {
+                        if showsToastOverGame {
+                            // The deck under the game, and a fold between the two.
+                            let deckTop = screenRect != nil ? gameHeight : 0, deckY = deckHeight - padCanvasSize.height + deckTop
+                            GameplayStatusToast(
+                                banner: feedback.statusBanner,
+                                foot: CGPoint(x: screenRect?.midX ?? geo.size.width / 2, y: (screenRect?.maxY ?? gameHeight) - 8),
+                                taken: {
+                                    pad?.frames(
+                                        size: CGSize(width: padCanvasSize.width, height: padCanvasSize.height - deckTop), landscape: false,
+                                        stickScale: settings.controller.analogStickScale, v2: activeV2, deckTop: deckTop
+                                    ).map { $0.offsetBy(dx: 0, dy: deckY) } ?? []
+                                }
+                            )
                         }
                     }
                     .ignoresSafeArea(.container, edges: .bottom)
@@ -239,11 +272,13 @@ struct GameScreenView: View {
         .overlay(alignment: .top) { topOverlay }
         // Over the pause menu, where a new skin is confirmed.
         .overlay(alignment: messageAtTop ? .top : .bottom) {
-            GameScreenStatusToastOverlay(
-                livePreview: overlay.runtimePerGameLivePreviewToast,
-                fallback: feedback.statusBanner,
-                edge: messageAtTop ? .top : .bottom
-            )
+            if !showsToastOverGame {
+                GameScreenStatusToastOverlay(
+                    livePreview: overlay.runtimePerGameLivePreviewToast,
+                    fallback: feedback.statusBanner,
+                    edge: messageAtTop ? .top : .bottom
+                )
+            }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: overlay.overlayRoute)
         .onAppear {
@@ -395,11 +430,14 @@ struct GameScreenView: View {
         .persistentSystemOverlays(.hidden)
     }
 
+    /// In play the message keeps clear of the pad's buttons.
+    private var showsToastOverGame: Bool {
+        overlay.overlayRoute == .hidden && !showsGameplayControllerShortcutHelp
+    }
+
     /// Leaves Resume and the controller shortcut bar at the bottom free.
     private var messageAtTop: Bool {
-        overlay.overlayRoute == .hidden
-            ? showsGameplayControllerShortcutHelp
-            : !overlay.runtimePerGameLivePreviewPresentation.hidesSettingsUI
+        overlay.overlayRoute == .hidden || !overlay.runtimePerGameLivePreviewPresentation.hidesSettingsUI
     }
 
     private var runPadShortcut: ((PadShortcut) -> Void)? { overlay.macroSession.isActive ? nil : { shortcuts.run($0) } }
@@ -426,6 +464,11 @@ struct GameScreenView: View {
         }
     }
 
+    /// The game stays in a full skin's frame while the layout editor draws the skin over it.
+    private func framesGame(_ pad: PadPlacement?) -> Bool {
+        pad != nil || overlay.overlayRoute == .pausedPresenting(.padLayout)
+    }
+
     private func framedGameSurface(screenRect: CGRect) -> some View {
         gameSurface
             .overlay { gameOverlays }
@@ -442,6 +485,7 @@ struct GameScreenView: View {
             touchActionSession: touchActionSession,
             largeLayout: usesLargeLayout(windowSize: screen),
             fitScale: pad.scale,
+            unplacedExtras: pad.unplaced,
             onShortcut: runPadShortcut,
             onPauseMenu: openPauseMenu,
             preloadedV2Layout: activeV2,

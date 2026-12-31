@@ -35,6 +35,59 @@ final class PerGameLivePreviewToastState {
     }
 }
 
+private struct StatusToastLabel: View {
+    let message: String
+
+    var body: some View {
+        Text(message)
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(.white)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+/// The status message during play, at the foot of the game or the nearest spot that leaves every button free.
+struct GameplayStatusToast: View {
+    @ObservedObject var banner: TransientBannerController<String>
+    /// The middle of the message's lower edge, in the points of `taken`.
+    let foot: CGPoint
+    let taken: () -> [CGRect]
+
+    var body: some View {
+        if let message = banner.content {
+            ClearSpotLayout(foot: foot, taken: taken()) { StatusToastLabel(message: message) }
+                // Spots are in left-to-right points.
+                .environment(\.layoutDirection, .leftToRight)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+        }
+    }
+}
+
+private struct ClearSpotLayout: Layout {
+    let foot: CGPoint
+    let taken: [CGRect]
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let area = CGRect(origin: .zero, size: bounds.size).insetBy(dx: 14, dy: 8)
+        for view in subviews {
+            // A small screen can have room only for a narrower message.
+            let sizes = [360, 300, 240, 180].map { view.sizeThatFits(ProposedViewSize(width: min($0, area.width), height: nil)) }
+            func wanted(_ size: CGSize) -> CGPoint { CGPoint(x: foot.x, y: foot.y - size.height / 2) }
+            let size = sizes.first { padClearSpot(near: wanted($0), size: $0, in: area, taken: taken) != nil } ?? sizes[0]
+            let spot = padClearSpot(near: wanted(size), size: size, in: area, taken: taken) ?? wanted(size)
+            view.place(at: CGPoint(x: bounds.minX + spot.x, y: bounds.minY + spot.y), anchor: .center, proposal: ProposedViewSize(size))
+        }
+    }
+}
+
 struct GameScreenStatusToastOverlay: View {
     let livePreview: PerGameLivePreviewToastState?
     @ObservedObject var fallback: TransientBannerController<String>
@@ -47,9 +100,7 @@ struct GameScreenStatusToastOverlay: View {
 
     var body: some View {
         if let message = livePreview?.status?.value ?? fallback.content {
-            Text(message)
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(.white)
+            StatusToastLabel(message: message)
                 // The same Text remains mounted while its number rolls in the direction of the
                 // adjustment. This avoids repeatedly transitioning an entire toast in and out.
                 .contentTransition(
@@ -58,9 +109,6 @@ struct GameScreenStatusToastOverlay: View {
                     )
                 )
                 .animation(.easeOut(duration: 0.14), value: message)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(.black.opacity(0.72), in: Capsule())
                 .padding(edge == .top ? .top : .bottom, edge == .top ? 14 : 24)
                 .padding(.horizontal, horizontalPadding)
                 .allowsHitTesting(false)
