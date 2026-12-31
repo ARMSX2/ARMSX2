@@ -670,13 +670,13 @@ namespace GSLsfg
 				static_cast<double>(interval);
 
 			const double step = s_pace_period_ns / count;
-			// Reserve the last slot for the real picture. With no spare images left,
-			// the last generated image has to go by the next submission, allowing
-			// a refresh for the compositor. Each unused image buys another slot.
+			// The last generated image is two slots before the next submission.
+			// Allow one refresh for scanout and one slot per unused image. A
+			// longer lead can hold up the next group in the FIFO.
 			const u32 unused = chain.GetExtraAcquirableImages() + 1 - count;
 			const double refresh = static_cast<double>(s_pace_refresh_ns);
-			const double room = (unused + 2) * step - refresh;
-			const u64 max_lead = static_cast<u64>(std::max(refresh, std::min(room, 100'000'000.0)));
+			const double room = (unused + 2) * step + refresh;
+			const u64 max_lead = std::max(s_pace_refresh_ns, static_cast<u64>(std::min(room, 100'000'000.0)));
 			LearnLead(swap_chain, now, max_lead);
 
 			const double aim = static_cast<double>(now + s_pace_lead_ns);
@@ -1699,6 +1699,8 @@ namespace GSLsfg
 		if (std::popcount(s_behind & BEHIND_WINDOW) < BEHIND_LIMIT)
 			return false;
 		s_rest = s_rest_left = s_pictures < KEPT_UP ? std::clamp(s_rest * 2, SHORTEST_REST, LONGEST_REST) : SHORTEST_REST;
+		Console.WriteLn("LSFG: GPU busy, suspending generation for %u pictures (%.1f fps, %.1f%% speed).",
+			s_rest, PerformanceMetrics::GetInternalFPS(), PerformanceMetrics::GetSpeed());
 		s_behind = s_pictures = 0;
 		s_last_picture_field = s_fields_per_picture = 0;
 		s_resting.store(true, std::memory_order_relaxed);

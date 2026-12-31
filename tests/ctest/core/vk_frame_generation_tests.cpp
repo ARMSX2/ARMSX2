@@ -1239,16 +1239,16 @@ TEST_P(VkTimedPicture, ChecksTheAgeWhenItPollsTheFence)
 	RunAtFullSpeed();
 	for (int i = 0; i < 4; i++)
 	{
-		GSLsfg::test_time_ns += 33'333'333;
+		GSLsfg::test_time_ns += 40'000'000;
 		Next(true);
 	}
 	for (int i = 0; i < 8; i++)
 	{
-		GSLsfg::test_time_ns += 20'000'000;
+		GSLsfg::test_time_ns += 30'000'000;
 		bool waited = false;
 		state.on_present = [&] {
 			if (!std::exchange(waited, true))
-				GSLsfg::test_time_ns += 13'333'333;
+				GSLsfg::test_time_ns += 10'000'000;
 		};
 		Next(false);
 		state.on_present = {};
@@ -1256,7 +1256,7 @@ TEST_P(VkTimedPicture, ChecksTheAgeWhenItPollsTheFence)
 	}
 	for (int i = 0; i < 3; i++)
 	{
-		GSLsfg::test_time_ns += 34'000'000;
+		GSLsfg::test_time_ns += 40'000'000;
 		Next(false);
 	}
 	EXPECT_FALSE(GSLsfg::IsGenerating());
@@ -1280,7 +1280,6 @@ TEST_P(VkTimedPicture, LeavesRoomForTheNextPictureAndKeepsTimesInOrder)
 {
 	// The chain has exactly enough images for one group. At a lower display
 	// rate a long lead would hold the previous group into the next one.
-	u64 last = 0;
 	for (int i = 0; i < 10; i++)
 	{
 		GSLsfg::test_time_ns += i == 5 ? 5'000'000 : 20'000'000 * GetParam();
@@ -1289,11 +1288,50 @@ TEST_P(VkTimedPicture, LeavesRoomForTheNextPictureAndKeepsTimesInOrder)
 		if (i == 0)
 			continue;
 		ASSERT_TRUE(time);
-		EXPECT_GT(time->desiredPresentTime, last);
+		if (i > 1)
+		{
+			const auto& real = state.presents[state.presents.size() - 2].time;
+			ASSERT_TRUE(real);
+			EXPECT_GT(time->desiredPresentTime, real->desiredPresentTime);
+		}
 		if (i < 5)
-			EXPECT_LE(time->desiredPresentTime - GSLsfg::test_time_ns, 25'000'000u);
-		last = time->desiredPresentTime;
+			EXPECT_LE(time->desiredPresentTime - GSLsfg::test_time_ns, 40'000'000 + state.refresh_ns);
 	}
+}
+
+TEST_P(VkTimedPicture, AnEarlyPollDoesNotHideALaterMiss)
+{
+	RunAtFullSpeed();
+	for (int i = 0; i < 4; i++)
+	{
+		GSLsfg::test_time_ns += 40'000'000;
+		Next(true);
+	}
+	for (int i = 0; i < 3; i++)
+	{
+		GSLsfg::test_time_ns += 20'000'000;
+		GSLsfg::NoteGpuBehind();
+		GSLsfg::test_time_ns += 20'000'000;
+		GSLsfg::NoteGpuBehind();
+		Next(true);
+	}
+	EXPECT_FALSE(GSLsfg::IsGenerating());
+}
+
+TEST_P(VkTimedPicture, PicksUpARefreshChangeAfterAnEarlyDisplayNotification)
+{
+	state.refresh_ns = 10'000'000;
+	PanelSync::display_changes.fetch_add(1, std::memory_order_relaxed);
+	for (int i = 0; i < 16; i++)
+	{
+		GSLsfg::test_time_ns += 84'000'000;
+		Next(true);
+		if (i == 1)
+			state.refresh_ns /= 2;
+	}
+	ASSERT_TRUE(state.presents.back().time);
+	EXPECT_EQ(state.presents.back().time->desiredPresentTime, GSLsfg::test_time_ns + 3 * state.refresh_ns);
+	EXPECT_EQ(state.refresh_reads, 2u);
 }
 
 TEST_P(VkTimedPicture, ReadsTheRefreshPeriodAgainWhenTheScreensRateChanges)
@@ -1313,6 +1351,27 @@ TEST_P(VkTimedPicture, ReadsTheRefreshPeriodAgainWhenTheScreensRateChanges)
 		state.refresh_ns /= 2;
 		PanelSync::display_changes.fetch_add(1, std::memory_order_relaxed);
 	}
+}
+
+TEST_P(VkTimedPicture, LeavesTimeForScanoutWhenTheCompositorReportsLatePictures)
+{
+	const auto get_past = vkGetPastPresentationTimingGOOGLE;
+	vkGetPastPresentationTimingGOOGLE = [](VkDevice, VkSwapchainKHR, u32* count, VkPastPresentationTimingGOOGLE* past) {
+		for (u32 i = 0; i < *count; i++)
+			past[i] = {i, 1, 2 * state.refresh_ns, 0, 0};
+		return VK_SUCCESS;
+	};
+	// Repeated windows of late reports must not grow the queue without bound.
+	for (int i = 0; i < 50; i++)
+	{
+		GSLsfg::test_time_ns += 20'000'000 * GetParam();
+		Next(true);
+	}
+	vkGetPastPresentationTimingGOOGLE = get_past;
+	ASSERT_TRUE(state.presents.back().time);
+	const u64 lead = state.presents.back().time->desiredPresentTime - GSLsfg::test_time_ns;
+	EXPECT_GT(lead, 2 * state.refresh_ns);
+	EXPECT_LE(lead, 40'000'000 + state.refresh_ns);
 }
 
 TEST_P(VkTimedPicture, AWaitThatCostsGamePicturesCountsEvenAtFullSpeed)
