@@ -4,24 +4,24 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,12 +55,16 @@ import com.armsx2.ui.common.ArmsBackdrop
 import com.armsx2.ui.common.ArmsTopBar
 import com.armsx2.ui.common.GlassPanel
 import com.armsx2.ui.common.PadModal
+import com.armsx2.ui.common.PadInput
 import com.armsx2.ui.common.ConfirmOverlay
 import com.armsx2.ui.common.RoundAction
 import com.armsx2.ui.common.SectionTitle
 import com.armsx2.ui.common.SettingSwitchRow
 import com.armsx2.ui.common.StatusChip
 import com.armsx2.ui.settings.controllerFocusable
+import com.armsx2.ui.settings.controllerRing
+import com.armsx2.ui.settings.ControllerList
+import com.armsx2.ui.settings.SettingsControllerNav
 import java.io.File
 
 @Composable
@@ -517,20 +522,15 @@ private fun OnlineBrowser(
                     ) {
                         Text("${str("patches.online.install")} (${state.onlineSelected.size})")
                     }
-                    val patches = entries.filter { it.source == "patches" }
-                    val cheats = entries.filter { it.source != "patches" }
+                    val (patches, cheats) = remember(entries) { entries.partition { it.source == "patches" } }
                     if (patches.isNotEmpty()) {
                         CollapsibleOnlineSection("${str("patches.section.patches")} (${patches.size})", initiallyExpanded = true) {
-                            patches.forEach { entry ->
-                                OnlineEntryRow(entry, viewModel.isSelected(entry)) { viewModel.toggleOnline(entry) }
-                            }
+                            OnlineEntries("patches.online.patches", patches, viewModel)
                         }
                     }
                     if (cheats.isNotEmpty()) {
                         CollapsibleOnlineSection("${str("patches.section.cheats")} (${cheats.size})", initiallyExpanded = false) {
-                            cheats.forEach { entry ->
-                                OnlineEntryRow(entry, viewModel.isSelected(entry)) { viewModel.toggleOnline(entry) }
-                            }
+                            OnlineEntries("patches.online.cheats", cheats, viewModel)
                         }
                     }
                 }
@@ -571,17 +571,56 @@ private fun OnlineBrowser(
     }
 }
 
+/** The surrounding settings page scrolls too. Leave room to scroll it outside the list. */
+@Composable
+private fun PatchList(
+    id: String,
+    count: Int,
+    onToggle: (Int) -> Unit,
+    row: @Composable (Int) -> Unit,
+) {
+    if (count == 0) return
+    val cursor = remember(id, count) { ControllerList(count) }
+    val state = rememberLazyListState()
+    val selected = SettingsControllerNav.isSelected(id) && PadInput.active.value
+    val index = cursor.index
+    LaunchedEffect(selected, index) {
+        if (!selected) return@LaunchedEffect
+        val layout = state.layoutInfo
+        val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
+        when {
+            item == null -> state.scrollToItem(index)
+            item.offset < layout.viewportStartOffset -> state.scrollBy((item.offset - layout.viewportStartOffset).toFloat())
+            item.offset + item.size > layout.viewportEndOffset ->
+                state.scrollBy((item.offset + item.size - layout.viewportEndOffset).toFloat())
+        }
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth()
+            .heightIn(max = (LocalConfiguration.current.screenHeightDp.dp * 0.6f).coerceAtMost(400.dp))
+            .controllerFocusable(id, ring = false, list = cursor, onConfirm = { onToggle(cursor.index) }),
+        state = state,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        items(count) { i ->
+            Box(if (selected && i == index) Modifier.controllerRing() else Modifier) { row(i) }
+        }
+    }
+}
+
+@Composable
+private fun OnlineEntries(id: String, entries: List<PatchRepo.Entry>, viewModel: PatchManagerViewModel) {
+    PatchList(id, entries.size, { viewModel.toggleOnline(entries[it]) }) { i ->
+        val entry = entries[i]
+        OnlineEntryRow(entry, viewModel.isSelected(entry)) { viewModel.toggleOnline(entry) }
+    }
+}
+
 @Composable
 private fun OnlineEntryRow(entry: PatchRepo.Entry, checked: Boolean, onToggle: () -> Unit) {
     Surface(
         onClick = onToggle,
-        // Confirm (A) only — same reason as LocalCheatRow: scrolling past an entry must not tick
-        // it for install.
-        modifier = Modifier.fillMaxWidth().controllerFocusable(
-            "patches.online.entry.${entry.source}.${entry.name}",
-            RoundedCornerShape(14.dp),
-            onConfirm = onToggle,
-        ),
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         color = if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         border = BorderStroke(
@@ -606,10 +645,7 @@ private fun OnlineEntryRow(entry: PatchRepo.Entry, checked: Boolean, onToggle: (
     }
 }
 
-/** A real collapsible section for the online browser (the shared CollapsibleSection widget is
- *  header-only — it always composes its content). Only composes [content] when expanded, so a
- *  collapsed cheats list of thousands neither draws nor registers its per-row controller-nav
- *  entries — that's what makes the giant list cheap until you deliberately open it. */
+/** Unlike the shared section header, this drops the list when collapsed. */
 @Composable
 private fun CollapsibleOnlineSection(
     title: String,
@@ -876,7 +912,9 @@ private fun PatchFileRow(
                                 ) { Text(str("patches.action.allOff")) }
                             }
                         }
-                        cheats.forEachIndexed { i, cheat -> LocalCheatRow(i, cheat) { onToggleCheat(i) } }
+                        PatchList("patches.cheats.${file.absolutePath}", cheats.size, onToggleCheat) { i ->
+                            LocalCheatRow(cheats[i]) { onToggleCheat(i) }
+                        }
                     }
                 }
             }
@@ -885,15 +923,9 @@ private fun PatchFileRow(
 }
 
 @Composable
-private fun LocalCheatRow(index: Int, cheat: PatchRepo.LocalCheat, onToggle: () -> Unit) {
+private fun LocalCheatRow(cheat: PatchRepo.LocalCheat, onToggle: () -> Unit) {
     Row(
-        // Confirm (A) only — no onLeft/onRight. D-pad Right used to enable the cheat under the
-        // cursor, so simply scrolling down a cheat list armed everything you passed. Enabling a
-        // patch or cheat must always be a deliberate press.
-        Modifier.fillMaxWidth().clickable(onClick = onToggle).controllerFocusable(
-            "patches.cheat.$index.${cheat.name}",
-            onConfirm = onToggle,
-        ).padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

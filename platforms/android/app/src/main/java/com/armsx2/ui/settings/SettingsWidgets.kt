@@ -152,6 +152,7 @@ internal object SettingsControllerNav {
         val onLeft: (() -> Unit)?,
         val onRight: (() -> Unit)?,
         val layer: String? = null,
+        val list: ControllerList? = null,
     )
 
     /** One entry per modal currently claiming input. [restoreId] is the selection that was
@@ -189,7 +190,6 @@ internal object SettingsControllerNav {
     fun pushLayer(key: String) {
         layers.add(Layer(key, selectedId.value))
         selectedId.value = null
-        selectedIndex.intValue = -1
         scrollVelocity.floatValue = 0f
     }
 
@@ -206,7 +206,6 @@ internal object SettingsControllerNav {
         // under a still-open modal must not disturb what that modal has focused.
         if (index != layers.size) return
         selectedId.value = gone.restoreId?.takeIf { inActiveLayer(it) }
-        selectedIndex.intValue = orderedIds().indexOf(selectedId.value)
         scrollVelocity.floatValue = 0f
     }
 
@@ -241,7 +240,6 @@ internal object SettingsControllerNav {
      *  and its game list scroll apart, and stepping off the end of one into the other read as the
      *  pad wandering). Left/Right still cross. */
     internal var strictColumnScreens = 0
-    val selectedIndex = mutableIntStateOf(-1)
     val scrollVelocity = mutableFloatStateOf(0f)
 
     /** The id of the currently highlighted control (null if none). Screens read
@@ -287,12 +285,11 @@ internal object SettingsControllerNav {
         onLeft: (() -> Unit)? = null,
         onRight: (() -> Unit)? = null,
         layer: String? = null,
+        list: ControllerList? = null,
     ) {
         // Upsert — replacing an existing key keeps its insertion order (stable
         // visual order) while refreshing the closures to the current value.
-        registry[id] = Item(id, onConfirm, onLeft, onRight, layer)
-        if (selectedId.value == id)
-            selectedIndex.intValue = orderedIds().indexOf(id)
+        registry[id] = Item(id, onConfirm, onLeft, onRight, layer, list)
         lateFocus?.let { late ->
             when {
                 // The pad has moved since, or another modal is on top: that selection stands.
@@ -328,12 +325,10 @@ internal object SettingsControllerNav {
         // tapped row went away, so the selection is dropped instead.
         if (selectedId.value == id)
             selectedId.value = if (com.armsx2.ui.common.PadInput.active.value) orderedIds().firstOrNull() else null
-        selectedIndex.intValue = orderedIds().indexOf(selectedId.value)
     }
 
     fun clearSelection() {
         selectedId.value = null
-        selectedIndex.intValue = -1
         scrollVelocity.floatValue = 0f
     }
 
@@ -347,7 +342,6 @@ internal object SettingsControllerNav {
             ?: ids.firstOrNull { settingsSectionMatchesLabel(it, label) }
             ?: return false
         selectedId.value = id
-        selectedIndex.intValue = ids.indexOf(id)
         return true
     }
 
@@ -359,11 +353,8 @@ internal object SettingsControllerNav {
      *  merely claims [activeLayer] without also taking a selection would lose its first press to
      *  the grid behind the scrim. */
     fun selectById(id: String): Boolean {
-        val ids = orderedIds()
-        val index = ids.indexOf(id)
-        if (index < 0) return false
+        if (!inActiveLayer(id)) return false
         selectedId.value = id
-        selectedIndex.intValue = index
         return true
     }
 
@@ -384,7 +375,6 @@ internal object SettingsControllerNav {
         if (index < 0) return selectEdgeOfLayer(first = true, sfx = sfx)
         val changed = selectedId.value != ids[index]
         selectedId.value = ids[index]
-        selectedIndex.intValue = index
         if (changed && sfx) com.armsx2.MenuSfx.play(com.armsx2.MenuSfx.Event.NAV)
         return true
     }
@@ -405,7 +395,7 @@ internal object SettingsControllerNav {
         val next = if (first) 0 else ids.lastIndex
         val changed = selectedId.value != ids[next]
         selectedId.value = ids[next]
-        selectedIndex.intValue = next
+        registry[ids[next]]?.list?.enter(fromBelow = !first)
         if (changed && sfx) com.armsx2.MenuSfx.play(com.armsx2.MenuSfx.Event.NAV)
         return true
     }
@@ -419,6 +409,10 @@ internal object SettingsControllerNav {
     fun moveSpatial(dx: Int, dy: Int): Boolean {
         if (dx == 0 && dy == 0) return false
         val curId = selectedId.value
+        if (dy != 0 && curId != null && inActiveLayer(curId) && registry[curId]?.list?.step(dy) == true) {
+            com.armsx2.MenuSfx.play(com.armsx2.MenuSfx.Event.NAV)
+            return true
+        }
         val cur = curId?.let { positions[it] }
         if (cur == null) return selectEdgeOfLayer(first = dx > 0 || dy > 0)
         val cy = cur.first
@@ -456,7 +450,7 @@ internal object SettingsControllerNav {
 
         if (target == null) return false
         selectedId.value = target
-        selectedIndex.intValue = orderedIds().indexOf(target)
+        if (dy != 0) registry[target]?.list?.enter(fromBelow = dy < 0)
         com.armsx2.MenuSfx.play(com.armsx2.MenuSfx.Event.NAV)
         return true
     }
@@ -572,16 +566,30 @@ internal object SettingsControllerNav {
      *  the fallback is what stops a stale selection from firing a control the user can no
      *  longer see, which is how Left/Right and A used to reach through a scrim. */
     private fun selectedItem(): Item? {
-        val ids = orderedIds()
-        if (ids.isEmpty()) return null
         val id = selectedId.value
         if (id == null || !inActiveLayer(id)) {
-            val first = ids.first()
+            val first = orderedIds().firstOrNull() ?: return null
             selectedId.value = first
-            selectedIndex.intValue = 0
             return registry[first]
         }
         return registry[id]
+    }
+}
+
+/** One registry entry for a scrolling list. The cursor can move to rows not yet composed. */
+internal class ControllerList(private val count: Int) {
+    var index by mutableIntStateOf(0)
+        private set
+
+    fun enter(fromBelow: Boolean) {
+        index = if (fromBelow) count - 1 else 0
+    }
+
+    fun step(delta: Int): Boolean {
+        val next = index + delta
+        if (next !in 0 until count) return false
+        index = next
+        return true
     }
 }
 
@@ -645,6 +653,7 @@ internal fun Modifier.controllerFocusable(
     ps2Label: String? = null,
     // The row's title and full description, opened by Square on a controller.
     info: Pair<String, String>? = null,
+    list: ControllerList? = null,
 ): Modifier = composed {
     // In PS2 Mode (a settings tab composed for its lists, see Ps2Collector), a button is an item
     // that does what the button does, named as the button is: by its id, which for most buttons is
@@ -676,6 +685,7 @@ internal fun Modifier.controllerFocusable(
                 onLeft = onLeft,
                 onRight = onRight,
                 layer = navLayer,
+                list = list,
             )
             SettingsControllerNav.setInfo(controllerId, info)
         }
@@ -741,15 +751,16 @@ internal fun Modifier.controllerFocusable(
                 // elevation shadow as an ugly opaque BLACK box behind the row (visible only
                 // under controller nav, which is what sets `selected`; touch never does).
                 // Borders render identically on every driver.
-                Modifier
-                    .border(3.dp, focusBlue.copy(alpha = 0.30f), shape)
-                    .border(1.5.dp, focusBlue, shape)
+                Modifier.controllerRing(shape)
             } else {
                 Modifier
             }
         )
         .focusable()
 }
+
+internal fun Modifier.controllerRing(shape: RoundedCornerShape = RoundedCornerShape(14.dp)): Modifier =
+    border(3.dp, focusBlue.copy(alpha = 0.30f), shape).border(1.5.dp, focusBlue, shape)
 
 /**
  * Settings that only change how the regular UI looks (its themes, backgrounds and library layout).
