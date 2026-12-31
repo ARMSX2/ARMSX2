@@ -585,6 +585,10 @@ internal class ControllerList(private val count: Int) {
         index = if (fromBelow) count - 1 else 0
     }
 
+    fun keepVisible(first: Int, last: Int) {
+        index = index.coerceIn(first, last)
+    }
+
     fun step(delta: Int): Boolean {
         val next = index + delta
         if (next !in 0 until count) return false

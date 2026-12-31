@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -582,10 +583,20 @@ private fun PatchList(
     if (count == 0) return
     val cursor = remember(id, count) { ControllerList(count) }
     val state = rememberLazyListState()
-    val selected = SettingsControllerNav.isSelected(id) && PadInput.active.value
-    val index = cursor.index
-    LaunchedEffect(selected, index) {
+    val selected = SettingsControllerNav.isSelected(id)
+    val index = if (selected && PadInput.active.value) cursor.index else -1
+    LaunchedEffect(cursor, selected, index) {
         if (!selected) return@LaunchedEffect
+        if (index < 0) {
+            // A swipe must not leave Confirm pointing at a row that scrolled away.
+            snapshotFlow { state.layoutInfo }.collect { layout ->
+                val visible = layout.visibleItemsInfo
+                val first = visible.firstOrNull { it.offset >= layout.viewportStartOffset } ?: return@collect
+                val last = visible.lastOrNull { it.offset + it.size <= layout.viewportEndOffset } ?: return@collect
+                if (first.index <= last.index && last.index < count) cursor.keepVisible(first.index, last.index)
+            }
+            return@LaunchedEffect
+        }
         val layout = state.layoutInfo
         val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
         when {
@@ -603,7 +614,7 @@ private fun PatchList(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         items(count) { i ->
-            Box(if (selected && i == index) Modifier.controllerRing() else Modifier) { row(i) }
+            Box(if (i == index) Modifier.controllerRing() else Modifier) { row(i) }
         }
     }
 }

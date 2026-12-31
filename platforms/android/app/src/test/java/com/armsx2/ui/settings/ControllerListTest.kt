@@ -10,6 +10,21 @@ import org.junit.Test
 
 class ControllerListTest {
     @Test
+    fun aTouchScrollKeepsTheNextPadActionOnScreen() {
+        val rows = ControllerList(2577)
+        rows.keepVisible(120, 123)
+        assertEquals(120, rows.index)
+        assertTrue(rows.step(1))
+        assertEquals(121, rows.index)
+        rows.keepVisible(120, 123)
+        assertEquals(121, rows.index)
+        rows.keepVisible(72, 75)
+        assertEquals(75, rows.index)
+        assertTrue(rows.step(-1))
+        assertEquals(74, rows.index)
+    }
+
+    @Test
     fun aSingleStopReachesEveryRowAndHandsOffAtBothEnds() {
         val nav = SettingsControllerNav
         val rows = ControllerList(2577)
