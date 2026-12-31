@@ -280,6 +280,10 @@ final class FileImportHandler {
             return importPNACHFile(url, asCheat: true)
         }
 
+        if ext == "p2s", preferredDestination != .bios {
+            return await importSaveState(url, progress: progress)
+        }
+
         let target: (url: URL, category: String)?
         do {
             target = try await Task.detached {
@@ -331,6 +335,33 @@ final class FileImportHandler {
         } catch {
             NSLog("[ARMSX2 iOS Import] failed: %@ -> %@ error=%@", fileName, destination.path, error.localizedDescription)
             return .failure("\(fileName): \(error.localizedDescription)")
+        }
+    }
+
+    /// The file name says which game the state belongs to, so a renamed one can't be placed.
+    private func importSaveState(_ url: URL, progress: Progress) async -> ImportResult {
+        let fileName = url.lastPathComponent, settings = SettingsStore.shared
+        guard let stem = SaveStateImport.stem(of: fileName) else {
+            return .failure("\(fileName): " + settings.localized("Couldn't import that file."))
+        }
+        let folder = URL(fileURLWithPath: ARMSX2Bridge.saveStateDirectory(), isDirectory: true)
+        let outcome = await Task.detached {
+            try? ImportFileCopier.download(url, progress: progress)
+            return SaveStateImport.copy(url, stem: stem, to: folder)
+        }.value
+        if case .slot(let slot) = outcome {
+            let undo = SaveStateUndoModel.shared
+            if case .delete(slot, String(format: "%@.%02d.p2s", stem, slot)) = undo.item?.action { undo.finish() }
+            ImportFileCopier.discardCopy(url)
+        }
+        // An open list of save states would still show the slot as empty.
+        NotificationCenter.default.post(name: .ARMSX2iOSRuntimeMenuStateChanged, object: nil)
+        let game = GameLibraryModel.shared.games.first { $0.metadata[.serial].map { stem.lowercased().hasPrefix($0.lowercased() + " (") } ?? false }
+        let title = game?.displayName ?? stem
+        return switch outcome {
+        case .slot(let slot): .success("\(title): " + settings.localized(format: "Imported into slot %d.", slot))
+        case .full: .failure("\(title): " + settings.localized("All slots are full. Free one, then import."))
+        case .failed: .failure("\(fileName): " + settings.localized("Couldn't import that file."))
         }
     }
 
