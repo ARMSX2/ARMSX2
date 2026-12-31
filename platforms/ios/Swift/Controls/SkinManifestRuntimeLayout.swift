@@ -356,6 +356,33 @@ struct SkinManifestRuntimeLayout {
         return fillTransform
     }
 
+    /// Where `control` takes touches, in canvas points.
+    func hitRect(_ control: Control, transform: V2CanvasTransform) -> CGRect {
+        let visual = transform.rect(control.visualFrame), insets = control.hitInsets
+        return CGRect(
+            x: visual.minX - insets.left * transform.scaleX,
+            y: visual.minY - insets.top * transform.scaleY,
+            width: visual.width + (insets.left + insets.right) * transform.scaleX,
+            height: visual.height + (insets.top + insets.bottom) * transform.scaleY
+        )
+    }
+
+    /// The skin's buttons and screen in the points of the deck, which starts at `deckTop` in the canvas.
+    /// In landscape the edge with the camera counts as a button, on both sides, as the phone turns either way.
+    @MainActor
+    func fixedAreas(canvasSize: CGSize, deckTop: CGFloat, fitsDeck: Bool) -> PadFixedAreas {
+        let t = transform(canvasSize: canvasSize, fitsDeck: fitsDeck), insets = Self.windowInsets
+        let edge = canvasSize.width > canvasSize.height ? max(insets.top, insets.left, insets.right) : 0
+        let edges = edge == 0 ? [] : [0, canvasSize.width - edge].map { CGRect(x: $0, y: -deckTop, width: edge, height: canvasSize.height) }
+        return PadFixedAreas(
+            controls: controls.compactMap {
+                if case .inert = $0.placement { return nil }
+                return hitRect($0, transform: t).offsetBy(dx: 0, dy: -deckTop)
+            } + edges,
+            screen: resolvedScreenRect(in: canvasSize, fitsDeck: fitsDeck)?.offsetBy(dx: 0, dy: -deckTop)
+        )
+    }
+
     /// Where the game goes in the canvas, or nil when the skin has no cutout.
     func resolvedScreenRect(in canvasSize: CGSize, fitsDeck: Bool) -> CGRect? {
         guard let screenFrame else { return nil }
@@ -371,12 +398,15 @@ struct SkinManifestRuntimeLayout {
 
     // MARK: - Device detection (MainActor; UIKit singletons)
 
+    @MainActor
+    private static var windowInsets: UIEdgeInsets { UIApplication.shared.appWindowScene?.windows.first?.safeAreaInsets ?? .zero }
+
     /// Prefers edgeToEdge on modern full-screen devices (non-zero safe area),
     /// otherwise standard. `bestRepresentation` falls back across the chain, so
     /// this only biases the preferred screen class.
     @MainActor
     static func currentScreenClass() -> SkinScreenClass {
-        let insets = UIApplication.shared.appWindowScene?.windows.first?.safeAreaInsets ?? .zero
+        let insets = windowInsets
         let hasSafeArea = insets.top > 0 || insets.bottom > 0 || insets.left > 0 || insets.right > 0
         return hasSafeArea ? .edgeToEdge : .standard
     }

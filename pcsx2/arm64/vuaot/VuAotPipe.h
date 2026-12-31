@@ -83,7 +83,9 @@ namespace vuaot
 		bool flagHack = true;    // EmuConfig.Speedhacks.vuFlagHack (shipped default on)
 		bool xgkickHack = false; // Gamefix XgKickHack
 		bool ibitHack = false;   // Gamefix IbitHack (only affects IADDI const-prop, which is off)
-		bool packedAdds = true;  // find the adds that pack an integer: not under IbitHack or at clamp mode 4
+		// A branch in a delay slot does not refuse the block: the caller ends it between the two branches with maxPairs.
+		bool splitBranches = false;
+		bool packedAdds = false; // find the adds that pack an integer: not under IbitHack or at clamp mode 4
 
 		u32 microMemSize() const { return vuIndex ? 0x4000u : 0x1000u; }
 		u32 progMemMask() const { return microMemSize() / 4 - 1; }
@@ -155,6 +157,7 @@ namespace vuaot
 		Jump,       // JR/JALR: target known only at run time
 		EvilJump,   // branch in a branch delay slot (blockType 2): run-time select
 		MBit,       // VU0 M-bit break
+		Cut,        // maxPairs reached: goes on at takenPC
 	};
 
 	struct BlockResult
@@ -200,7 +203,8 @@ namespace vuaot
 	public:
 		PipeAnalyzer(const u8* micro, const PipeConfig& cfg);
 
-		BlockResult Analyze(u32 startPC, const PipeState& entry);
+		// A block with no end in its first maxPairs pairs is cut there, with every flag instance live.
+		BlockResult Analyze(u32 startPC, const PipeState& entry, u32 maxPairs = ~0u);
 
 		// Drops what Analyze keeps from one block to the next about the program.
 		void MicroMayHaveChanged() { packedAdds_.Reset(); }

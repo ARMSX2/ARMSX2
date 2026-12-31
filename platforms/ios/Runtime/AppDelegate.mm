@@ -157,6 +157,9 @@ static void SetupIOSDirectories(const std::string& dataRoot)
 
 
 int main(int argc, char * argv[]) {
+#ifdef ARMSX2_APP_STORE
+    DarwinMisc::appStoreBuild = true;
+#endif
     @autoreleasepool {
         return UIApplicationMain(argc, argv,
                                  NSStringFromClass([ARMSX2Application class]),

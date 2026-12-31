@@ -15,7 +15,6 @@ struct SkinPickerPanel: View {
     let onApply: () -> Void
     let onCancel: () -> Void
     let onDismiss: () -> Void
-    @Environment(\.uiAccentColour) private var accent
     @State private var settings = SettingsStore.shared
 
     var body: some View {
@@ -32,7 +31,7 @@ struct SkinPickerPanel: View {
                         if let message {
                             Text(settings.localized(message))
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .panelSmallPrint()
                         }
                         toggle("Set custom layout", id: "layout", isOn: $setsLayout)
                             .disabled(!canSetLayout)
@@ -59,7 +58,7 @@ struct SkinPickerPanel: View {
                 }
             }
             .clearNavigationContainerBackground()
-            .glassSurface(clear: false, cornerRadius: 26)
+            .overlayPanelSurface()
             .controllerAccessibilityNavigation(
                 controllerInput: controllerInput,
                 scopeKey: "skin-picker",
@@ -94,34 +93,9 @@ struct SkinPickerPanel: View {
     private func tile(_ proposal: AutomaticCustomSkinProposal, index: Int) -> some View {
         let isSelected = index == selection
         let name = settings.localized(proposal.skinName)
-        return Button { selection = index } label: {
-            VStack(spacing: 6) {
-                artwork(proposal)
-                    .frame(maxWidth: .infinity)
-                    .aspectRatio(2, contentMode: .fit)
-                    .clipped()
-                    .accessibilityHidden(true)
-                HStack {
-                    Text(name)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(2, reservesSpace: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if isSelected {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(accent)
-                    } else if proposal.isCatalogListing {
-                        Image(systemName: "icloud.and.arrow.down").foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .padding(8)
-            .background(.primary.opacity(0.07), in: .rect(cornerRadius: 14))
-            .overlay {
-                RoundedRectangle(cornerRadius: 14).strokeBorder(isSelected ? accent : .clear, lineWidth: 2)
-            }
-            .contentShape(.rect)
+        return SkinTile(name: name, isSelected: isSelected, isDownload: proposal.isCatalogListing, artwork: { artwork(proposal) }) {
+            selection = index
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .controllerAccessibilityActionTarget(id: tileID(proposal), label: name) { selection = index }
     }
 
@@ -136,5 +110,47 @@ struct SkinPickerPanel: View {
                 Image(systemName: "gamecontroller").font(.title2)
             }
         }
+    }
+}
+
+/// A skin's picture with its name, and a check mark on the chosen one.
+struct SkinTile<Artwork: View>: View {
+    let name: String
+    let isSelected: Bool
+    var isDownload = false
+    var cornerRadius: CGFloat = 14
+    @ViewBuilder let artwork: Artwork
+    let onSelect: () -> Void
+    @Environment(\.uiAccentColour) private var accent
+
+    var body: some View {
+        Button(action: onSelect) {
+            VStack(spacing: 6) {
+                artwork
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .aspectRatio(2, contentMode: .fit)
+                    .clipped()
+                    .accessibilityHidden(true)
+                HStack {
+                    Text(name)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(2, reservesSpace: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if isSelected {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(accent)
+                    } else if isDownload {
+                        Image(systemName: "icloud.and.arrow.down").panelSmallPrint()
+                    }
+                }
+            }
+            .padding(8)
+            .background(.primary.opacity(0.07), in: .rect(cornerRadius: cornerRadius))
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(isSelected ? accent : .clear, lineWidth: 2)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

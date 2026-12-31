@@ -17,6 +17,7 @@ namespace gif_test_hooks
 {
 	std::vector<u8>* g_path1_sink = nullptr;
 	bool g_force_path1_busy = false;
+	void (*g_path1_tap)(const u8* data, u32 size) = nullptr;
 	std::vector<GsPacket>* g_gs_packet_sink = nullptr;
 }
 #endif

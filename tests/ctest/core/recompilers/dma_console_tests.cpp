@@ -511,6 +511,37 @@ TEST_F(DmaConsole, AWaitingPath2DoesNotSetP2Q)
 	EXPECT_LT(last3, first2) << "path 2 got in before path 3's packet ended";
 }
 
+struct ScopedEeTimingHack
+{
+	const bool saved = EmuConfig.Gamefixes.EETimingHack;
+	ScopedEeTimingHack() { EmuConfig.Gamefixes.EETimingHack = true; }
+	~ScopedEeTimingHack() { EmuConfig.Gamefixes.EETimingHack = saved; }
+};
+
+// EETimingHack shortens DMA retries to 8 cycles. A transfer held by a queued SIGNAL keeps its 128 cycles, because
+// only the EE can end that wait.
+TEST_F(DmaConsole, EeTimingHackDoesNotHurryAWaitForASignal)
+{
+	const ScopedEeTimingHack hack;
+	const auto retry = [](void (*interrupt)(), u32 mfd, int event, bool signal) {
+		dmacRegs.ctrl.MFD = mfd;
+		gifUnit.gsSIGNAL.queued = signal;
+		gifRegs.stat.PSE = !signal;
+		vif1ch.chcr.DIR = 1;
+		vif1.cmd = 0x50; // DIRECT
+		cpuRegs.interrupt = 0;
+		interrupt();
+		EXPECT_EQ(cpuRegs.interrupt, 1u << event);
+		return cpuRegs.eCycle[event];
+	};
+	EXPECT_EQ(retry(vif1Interrupt, MFD_RESERVED, DMAC_VIF1, true), 128u);
+	EXPECT_EQ(retry(vif1Interrupt, MFD_VIF1, DMAC_MFIFO_VIF, true), 128u);
+	EXPECT_EQ(retry(gifInterrupt, MFD_RESERVED, DMAC_GIF, true), 128u);
+	EXPECT_EQ(retry(gifInterrupt, MFD_GIF, DMAC_MFIFO_GIF, true), 128u);
+	EXPECT_EQ(retry(vif1Interrupt, MFD_RESERVED, DMAC_VIF1, false), 8u);
+	EXPECT_EQ(retry(vif1Interrupt, MFD_VIF1, DMAC_MFIFO_VIF, false), 8u);
+}
+
 // Console: a path 3 packet of 9 qwords kicked while path 2 holds the GIF
 // waits for path 2's packet to end; GIF_STAT never shows P3Q, and FQC holds
 // the waiting packet's 9 qwords. Here path 2 holds the GIF across two VIF1

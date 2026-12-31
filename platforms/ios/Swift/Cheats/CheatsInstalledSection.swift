@@ -20,7 +20,7 @@ struct CheatsInstalledSection: View {
             if store.installed.isEmpty {
                 Text(installedEmptyMessage)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 if hasNamedEntries, controllerInput?.isControllerNavigationEnabled == true {
@@ -31,7 +31,7 @@ struct CheatsInstalledSection: View {
                     if !entries.isEmpty {
                         Text(settings.localized(group.title))
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .panelSmallPrint()
                             .accessibilityAddTraits(.isHeader)
                         ForEach(entries) { entry in
                             installedRow(entry)
@@ -186,7 +186,7 @@ struct CheatsInstalledSection: View {
             if !entry.summary.isEmpty {
                 Text(entry.summary)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -198,7 +198,7 @@ struct CheatsInstalledSection: View {
                     .background(Color.secondary.opacity(0.15), in: Capsule())
                 Text(entry.sourceDisplayName)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
                 if entry.isLegacy {
                     Text(settings.localized("Legacy"))
                         .font(.caption2)

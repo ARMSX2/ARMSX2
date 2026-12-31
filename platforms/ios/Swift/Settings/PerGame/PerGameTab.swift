@@ -90,6 +90,7 @@ struct PerGameGroup<Content: View>: View {
 struct PerGameNote: View {
     private let text: String
     private let warning: Bool
+    @Environment(\.panelSmallPrintStyle) private var smallPrintStyle
 
     init(_ text: String, warning: Bool = false) {
         self.text = text
@@ -99,7 +100,7 @@ struct PerGameNote: View {
     var body: some View {
         Text(SettingsStore.shared.localized(text))
             .font(.caption)
-            .foregroundStyle(warning ? AnyShapeStyle(OverlayTheme.warm) : AnyShapeStyle(.secondary))
+            .foregroundStyle(warning ? AnyShapeStyle(OverlayTheme.warm) : smallPrintStyle)
 #if ARMSX2_PS2_MODE
             .ps2Line(SettingsStore.shared.localized(text), style: .dim)
 #endif

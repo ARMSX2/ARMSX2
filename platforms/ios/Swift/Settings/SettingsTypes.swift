@@ -45,6 +45,7 @@ enum FramePacingPreset: Int, CaseIterable, Identifiable {
     }
 }
 
+#if !ARMSX2_APP_STORE
 enum JITScriptProtocol: String, CaseIterable, Identifiable {
     case universal
     case legacy
@@ -82,6 +83,7 @@ enum JITScriptProtocol: String, CaseIterable, Identifiable {
         }
     }
 }
+#endif
 
 /// A manual per-fix toggle under EmuCore/Gamefixes. The `key` is the exact PCSX2
 /// config key; `label` is the localized user-facing name.

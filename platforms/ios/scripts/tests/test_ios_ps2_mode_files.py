@@ -18,10 +18,10 @@ struct State {
     %(state)s
     %(backup)s
 }
+%(shared)s
 enum Files {
     nonisolated static let superblock = "_pcsx2_superblock"
     %(card)s
-    %(zip)s
 }
 
 func file(_ name: String, _ size: Int, _ start: [UInt8] = []) -> URL {
@@ -47,7 +47,23 @@ try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories
 precondition(!Files.isCard(folder))
 try! Data(count: 512).write(to: folder.appendingPathComponent("_pcsx2_superblock"))
 precondition(Files.isCard(folder))
-precondition(Files.isState(file("a.p2s", 64, [0x50, 0x4B, 3, 4])) && !Files.isState(file("b.p2s", 64)) && !Files.isState(file("c.p2s", 2)))
+let zip = file("a.p2s", 64, [0x50, 0x4B, 3, 4])
+precondition(SaveStateImport.isState(zip) && !SaveStateImport.isState(file("b.p2s", 64)) && !SaveStateImport.isState(file("c.p2s", 2)))
+
+let game = "SLUS-21050 (BEBF8793)"
+for name in [".01.p2s", ".10.p2s", ".autosave.p2s", ".autosave.2.p2s", ".resume.p2s", ".01 2.p2s", ".01 (1).P2S", ".01-1.p2s"] {
+    precondition(SaveStateImport.stem(of: game + name) == game, name)
+}
+for name in ["my save.p2s", "SLUS-21050.01.p2s", game + ".01.p2s.backup", game + ".p2s", game + ".001.p2s"] {
+    precondition(SaveStateImport.stem(of: name) == nil, name)
+}
+let states = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID())", isDirectory: true)
+let taken = states.appendingPathComponent(game + ".02.p2s")
+precondition(SaveStateImport.copy(file("d.p2s", 64), stem: game, to: states) == .failed)
+precondition(SaveStateImport.copy(zip, stem: game, to: states) == .slot(1))
+try! Data([1]).write(to: taken)
+for slot in 3...8 { precondition(SaveStateImport.copy(zip, stem: game, to: states) == .slot(slot)) }
+precondition(SaveStateImport.copy(zip, stem: game, to: states) == .full && (try! Data(contentsOf: taken)) == Data([1]))
 print("OK")
 """
 
@@ -64,7 +80,7 @@ class PS2ModeFiles(unittest.TestCase):
             checks.write_text(CHECKS % {
                 "state": body(states, "nonisolated init?(_ url: URL) {"),
                 "backup": body(states, "var isBackup: Bool {"),
-                "zip": body(states, "private static func isState(_ url: URL) -> Bool {").replace("private ", "", 1),
+                "shared": read(SWIFT / "Gameplay/SaveStateImport.swift").replace("import Foundation", ""),
                 "card": body(cards, "nonisolated static func isCard(_ url: URL) -> Bool {"),
             }, encoding="utf-8")
             ran = subprocess.run(["xcrun", "swiftc", "-O", "-assert-config", "Debug", "-enable-bare-slash-regex", "-o", folder + "/checks", str(checks)],

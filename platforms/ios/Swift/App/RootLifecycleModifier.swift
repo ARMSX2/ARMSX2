@@ -51,11 +51,14 @@ struct RootLifecycleModifier: ViewModifier {
                 menuControllerInput.setLaunchInputInterceptor(nil)
                 // In PS2 Mode the app's own sounds wait for its intro, which plays on the way out.
                 if !libraryIsReplaced {
-                    MenuAudioPackManager.shared.introDidFinish(playsStartupSound: false)
+                    // Reduce Motion leaves out the intro, not the sound after it.
+                    MenuAudioPackManager.shared.introDidFinish(playsStartupSound: !session.automaticGameStartupPending)
                 }
             }
             menuControllerInput.setMenuActive(menuScreenActive)
+#if !ARMSX2_APP_STORE
             StikDebugLauncher.autoOpenIfNeeded(reason: "app launch")
+#endif
             DiscordPresence.shared.launch()
             ShaderCatalogInstaller.sweepStagedDownloads()
             let textureRoot = TexturePackLibrary.root

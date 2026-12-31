@@ -1,6 +1,7 @@
 // JITStatusSettingsView.swift — JIT status, the StikDebug button and its script
 // SPDX-License-Identifier: GPL-3.0+
 
+#if !ARMSX2_APP_STORE
 import SwiftUI
 import UIKit
 
@@ -90,3 +91,4 @@ struct JITStatusSettingsView: View {
         }
     }
 }
+#endif

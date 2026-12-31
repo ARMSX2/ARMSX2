@@ -15,7 +15,7 @@ set(ARMSX2_VERSION_MAJOR 2)
 set(ARMSX2_VERSION_MINOR 7)
 set(ARMSX2_VERSION_PATCH 0)
 set(ARMSX2_VERSION "${ARMSX2_VERSION_MAJOR}.${ARMSX2_VERSION_MINOR}.${ARMSX2_VERSION_PATCH}")
-set(ARMSX2_BUILD_NUMBER 261)
+set(ARMSX2_BUILD_NUMBER 272)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	set(CMAKE_C_COMPILER_WORKS 1)
@@ -29,10 +29,20 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		set(ARMSX2_DEFAULT_BUNDLE_IDENTIFIER "com.armsx2.ios")
 	endif()
 	set(ARMSX2_BUNDLE_IDENTIFIER "${ARMSX2_DEFAULT_BUNDLE_IDENTIFIER}" CACHE STRING "Apple bundle identifier")
+	option(ARMSX2_APP_STORE "App Store build: running without JIT is the normal mode, so the app never asks for it" OFF)
 	option(ARMSX2_PS2_MODE "PS2 Mode, the console's own menu drawn from the player's BIOS, and FFmpeg for its players" ON)
-	set(ARMSX2_DISPLAY_NAME "ARMSX2 iOS" CACHE STRING "Home screen name")
+	# The default stays out of the cache, so it follows ARMSX2_APP_STORE in an existing build directory too.
+	set(ARMSX2_DISPLAY_NAME "" CACHE STRING "Home screen name, empty for the default")
+	if(NOT ARMSX2_DISPLAY_NAME)
+		if(ARMSX2_APP_STORE)
+			set(ARMSX2_DISPLAY_NAME "ARMSX2")
+		else()
+			set(ARMSX2_DISPLAY_NAME "ARMSX2 iOS")
+		endif()
+	endif()
 	set(ARMSX2_VERSION_SUFFIX "" CACHE STRING "Appended to CFBundleShortVersionString, e.g. -nightly.20260928.0812")
 	set(ARMSX2_DEVELOPMENT_TEAM "" CACHE STRING "Apple Development Team ID for device signing")
+	set(ARMSX2_PROVISIONING_PROFILE "" CACHE STRING "Distribution profile name; set, it signs manually with Apple Distribution")
 	if(ARMSX2_REAL_DEVICE OR ARMSX2_MAC_CATALYST)
 		set(ARMSX2_JIT_ENTITLEMENTS_DEFAULT ON)
 	else()
@@ -68,6 +78,9 @@ endif()
 project(ARMSX2iOS VERSION ${ARMSX2_VERSION} LANGUAGES C CXX)
 
 add_compile_definitions(ARMSX2_VERSION_STR="${ARMSX2_VERSION}")
+if(ARMSX2_APP_STORE)
+	add_compile_definitions(ARMSX2_APP_STORE=1)
+endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	set(_M_ARM64 TRUE)
@@ -228,6 +241,10 @@ elseif(ARMSX2_REAL_DEVICE)
 else()
 	set(ARMSX2_CORE_PLATFORM sim)
 endif()
+# Its own directory, so switching flavour never rebuilds the other core.
+if(ARMSX2_APP_STORE)
+	string(APPEND ARMSX2_CORE_PLATFORM -appstore)
+endif()
 set(ARMSX2_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/build/core-${ARMSX2_CORE_PLATFORM}")
 execute_process(
 	COMMAND ${CMAKE_COMMAND} -E env ARMSX2_CMAKE=${CMAKE_COMMAND} ARMSX2_NINJA=${ARMSX2_NINJA}
@@ -282,12 +299,24 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	armsx2_require_files(SWIFT_SOURCES)
 
 	configure_file("${CMAKE_SOURCE_DIR}/Info.plist.in" "${CMAKE_BINARY_DIR}/Info.plist" @ONLY)
+	if(ARMSX2_APP_STORE)
+		execute_process(COMMAND plutil -remove LSApplicationQueriesSchemes "${CMAKE_BINARY_DIR}/Info.plist"
+			COMMAND_ERROR_IS_FATAL ANY)
+		# The app's only encryption is Apple's HTTPS, so App Store Connect skips the export compliance question.
+		execute_process(COMMAND plutil -replace ITSAppUsesNonExemptEncryption -bool NO "${CMAKE_BINARY_DIR}/Info.plist"
+			COMMAND_ERROR_IS_FATAL ANY)
+	endif()
 
 	if(ARMSX2_REAL_DEVICE OR ARMSX2_MAC_CATALYST)
 		set(ARMSX2_CODE_SIGNING_ALLOWED "YES")
 		set(ARMSX2_CODE_SIGNING_REQUIRED "YES")
-		set(ARMSX2_CODE_SIGN_STYLE "Automatic")
-		set(ARMSX2_CODE_SIGN_IDENTITY "Apple Development")
+		if(ARMSX2_PROVISIONING_PROFILE)
+			set(ARMSX2_CODE_SIGN_STYLE "Manual")
+			set(ARMSX2_CODE_SIGN_IDENTITY "Apple Distribution")
+		else()
+			set(ARMSX2_CODE_SIGN_STYLE "Automatic")
+			set(ARMSX2_CODE_SIGN_IDENTITY "Apple Development")
+		endif()
 	else()
 		set(ARMSX2_CODE_SIGNING_ALLOWED "NO")
 		set(ARMSX2_CODE_SIGNING_REQUIRED "NO")
@@ -295,7 +324,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		set(ARMSX2_CODE_SIGN_IDENTITY "")
 	endif()
 
-	if(ARMSX2_ENABLE_JIT_ENTITLEMENTS)
+	if(ARMSX2_ENABLE_JIT_ENTITLEMENTS AND NOT ARMSX2_APP_STORE)
 		set(ARMSX2_CODE_SIGN_ENTITLEMENTS "${CMAKE_SOURCE_DIR}/Entitlements.plist")
 	else()
 		set(ARMSX2_CODE_SIGN_ENTITLEMENTS "")
@@ -350,8 +379,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		XCODE_ATTRIBUTE_CODE_SIGN_STYLE "${ARMSX2_CODE_SIGN_STYLE}"
 		XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "${ARMSX2_CODE_SIGN_IDENTITY}"
 		XCODE_ATTRIBUTE_DEVELOPMENT_TEAM "${ARMSX2_DEVELOPMENT_TEAM}"
-		XCODE_ATTRIBUTE_PROVISIONING_PROFILE_SPECIFIER ""
+		XCODE_ATTRIBUTE_PROVISIONING_PROFILE_SPECIFIER "${ARMSX2_PROVISIONING_PROFILE}"
 		XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${ARMSX2_CODE_SIGN_ENTITLEMENTS}"
+		# CMake leaves this empty, and an archive then holds no app.
+		XCODE_ATTRIBUTE_INSTALL_PATH "$(LOCAL_APPS_DIR)"
 			XCODE_ATTRIBUTE_SWIFT_OBJC_BRIDGING_HEADER "${CMAKE_SOURCE_DIR}/Bridge/ARMSX2-Bridging-Header.h"
 			XCODE_ATTRIBUTE_SWIFT_VERSION "6.0"
 			# Debug compiles Swift per file; Release is whole-module, as on base. If a
@@ -369,6 +400,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 			XCODE_ATTRIBUTE_MTL_ENABLE_DEBUG_INFO "$<IF:$<CONFIG:Debug>,INCLUDE_SOURCE,>"
 		)
 
+		if(ARMSX2_APP_STORE)
+			set(IOS_APP_STORE_FILES
+				"${CMAKE_SOURCE_DIR}/assets/Assets.xcassets"
+				"${CMAKE_SOURCE_DIR}/assets/PrivacyInfo.xcprivacy"
+				"${ARMSX2_ROOT}/bin/docs/GPL.html"
+				"${ARMSX2_ROOT}/bin/docs/ThirdPartyLicenses.html"
+			)
+			target_sources(ARMSX2iOS PRIVATE ${IOS_APP_STORE_FILES})
+			set_source_files_properties(${IOS_APP_STORE_FILES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+			set_target_properties(ARMSX2iOS PROPERTIES XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon)
+		endif()
 		set(BOOT_SPLASH_VIDEO "${CMAKE_SOURCE_DIR}/assets/video/boot_intro.mp4")
 		set(IOS_APP_ICON_FILES
 			"${CMAKE_SOURCE_DIR}/assets/Assets.xcassets/AppIcon.appiconset/icon-20.png"
@@ -479,6 +521,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 
 	set(ARMSX2_APPLE_FRAMEWORKS
 		"-framework UIKit"
+		"-framework WebKit"
 		"-framework AVFoundation"
 		"-framework Metal"
 		"-framework MetalKit"
@@ -489,9 +532,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		"-framework GameController"
 		"-framework CoreHaptics"
 	)
-	if(NOT ARMSX2_MAC_CATALYST)
-		list(APPEND ARMSX2_APPLE_FRAMEWORKS "-framework OpenGLES")
-	endif()
 
 	target_link_libraries(ARMSX2iOS PRIVATE
 		armsx2core::PCSX2
@@ -574,6 +614,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 			${CMAKE_CURRENT_SOURCE_DIR}/Bridge/ARMSX2Bridge.h $<TARGET_FILE:ARMSX2iOS>
 		VERBATIM
 	)
+	if(ARMSX2_APP_STORE)
+		set(_ARMSX2_APP_STORE_ARGS $<TARGET_BUNDLE_DIR:ARMSX2iOS>)
+		if(CMAKE_GENERATOR STREQUAL "Xcode")
+			list(APPEND _ARMSX2_APP_STORE_ARGS "${CMAKE_BINARY_DIR}/ARMSX2iOS.xcodeproj/project.pbxproj")
+		endif()
+		add_custom_command(TARGET ARMSX2iOS POST_BUILD
+			COMMAND ${ARMSX2_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_app_store.py
+				${_ARMSX2_APP_STORE_ARGS}
+			VERBATIM
+		)
+	endif()
 
 	target_compile_options(ARMSX2iOS PRIVATE $<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-pipe>)
 	# With OBJCXX not enabled, CMake builds this target's .mm files as CXX. The core keeps its own warnings.
@@ -668,13 +719,28 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 	# The texture upscaler's filter set, read from <Resources>/upscale/raisr/ps2 at run time.
 	file(GLOB_RECURSE IOS_UPSCALE_RESOURCES "${ARMSX2_SHARED_RESOURCES}/upscale/*")
 	armsx2_require_files(IOS_UPSCALE_RESOURCES)
+	set(IOS_STRING_CATALOG "${CMAKE_SOURCE_DIR}/assets/resources/Localizable.xcstrings")
+	if(ARMSX2_APP_STORE)
+		# The app's language files must not hold texts of features this build leaves out.
+		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${IOS_STRING_CATALOG}")
+		set(IOS_STRING_OPTIONS "")
+		if(ARMSX2_PS2_MODE)
+			set(IOS_STRING_OPTIONS --ps2-mode)
+		endif()
+		execute_process(
+			COMMAND ${ARMSX2_PYTHON3} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/app_store_strings.py
+				"${IOS_STRING_CATALOG}" "${CMAKE_BINARY_DIR}/Localizable.xcstrings" ${IOS_STRING_OPTIONS}
+			COMMAND_ERROR_IS_FATAL ANY
+		)
+		set(IOS_STRING_CATALOG "${CMAKE_BINARY_DIR}/Localizable.xcstrings")
+	endif()
 	set(IOS_TOP_LEVEL_RESOURCES
 		"${ARMSX2_SHARED_RESOURCES}/GameIndex.yaml"
 		"${ARMSX2_SHARED_RESOURCES}/RedumpDatabase.yaml"
 		"${ARMSX2_SHARED_RESOURCES}/game_controller_db.txt"
 		"${ARMSX2_ROOT}/bin/resources-overlay/armsx2_overrides.yaml"
 		"${CMAKE_SOURCE_DIR}/assets/resources/patches.zip"
-		"${CMAKE_SOURCE_DIR}/assets/resources/Localizable.xcstrings"
+		"${IOS_STRING_CATALOG}"
 		"${CMAKE_SOURCE_DIR}/assets/resources/Purple-Milk.armsx2-theme.json"
 		"${CMAKE_SOURCE_DIR}/assets/resources/Ender-Pearl-Pul.armsx2-theme.json"
 	)
@@ -699,6 +765,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 		set_source_files_properties("${IOS_SHADER_RESOURCE}" PROPERTIES
 			MACOSX_PACKAGE_LOCATION "Resources/${IOS_SHADER_SUBDIR}")
 	endforeach()
+	file(GLOB IOS_VU1WEB_RESOURCES "${ARMSX2_SHARED_RESOURCES}/vu1web/*")
+	target_sources(ARMSX2iOS PRIVATE ${IOS_VU1WEB_RESOURCES})
+	set_source_files_properties(${IOS_VU1WEB_RESOURCES} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/vu1web)
 	target_sources(ARMSX2iOS PRIVATE ${IOS_SOUND_RESOURCES})
 	foreach(IOS_SOUND_RESOURCE IN LISTS IOS_SOUND_RESOURCES)
 		get_filename_component(IOS_SOUND_DIR "${IOS_SOUND_RESOURCE}" DIRECTORY)

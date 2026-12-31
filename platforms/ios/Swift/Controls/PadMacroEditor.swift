@@ -174,7 +174,7 @@ struct PadMacroEditor: View {
                 }
                 .disabled(macro.steps.isEmpty)
                 Spacer()
-                Text(verbatim: PadMacro.length(macro.ms)).monospacedDigit().foregroundStyle(.secondary)
+                Text(verbatim: PadMacro.length(macro.ms)).monospacedDigit().panelSmallPrint()
                 Spacer()
                 if isPreviewing {
                     EmptyView()
@@ -252,7 +252,7 @@ struct PadMacroEditor: View {
                     if !step.isPause { add(step) }
                 }
             }
-            Text(settings.localized(title)).font(.caption).foregroundStyle(.secondary)
+            Text(settings.localized(title)).font(.caption).panelSmallPrint()
         }
     }
 

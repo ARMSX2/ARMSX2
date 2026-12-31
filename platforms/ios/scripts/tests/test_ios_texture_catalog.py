@@ -50,6 +50,8 @@ case "name": print(TextureCatalog.initials(args[2]), TextureCatalog.nameColour(a
 case "lead":
     let lead = packs[0].lead
     print([lead?.page, lead?.avatar, lead?.tip, lead?.socials].map { $0?.host ?? "-" }.joined(separator: " "))
+case "links":
+    for pack in packs { print([pack.source, pack.lead?.page, pack.lead?.socials].map { $0?.host ?? "-" }.joined(separator: " ")) }
 case "size": print(TextureCatalog.sizeText(Int64(args[2])!))
 default:
     let cache = URL(fileURLWithPath: args[3])
@@ -84,8 +86,10 @@ class TextureCatalogTests(unittest.TestCase):
         logic.mkdir()
         (logic / "main.swift").write_text(LOGIC, encoding="utf-8")
         cls.logic = cls.dir / "logic-driver"
-        subprocess.run(["xcrun", "swiftc", str(CATALOG), str(logic / "main.swift"), "-o", str(cls.logic)],
-                       check=True, capture_output=True)
+        cls.app_store = cls.dir / "app-store-driver"
+        for exe, flags in ((cls.logic, []), (cls.app_store, ["-D", "ARMSX2_APP_STORE"])):
+            subprocess.run(["xcrun", "swiftc", *flags, str(CATALOG), str(logic / "main.swift"), "-o", str(exe)],
+                           check=True, capture_output=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -98,10 +102,10 @@ class TextureCatalogTests(unittest.TestCase):
         out = subprocess.run([str(self.exe), str(path), *owned], check=True, capture_output=True, text=True, env=env)
         return out.stdout.strip().splitlines()
 
-    def run_logic(self, entries, *args):
+    def run_logic(self, entries, *args, exe=None):
         path = self.dir / "logic.json"
         path.write_text(json.dumps({"schemaVersion": 2, "entries": entries}), encoding="utf-8")
-        out = subprocess.run([str(self.logic), str(path), *args], check=True, capture_output=True, text=True)
+        out = subprocess.run([str(exe or self.logic), str(path), *args], check=True, capture_output=True, text=True)
         return out.stdout.strip().splitlines()
 
     def library(self):
@@ -138,6 +142,15 @@ class TextureCatalogTests(unittest.TestCase):
         self.assertEqual(self.run_logic([entry(creators=[creator])], "lead"), ["- - t -"])
         lines = self.run_logic([entry(creators=[{"name": " ", "page": "https://x"}])], "creators")
         self.assertEqual(lines, [":p1", "0"])
+
+    def test_the_app_store_build_keeps_the_pack_but_no_link_to_a_payment_site(self):
+        hosts = ["www.patreon.com", "ko-fi.com", "WWW.PayPal.com", "paypal.me", "cash.app", "gbatemp.net", "notpatreon.com"]
+        packs = [entry(id=f"p{i}", sourceUrl=f"https://{host}/x",
+                       creators=[{"name": "A", "page": f"https://{host}/x", "socials": f"https://{host}/x"}])
+                 for i, host in enumerate(hosts)]
+        self.assertEqual(self.run_logic(packs, "links"), [" ".join([host] * 3) for host in hosts])
+        self.assertEqual(self.run_logic(packs, "links", exe=self.app_store),
+                         ["- - -"] * 5 + ["gbatemp.net " * 2 + "gbatemp.net", "notpatreon.com " * 2 + "notpatreon.com"])
 
     def test_install_action_follows_revision_then_sha(self):
         sha = SHA.lower()

@@ -7,7 +7,9 @@ struct CPUTab: View {
     @Bindable var draft: PerGameSettingsDraft
     @State private var settings = SettingsStore.shared
 
+#if !ARMSX2_APP_STORE
     private static let cores: [(id: Int, title: String)] = [(1, "JIT"), (0, "Interpreter")]
+#endif
 
     var body: some View {
         PerGameTab(page: .cpu, draft: draft) {
@@ -17,7 +19,9 @@ struct CPUTab: View {
                                   isOn: settings.fastBoot)
                 }
                 speedhacks
+#if !ARMSX2_APP_STORE
                 recompilers
+#endif
                 advanced
             }
             .disabled(!draft.hasGameSettingsIdentity)
@@ -38,6 +42,11 @@ struct CPUTab: View {
             PerGamePicker("VU1 Thread", id: "per-game.cpu.vu1-thread", selection: $draft.perGameVU1Thread,
                           global: settings.vu1ThreadChoice, options: SettingsOptions.threadChoice)
             PerGameNote("Runs VU1 on its own thread. Faster in most games.")
+            if SpeedhacksSettingsView.withoutJIT {
+                PerGamePicker("Fast VU1 Math", id: "per-game.cpu.vu1-fast-math", selection: $draft.perGameVU1FastMath,
+                              isOn: settings.vu1FastMath)
+                PerGameNote("Faster in 3D-heavy games, less exact.")
+            }
             PerGamePicker("Dynamic Pacing", id: "per-game.cpu.dynamic-pacing", selection: $draft.perGameDynamicPacing,
                           same: SettingsOptions.useGlobalID, global: SettingsOptions.useGlobalID,
                           globalTitle: "Game Database", options: [(0, "Off"), (1, "On")])
@@ -45,6 +54,7 @@ struct CPUTab: View {
         }
     }
 
+#if !ARMSX2_APP_STORE
     private var recompilers: some View {
         PerGameGroup("CPU Recompiler") {
             PerGamePicker("EE Core", id: "per-game.cpu.ee-core", selection: $draft.eeCoreType,
@@ -58,6 +68,7 @@ struct CPUTab: View {
                           isOn: settings.vu1Recompiler, options: Self.cores)
         }
     }
+#endif
 
     private var advanced: some View {
         PerGameGroup("Advanced CPU", note: draft.restartNote) {

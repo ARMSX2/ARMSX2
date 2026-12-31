@@ -167,7 +167,7 @@ struct LibraryViewOptionsPanel: View {
             }
             .environment(\.layoutDirection, layoutDirection)
             .frame(width: size.width, height: size.height)
-            .glassSurface(clear: false, cornerRadius: 24)
+            .overlayPanelSurface(cornerRadius: 24)
             .contextMenuPanelTextAppearance(focusedText: .white)
             .offset(
                 x: min(room.width, max(0, place.x * room.width + moved.width)),
@@ -205,7 +205,7 @@ struct LibraryViewOptionsPanel: View {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .flipsForRightToLeftLayoutDirection(true)
                     .font(.footnote.bold())
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
                     .frame(width: 44, height: 48)
                     .contentShape(.rect)
                     .gesture(resizing(from: CGRect(
@@ -224,7 +224,7 @@ struct LibraryViewOptionsPanel: View {
                 if isOpen {
                     Text(settings.localized(landscape ? "Landscape" : "Portrait"))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .panelSmallPrint()
                 }
             }
             .lineLimit(1)
@@ -311,7 +311,7 @@ struct LibraryViewOptionsPanel: View {
                 Image(systemName: symbol).foregroundStyle(accentColour).frame(width: 24)
                 Text(settings.localized(title)).frame(maxWidth: .infinity, alignment: .leading)
                 if opensPage {
-                    Image(systemName: "chevron.forward").font(.footnote.bold()).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.forward").font(.footnote.bold()).panelSmallPrint()
                 }
             }
             .modifier(LibraryViewRow())
@@ -342,7 +342,7 @@ struct LibraryViewOptionsPanel: View {
         return VStack(spacing: 0) {
             HStack {
                 Text(settings.localized(item.title)).frame(maxWidth: .infinity, alignment: .leading)
-                Text(item.text).foregroundStyle(.secondary).monospacedDigit()
+                Text(item.text).panelSmallPrint().monospacedDigit()
             }
             HStack(spacing: 4) {
                 stepButton("minus.circle") { step(-1) }

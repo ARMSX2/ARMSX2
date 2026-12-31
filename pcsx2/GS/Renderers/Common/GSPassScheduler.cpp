@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "GS/Renderers/Common/GSPassScheduler.h"
+#include "GS/Renderers/Common/GSAlphaBitLogicOp.h"
 
 #include "common/Assertions.h"
 
@@ -112,6 +113,53 @@ bool GSPassScheduler::ConflictsWithQueued(const GSHWDrawConfig& config) const
 	return false;
 }
 
+/// True when the draw covers every pixel that passes the depth test, and keeps the nearest depth.
+static bool IsSolid(const GSHWDrawConfig& config)
+{
+	return config.depth.ztst == ZTST_GEQUAL && config.alpha_test == GSHWDrawConfig::AlphaTestMode::NONE &&
+	       !config.alpha_second_pass.enable && !config.ps.HasShaderDiscard() && config.vs.expand == GSShader::VSExpand::None;
+}
+
+/// True when both draws give every pixel the same depth. Flat and smooth shading share their vertices differently.
+static bool HasSameGeometry(const GSHWDrawConfig& a, const GSVertex* verts, const u16* indices, const GSHWDrawConfig& b)
+{
+	GSHWDrawConfig::VSSelector vs = a.vs;
+	vs.iip = b.vs.iip;
+	return a.nindices == b.nindices && a.topology == b.topology && vs.key == b.vs.key && a.scissor.eq(b.scissor) &&
+	       a.ps.zclamp == b.ps.zclamp && a.ps.zfloor == b.ps.zfloor && a.cb_vs.max_depth == b.cb_vs.max_depth &&
+	       std::memcmp(&a.cb_vs.vertex_scale, &b.cb_vs.vertex_scale, sizeof(GSVector2)) == 0 &&
+	       std::memcmp(&a.cb_vs.vertex_offset, &b.cb_vs.vertex_offset, sizeof(GSVector2)) == 0 &&
+	       std::equal(indices, indices + b.nindices, b.indices,
+			   [&](u16 l, u16 r) { return verts[l].XYZ.U64 == b.verts[r].XYZ.U64; });
+}
+
+bool GSPassScheduler::RepeatsDepth(const Run& run, const GSHWDrawConfig& config) const
+{
+	const auto last = std::find_if(run.records.rbegin(), run.records.rend(),
+		[](const Record& rec) { return rec.config.depth.zwe; });
+	return last != run.records.rend() && IsSolid(last->config) && IsSolid(config) &&
+	       HasSameGeometry(last->config, &m_vertices[last->vertex_offset], &m_indices[last->index_offset], config);
+}
+
+bool GSPassScheduler::IsTwinOf(const Run& bases, const GSHWDrawConfig& config) const
+{
+	if (config.blend.enable || config.blend_multi_pass.enable || config.colormask.logic_op != GSAlphaBitLogicOp::Off)
+		return false;
+	return config.depth.zwe ? RepeatsDepth(bases, config) : (m_unpaired == NONE && IsSolid(config));
+}
+
+GSPassScheduler::Run* GSPassScheduler::FindBases(const GSHWDrawConfig& config)
+{
+	if (m_twins || !config.ds || IsAttachmentOfAnyRun(config.rt))
+		return nullptr;
+	for (u32 i = 0; i < m_run_count; i++)
+	{
+		if (m_runs[i].ds == config.ds)
+			return IsTwinOf(m_runs[i], config) ? &m_runs[i] : nullptr;
+	}
+	return nullptr;
+}
+
 GSPassScheduler::Disposition GSPassScheduler::TryEnqueue(const GSHWDrawConfig& config)
 {
 	pxAssert(IsDeferrable(config));
@@ -131,6 +179,12 @@ GSPassScheduler::Disposition GSPassScheduler::TryEnqueue(const GSHWDrawConfig& c
 		}
 	}
 
+	if (run && run == m_bases && config.depth.zwe && m_unpaired != NONE && !RepeatsDepth(*run, config))
+		return Disposition::NeedsFlush;
+	if (run && run == m_twins &&
+		(!IsTwinOf(*m_bases, config) || config.colormask.key != run->records.front().config.colormask.key))
+		return Disposition::NeedsFlush;
+
 	if (!run)
 	{
 		if (m_run_count >= MAX_RUNS)
@@ -138,11 +192,17 @@ GSPassScheduler::Disposition GSPassScheduler::TryEnqueue(const GSHWDrawConfig& c
 
 		// Runs get reordered against each other, so they must not share an attachment. A
 		// partial match - same depth buffer, different colour target, say - is exactly the
-		// aliasing write this cannot allow.
-		if (IsAttachmentOfAnyRun(config.rt) || IsAttachmentOfAnyRun(config.ds))
+		// aliasing write this cannot allow, unless the draw is a twin.
+		Run* const bases = FindBases(config);
+		if (!bases && (IsAttachmentOfAnyRun(config.rt) || IsAttachmentOfAnyRun(config.ds)))
 			return Disposition::NeedsFlush;
 
 		run = &m_runs[m_run_count++];
+		if (bases)
+		{
+			m_bases = bases;
+			m_twins = run;
+		}
 		run->rt = config.rt;
 		run->ds = config.ds;
 		pxAssert(run->records.empty());
@@ -176,6 +236,11 @@ GSPassScheduler::Disposition GSPassScheduler::TryEnqueue(const GSHWDrawConfig& c
 	if (!NoteSampled(config.tex) || !NoteSampled(config.pal))
 		return Disposition::NeedsFlush;
 
+	if (config.depth.zwe && run == m_bases)
+		m_unpaired = std::min(m_unpaired, run->records.size());
+	else if (config.depth.zwe && run == m_twins)
+		m_unpaired = NONE;
+
 	Record& rec = run->records.emplace_back();
 	rec.config = config;
 	rec.vertex_offset = static_cast<u32>(m_vertices.size());
@@ -199,6 +264,18 @@ void GSPassScheduler::Emit(GSDevice* dev)
 	// dependent flushed on the way in - so emitting them back to back is free to pick an
 	// order. Each run's draws land contiguously, which is what collapses them into one
 	// render pass.
+	const auto emit = [&](Run& run, size_t first, size_t last) {
+		for (size_t i = first; i < last; i++)
+		{
+			// Resolve the geometry pointers only now: the vectors have finished growing, so
+			// data() is finally stable.
+			Record& rec = run.records[i];
+			rec.config.verts = m_vertices.data() + rec.vertex_offset;
+			rec.config.indices = m_indices.data() + rec.index_offset;
+			dev->DoRenderHW(rec.config);
+		}
+	};
+
 	for (u32 i = 0; i < m_run_count; i++)
 	{
 		// Rewind the attachment state to what the first draw would have found, so the backend
@@ -207,15 +284,11 @@ void GSPassScheduler::Emit(GSDevice* dev)
 		if (m_runs[i].ds)
 			m_runs[i].ds->SetStateForDeferral(m_runs[i].ds_state);
 
-		// Resolve the geometry pointers only now: the vectors have finished growing, so
-		// data() is finally stable.
-		for (Record& rec : m_runs[i].records)
-		{
-			rec.config.verts = m_vertices.data() + rec.vertex_offset;
-			rec.config.indices = m_indices.data() + rec.index_offset;
-			dev->DoRenderHW(rec.config);
-		}
+		const size_t count = m_runs[i].records.size();
+		emit(m_runs[i], 0, &m_runs[i] == m_bases ? std::min(count, m_unpaired) : count);
 	}
+	if (m_unpaired != NONE)
+		emit(*m_bases, m_unpaired, m_bases->records.size());
 
 	Clear();
 }
@@ -232,6 +305,8 @@ void GSPassScheduler::Clear()
 
 	m_run_count = 0;
 	m_queued = 0;
+	m_bases = m_twins = nullptr;
+	m_unpaired = NONE;
 	m_sampled.clear();
 	m_vertices.clear();
 	m_indices.clear();

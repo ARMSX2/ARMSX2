@@ -187,7 +187,7 @@ struct StopGameConfirmation: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         if usesGlass {
-            content.glassSurface(clear: true, cornerRadius: 28)
+            content.overlayPanelSurface(clear: true, cornerRadius: 28)
         } else {
             content
                 .background(OverlayFrostBackground())

@@ -13,12 +13,16 @@ struct PS2SavesView: View {
     @State private var showsCards = false
     @State private var newCard: String?
     @State private var problem: String?
+#if !ARMSX2_APP_STORE
     @State private var shared: [PS2SharedSave] = []
     private var serial: String { game.metadata[.serial] ?? "" }
+#endif
 
     private var order: [String] {
         var order = ["ps2-saves.import", "ps2-saves.cards"]
+#if !ARMSX2_APP_STORE
         order += ["ps2-saves.find"] + shared.map(\.id)
+#endif
         return order
     }
 
@@ -30,7 +34,9 @@ struct PS2SavesView: View {
                     .disabled(isBusy)
                 SettingsButton("Memory Cards", id: "ps2-saves.cards", icon: "memorychip") { showsCards = true }
             }
+#if !ARMSX2_APP_STORE
             sharedSaves
+#endif
         }
         .navigationTitle(settings.localized("PS2 Saves"))
         .navigationBarTitleDisplayMode(.inline)
@@ -61,6 +67,7 @@ struct PS2SavesView: View {
         )
     }
 
+#if !ARMSX2_APP_STORE
     private var sharedSaves: some View {
         SettingsGroup("Saves From Other Players", note: "From the Apollo Save Database.") {
             SettingsButton("Find Saves", id: "ps2-saves.find", icon: "magnifyingglass") {
@@ -78,6 +85,7 @@ struct PS2SavesView: View {
             }
         }
     }
+#endif
 
     private func add(_ file: URL, named title: String) async throws {
         newCard = try await Task.detached {

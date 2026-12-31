@@ -125,6 +125,8 @@ void SPU2writeDMA7Mem(u16* pMem, u32 size);
 extern u64 lClocks;
 
 extern void CounterUpdate(u32 DMAICounter);
-extern void TimeUpdate(u64 cClocks);
+// With can_owe, samples nothing can notice yet wait for spu2MixOwed(). Call that before looking at or changing the SPU2.
+extern void TimeUpdate(u64 cClocks, bool can_owe = false);
+extern void spu2MixOwed();
 extern void SPU2_FastWrite(u32 rmem, u16 value);
 

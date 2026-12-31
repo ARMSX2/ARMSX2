@@ -246,6 +246,7 @@ public:
 		return std::count_if(breakPoints_.begin(), breakPoints_.end(), [](const BreakPoint& bp) { return !bp.temporary; });
 	}
 	static size_t GetNumMemchecks() { return memChecks_.size(); }
+	static bool HasAnyBreakpointsOrMemchecks() { return !breakPoints_.empty() || !memChecks_.empty(); }
 
 	static void Update(BreakPointCpu cpu = BREAKPOINT_IOP_AND_EE, u32 addr = 0);
 

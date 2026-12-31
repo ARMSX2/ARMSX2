@@ -24,6 +24,8 @@
 #include "IopMem.h"
 #include "Host.h"
 #include "VMManager.h"
+#include "VUmicro.h"
+#include "no-jit-improvements.h"
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -238,6 +240,7 @@ DataType vtlb_memRead(u32 addr)
 		return *reinterpret_cast<DataType*>(vmv.assumePtr(addr));
 	}
 
+	vu0CatchUp();
 	//has to: translate, find function, call function
 	u32 paddr = vmv.assumeHandlerGetPAddr(addr);
 	//Console.WriteLn("Translated 0x%08X to 0x%08X", addr,paddr);
@@ -278,6 +281,7 @@ RETURNS_R128 vtlb_memRead128(u32 mem)
 	}
 	else
 	{
+		vu0CatchUp();
 		//has to: translate, find function, call function
 		u32 paddr = vmv.assumeHandlerGetPAddr(mem);
 		//Console.WriteLn("Translated 0x%08X to 0x%08X", addr,paddr);
@@ -439,9 +443,12 @@ void vtlb_memWrite(u32 addr, DataType data)
 #endif
 
 		*reinterpret_cast<DataType*>(dst) = data;
+		if (!CHECK_EEREC)
+			NoJITImprovements::NotifyHostWrite(dst, sizeof(DataType));
 	}
 	else
 	{
+		vu0CatchUp();
 		//has to: translate, find function, call function
 		u32 paddr = vmv.assumeHandlerGetPAddr(addr);
 		//Console.WriteLn("Translated 0x%08X to 0x%08X", addr,paddr);
@@ -471,9 +478,12 @@ void TAKES_R128 vtlb_memWrite128(u32 mem, r128 value)
 #endif
 
 		r128_store_unaligned(reinterpret_cast<void*>(dst), value);
+		if (!CHECK_EEREC)
+			NoJITImprovements::NotifyHostWrite128(dst, mem);
 	}
 	else
 	{
+		vu0CatchUp();
 		//has to: translate, find function, call function
 		u32 paddr = vmv.assumeHandlerGetPAddr(mem);
 		//Console.WriteLn("Translated 0x%08X to 0x%08X", addr,paddr);
@@ -517,7 +527,10 @@ bool vtlb_ramWrite(u32 addr, const DataType& data)
 	if (vmv.isHandler(addr)) [[unlikely]]
 		return false;
 
-	std::memcpy(reinterpret_cast<DataType*>(vmv.assumePtr(addr)), &data, sizeof(DataType));
+	void* const dst = reinterpret_cast<void*>(vmv.assumePtr(addr));
+	std::memcpy(dst, &data, sizeof(DataType));
+	if (!CHECK_EEREC)
+		NoJITImprovements::InvalidateHostRange(dst, sizeof(DataType));
 	return true;
 }
 
@@ -591,7 +604,10 @@ bool vtlb_memSafeWriteBytes(u32 mem, const void* src, u32 size)
 
 		const size_t remaining_in_page =
 			std::min(VTLB_PAGE_SIZE - (mem & VTLB_PAGE_MASK), static_cast<u32>(sptr_end - sptr));
-		std::memcpy(reinterpret_cast<void*>(vmv.assumePtr(mem)), sptr, remaining_in_page);
+		const uptr dst = vmv.assumePtr(mem);
+		std::memcpy(reinterpret_cast<void*>(dst), sptr, remaining_in_page);
+		if (!CHECK_EEREC)
+			NoJITImprovements::NotifyHostWrite(dst, static_cast<u32>(remaining_in_page));
 		sptr += remaining_in_page;
 		mem += remaining_in_page;
 	}
@@ -1351,6 +1367,8 @@ void vtlb_VMap(u32 vaddr, u32 paddr, u32 size)
 	verify(0 == (vaddr & VTLB_PAGE_MASK));
 	verify(0 == (paddr & VTLB_PAGE_MASK));
 	verify(0 == (size & VTLB_PAGE_MASK) && size > 0);
+	const u32 vaddr_orig = vaddr;
+	const u32 size_orig = size;
 
 	if (CHECK_FASTMEM)
 	{
@@ -1388,12 +1406,17 @@ void vtlb_VMap(u32 vaddr, u32 paddr, u32 size)
 		paddr += VTLB_PAGE_SIZE;
 		size -= VTLB_PAGE_SIZE;
 	}
+
+	if (!CHECK_EEREC)
+		NoJITImprovements::OnMapChanged(vaddr_orig, size_orig);
 }
 
 void vtlb_VMapBuffer(u32 vaddr, void* buffer, u32 size)
 {
 	verify(0 == (vaddr & VTLB_PAGE_MASK));
 	verify(0 == (size & VTLB_PAGE_MASK) && size > 0);
+	const u32 vaddr_orig = vaddr;
+	const u32 size_orig = size;
 
 	if (CHECK_FASTMEM)
 	{
@@ -1427,12 +1450,17 @@ void vtlb_VMapBuffer(u32 vaddr, void* buffer, u32 size)
 		bu8 += VTLB_PAGE_SIZE;
 		size -= VTLB_PAGE_SIZE;
 	}
+
+	if (!CHECK_EEREC)
+		NoJITImprovements::OnMapChanged(vaddr_orig, size_orig);
 }
 
 void vtlb_VMapUnmap(u32 vaddr, u32 size)
 {
 	verify(0 == (vaddr & VTLB_PAGE_MASK));
 	verify(0 == (size & VTLB_PAGE_MASK) && size > 0);
+	const u32 vaddr_orig = vaddr;
+	const u32 size_orig = size;
 
 	vtlb_RemoveFastmemMappings(vaddr, size);
 
@@ -1442,6 +1470,9 @@ void vtlb_VMapUnmap(u32 vaddr, u32 size)
 		vaddr += VTLB_PAGE_SIZE;
 		size -= VTLB_PAGE_SIZE;
 	}
+
+	if (!CHECK_EEREC)
+		NoJITImprovements::OnMapChanged(vaddr_orig, size_orig);
 }
 
 // vtlb_Init -- Clears vtlb handlers and memory mappings.
@@ -1593,12 +1624,17 @@ bool vtlb_Core_Alloc()
 			vtlbdata.fastmem_base, vtlbdata.fastmem_base + (FASTMEM_AREA_SIZE - 1));
 	}
 
-	Error error;
-	if (!PageFaultHandler::Install(&error))
+#ifndef ARMSX2_APP_STORE
+	if (SysMemory::HasCodeMemory())
 	{
-		Host::ReportErrorAsync("Failed to install page fault handler.", error.GetDescription());
-		return false;
+		Error error;
+		if (!PageFaultHandler::Install(&error))
+		{
+			Host::ReportErrorAsync("Failed to install page fault handler.", error.GetDescription());
+			return false;
+		}
 	}
+#endif
 
 #if defined(ARCH_ARM64) && defined(__linux__)
 	// A fault the handler cannot take gets a post-mortem in the log.

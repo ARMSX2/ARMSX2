@@ -272,9 +272,15 @@ void RecompilerTestEnvironment::ResetVuBlockCache(int vu_index)
 	// test cannot inherit a compiled variant whose entry pState happens to
 	// match the new test's seeded entry state.
 	if (vu_index == 0)
+	{
 		CpuMicroVU0.Reset();
+		CpuIntVU0.Reset();
+	}
 	else
+	{
 		CpuMicroVU1.Reset();
+		CpuIntVU1.Reset();
+	}
 }
 
 void RecompilerTestEnvironment::SetExtraMemory(bool enabled)

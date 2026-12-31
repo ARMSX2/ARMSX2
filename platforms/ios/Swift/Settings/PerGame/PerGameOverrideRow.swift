@@ -56,7 +56,7 @@ struct PerGamePicker<Value: Hashable>: View {
                             HStack(spacing: 8) {
                                 Text(allGames)
                                     .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                    .panelSmallPrint()
                                 Text(value)
                             }
                             .lineLimit(1)
@@ -66,7 +66,7 @@ struct PerGamePicker<Value: Hashable>: View {
                             if let allGames {
                                 Text(allGames)
                                     .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                    .panelSmallPrint()
                             }
                         }
                         .lineLimit(1)
@@ -179,7 +179,7 @@ struct PerGameChangeCount: View {
         if count > 0 {
             Text("\(count)")
                 .font(.footnote.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .panelSmallPrint()
                 .accessibilityLabel(String(format: SettingsStore.shared.localized("%d changed"), count))
         }
     }

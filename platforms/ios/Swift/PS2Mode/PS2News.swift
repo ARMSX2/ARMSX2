@@ -5,8 +5,10 @@
 import Metal
 import UIKit
 
+#if !ARMSX2_APP_STORE
 /// ARMSX2's releases, newest first, each opening as a page of its notes with their pictures and who it
 /// credits. They come from GitHub and are kept for six hours, and longer when GitHub can't be reached.
+/// Not in the App Store app: the notes are about every platform's version.
 @MainActor
 final class PS2News {
     enum Block: Equatable, Sendable {
@@ -147,6 +149,7 @@ final class PS2News {
         return names
     }
 }
+#endif
 
 /// About ARMSX2: this build, this device, the license and the projects' own pages.
 @MainActor

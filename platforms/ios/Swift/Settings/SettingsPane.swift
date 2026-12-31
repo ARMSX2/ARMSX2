@@ -36,6 +36,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     case graphicsQuality
     case upscalingHacks
     case hardwareFixes
+    case virtualPadButtonSkin
     case virtualPadSkins
     case virtualPadButtons
     case virtualPadDynamic
@@ -49,6 +50,12 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+#if ARMSX2_APP_STORE
+    private static let helpPanes: [SettingsPane] = [.help, .diagnostics]
+#else
+    private static let helpPanes: [SettingsPane] = [.help, .diagnostics, .jitStatus]
+#endif
+
     /// The cards of the main list, top to bottom.
     @MainActor static let rootGroups: [(title: String?, panes: [SettingsPane])] = [
         (nil, [.language]),
@@ -56,7 +63,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         ("Controls", [.virtualPad, .gameController]),
         ("Look", [.appearance, .shaders, .texturePacks]),
         ("Games and Saves", [.memoryCards, .retroAchievements] + (DiscordPresence.shared.link == .unavailable ? [] : [.discord]) + [.storage, .network]),
-        ("Help", [.help, .diagnostics, .jitStatus]),
+        ("Help", helpPanes),
         ("App", [.appIcon, .licenses]),
     ]
 
@@ -69,7 +76,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return .emulator
         case .graphicsScreen, .graphicsQuality, .upscalingHacks, .hardwareFixes:
             return .graphics
-        case .virtualPadSkins, .virtualPadButtons, .virtualPadDynamic, .macroStudio:
+        case .virtualPadButtonSkin, .virtualPadSkins, .virtualPadButtons, .virtualPadDynamic, .macroStudio:
             return .virtualPad
         case .skinBrowser:
             return .virtualPadSkins
@@ -146,7 +153,11 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .emulationOnly:
             return "Emulation-Only Mode"
         case .jitStatus:
+#if ARMSX2_APP_STORE
+            return ""
+#else
             return "JIT Status"
+#endif
         case .compressGames:
             return "Compress Games"
         case .graphicsScreen:
@@ -157,6 +168,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return "Upscaling Hacks"
         case .hardwareFixes:
             return "Hardware Fixes"
+        case .virtualPadButtonSkin:
+            return "Button Skin"
         case .virtualPadSkins:
             return "Skins and Layouts"
         case .virtualPadButtons:
@@ -250,6 +263,8 @@ enum SettingsPane: String, CaseIterable, Identifiable {
             return "arrow.up.left.and.arrow.down.right"
         case .hardwareFixes:
             return "wrench.and.screwdriver"
+        case .virtualPadButtonSkin:
+            return "gamecontroller"
         case .virtualPadSkins:
             return "paintpalette"
         case .virtualPadButtons:

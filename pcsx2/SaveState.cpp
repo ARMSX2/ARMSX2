@@ -65,6 +65,7 @@ static bool s_partly_loaded = false;
 static void PreLoadPrep()
 {
 	// ensure everything is in sync before we start overwriting stuff.
+	vu0CatchUp();
 	if (THREAD_VU1)
 		vu1Thread.WaitVU();
 	MTGS::WaitGS(false);
@@ -932,6 +933,8 @@ std::unique_ptr<ArchiveEntryList> SaveState_DownloadState(Error* error)
 		Error::SetString(error, TRANSLATE_STR("SaveState", "The last save state did not load completely, so the game has to be reset first."));
 		return nullptr;
 	}
+
+	vu0CatchUp();
 
 	std::unique_ptr<ArchiveEntryList> destlist = std::make_unique<ArchiveEntryList>();
 	destlist->GetBuffer().resize(1024 * 1024 * 64);

@@ -79,7 +79,7 @@ enum PS2CardPages {
         let folder = PS2Folder(.info) {
             [
                 row("info.location", "Location") { PS2Menus.cardName(slot) },
-                row("info.type", "File Type") { info().map { ps2Text($0.isPS1 ? "Saved Data (PlayStation®)" : "Saved Data (PlayStation®2)") } },
+                row("info.type", "File Type") { info().map { ps2Text($0.isPS1 ? "Saved Data (PS1)" : "Saved Data (PS2)") } },
                 row("info.size", "File Size") { info().map { ps2Text("%@ KB", $0.sizeKB.formatted()) } },
                 row("info.updated", "Last Updated") { PS2Clock.stamp(listing.modified) },
                 row("info.protection", "File Protection") { info().map { ps2Text($0.isProtected ? "Copying Prohibited" : "None") } },

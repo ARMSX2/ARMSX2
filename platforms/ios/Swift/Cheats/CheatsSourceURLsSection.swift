@@ -21,7 +21,7 @@ struct CheatsSourceURLsSection: View {
             DisclosureGroup(isExpanded: $showAdvanced) {
                 Text(settings.localized("Patch sources"))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
                     .accessibilityAddTraits(.isHeader)
                 ForEach(patchSourcesDraft.indices, id: \.self) { index in
                     sourceRow(
@@ -44,7 +44,7 @@ struct CheatsSourceURLsSection: View {
 
                 Text(settings.localized("Cheat sources"))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 8)
                 ForEach(cheatSourcesDraft.indices, id: \.self) { index in
@@ -74,7 +74,7 @@ struct CheatsSourceURLsSection: View {
 
                 Text(settings.localized("Supported placeholders: \u{24}{serial}, \u{24}{crc}, and \u{24}{title}. Built-in sources provide PCSX2 patches, an UltraWidescreen / NaturalVision pack, and a community cheat collection. Only add sources you trust."))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
                     .fixedSize(horizontal: false, vertical: true)
             } label: {
                 Label(settings.localized("Source URLs"), systemImage: "link")

@@ -68,7 +68,11 @@ struct SettingsDestination: View {
         case .emulationOnly:
             EmulationOnlySettingsView()
         case .jitStatus:
+#if !ARMSX2_APP_STORE
             JITStatusSettingsView()
+#else
+            EmptyView()
+#endif
         case .graphicsScreen:
             GraphicsScreenSettingsView()
         case .graphicsQuality:
@@ -77,6 +81,8 @@ struct SettingsDestination: View {
             UpscalingHacksSettingsView()
         case .hardwareFixes:
             HardwareFixesSettingsView()
+        case .virtualPadButtonSkin:
+            VirtualPadButtonSkinPage()
         case .virtualPadSkins:
             VirtualPadSkinsPage()
         case .virtualPadButtons:

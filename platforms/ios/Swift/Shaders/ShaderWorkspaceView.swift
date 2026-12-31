@@ -275,7 +275,7 @@ struct ShaderWorkspaceView: View, ShaderWorkspaceTargetIDs {
                             : "This preset does not declare any shader passes."
                     ))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
                 } else {
                     ForEach(passLibrary.layers) { layer in
                         ShaderLayerCard(

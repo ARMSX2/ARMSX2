@@ -526,3 +526,32 @@ struct PadEditorBar: View {
         }
     }
 }
+
+/// Says what a full skin leaves to edit.
+struct PadEditorSkinBanner: View {
+    let name: String
+    let onUseDefault: () -> Void
+    private let settings = SettingsStore.shared
+    @Environment(\.uiAccentColour) private var accent
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "paintpalette").font(.body).foregroundStyle(OverlayTheme.warm)
+                .accessibilityHidden(true)
+            Text(String(format: settings.localized("“%@” places its own buttons. You can add extra buttons and move those."), name))
+                .font(.subheadline)
+                .foregroundStyle(OverlayTheme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: onUseDefault) {
+                Text(settings.localized("Use Default Skin")).font(.body).foregroundStyle(accent)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+        }
+        .padding(12)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+        .background(OverlayFrostBackground().clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)))
+    }
+}

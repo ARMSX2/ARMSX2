@@ -75,6 +75,11 @@ add_subdirectory("${ARMSX2_ROOT}/3rdparty/plutosvg" "${CMAKE_BINARY_DIR}/3rdpart
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
 set(SDL_TEST OFF CACHE BOOL "" FORCE)
+# Apple wants a camera and a Bluetooth purpose string for these; pads come in through GameController.
+if(ARMSX2_APP_STORE)
+	set(SDL_CAMERA OFF CACHE BOOL "" FORCE)
+	set(SDL_HIDAPI OFF CACHE BOOL "" FORCE)
+endif()
 add_subdirectory("${ARMSX2_ANDROID_VENDORED}/sdl3" "${CMAKE_BINARY_DIR}/3rdparty/sdl3" EXCLUDE_FROM_ALL)
 if(NOT TARGET SDL3::SDL3)
 	add_library(SDL3::SDL3 ALIAS SDL3-static)

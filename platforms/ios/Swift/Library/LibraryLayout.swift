@@ -26,10 +26,11 @@ struct LibraryLayout: Codable, Equatable {
     /// Nil until something is moved: the folders, then the games as they are always sorted.
     var order: [String]?
 
-    func keys(in folder: String?, games: [String], played: [String: Double] = [:]) -> [String] {
+    func keys(in folder: String?, games: [String], played: [String: Double] = [:], favorites: Set<String> = []) -> [String] {
         if let folder {
             let present = Set(games)
-            return folders.first { $0.id == folder }?.members.filter(present.contains) ?? []
+            let members = folders.first { $0.id == folder }?.members.filter(present.contains) ?? []
+            return members.filter(favorites.contains) + members.filter { !favorites.contains($0) }
         }
         let filed = Set(folders.flatMap(\.members))
         let keys = folders.map(\.id) + games.filter { !filed.contains($0) }

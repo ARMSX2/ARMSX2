@@ -539,10 +539,12 @@ namespace
 				vtlb_memWrite<mem64_t>(addr + 8, 0x1122334455667788ULL);
 				vtlb_memWrite<mem16_t>(VTLB_PAGE_SIZE + addr + 16, 0x1234);
 				vtlb_memWrite<mem8_t>(addr + 18, 0xab);
+				memWrite32(addr + 24, 0x55667788); // The interpreter's way in.
 				if (std::memcmp(eeMem->Main + offset, block, sizeof(block)) ||
 					vtlb_memRead<mem32_t>(addr + 4) != 0x11223344 ||
 					vtlb_memRead<mem64_t>(addr + 8) != 0x1122334455667788ULL ||
-					vtlb_memRead<mem16_t>(addr + 16) != 0x1234 || vtlb_memRead<mem8_t>(addr + 18) != 0xab)
+					vtlb_memRead<mem16_t>(addr + 16) != 0x1234 || vtlb_memRead<mem8_t>(addr + 18) != 0xab ||
+					vtlb_memRead<mem32_t>(addr + 24) != 0x55667788)
 					return 12;
 				if (PineOrder::Result().gap)
 					return 13;

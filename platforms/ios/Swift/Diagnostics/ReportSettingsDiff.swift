@@ -87,6 +87,9 @@ enum ReportSettingsDiff {
         ("Global switches", ["EnablePatches", "EnableCheats", "EnableWideScreenPatches", "EnableFastBoot"]
             .map { Entry(section: "EmuCore", key: $0) }),
     ]
+#if ARMSX2_APP_STORE
+    .filter { $0.title != "Recompilers" }
+#endif
 
     // Anything that could name an account or hold a credential is left out of every line.
     static func isSensitive(_ key: String) -> Bool {

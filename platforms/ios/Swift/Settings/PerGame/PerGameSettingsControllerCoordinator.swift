@@ -271,11 +271,12 @@ final class PerGameSettingsControllerCoordinator {
 
         case .cpu:
             guard editable else { return [] }
-            return [
+            var order = [
                 "per-game.cpu.fast-boot",
                 "per-game.cpu.ee-cycle-rate",
                 "per-game.cpu.ee-cycle-skip",
                 "per-game.cpu.vu1-thread",
+                "per-game.cpu.vu1-fast-math",
                 "per-game.cpu.dynamic-pacing",
                 "per-game.cpu.ee-core",
                 "per-game.cpu.iop-recompiler",
@@ -287,6 +288,11 @@ final class PerGameSettingsControllerCoordinator {
                 "per-game.cpu.ee-clamp",
                 "per-game.cpu.vu-clamp",
             ]
+#if ARMSX2_APP_STORE
+            order.removeAll { $0.hasSuffix("-recompiler") || $0 == "per-game.cpu.ee-core" }
+#endif
+            if !SpeedhacksSettingsView.withoutJIT { order.removeAll { $0 == "per-game.cpu.vu1-fast-math" } }
+            return order
 
         case .gameController:
             return GamepadSettingsView.controllerTargetOrder(

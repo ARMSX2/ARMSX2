@@ -1523,6 +1523,14 @@ namespace R3000A
 			return 0;
 	}
 
+	bool irxImportIsHandled(u32 import_table, u16 index)
+	{
+		if (!import_table)
+			return false;
+		const std::string libname = iopMemReadString(import_table + 12, 8);
+		return TraceActive(IOP.Bios) || irxImportHLE(libname, index) || irxImportDebug(libname, index);
+	}
+
 } // end namespace R3000A
 
 bool SaveStateBase::handleFreeze()

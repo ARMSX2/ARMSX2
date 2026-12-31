@@ -115,7 +115,7 @@ struct GameInfoPanel: View {
                                 .font(.headline)
                             Text(game.name)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .panelSmallPrint()
                                 .textSelection(.enabled)
                         }
                     }
@@ -124,21 +124,21 @@ struct GameInfoPanel: View {
 
                 Section(settings.localized("Disc")) {
                     LabeledContent(settings.localized("Region")) {
-                        Text(regionDisplay)
+                        Text(regionDisplay).panelSmallPrint()
                     }
                     LabeledContent(settings.localized("Serial")) {
-                        Text(metadataValue(.serial))
+                        Text(metadataValue(.serial)).panelSmallPrint()
                             .textSelection(.enabled)
                     }
                     LabeledContent(settings.localized("CRC")) {
-                        Text(metadataValue(.crc))
+                        Text(metadataValue(.crc)).panelSmallPrint()
                             .textSelection(.enabled)
                     }
                     LabeledContent(settings.localized("Format")) {
-                        Text(game.name.pathExtensionLabel)
+                        Text(game.name.pathExtensionLabel).panelSmallPrint()
                     }
                     LabeledContent(settings.localized("Size")) {
-                        Text(game.sizeLabel)
+                        Text(game.sizeLabel).panelSmallPrint()
                     }
                 }
 
@@ -167,7 +167,7 @@ struct GameInfoPanel: View {
                 Section(settings.localized("File")) {
                     Text(game.fileURL?.path ?? settings.localized("File path unavailable"))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .panelSmallPrint()
                         .textSelection(.enabled)
                 }
             }
@@ -183,7 +183,7 @@ struct GameInfoPanel: View {
             }
         }
         .clipShape(.rect(cornerRadius: 26, style: .continuous))
-        .glassSurface(clear: false, cornerRadius: 26)
+        .overlayPanelSurface()
         .task {
             guard achievementsEnabled, let path = game.fileURL?.path else { return }
             ARMSX2Bridge.fetchRetroAchievementsProgress(forImage: path) { progress in
@@ -237,7 +237,7 @@ struct DiscLinkPicker: View {
                 }
                 if discs.isEmpty {
                     Text(settings.localized("No disc images found. Import an ISO first, then link it here."))
-                        .foregroundStyle(.secondary)
+                        .panelSmallPrint()
                 } else {
                     ForEach(discs) { disc in
                         Button {
@@ -250,7 +250,7 @@ struct DiscLinkPicker: View {
                                     if disc.displayName != disc.name {
                                         Text(disc.name)
                                             .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .panelSmallPrint()
                                     }
                                 }
                                 Spacer(minLength: 8)
@@ -275,7 +275,7 @@ struct DiscLinkPicker: View {
             }
         }
         .clipShape(.rect(cornerRadius: 26, style: .continuous))
-        .glassSurface(clear: false, cornerRadius: 26)
+        .overlayPanelSurface()
     }
 
     /// Linking a playlist stores its first disc.

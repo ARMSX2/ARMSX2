@@ -4,6 +4,7 @@
 #include "Common.h"
 
 #include "VUmicro.h"
+#include "VuCachedInterp.h"
 #include "VU1Trace.h"
 #include "GS.h"
 #include "Gif_Unit.h"
@@ -14,9 +15,13 @@
 #include <atomic>
 #include <cfenv>
 #include <cstring>
+#include <optional>
 
 extern void _vuFlushAll(VURegs* VU);
 extern void _vuXGKICKFlush(VURegs* VU);
+
+// As in VU0microInterp.cpp: one bit per pair at which the tape refused a retry from the stepping loop.
+static u64 s_retry_refused[VU1_PROGSIZE / 8 / 64];
 
 void _vu1ExecUpper(VURegs* VU, u32* ptr)
 {
@@ -32,9 +37,7 @@ void _vu1ExecLower(VURegs* VU, u32* ptr)
 	VU1_LOWER_OPCODE[VU->code >> 25]();
 }
 
-int vu1branch = 0;
-
-static void _vu1Exec(VURegs* VU)
+static void _vu1Exec(VURegs* VU, bool* mtvuRunning = nullptr, bool* mtvuDTStop = nullptr)
 {
 	_VURegsNum lregs;
 	_VURegsNum uregs;
@@ -44,25 +47,43 @@ static void _vu1Exec(VURegs* VU)
 	ptr = (u32*)&VU->Micro[VU->VI[REG_TPC].UL];
 	VU->VI[REG_TPC].UL += 8;
 
+	const bool mtvu = THREAD_VU1;
+	const u32 fbrst = mtvu ? vu1Thread.vuFBRST : VU0.VI[REG_FBRST].UL;
+	const bool kickDue = mtvu && vu1Thread.kickAddr >= 0;
+
 	if (ptr[1] & 0x40000000) // E flag
 	{
 		VU->ebit = 2;
 	}
 	if (ptr[1] & 0x10000000) // D flag
 	{
-		if (VU0.VI[REG_FBRST].UL & 0x400)
+		if (fbrst & 0x400)
 		{
-			VU0.VI[REG_VPU_STAT].UL |= 0x200;
-			hwIntcIrq(INTC_VU1);
+			if (!mtvu)
+			{
+				VU0.VI[REG_VPU_STAT].UL |= 0x200;
+				hwIntcIrq(INTC_VU1);
+			}
+			else if (mtvuDTStop)
+			{
+				*mtvuDTStop = true;
+			}
 			stopbit = true;
 		}
 	}
 	if (ptr[1] & 0x08000000) // T flag
 	{
-		if (VU0.VI[REG_FBRST].UL & 0x800)
+		if (fbrst & 0x800)
 		{
-			VU0.VI[REG_VPU_STAT].UL |= 0x400;
-			hwIntcIrq(INTC_VU1);
+			if (!mtvu)
+			{
+				VU0.VI[REG_VPU_STAT].UL |= 0x400;
+				hwIntcIrq(INTC_VU1);
+			}
+			else if (mtvuDTStop)
+			{
+				*mtvuDTStop = true;
+			}
 			stopbit = true;
 		}
 	}
@@ -168,6 +189,8 @@ static void _vu1Exec(VURegs* VU)
 			}
 		}
 	}
+	if (kickDue && lregs.pipe != VUPIPE_XGKICK)
+		vu1KickFire();
 	// Clear an FMAC read for use
 	if (uregs.pipe == VUPIPE_FMAC || lregs.pipe == VUPIPE_FMAC)
 		_vuClearFMAC(VU);
@@ -203,16 +226,32 @@ static void _vu1Exec(VURegs* VU)
 		{
 			VU->VIBackupCycles = 0;
 			_vuFlushAll(VU);
-			VU0.VI[REG_VPU_STAT].UL &= ~0x100;
-			vif1Regs.stat.VEW = false;
 
-			if(VU1.xgkickenable)
-				_vuXGKICKTransfer(0, true);
-			// In instant VU mode, VU1 goes WAY ahead of the CPU, making the XGKick fall way behind
-			// We also have some code to update it in VIF Unpacks too, since in some games (Aggressive Inline) overwrite the XGKick data
-			// VU currently flushes XGKICK on end, so this isn't needed, yet
-			if (INSTANT_VU1)
-				VU1.xgkicklastcycle = cpuRegs.cycle;
+			if (mtvu)
+			{
+				vu1KickFire();
+				if (VU1.xgkickenable)
+					_vuXGKICKTransfer(0, true);
+				if (mtvuRunning)
+					*mtvuRunning = false;
+				if (mtvuDTStop && *mtvuDTStop)
+					vu1Thread.mtvuInterrupts.fetch_or(VU_Thread::InterruptFlagVUTBit, std::memory_order_release);
+				else
+					vu1Thread.CountVU1End();
+			}
+			else
+			{
+				VU0.VI[REG_VPU_STAT].UL &= ~0x100;
+				vif1Regs.stat.VEW = false;
+
+				if (VU1.xgkickenable)
+					_vuXGKICKTransfer(0, true);
+				// In instant VU mode, VU1 goes WAY ahead of the CPU, making the XGKick fall way behind
+				// We also have some code to update it in VIF Unpacks too, since in some games (Aggressive Inline) overwrite the XGKick data
+				// VU currently flushes XGKICK on end, so this isn't needed, yet
+				if (INSTANT_VU1)
+					VU1.xgkicklastcycle = cpuRegs.cycle;
+			}
 		}
 	}
 
@@ -221,10 +260,10 @@ static void _vu1Exec(VURegs* VU)
 		VU->fmacwritepos = (VU->fmacwritepos + 1) & 3;
 }
 
-void vu1Exec(VURegs* VU)
+static void vu1ExecInternal(VURegs* VU, bool* mtvuRunning, bool* mtvuDTStop)
 {
 	VU->cycle++;
-	_vu1Exec(VU);
+	_vu1Exec(VU, mtvuRunning, mtvuDTStop);
 
 	if (VU->VI[0].UL != 0)
 		DbgCon.Error("VI[0] != 0!!!!\n");
@@ -238,6 +277,11 @@ void vu1Exec(VURegs* VU)
 		DbgCon.Error("VF[0].w != 1.0!!!!\n");
 }
 
+void vu1Exec(VURegs* VU)
+{
+	vu1ExecInternal(VU, nullptr, nullptr);
+}
+
 InterpVU1 CpuIntVU1;
 
 InterpVU1::InterpVU1()
@@ -249,12 +293,30 @@ InterpVU1::InterpVU1()
 void InterpVU1::Reset()
 {
 	DevCon.Warning("VU1 Int Reset");
+	if (vu1Thread.IsOpen())
+	{
+		vu1Thread.WaitVU();
+		vu1Thread.Get_MTVUChanges();
+	}
 	VU1.fmacwritepos = 0;
 	VU1.fmacreadpos = 0;
 	VU1.fmaccount = 0;
 	VU1.ialuwritepos = 0;
 	VU1.ialureadpos = 0;
 	VU1.ialucount = 0;
+	VuCachedInterp::Reset(1);
+	std::memset(s_retry_refused, 0, sizeof(s_retry_refused));
+}
+
+void InterpVU1::Clear(u32 addr, u32 size)
+{
+	VuCachedInterp::Clear(1, addr, size);
+	std::memset(s_retry_refused, 0, sizeof(s_retry_refused));
+}
+
+void InterpVU1::ClearCachedStateForLoad()
+{
+	std::memset(s_retry_refused, 0, sizeof(s_retry_refused));
 }
 
 void InterpVU1::SetStartPC(u32 startPC)
@@ -270,7 +332,20 @@ void InterpVU1::Step()
 
 void InterpVU1::Execute(u32 cycles)
 {
-	const FPControlRegisterBackup fpcr_backup(EmuConfig.Cpu.VU1FPCR);
+	const bool mtvu = THREAD_VU1;
+	// The VU rounds toward zero. The round modes in the game database are for host math: the recompilers and vu1FastMath.
+	FPControlRegister fpcr = EmuConfig.Cpu.VU1FPCR;
+	if (!EmuConfig.Speedhacks.vu1FastMath)
+		fpcr.SetRoundMode(FPRoundMode::ChopZero);
+	// The MTVU thread runs only VU1 work, so it keeps VU1's rounding mode between programs: each FPCR change stalls the core.
+	std::optional<FPControlRegisterBackup> fpcr_backup;
+	if (!mtvu)
+	{
+		if (FPControlRegister::GetCurrent() != fpcr)
+			fpcr_backup.emplace(fpcr);
+	}
+	else if (FPControlRegister::GetCurrent() != fpcr)
+		FPControlRegister::SetCurrent(fpcr);
 
 	VU1.VI[REG_TPC].UL <<= 3;
 #ifdef PCSX2_RECOMPILER_TESTS
@@ -292,10 +367,18 @@ void InterpVU1::Execute(u32 cycles)
 #endif
 
 	u64 startcycles = VU1.cycle;
+	bool mtvuRunning = true;
+	bool mtvuDTStop = false;
+
+#ifdef PCSX2_RECOMPILER_TESTS
+	if (!mvu_divtrace::g_enabled.load(std::memory_order_relaxed))
+#endif
+		VuCachedInterp::Execute(1, cycles, startcycles, mtvu ? &mtvuRunning : nullptr);
 
 	while ((VU1.cycle - startcycles) < cycles)
 	{
-		if (!(VU0.VI[REG_VPU_STAT].UL & 0x100))
+		const bool running = mtvu ? mtvuRunning : ((VU0.VI[REG_VPU_STAT].UL & 0x100) != 0);
+		if (!running)
 		{
 			if (VU1.branch == 1)
 			{
@@ -310,7 +393,8 @@ void InterpVU1::Execute(u32 cycles)
 		// so it already holds the byte address — do NOT shift again.
 		const u32 dt_pre_xPC = VU1.VI[REG_TPC].UL;
 #endif
-		Step();
+		VU1.VI[REG_TPC].UL &= VU1_PROGMASK;
+		vu1ExecInternal(&VU1, mtvu ? &mtvuRunning : nullptr, mtvu ? &mtvuDTStop : nullptr);
 
 #ifdef PCSX2_RECOMPILER_TESTS
 		// vudivtrace: snapshot VU1 architectural state after each interp op
@@ -333,10 +417,29 @@ void InterpVU1::Execute(u32 cycles)
 			++mvu_divtrace::g_interp_op_idx;
 		}
 #endif
+		// Once the state that turned the tape down has cleared, the rest of the run goes back to it.
+		const u32 pair = (VU1.VI[REG_TPC].UL & VU1_PROGMASK) >> 3;
+		const u64 pair_bit = 1ull << (pair & 63);
+		if (!VU1.branch && !VU1.ebit && !VU1.takedelaybranch && (VU1.VIBackupCycles == 0 || VU1.VIBackupCycles == 4) &&
+			(VU1.cycle - startcycles) < cycles && !(s_retry_refused[pair >> 6] & pair_bit)
+#ifdef PCSX2_RECOMPILER_TESTS
+			&& !mvu_divtrace::g_enabled.load(std::memory_order_relaxed)
+#endif
+		)
+		{
+			const u64 before = VU1.cycle;
+			VuCachedInterp::Execute(1, cycles, startcycles, mtvu ? &mtvuRunning : nullptr);
+			if (VU1.cycle == before)
+				s_retry_refused[pair >> 6] |= pair_bit;
+		}
 	}
+	// The MTVU thread closes the GS packet after this, also when the cycles ran out right after a kick.
+	if (mtvu)
+		vu1KickFire();
 	// TPC wraps: a stop after the last pair leaves pair 0, not 0x800.
 	VU1.VI[REG_TPC].UL = (VU1.VI[REG_TPC].UL & VU1_PROGMASK) >> 3;
-	VU1.nextBlockCycles = (VU1.cycle - cpuRegs.cycle) + 1;
+	if (!mtvu)
+		VU1.nextBlockCycles = (VU1.cycle - cpuRegs.cycle) + 1;
 
 #ifdef PCSX2_RECOMPILER_TESTS
 	vu1_trace::finish(trace);

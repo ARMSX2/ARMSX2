@@ -4,6 +4,10 @@
 #include "Common.h"
 #include "common/BitUtils.h"
 
+#if defined(__aarch64__) || defined(_M_ARM64)
+#include <arm_neon.h>
+#endif
+
 namespace R5900 {
 namespace Interpreter {
 namespace OpcodeImpl {
@@ -130,6 +134,32 @@ namespace OpcodeImpl {
 
 namespace MMI {
 
+#if defined(__aarch64__) || defined(_M_ARM64)
+namespace
+{
+	__fi uint32x4_t LoadU32(int r) { return vld1q_u32(cpuRegs.GPR.r[r].UL); }
+	__fi int32x4_t LoadS32(int r) { return vld1q_s32(cpuRegs.GPR.r[r].SL); }
+	__fi uint16x8_t LoadU16(int r) { return vld1q_u16(cpuRegs.GPR.r[r].US); }
+	__fi int16x8_t LoadS16(int r) { return vld1q_s16(cpuRegs.GPR.r[r].SS); }
+	__fi uint8x16_t LoadU8(int r) { return vld1q_u8(cpuRegs.GPR.r[r].UC); }
+	__fi int8x16_t LoadS8(int r) { return vld1q_s8(cpuRegs.GPR.r[r].SC); }
+	__fi uint64x2_t LoadU64(int r) { return vld1q_u64(cpuRegs.GPR.r[r].UD); }
+
+	__fi void StoreU32(int r, uint32x4_t v) { vst1q_u32(cpuRegs.GPR.r[r].UL, v); }
+	__fi void StoreS32(int r, int32x4_t v) { vst1q_s32(cpuRegs.GPR.r[r].SL, v); }
+	__fi void StoreU16(int r, uint16x8_t v) { vst1q_u16(cpuRegs.GPR.r[r].US, v); }
+	__fi void StoreS16(int r, int16x8_t v) { vst1q_s16(cpuRegs.GPR.r[r].SS, v); }
+	__fi void StoreU8(int r, uint8x16_t v) { vst1q_u8(cpuRegs.GPR.r[r].UC, v); }
+	__fi void StoreS8(int r, int8x16_t v) { vst1q_s8(cpuRegs.GPR.r[r].SC, v); }
+	__fi void StoreU64(int r, uint64x2_t v) { vst1q_u64(cpuRegs.GPR.r[r].UD, v); }
+
+	__fi void StoreTbl(int rd, int rt, const u8 (&idx)[16])
+	{
+		StoreU8(rd, vqtbl1q_u8(LoadU8(rt), vld1q_u8(idx)));
+	}
+} // namespace
+#endif
+
 //*****************MMI OPCODES*********************************
 
 void PLZCW() {
@@ -223,6 +253,37 @@ void PMTHL() {
 	cpuRegs.HI.UL[2] = cpuRegs.GPR.r[_Rs_].UL[3];
 }
 
+#if defined(__aarch64__) || defined(_M_ARM64)
+void PSLLH() {
+	if (!_Rd_) return;
+	StoreU16(_Rd_, vshlq_u16(LoadU16(_Rt_), vdupq_n_s16(static_cast<s16>(_Sa_ & 0xf))));
+}
+
+void PSRLH() {
+	if (!_Rd_) return;
+	StoreU16(_Rd_, vshlq_u16(LoadU16(_Rt_), vdupq_n_s16(-static_cast<s16>(_Sa_ & 0xf))));
+}
+
+void PSRAH() {
+	if (!_Rd_) return;
+	StoreS16(_Rd_, vshlq_s16(LoadS16(_Rt_), vdupq_n_s16(-static_cast<s16>(_Sa_ & 0xf))));
+}
+
+void PSLLW() {
+	if (!_Rd_) return;
+	StoreU32(_Rd_, vshlq_u32(LoadU32(_Rt_), vdupq_n_s32(static_cast<s32>(_Sa_))));
+}
+
+void PSRLW() {
+	if (!_Rd_) return;
+	StoreU32(_Rd_, vshlq_u32(LoadU32(_Rt_), vdupq_n_s32(-static_cast<s32>(_Sa_))));
+}
+
+void PSRAW() {
+	if (!_Rd_) return;
+	StoreS32(_Rd_, vshlq_s32(LoadS32(_Rt_), vdupq_n_s32(-static_cast<s32>(_Sa_))));
+}
+#else
 static __fi void _PSLLH(int n)
 {
 	cpuRegs.GPR.r[_Rd_].US[n] = cpuRegs.GPR.r[_Rt_].US[n] << ( _Sa_ & 0xf );
@@ -291,10 +352,83 @@ void PSRAW() {
 
 	_PSRAW(0); _PSRAW(1); _PSRAW(2); _PSRAW(3);
 }
+#endif
 
 //*****************END OF MMI OPCODES**************************
 //*************************MMI0 OPCODES************************
+#if defined(__aarch64__) || defined(_M_ARM64)
+void PADDW()  { if (!_Rd_) return; StoreU32(_Rd_, vaddq_u32(LoadU32(_Rs_), LoadU32(_Rt_))); }
+void PSUBW()  { if (!_Rd_) return; StoreU32(_Rd_, vsubq_u32(LoadU32(_Rs_), LoadU32(_Rt_))); }
+void PCGTW()  { if (!_Rd_) return; StoreU32(_Rd_, vcgtq_s32(LoadS32(_Rs_), LoadS32(_Rt_))); }
+void PMAXW()  { if (!_Rd_) return; StoreS32(_Rd_, vmaxq_s32(LoadS32(_Rs_), LoadS32(_Rt_))); }
+void PADDH()  { if (!_Rd_) return; StoreU16(_Rd_, vaddq_u16(LoadU16(_Rs_), LoadU16(_Rt_))); }
+void PSUBH()  { if (!_Rd_) return; StoreU16(_Rd_, vsubq_u16(LoadU16(_Rs_), LoadU16(_Rt_))); }
+void PCGTH()  { if (!_Rd_) return; StoreU16(_Rd_, vcgtq_s16(LoadS16(_Rs_), LoadS16(_Rt_))); }
+void PMAXH()  { if (!_Rd_) return; StoreS16(_Rd_, vmaxq_s16(LoadS16(_Rs_), LoadS16(_Rt_))); }
+void PADDB()  { if (!_Rd_) return; StoreU8(_Rd_, vaddq_u8(LoadU8(_Rs_), LoadU8(_Rt_))); }
+void PSUBB()  { if (!_Rd_) return; StoreU8(_Rd_, vsubq_u8(LoadU8(_Rs_), LoadU8(_Rt_))); }
+void PCGTB()  { if (!_Rd_) return; StoreU8(_Rd_, vcgtq_s8(LoadS8(_Rs_), LoadS8(_Rt_))); }
+void PADDSW() { if (!_Rd_) return; StoreS32(_Rd_, vqaddq_s32(LoadS32(_Rs_), LoadS32(_Rt_))); }
+void PSUBSW() { if (!_Rd_) return; StoreS32(_Rd_, vqsubq_s32(LoadS32(_Rs_), LoadS32(_Rt_))); }
+void PEXTLW() { if (!_Rd_) return; StoreU32(_Rd_, vzip1q_u32(LoadU32(_Rt_), LoadU32(_Rs_))); }
+void PPACW()  { if (!_Rd_) return; StoreU32(_Rd_, vuzp1q_u32(LoadU32(_Rt_), LoadU32(_Rs_))); }
+void PADDSH() { if (!_Rd_) return; StoreS16(_Rd_, vqaddq_s16(LoadS16(_Rs_), LoadS16(_Rt_))); }
+void PSUBSH() { if (!_Rd_) return; StoreS16(_Rd_, vqsubq_s16(LoadS16(_Rs_), LoadS16(_Rt_))); }
+void PEXTLH() { if (!_Rd_) return; StoreU16(_Rd_, vzip1q_u16(LoadU16(_Rt_), LoadU16(_Rs_))); }
+void PPACH()  { if (!_Rd_) return; StoreU16(_Rd_, vuzp1q_u16(LoadU16(_Rt_), LoadU16(_Rs_))); }
+void PADDSB() { if (!_Rd_) return; StoreS8(_Rd_, vqaddq_s8(LoadS8(_Rs_), LoadS8(_Rt_))); }
+void PSUBSB() { if (!_Rd_) return; StoreS8(_Rd_, vqsubq_s8(LoadS8(_Rs_), LoadS8(_Rt_))); }
+void PEXTLB() { if (!_Rd_) return; StoreU8(_Rd_, vzip1q_u8(LoadU8(_Rt_), LoadU8(_Rs_))); }
+void PPACB()  { if (!_Rd_) return; StoreU8(_Rd_, vuzp1q_u8(LoadU8(_Rt_), LoadU8(_Rs_))); }
 
+void PEXT5() {
+	if (!_Rd_) return;
+	const uint32x4_t v = LoadU32(_Rt_);
+	const uint32x4_t r = vshlq_n_u32(vandq_u32(v, vdupq_n_u32(0x0000001Fu)), 3);
+	const uint32x4_t g = vshlq_n_u32(vandq_u32(v, vdupq_n_u32(0x000003E0u)), 6);
+	const uint32x4_t b = vshlq_n_u32(vandq_u32(v, vdupq_n_u32(0x00007C00u)), 9);
+	const uint32x4_t a = vshlq_n_u32(vandq_u32(v, vdupq_n_u32(0x00008000u)), 16);
+	StoreU32(_Rd_, vorrq_u32(vorrq_u32(r, g), vorrq_u32(b, a)));
+}
+
+void PPAC5() {
+	if (!_Rd_) return;
+	const uint32x4_t v = LoadU32(_Rt_);
+	const uint32x4_t r = vandq_u32(vshrq_n_u32(v, 3), vdupq_n_u32(0x0000001Fu));
+	const uint32x4_t g = vandq_u32(vshrq_n_u32(v, 6), vdupq_n_u32(0x000003E0u));
+	const uint32x4_t b = vandq_u32(vshrq_n_u32(v, 9), vdupq_n_u32(0x00007C00u));
+	const uint32x4_t a = vandq_u32(vshrq_n_u32(v, 16), vdupq_n_u32(0x00008000u));
+	StoreU32(_Rd_, vorrq_u32(vorrq_u32(r, g), vorrq_u32(b, a)));
+}
+
+//***END OF MMI0 OPCODES******************************************
+//**********MMI1 OPCODES**************************************
+void PABSW()  { if (!_Rd_) return; StoreS32(_Rd_, vqabsq_s32(LoadS32(_Rt_))); }
+void PCEQW()  { if (!_Rd_) return; StoreU32(_Rd_, vceqq_u32(LoadU32(_Rs_), LoadU32(_Rt_))); }
+void PMINW()  { if (!_Rd_) return; StoreS32(_Rd_, vminq_s32(LoadS32(_Rs_), LoadS32(_Rt_))); }
+
+void PADSBH() {
+	if (!_Rd_) return;
+	const uint16x8_t rs = LoadU16(_Rs_);
+	const uint16x8_t rt = LoadU16(_Rt_);
+	StoreU16(_Rd_, vcombine_u16(vsub_u16(vget_low_u16(rs), vget_low_u16(rt)),
+	                            vadd_u16(vget_high_u16(rs), vget_high_u16(rt))));
+}
+
+void PABSH()  { if (!_Rd_) return; StoreS16(_Rd_, vqabsq_s16(LoadS16(_Rt_))); }
+void PCEQH()  { if (!_Rd_) return; StoreU16(_Rd_, vceqq_u16(LoadU16(_Rs_), LoadU16(_Rt_))); }
+void PMINH()  { if (!_Rd_) return; StoreS16(_Rd_, vminq_s16(LoadS16(_Rs_), LoadS16(_Rt_))); }
+void PCEQB()  { if (!_Rd_) return; StoreU8(_Rd_, vceqq_u8(LoadU8(_Rs_), LoadU8(_Rt_))); }
+void PADDUW() { if (!_Rd_) return; StoreU32(_Rd_, vqaddq_u32(LoadU32(_Rs_), LoadU32(_Rt_))); }
+void PSUBUW() { if (!_Rd_) return; StoreU32(_Rd_, vqsubq_u32(LoadU32(_Rs_), LoadU32(_Rt_))); }
+void PEXTUW() { if (!_Rd_) return; StoreU32(_Rd_, vzip2q_u32(LoadU32(_Rt_), LoadU32(_Rs_))); }
+void PADDUH() { if (!_Rd_) return; StoreU16(_Rd_, vqaddq_u16(LoadU16(_Rs_), LoadU16(_Rt_))); }
+void PSUBUH() { if (!_Rd_) return; StoreU16(_Rd_, vqsubq_u16(LoadU16(_Rs_), LoadU16(_Rt_))); }
+void PEXTUH() { if (!_Rd_) return; StoreU16(_Rd_, vzip2q_u16(LoadU16(_Rt_), LoadU16(_Rs_))); }
+void PADDUB() { if (!_Rd_) return; StoreU8(_Rd_, vqaddq_u8(LoadU8(_Rs_), LoadU8(_Rt_))); }
+void PSUBUB() { if (!_Rd_) return; StoreU8(_Rd_, vqsubq_u8(LoadU8(_Rs_), LoadU8(_Rt_))); }
+void PEXTUB() { if (!_Rd_) return; StoreU8(_Rd_, vzip2q_u8(LoadU8(_Rt_), LoadU8(_Rs_))); }
+#else
 static __fi void _PADDW(int n)
 {
 	cpuRegs.GPR.r[_Rd_].UL[n] = cpuRegs.GPR.r[_Rs_].UL[n] + cpuRegs.GPR.r[_Rt_].UL[n];
@@ -981,6 +1115,7 @@ void PEXTUB() {
 	cpuRegs.GPR.r[_Rd_].UC[14] = Rt.UC[15];
 	cpuRegs.GPR.r[_Rd_].UC[15] = Rs.UC[15];
 }
+#endif
 
 //int saZero = 0;
 void QFSRV() {				// JayteeMaster: changed a bit to avoid screw up
@@ -1125,10 +1260,12 @@ void PMFLO() {
 }
 
 void PINTH() {
-	GPR_reg Rs, Rt;
-
 	if (!_Rd_) return;
-
+#if defined(__aarch64__) || defined(_M_ARM64)
+	const uint16x8_t rs = LoadU16(_Rs_);
+	StoreU16(_Rd_, vzip1q_u16(LoadU16(_Rt_), vextq_u16(rs, rs, 4)));
+#else
+	GPR_reg Rs, Rt;
 	Rs = cpuRegs.GPR.r[_Rs_]; Rt = cpuRegs.GPR.r[_Rt_];
 	cpuRegs.GPR.r[_Rd_].US[0] = Rt.US[0];
 	cpuRegs.GPR.r[_Rd_].US[1] = Rs.US[4];
@@ -1138,6 +1275,7 @@ void PINTH() {
 	cpuRegs.GPR.r[_Rd_].US[5] = Rs.US[6];
 	cpuRegs.GPR.r[_Rd_].US[6] = Rt.US[3];
 	cpuRegs.GPR.r[_Rd_].US[7] = Rs.US[7];
+#endif
 }
 
 __fi void  _PMULTW(int dd, int ss)
@@ -1179,6 +1317,102 @@ void PDIVW() {
 	_PDIVW(1, 2);
 }
 
+#if defined(__aarch64__) || defined(_M_ARM64)
+void PCPYLD() {
+	if (!_Rd_) return;
+	StoreU64(_Rd_, vzip1q_u64(LoadU64(_Rt_), LoadU64(_Rs_)));
+}
+
+void PMADDH() {
+	const int16x8_t rs = LoadS16(_Rs_);
+	const int16x8_t rt = LoadS16(_Rt_);
+	const int32x4_t p_lo = vmull_s16(vget_low_s16(rs), vget_low_s16(rt));
+	const int32x4_t p_hi = vmull_high_s16(rs, rt);
+	const int32x4_t lo = vaddq_s32(vld1q_s32(cpuRegs.LO.SL), vcombine_s32(vget_low_s32(p_lo), vget_low_s32(p_hi)));
+	const int32x4_t hi = vaddq_s32(vld1q_s32(cpuRegs.HI.SL), vcombine_s32(vget_high_s32(p_lo), vget_high_s32(p_hi)));
+	vst1q_s32(cpuRegs.LO.SL, lo);
+	vst1q_s32(cpuRegs.HI.SL, hi);
+	if (_Rd_)
+		StoreS32(_Rd_, vtrn1q_s32(lo, hi));
+}
+
+void PHMADH() {
+	const int16x8_t rs = LoadS16(_Rs_);
+	const int16x8_t rt = LoadS16(_Rt_);
+	const int32x4_t p_lo = vmull_s16(vget_low_s16(rs), vget_low_s16(rt));
+	const int32x4_t p_hi = vmull_high_s16(rs, rt);
+	const int32x4_t lo_p = vcombine_s32(vget_low_s32(p_lo), vget_low_s32(p_hi));
+	const int32x4_t hi_p = vcombine_s32(vget_high_s32(p_lo), vget_high_s32(p_hi));
+	const int32x4_t even = vuzp1q_s32(lo_p, hi_p);
+	const int32x4_t odd = vuzp2q_s32(lo_p, hi_p);
+	const int32x4_t sum = vaddq_s32(odd, even);
+	const int32x4_t lo = vzip1q_s32(sum, odd);
+	const int32x4_t hi = vzip2q_s32(sum, odd);
+	vst1q_s32(cpuRegs.LO.SL, lo);
+	vst1q_s32(cpuRegs.HI.SL, hi);
+	if (_Rd_)
+		StoreS32(_Rd_, vtrn1q_s32(lo, hi));
+}
+
+void PAND() { if (!_Rd_) return; StoreU32(_Rd_, vandq_u32(LoadU32(_Rs_), LoadU32(_Rt_))); }
+void PXOR() { if (!_Rd_) return; StoreU32(_Rd_, veorq_u32(LoadU32(_Rs_), LoadU32(_Rt_))); }
+
+void PMSUBH() {
+	const int16x8_t rs = LoadS16(_Rs_);
+	const int16x8_t rt = LoadS16(_Rt_);
+	const int32x4_t p_lo = vmull_s16(vget_low_s16(rs), vget_low_s16(rt));
+	const int32x4_t p_hi = vmull_high_s16(rs, rt);
+	const int32x4_t lo = vsubq_s32(vld1q_s32(cpuRegs.LO.SL), vcombine_s32(vget_low_s32(p_lo), vget_low_s32(p_hi)));
+	const int32x4_t hi = vsubq_s32(vld1q_s32(cpuRegs.HI.SL), vcombine_s32(vget_high_s32(p_lo), vget_high_s32(p_hi)));
+	vst1q_s32(cpuRegs.LO.SL, lo);
+	vst1q_s32(cpuRegs.HI.SL, hi);
+	if (_Rd_)
+		StoreS32(_Rd_, vtrn1q_s32(lo, hi));
+}
+
+void PHMSBH() {
+	const int16x8_t rs = LoadS16(_Rs_);
+	const int16x8_t rt = LoadS16(_Rt_);
+	const int32x4_t p_lo = vmull_s16(vget_low_s16(rs), vget_low_s16(rt));
+	const int32x4_t p_hi = vmull_high_s16(rs, rt);
+	const int32x4_t lo_p = vcombine_s32(vget_low_s32(p_lo), vget_low_s32(p_hi));
+	const int32x4_t hi_p = vcombine_s32(vget_high_s32(p_lo), vget_high_s32(p_hi));
+	const int32x4_t even = vuzp1q_s32(lo_p, hi_p);
+	const int32x4_t odd = vuzp2q_s32(lo_p, hi_p);
+	const int32x4_t diff = vsubq_s32(odd, even);
+	const int32x4_t inv_odd = vmvnq_s32(odd);
+	const int32x4_t lo = vzip1q_s32(diff, inv_odd);
+	const int32x4_t hi = vzip2q_s32(diff, inv_odd);
+	vst1q_s32(cpuRegs.LO.SL, lo);
+	vst1q_s32(cpuRegs.HI.SL, hi);
+	if (_Rd_)
+		StoreS32(_Rd_, vtrn1q_s32(lo, hi));
+}
+
+void PEXEH() {
+	if (!_Rd_) return;
+	static constexpr u8 kIdx[16] = {4, 5, 2, 3, 0, 1, 6, 7, 12, 13, 10, 11, 8, 9, 14, 15};
+	StoreTbl(_Rd_, _Rt_, kIdx);
+}
+
+void PREVH() {
+	if (!_Rd_) return;
+	StoreU16(_Rd_, vrev64q_u16(LoadU16(_Rt_)));
+}
+
+void PMULTH() {
+	const int16x8_t rs = LoadS16(_Rs_);
+	const int16x8_t rt = LoadS16(_Rt_);
+	const int32x4_t p_lo = vmull_s16(vget_low_s16(rs), vget_low_s16(rt));
+	const int32x4_t p_hi = vmull_high_s16(rs, rt);
+	const int32x4_t lo = vcombine_s32(vget_low_s32(p_lo), vget_low_s32(p_hi));
+	const int32x4_t hi = vcombine_s32(vget_high_s32(p_lo), vget_high_s32(p_hi));
+	vst1q_s32(cpuRegs.LO.SL, lo);
+	vst1q_s32(cpuRegs.HI.SL, hi);
+	if (_Rd_)
+		StoreS32(_Rd_, vtrn1q_s32(lo, hi));
+}
+#else
 void PCPYLD() {
 	if (!_Rd_) return;
 
@@ -1414,6 +1648,7 @@ void PMULTH() {			// JayteeMaster: changed a bit to avoid screw up
 		cpuRegs.GPR.r[_Rd_].UL[3] = cpuRegs.HI.UL[2];
 	}
 }
+#endif
 
 __fi void  _PDIVBW(int n)
 {
@@ -1439,27 +1674,31 @@ void PDIVBW() {
 }
 
 void PEXEW() {
-	GPR_reg Rt;
-
 	if (!_Rd_) return;
-
-	Rt = cpuRegs.GPR.r[_Rt_];
+#if defined(__aarch64__) || defined(_M_ARM64)
+	static constexpr u8 kIdx[16] = {8, 9, 10, 11, 4, 5, 6, 7, 0, 1, 2, 3, 12, 13, 14, 15};
+	StoreTbl(_Rd_, _Rt_, kIdx);
+#else
+	GPR_reg Rt = cpuRegs.GPR.r[_Rt_];
 	cpuRegs.GPR.r[_Rd_].UL[0] = Rt.UL[2];
 	cpuRegs.GPR.r[_Rd_].UL[1] = Rt.UL[1];
 	cpuRegs.GPR.r[_Rd_].UL[2] = Rt.UL[0];
 	cpuRegs.GPR.r[_Rd_].UL[3] = Rt.UL[3];
+#endif
 }
 
 void PROT3W() {
-	GPR_reg Rt;
-
 	if (!_Rd_) return;
-
-	Rt = cpuRegs.GPR.r[_Rt_];
+#if defined(__aarch64__) || defined(_M_ARM64)
+	static constexpr u8 kIdx[16] = {4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2, 3, 12, 13, 14, 15};
+	StoreTbl(_Rd_, _Rt_, kIdx);
+#else
+	GPR_reg Rt = cpuRegs.GPR.r[_Rt_];
 	cpuRegs.GPR.r[_Rd_].UL[0] = Rt.UL[1];
 	cpuRegs.GPR.r[_Rd_].UL[1] = Rt.UL[2];
 	cpuRegs.GPR.r[_Rd_].UL[2] = Rt.UL[0];
 	cpuRegs.GPR.r[_Rd_].UL[3] = Rt.UL[3];
+#endif
 }
 
 //*****END OF MMI2 OPCODES***********************************
@@ -1502,10 +1741,11 @@ void PMTLO() {
 }
 
 void PINTEH() {
-	GPR_reg Rs, Rt;
-
 	if (!_Rd_) return;
-
+#if defined(__aarch64__) || defined(_M_ARM64)
+	StoreU16(_Rd_, vtrn1q_u16(LoadU16(_Rt_), LoadU16(_Rs_)));
+#else
+	GPR_reg Rs, Rt;
 	Rs = cpuRegs.GPR.r[_Rs_]; Rt = cpuRegs.GPR.r[_Rt_];
 	cpuRegs.GPR.r[_Rd_].US[0] = Rt.US[0];
 	cpuRegs.GPR.r[_Rd_].US[1] = Rs.US[0];
@@ -1515,6 +1755,7 @@ void PINTEH() {
 	cpuRegs.GPR.r[_Rd_].US[5] = Rs.US[4];
 	cpuRegs.GPR.r[_Rd_].US[6] = Rt.US[6];
 	cpuRegs.GPR.r[_Rd_].US[7] = Rs.US[6];
+#endif
 }
 
 __fi void  _PMULTUW(int dd, int ss)
@@ -1551,6 +1792,29 @@ void PDIVUW() {
 	_PDIVUW(1, 2);
 }
 
+#if defined(__aarch64__) || defined(_M_ARM64)
+void PCPYUD() { if (!_Rd_) return; StoreU64(_Rd_, vzip2q_u64(LoadU64(_Rs_), LoadU64(_Rt_))); }
+void POR()    { if (!_Rd_) return; StoreU32(_Rd_, vorrq_u32(LoadU32(_Rs_), LoadU32(_Rt_))); }
+void PNOR()   { if (!_Rd_) return; StoreU32(_Rd_, vmvnq_u32(vorrq_u32(LoadU32(_Rs_), LoadU32(_Rt_)))); }
+
+void PEXCH() {
+	if (!_Rd_) return;
+	static constexpr u8 kIdx[16] = {0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15};
+	StoreTbl(_Rd_, _Rt_, kIdx);
+}
+
+void PCPYH() {
+	if (!_Rd_) return;
+	static constexpr u8 kIdx[16] = {0, 1, 0, 1, 0, 1, 0, 1, 8, 9, 8, 9, 8, 9, 8, 9};
+	StoreTbl(_Rd_, _Rt_, kIdx);
+}
+
+void PEXCW() {
+	if (!_Rd_) return;
+	static constexpr u8 kIdx[16] = {0, 1, 2, 3, 8, 9, 10, 11, 4, 5, 6, 7, 12, 13, 14, 15};
+	StoreTbl(_Rd_, _Rt_, kIdx);
+}
+#else
 void PCPYUD() {
 	if (!_Rd_) return;
 
@@ -1617,6 +1881,7 @@ void PEXCW() {
 	cpuRegs.GPR.r[_Rd_].UL[2] = Rt.UL[1];
 	cpuRegs.GPR.r[_Rd_].UL[3] = Rt.UL[3];
 }
+#endif
 
 //**********************END OF MMI3 OPCODES********************
 

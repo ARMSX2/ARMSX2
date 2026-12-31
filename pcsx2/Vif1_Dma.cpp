@@ -10,6 +10,7 @@
 #include "VUmicro.h"
 #include "Vif_Dma.h"
 #include "Vif_Dynarec.h"
+#include "no-jit-improvements.h"
 
 u32 g_vif1Cycles = 0;
 
@@ -63,6 +64,8 @@ void vif1TransferToMemory()
 #endif
 
 	MTGS::InitAndReadFIFO(reinterpret_cast<u8*>(pMem), size);
+	if (!CHECK_EEREC && size > 0)
+		NoJITImprovements::InvalidateHostRange(pMem, size << 4);
 	//	pMem += size;
 
 	//Some games such as Alex Ferguson's Player Manager 2001 reads less than GSLastDownloadSize by VIF then reads the remainder by FIFO
@@ -287,6 +290,7 @@ __fi void vif1Interrupt()
 {
 	VIF_LOG("vif1Interrupt: %8.8llx chcr %x, done %x, qwc %x", cpuRegs.cycle, vif1ch.chcr._u32, vif1.done, vif1ch.qwc);
 
+again:
 	g_vif1Cycles = 0;
 
 	if (gifRegs.stat.APATH == 2 && gifUnit.gifPath[GIF_PATH_2].isDone())
@@ -323,7 +327,10 @@ __fi void vif1Interrupt()
 		if ((isDirect && !gifUnit.CanDoPath2()) || (isDirectHL && !gifUnit.CanDoPath2HL()))
 		{
 			GUNIT_WARN("vif1Interrupt() - Waiting for Path 2 to be ready");
-			CPU_INT(DMAC_VIF1, 128);
+			if (gifUnit.gsSIGNAL.queued) // EETimingHack would retry every 8 cycles until the EE clears CSR.SIGNAL
+				cpuSchedulePacingEvent(DMAC_VIF1, 128);
+			else
+				CPU_INT(DMAC_VIF1, 128);
 			if (gifRegs.stat.APATH == 3)
 				vif1Regs.stat.VGW = 1; //We're waiting for path 3. Gunslinger II
 			CPU_SET_DMASTALL(DMAC_VIF1, true);
@@ -406,9 +413,15 @@ __fi void vif1Interrupt()
 		vif1Regs.stat.VPS = VPS_IDLE;
 	}
 
-	if (vif1.inprogress & 0x1)
+	if ((vif1.inprogress & 0x1) || !vif1.done)
 	{
-		_VIF1chain();
+		if (vif1.inprogress & 0x1)
+			_VIF1chain();
+		else if (!(dmacRegs.ctrl.DMAE) || vif1Regs.stat.VSS) //Stopped or DMA Disabled
+			return;
+		else
+			vif1SetupTransfer();
+
 		// VIF_NORMAL_FROM_MEM_MODE is a very slow operation.
 		// Timesplitters 2 depends on this beeing a bit higher than 128.
 		if (vif1ch.chcr.DIR)
@@ -422,34 +435,9 @@ __fi void vif1Interrupt()
 				//	DevCon.Warning("Waiting %d instead of %d", cpuGetCycles(VU_MTVU_BUSY), static_cast<int>(g_vif1Cycles));
 				CPU_INT(DMAC_VIF1, std::max(static_cast<int>(g_vif1Cycles), cpuGetCycles(VU_MTVU_BUSY)));
 			}
-			else
-				CPU_INT(DMAC_VIF1, g_vif1Cycles);
-		}
-		return;
-	}
-
-	if (!vif1.done)
-	{
-
-		if (!(dmacRegs.ctrl.DMAE) || vif1Regs.stat.VSS) //Stopped or DMA Disabled
-		{
-			//Console.WriteLn("vif1 dma masked");
-			return;
-		}
-
-		if ((vif1.inprogress & 0x1) == 0)
-			vif1SetupTransfer();
-		if (vif1ch.chcr.DIR)
-			vif1Regs.stat.FQC = std::min(vif1ch.qwc, (u32)16);
-
-		if (!(vif1Regs.stat.VGW && gifUnit.gifPath[GIF_PATH_3].state != GIF_PATH_IDLE)) //If we're waiting on GIF, stop looping, (can be over 1000 loops!)
-		{
-			if (vif1.waitforvu)
-			{
-				//if (cpuGetCycles(VU_MTVU_BUSY) > static_cast<int>(g_vif1Cycles))
-				//	DevCon.Warning("Waiting %d instead of %d", cpuGetCycles(VU_MTVU_BUSY), static_cast<int>(g_vif1Cycles));
-				CPU_INT(DMAC_VIF1, std::max(static_cast<int>(g_vif1Cycles), cpuGetCycles(VU_MTVU_BUSY)));
-			}
+			// CPU_INT would only have the event test come straight back here
+			else if (g_vif1Cycles < 4 && eeRunInterruptScan == INT_RUNNING && !cpuRegs.interrupt && !(cpuRegs.dmastall & (1 << DMAC_VIF1)))
+				goto again;
 			else
 				CPU_INT(DMAC_VIF1, g_vif1Cycles);
 		}

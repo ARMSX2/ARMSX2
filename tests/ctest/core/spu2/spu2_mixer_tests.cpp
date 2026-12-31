@@ -40,6 +40,7 @@
 
 void ReferenceSpu2Mix();
 void CurrentSpu2Mix();
+void CurrentSpu2MixMany(u32 samples);
 s32 ReferenceReverbDownsample(V_Core& core, bool right);
 StereoOut32 ReferenceReverbUpsample(V_Core& core);
 
@@ -562,6 +563,69 @@ TEST_F(Spu2Mixer, CurrentMixerMatchesTheFrozenOneOnRandomStates)
 			return;
 	}
 	s_cov.Print();
+}
+
+TEST_F(Spu2Mixer, MixingSamplesTogetherMatchesMixingThemOneByOne)
+{
+	for (u64 seed = 2001; seed <= 2150; seed++)
+	{
+		Rng r(seed);
+		RandomState(r);
+		if (seed & 1)
+		{
+			// Nothing that ties the voices to each other, so that they are mixed one after the other.
+			for (V_Core& c : Cores)
+			{
+				c.IRQEnable = c.FxEnable = false;
+				for (V_Voice& vc : c.Voices)
+				{
+					vc.Modulated = vc.Noise = false;
+					vc.NextA |= 0x10000;
+					vc.LoopStartA |= 0x10000;
+				}
+			}
+		}
+		auto snap = std::make_unique<Snapshot>();
+		snap->Take();
+
+		const auto run = [&](bool together, std::vector<StereoOut32>& out) {
+			snap->Restore();
+			s_capture = &out;
+			Rng sizes(seed);
+			std::vector<u64> states;
+			while (out.size() < 300)
+			{
+				const u32 samples = 1 + sizes.Below(SPU2_MAX_OWED_SAMPLES);
+				Spdif.Info = 0;
+				psxHu32(HW_ISTAT) = 0;
+				if (together)
+				{
+					Cycles += samples;
+					CurrentSpu2MixMany(samples);
+				}
+				for (u32 i = 0; !together && i < samples; i++)
+				{
+					Cycles++;
+					ReferenceSpu2Mix();
+				}
+				states.push_back(Hash(Cores, sizeof(Cores), Hash(_spu2mem, sizeof(_spu2mem))));
+				states.push_back(Spdif.Info | (static_cast<u64>(psxHu32(HW_ISTAT)) << 32));
+			}
+			states.push_back(Hash(VoiceSamples, sizeof(VoiceSamples)));
+			s_capture = nullptr;
+			return states;
+		};
+
+		std::vector<StereoOut32> out_ref, out_cur;
+		const std::vector<u64> ref = run(false, out_ref);
+		const std::vector<u64> cur = run(true, out_cur);
+		ASSERT_EQ(ref, cur) << "seed " << seed;
+		for (size_t i = 0; i < out_ref.size(); i++)
+		{
+			ASSERT_EQ(out_ref[i].Left, out_cur[i].Left) << "seed " << seed << " sample " << i;
+			ASSERT_EQ(out_ref[i].Right, out_cur[i].Right) << "seed " << seed << " sample " << i;
+		}
+	}
 }
 
 TEST_F(Spu2Mixer, ReverbWrapMatchesTheFrozenMixerAcrossBothCores)

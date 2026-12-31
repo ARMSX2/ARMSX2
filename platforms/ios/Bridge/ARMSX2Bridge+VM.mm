@@ -86,6 +86,14 @@
     return DarwinMisc::iPSX2_FORCE_EE_INTERP != 0;
 }
 
++ (BOOL)isAppStoreBuild {
+#ifdef ARMSX2_APP_STORE
+    return YES;
+#else
+    return NO;
+#endif
+}
+
 + (BOOL)isIdleVMPrewarmResolved {
     return ARMSX2_IsIdleVMPrewarmResolved() ? YES : NO;
 }

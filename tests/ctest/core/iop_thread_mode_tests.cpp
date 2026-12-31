@@ -642,6 +642,7 @@ TEST(IopThreadSetting, NoOtherSpeedhackBitMoved)
 	EXPECT_EQ(only([](auto& h) { h.iopThreadLockstep = true; }), 1u << 7);
 	EXPECT_EQ(only([](auto& h) { h.DynamicEECycleRate = true; }), 1u << 8);
 	EXPECT_EQ(only([](auto& h) { h.iopThreadDeferSif = true; }), 1u << 9);
+	EXPECT_EQ(only([](auto& h) { h.vu1FastMath = true; }), 1u << 10);
 }
 
 TEST(IopThreadSetting, TheSifDeferralIsOffByDefaultAndHasNoGameDatabaseName)

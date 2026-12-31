@@ -54,6 +54,53 @@ else()
 		-Wno-missing-braces
 		-Wno-unknown-pragmas
 	)
+	# Apple clang 21 (Xcode 27) moves repeated code into shared functions even at -O3, which puts several calls
+	# inside every hot interpreter handler.
+	if(APPLE AND ARCH_ARM64)
+		target_compile_options(PCSX2_FLAGS INTERFACE -mno-outline)
+		if(LTO_PCSX2_CORE)
+			target_link_options(PCSX2 PUBLIC "SHELL:-Wl,-mllvm,-enable-machine-outliner=never")
+		endif()
+	endif()
+endif()
+
+option(PCSX2_PGO_GENERATE "Instrument PCSX2 core with LLVM IR PGO (-fprofile-generate)" OFF)
+set(PCSX2_PGO_PROFILE "" CACHE FILEPATH "Absolute path to merged LLVM .profdata file for PCSX2 core IR PGO (-fprofile-use)")
+
+if(PCSX2_PGO_GENERATE AND PCSX2_PGO_PROFILE)
+	message(FATAL_ERROR "PCSX2_PGO_GENERATE and PCSX2_PGO_PROFILE cannot both be set.")
+endif()
+if(PCSX2_PGO_GENERATE AND ARMSX2_APP_STORE)
+	message(FATAL_ERROR "PCSX2_PGO_GENERATE cannot be enabled in App Store builds.")
+endif()
+if((PCSX2_PGO_GENERATE OR PCSX2_PGO_PROFILE) AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+	message(FATAL_ERROR "PCSX2_PGO_GENERATE / PCSX2_PGO_PROFILE require Clang or AppleClang.")
+endif()
+
+# File-local functions are keyed by source path. Without the folder, a profile also fits a checkout elsewhere;
+# with it, clang drops them all and says nothing. Training and use need the same setting.
+set(PCSX2_PGO_NAMES -mllvm -static-func-full-module-prefix=false)
+if(PCSX2_PGO_GENERATE)
+	target_compile_options(PCSX2_FLAGS INTERFACE -fprofile-generate ${PCSX2_PGO_NAMES})
+	target_link_options(PCSX2 PUBLIC -fprofile-generate)
+elseif(PCSX2_PGO_PROFILE)
+	if(NOT IS_ABSOLUTE "${PCSX2_PGO_PROFILE}" OR NOT EXISTS "${PCSX2_PGO_PROFILE}")
+		message(FATAL_ERROR "PCSX2_PGO_PROFILE must name an existing absolute .profdata file: '${PCSX2_PGO_PROFILE}'")
+	endif()
+	# Indirect-call promotion slows the tapes down, so keep it off.
+	# Applied at the end of this file to the emulation sources only: training runs the null renderer, so the
+	# profile would mark the GS renderers cold.
+	# A source's options take no SHELL: groups, so -mllvm and its argument go in as two entries.
+	set(PCSX2_PGO_USE_OPTIONS
+		"-fprofile-use=${PCSX2_PGO_PROFILE}"
+		-mllvm -disable-icp
+		${PCSX2_PGO_NAMES}
+		-Wno-profile-instr-out-of-date
+		-Wno-profile-instr-unprofiled
+	)
+	if(APPLE AND ARCH_ARM64 AND LTO_PCSX2_CORE)
+		target_link_options(PCSX2 PUBLIC "SHELL:-Wl,-mllvm,-disable-icp")
+	endif()
 endif()
 
 if(WIN32)
@@ -193,6 +240,10 @@ set(pcsx2Sources
 	VU0microInterp.cpp
 	VU1micro.cpp
 	VU1microInterp.cpp
+	VuCachedInterp.cpp
+	arm64/VuPackedAdd.cpp
+	arm64/vuaot/VuAotDecode.cpp
+	arm64/vuaot/VuAotPipe.cpp
 	VU1Trace.cpp
 	VUflags.cpp
 	vu_capture.cpp
@@ -313,6 +364,12 @@ set(pcsx2Headers
 	VUflags.h
 	VUmicro.h
 	VuMulBand.h
+	VuCachedInterp.h
+	VuNeonInterp.h
+	arm64/VuPackedAdd.h
+	arm64/vuaot/VuAotDecode.h
+	arm64/vuaot/VuAotMvuTrace.h
+	arm64/vuaot/VuAotPipe.h
 	VUops.h)
 
 # CDVD sources
@@ -1112,11 +1169,12 @@ elseif(LINUX)
 	list(APPEND pcsx2USBHeaders
 		USB/usb-eyetoy/cam-linux.h
 	)
-elseif(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "tvOS")
+elseif(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "tvOS" AND NOT ARMSX2_APP_STORE)
 	# cam-macos.mm asks AVCaptureDeviceDiscoverySession for
 	# AVCaptureDeviceTypeExternalUnknown, which is marked unavailable on tvOS.
 	# There it takes the same no-op backend as every other platform without a
-	# camera; iOS keeps the one it always had.
+	# camera; iOS keeps the one it always had. An App Store build takes the no-op
+	# one as well, or Apple asks for a camera purpose string.
 	list(APPEND pcsx2USBSources
 		USB/usb-eyetoy/cam-macos.mm
 	)
@@ -1413,6 +1471,13 @@ else()
 	target_link_libraries(PCSX2 PRIVATE CURL::libcurl)
 endif()
 
+if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "tvOS")
+	target_sources(PCSX2 PRIVATE VuWeb.mm VuWeb.h VuWebLink.h)
+	set_source_files_properties(VuWeb.mm PROPERTIES COMPILE_FLAGS -fobjc-arc SKIP_PRECOMPILE_HEADERS ON)
+	target_link_options(PCSX2_FLAGS INTERFACE "SHELL:-framework WebKit")
+	target_compile_definitions(PCSX2_FLAGS INTERFACE ENABLE_VU_WEB)
+endif()
+
 if(APPLE)
 	list(APPEND pcsx2GSSources
 		GS/Renderers/Metal/GSDeviceMTL.mm
@@ -1619,15 +1684,12 @@ set(pcsx2arm64Sources
 	arm64/RecStubs.cpp
 	arm64/microVU-arm64.cpp
 	arm64/microVU_JumpTable-arm64.cpp
-	arm64/VuPackedAdd.cpp
 	arm64/vuaot/VuAotBackground.cpp
-	arm64/vuaot/VuAotDecode.cpp
 	arm64/vuaot/VuAotGraph.cpp
 	arm64/vuaot/VuAotIR.cpp
 	arm64/vuaot/VuAotKernels.cpp
 	arm64/vuaot/VuAotLower.cpp
 	arm64/vuaot/VuAotMvuTrace.cpp
-	arm64/vuaot/VuAotPipe.cpp
 	arm64/vuaot/VuAotTier.cpp
 	arm64/vuaot/VuAotRegion.cpp
 	x86/iR5900Analysis.cpp  # arch-neutral EE instruction-liveness analysis, shared with the x86 build
@@ -1654,17 +1716,13 @@ set(pcsx2arm64Headers
 	arm64/vuaot/microVU_VuAot-arm64.inl
 	arm64/microVU_Misc-arm64.h
 	arm64/VuFmacFlags-arm64.h
-	arm64/VuPackedAdd.h
 	arm64/microVU_JumpTable-arm64.h
 	arm64/vuaot/VuAotBackground.h
-	arm64/vuaot/VuAotDecode.h
 	arm64/vuaot/VuAotGraph.h
 	arm64/vuaot/VuAotIR.h
 	arm64/vuaot/VuAotKernels.h
 	arm64/vuaot/VuAotLive.h
 	arm64/vuaot/VuAotLower.h
-	arm64/vuaot/VuAotMvuTrace.h
-	arm64/vuaot/VuAotPipe.h
 	arm64/vuaot/VuAotTier.h
 	arm64/vuaot/VuAotRegion.h
 )
@@ -2506,6 +2564,13 @@ source_group(Resources/GUI FILES ${pcsx2GuiResources})
 source_group(Resources/PAD FILES ${pcsx2PADResources})
 source_group(Resources/Recording FILES ${pcsx2RecordingVirtualPadResources})
 source_group(Resources REGULAR_EXPRESSION ${CMAKE_CURRENT_BINARY_DIR}/*)
+
+# The sources that use the profile. A new or renamed interpreter file has to be added here.
+if(PCSX2_PGO_PROFILE)
+	get_target_property(pcsx2PgoSources PCSX2 SOURCES)
+	list(FILTER pcsx2PgoSources INCLUDE REGEX "(^|/)(no-jit-improvements|VuCachedInterp|R3000A[A-Za-z0-9_]*|Interpreter|R5900IssueModel|R5900|R5900OpcodeImpl|FPU|MMI|COP0|COP2|VU[A-Za-z0-9_]*|MTVU|Iop(Counters|Dma|Bios|Mem|HwRead|HwWrite|Irq)|Counters|Vif[A-Za-z0-9_]*|Gif[A-Za-z0-9_]*|vtlb|Memory|Dmac|Hw[A-Za-z0-9_]*|Sif[A-Za-z0-9_]*|sif[A-Za-z0-9_]*|SPU2/[A-Za-z0-9_]+)\\.cpp$")
+	set_property(SOURCE ${pcsx2PgoSources} TARGET_DIRECTORY PCSX2 APPEND PROPERTY COMPILE_OPTIONS ${PCSX2_PGO_USE_OPTIONS})
+endif()
 
 if(ANDROID OR ENABLE_TESTS)
 	add_subdirectory(GamePanels)

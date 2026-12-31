@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -12,6 +13,9 @@
 
 namespace PerformanceMetrics
 {
+	/// Time the EE waited and the GS thread napped, in GetCPUTicks() units. The 1 Hz log line prints and clears them.
+	extern std::atomic<u64> g_ee_wait_vu_ticks, g_ee_wait_ring_ticks, g_ee_wait_gs_ticks, g_gs_naps, g_gs_nap_ticks;
+
 	enum class InternalFPSMethod
 	{
 		None,

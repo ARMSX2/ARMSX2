@@ -679,6 +679,10 @@
     <ClCompile Include="VU0microInterp.cpp" />
     <ClCompile Include="VU1micro.cpp" />
     <ClCompile Include="VU1microInterp.cpp" />
+    <ClCompile Include="VuCachedInterp.cpp" />
+    <ClCompile Include="arm64\VuPackedAdd.cpp" />
+    <ClCompile Include="arm64\vuaot\VuAotDecode.cpp" />
+    <ClCompile Include="arm64\vuaot\VuAotPipe.cpp" />
     <ClCompile Include="VUflags.cpp" />
     <ClCompile Include="VUops.cpp" />
     <ClCompile Include="Sif.cpp" />
@@ -1327,6 +1331,11 @@
     <ClInclude Include="VUflags.h" />
     <ClInclude Include="VUops.h" />
     <ClInclude Include="VuMulBand.h" />
+    <ClInclude Include="VuCachedInterp.h" />
+    <ClInclude Include="VuNeonInterp.h" />
+    <ClInclude Include="arm64\vuaot\VuAotDecode.h" />
+    <ClInclude Include="arm64\vuaot\VuAotMvuTrace.h" />
+    <ClInclude Include="arm64\vuaot\VuAotPipe.h" />
     <ClInclude Include="Sif.h" />
     <ClInclude Include="Sifcmd.h" />
     <ClInclude Include="Vif.h" />

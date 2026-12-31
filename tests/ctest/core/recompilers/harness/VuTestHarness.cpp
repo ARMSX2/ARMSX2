@@ -344,9 +344,13 @@ void VuTestHarness::RunInterpFromSeeded()
 	// any back-to-back kick because xgkickendpacket never gets set. Flip the
 	// flag for the duration of the interp pass so the production guard fires
 	// and the loop terminates correctly.
+	// vuFlagHack is off for the pass as well: the interpreter side computes every flag.
 	const bool saved = EmuConfig.Cpu.Recompiler.EnableVU1;
+	const bool saved_flag_hack = EmuConfig.Speedhacks.vuFlagHack;
 	EmuConfig.Cpu.Recompiler.EnableVU1 = false;
+	EmuConfig.Speedhacks.vuFlagHack = false;
 	ExecuteEngine(InterpCpu(vu_index_));
+	EmuConfig.Speedhacks.vuFlagHack = saved_flag_hack;
 	EmuConfig.Cpu.Recompiler.EnableVU1 = saved;
 }
 

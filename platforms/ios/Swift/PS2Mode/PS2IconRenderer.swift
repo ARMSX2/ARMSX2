@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #if ARMSX2_PS2_MODE
-import Foundation
 import simd
+import UIKit
 
 /// Draws save icons and the BIOS's own (its discs, its "?") in their icon.sys lights, morphing and
 /// turning while chosen, against the depth buffer of what is bound. The icons' places in the frame are
@@ -39,7 +39,7 @@ final class PS2IconRenderer {
               time: Float, turns: Bool, alpha: Float, lies: Bool = false) {
         let shown = shown(icon, key, sys, lies)
         // A clock begun again, or a while out of sight, is no turning.
-        if turns { shown.clock += min(max(time - shown.seen, 0), 0.1) }
+        if turns, !UIAccessibility.isReduceMotionEnabled { shown.clock += min(max(time - shown.seen, 0), 0.1) }
         shown.seen = time
         guard let model = shown.model, alpha > 0 else { return }
         if shown.cornersAt != shown.clock {

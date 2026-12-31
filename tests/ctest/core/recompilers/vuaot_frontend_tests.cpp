@@ -102,6 +102,7 @@ std::vector<std::string> CompareWithMicroVU(int vu, const std::vector<VuOp>& pro
 	cfg.vuIndex = vu;
 	cfg.flagHack = flagHack;
 	cfg.xgkickHack = EmuConfig.Gamefixes.XgKickHack;
+	cfg.packedAdds = true;
 	vuaot::PipeAnalyzer an(vuRegs[vu].Micro, cfg);
 	for (const auto& mb : blocks)
 	{

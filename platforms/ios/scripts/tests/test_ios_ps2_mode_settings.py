@@ -20,7 +20,7 @@ class TestPS2ModeSettings(unittest.TestCase):
         )
 
     def root_panes(self):
-        groups = self.pane[self.pane.index("static let rootGroups"):self.pane.index("static var rootCases")]
+        groups = self.pane[self.pane.index("helpPanes"):self.pane.index("static var rootCases")]
         return set(re.findall(r"\.(\w+)", groups)) & self.panes()
 
     def panes(self):
@@ -30,6 +30,9 @@ class TestPS2ModeSettings(unittest.TestCase):
         # A pane is in the root list, or a row of another pane links to it.
         linked = set(re.findall(r"SettingsLink\(\s*\.(\w+)|linkedPaneRow\(\s*\.(\w+)|onOpenPane\(\.(\w+)\)", self.links))
         linked = {name for found in linked for name in found if name}
+        # In PS2 Mode the row that opens this page is itself the list of skins.
+        self.assertIn(".ps2Choice(", block(read(swift("VirtualPadSettingsView.swift")), "private struct VirtualPadSkinRow"))
+        linked.add("virtualPadButtonSkin")
         self.assertGreater(len(self.panes()), 30)
         self.assertEqual(self.panes() - self.root_panes() - linked, set())
 

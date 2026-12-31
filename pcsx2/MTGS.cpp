@@ -462,6 +462,10 @@ void MTGS::PostVsyncStart(bool wait_for_data)
 /// GS thread only: the last packet it served answered a GS-to-EE read, so it may spin for the next one.
 static bool s_read_fifo_served = false;
 
+/// GS thread only: the GS-to-EE reads served since the last vsync, and whether to nap for a VU1 program (see MTVUGSPacket).
+static u32 s_frame_fifo_reads = 0;
+static bool s_nap_for_vu1 = false;
+
 namespace
 {
 	/// Whether spinning for the other side of a GS-to-EE read is paying, learnt from what it has
@@ -657,8 +661,20 @@ void MTGS::MainLoop()
 					MTVU_LOG("MTGS - Waiting on semaXGkick!");
 					if (!vu1Thread.semaXGkick.TryWait())
 					{
-						// Wait for MTVU to complete vu1 program
-						if (Placement::WaitSpins(Placement::WaitGroup::GSForWork))
+						// Wait for MTVU to complete vu1 program. The VU1 interpreter is slower than this thread, so
+						// spinning would take a core from it or the EE for most of the frame, and blocking would cost
+						// it a wake-up per program: nap instead.
+						if (s_nap_for_vu1)
+						{
+							do
+							{
+								const u64 nap_begin = GetCPUTicks();
+								Threading::SleepUntil(nap_begin + GetTickFrequency() / 4000); // 250 us
+								PerformanceMetrics::g_gs_naps.fetch_add(1, std::memory_order_relaxed);
+								PerformanceMetrics::g_gs_nap_ticks.fetch_add(GetCPUTicks() - nap_begin, std::memory_order_relaxed);
+							} while (!vu1Thread.semaXGkick.TryWait());
+						}
+						else if (Placement::WaitSpins(Placement::WaitGroup::GSForWork))
 						{
 							Placement::SpinIn group(Placement::WaitGroup::GSForWork);
 							if (vu1Thread.semaXGkick.WaitWithSpin())
@@ -720,6 +736,10 @@ void MTGS::MainLoop()
 							// The EE may be past the vblank already.
 							PollVblankEnd();
 
+							// Not in a game that reads back a lot: the EE has to wait for a nap to end.
+							s_nap_for_vu1 = !REC_VU1 && s_frame_fifo_reads <= 4;
+							s_frame_fifo_reads = 0;
+
 							// Do not StateCheckInThread() here
 							// Otherwise we could pause while there's still data in the queue
 							// Which could make the MTVU thread wait forever for it to empty
@@ -771,6 +791,7 @@ void MTGS::MainLoop()
 							MTGS_LOG("(MTGS Packet Read) ringtype=Fifo2, size=%d", tag.data[0]);
 							GSInitAndReadFIFO((u8*)tag.pointer, tag.data[0]);
 							s_read_fifo_served = true;
+							s_frame_fifo_reads++;
 							break;
 
 						case Command::LateRead:
@@ -873,7 +894,10 @@ void MTGS::WaitGS(bool syncRegs)
 		return;
 
 	SendVsync();
+
+	const u64 begin = GetCPUTicks();
 	WaitForRingEmpty();
+	PerformanceMetrics::g_ee_wait_gs_ticks.fetch_add(GetCPUTicks() - begin, std::memory_order_relaxed);
 
 	if (syncRegs)
 	{

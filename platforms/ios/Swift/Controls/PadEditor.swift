@@ -34,6 +34,8 @@ struct PadArea: Equatable {
     var scale: CGFloat = 1
     /// The built-in pad's rows here, which an orientation without rows plays and a reset piece goes back to.
     var defaults: [String: PadGroupPosition] = [:]
+    /// Set where a full skin plays its own buttons, which leaves only the extra ones to edit.
+    var fixed: PadFixedAreas?
 }
 
 enum PadEditorSlot: String, CaseIterable, Identifiable {
@@ -119,7 +121,11 @@ final class PadEditor {
 
     /// The draft as this slot stores it, with no rows while it follows the built-in pad.
     var stored: PadLayoutSnapshot { slot == .book ? draft.inBook() : draft }
-    var renderSnapshot: PadLayoutSnapshot { stored.filled(area.defaults, landscape: slot.isLandscape) }
+    var renderSnapshot: PadLayoutSnapshot {
+        guard let fixed = area.fixed else { return stored.filled(area.defaults, landscape: slot.isLandscape) }
+        guard let fit = area.fit else { return stored.placingExtras(size: area.size, landscape: slot.isLandscape, around: fixed) }
+        return stored.placingExtras(before: fit, size: area.size, around: fixed, analogStickScale: area.analogStickScale)
+    }
 
     /// The snapshot as play lays it out in the area, fitted on the Duo's portrait deck.
     func shownSnapshot() -> PadLayoutSnapshot {
@@ -155,7 +161,7 @@ final class PadEditor {
         return shownSnapshot().controlGeometries(
             size: area.size, landscape: slot.isLandscape, analogStickScale: area.analogStickScale, includeHidden: true,
             joined: joined ?? joinedClusters
-        )
+        ).filter { area.fixed == nil || PadLayoutStore.isExtra($0.id) }
     }
 
     func isHidden(_ id: String) -> Bool {
@@ -198,11 +204,11 @@ final class PadEditor {
     /// Nil drops a button's entry, so it follows its group again.
     func write(_ id: String, _ p: PadGroupPosition?) {
         let perButton = Self.isPerButton(id)
-        let extra = PadLayoutStore.isExtra(id)
-        // The first edit of a DualShock's own piece stores every piece as drawn, and book's starts as a copy of landscape.
+        // The first edit of a DualShock's own piece, or of any on a full skin, stores all as drawn. Book's starts as landscape's copy.
+        let extra = PadLayoutStore.isExtra(id) && area.fixed == nil
         let drawn = renderSnapshot
-        // A step that changes nothing is no edit.
-        guard perButton || p != (slot.isLandscape ? drawn.landscape : drawn.portrait)[id] else { return }
+        // A step that changes nothing is no edit, but keeps a place a full skin left free.
+        guard perButton || p != (slot.isLandscape ? drawn.landscape : drawn.portrait)[id] || area.fixed != nil && position(of: id) == nil else { return }
         switch slot {
         case .portrait:
             if !extra { draft.portrait = drawn.portrait }
@@ -597,6 +603,11 @@ final class PadEditor {
         recordingButtons {
             // A button never moved is placed by its number in the list, which changes for the ones after this.
             for id in draft.customButtons.map(\.id) where id != button.id {
+                // A full skin has its own free spots, so only those on screen now are kept.
+                guard area.fixed == nil else {
+                    write(id, resolved(id))
+                    continue
+                }
                 draft.portrait[id] = draft.position(for: id, landscape: false)
                 draft.landscape[id] = draft.position(for: id, landscape: true)
                 if draft.book != nil { draft.book?[id] = draft.inBook().position(for: id, landscape: true) }
@@ -614,23 +625,19 @@ final class PadEditor {
         selection = id
         let pieces = geometries()
         guard let own = pieces.first(where: { $0.id == id }) else { return }
-        // The editor's bar, the menu button and the No JIT label.
-        let bar = slot.isLandscape ? [CGRect(x: 0, y: 0, width: area.size.width, height: 114)] : []
-        let all = bar + pieces.filter { $0.id != id }.map(\.hitFrame)
+        let bar = (slot.isLandscape ? [PadLayoutMetrics.landscapeBar(width: area.size.width)] : []) + (area.fixed?.controls ?? [])
+        let screen = [area.fixed?.screen].compactMap { $0 }
+        let all = bar + screen + pieces.filter { $0.id != id }.map(\.hitFrame)
         let visible = bar + pieces.filter { $0.id != id && !isHidden($0.id) }.map(\.hitFrame)
-        func isFree(_ p: CGPoint, _ size: CGSize, _ taken: [CGRect]) -> Bool {
-            let frame = CGRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height).insetBy(dx: 1, dy: 1)
-            return !taken.contains(where: frame.intersects)
-        }
-        guard !isFree(own.center, own.hitSize, all) else { return }
-        func distance(_ p: CGPoint) -> CGFloat { hypot(p.x - own.center.x, p.y - own.center.y) }
         // On a full pad it may cover a faint hidden piece, then its touch area gives way, down to the drawn size.
         let small = CGSize(width: min(own.hitSize.width, max(own.visibleFrame.width, 44)), height: min(own.hitSize.height, max(own.visibleFrame.height, 44)))
-        for (size, taken) in [(own.hitSize, all), (own.hitSize, visible), (small, visible)] {
-            let spots = stride(from: size.width / 2, through: area.size.width - size.width / 2, by: 4).flatMap { x in
-                stride(from: size.height / 2, through: area.size.height - size.height / 2, by: 4).map { CGPoint(x: x, y: $0) }
+        for (size, taken) in [(own.hitSize, all), (own.hitSize, visible + screen), (small, visible + screen), (small, visible)] {
+            guard let spot = padClearSpot(near: own.center, size: size, in: CGRect(origin: .zero, size: area.size), taken: taken) else { continue }
+            if spot == own.center, size == own.hitSize {
+                // A full skin keeps the place it got here, whatever is added next.
+                if area.fixed != nil { write(id, resolved(id)) }
+                return
             }
-            guard let spot = spots.filter({ isFree($0, size, taken) }).min(by: { distance($0) < distance($1) }) else { continue }
             var p = positioned(id, at: spot)
             p.hitScaleX *= size.width / own.hitSize.width
             p.hitScaleY *= size.height / own.hitSize.height
@@ -659,7 +666,7 @@ final class PadEditor {
     }
 
     /// Buttons drawn faded here. Extra buttons are off the pad instead.
-    var hasHidden: Bool { Self.pieceIDs.contains { isHidden($0) && !PadLayoutStore.isExtra($0) } }
+    var hasHidden: Bool { area.fixed == nil && Self.pieceIDs.contains { isHidden($0) && !PadLayoutStore.isExtra($0) } }
 
     private var addedIDs: [String] {
         (Self.pieceIDs.filter(PadLayoutStore.isExtra) + draft.customButtons.map(\.id)).filter { !isHidden($0) }
@@ -696,15 +703,21 @@ final class PadEditor {
 
     var isAllDefault: Bool { PadEditorSlot.allCases.allSatisfy(isDefault) && !sharedChanged }
 
-    var canResetSlot: Bool { !isDefault(slot) || !addedIDs.isEmpty }
+    var canResetSlot: Bool { area.fixed == nil && !isDefault(slot) || !addedIDs.isEmpty }
 
     /// Hidden pieces are not per orientation, so they stay as they are. Added buttons go, everywhere.
     func resetSlot() {
         guard canResetSlot else { return }
+        let added = addedIDs
         recordingVisibility {
-            for id in addedIDs { draft.controlVisibility[id] = nil }
+            for id in added { draft.controlVisibility[id] = nil }
         }
-        slice = defaultSlice(slot)
+        if area.fixed == nil {
+            slice = defaultSlice(slot)
+        } else {
+            // The layout other skins play is not on screen, so it stays.
+            for id in added { slice.groups?[id] = nil }
+        }
         restarted()
     }
 

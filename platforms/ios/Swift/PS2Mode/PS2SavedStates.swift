@@ -167,24 +167,13 @@ final class PS2SavedStates {
         guard let stem = own ?? (states.isEmpty ? Self.backups(of: serial) : states).max(by: { ($0.file.modifiedDate ?? .distantPast) < ($1.file.modifiedDate ?? .distantPast) })?.stem else {
             return controller.tell(ps2Text("Couldn't import that file."))
         }
-        let used = Set(states.filter { $0.stem == stem }.map(\.file.slot))
-        guard let slot = (1...8).first(where: { !used.contains($0) }) else {
-            return controller.tell(ps2Text("All slots are full. Free one, then import."))
-        }
-        let target = Self.folder.appendingPathComponent(String(format: "%@.%02d.p2s", stem, slot))
         let isScoped = url.startAccessingSecurityScopedResource()
         defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
-        guard Self.isState(url), (try? FileManager.default.copyItem(at: url, to: target)) != nil else {
-            return controller.tell(ps2Text("Couldn't import that file."))
+        switch SaveStateImport.copy(url, stem: stem, to: Self.folder) {
+        case .slot(let slot): controller.tell(ps2Text("Imported into slot %d.", slot), isError: false)
+        case .full: controller.tell(ps2Text("All slots are full. Free one, then import."))
+        case .failed: controller.tell(ps2Text("Couldn't import that file."))
         }
-        controller.tell(ps2Text("Imported into slot %d.", slot), isError: false)
-    }
-
-    /// A state is a zip.
-    private static func isState(_ url: URL) -> Bool {
-        guard let file = try? FileHandle(forReadingFrom: url) else { return false }
-        defer { try? file.close() }
-        return (try? file.read(upToCount: 4)) == Data([0x50, 0x4B, 3, 4])
     }
 
     private func backUp(_ serial: String) {

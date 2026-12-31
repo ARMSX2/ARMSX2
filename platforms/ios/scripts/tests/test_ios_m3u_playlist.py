@@ -188,9 +188,10 @@ class M3uPlaylists(unittest.TestCase):
             "func didAutoSave()", "private func goOn(", "func startFirstDisc()")]
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "main.swift").write_text(SESSION_DRIVER.replace("PARTS", "\n".join(parts)), encoding="utf-8")
-            subprocess.run(["xcrun", "swiftc", tmp + "/main.swift", "-o", tmp + "/driver"], check=True)
-            out = subprocess.run([tmp + "/driver"], check=True, capture_output=True, text=True)
-            self.assertEqual(out.stdout, "")
+            for flags in [], ["-D", "ARMSX2_APP_STORE"]:
+                subprocess.run(["xcrun", "swiftc", *flags, tmp + "/main.swift", "-o", tmp + "/driver"], check=True)
+                out = subprocess.run([tmp + "/driver"], check=True, capture_output=True, text=True)
+                self.assertEqual(out.stdout, "", flags)
         self.assertIn("bootGame(isoName: game, continuesAtOnce: true)", read(swift("ARMSX2DeepLinkHandler.swift")))
 
     def test_the_discs_a_playlist_lists(self):

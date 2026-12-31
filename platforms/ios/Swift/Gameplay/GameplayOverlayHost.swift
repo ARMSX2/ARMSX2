@@ -480,6 +480,6 @@ private struct PauseMenuPanel: ViewModifier {
         content
             .contextMenuPanelTextAppearance(text: .white)
             .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: keyboardOverlap) }
-            .glassSurface(clear: false, cornerRadius: 26)
+            .overlayPanelSurface()
     }
 }

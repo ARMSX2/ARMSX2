@@ -8,6 +8,7 @@ struct GeneralTab: View {
     @Binding var showResetAllConfirmation: Bool
     @State private var settings = SettingsStore.shared
     @Environment(\.uiAccentColour) private var accentColour
+    @Environment(\.panelSmallPrintStyle) private var smallPrintStyle
 
     var body: some View {
         PerGameTab(page: .general, draft: draft) {
@@ -39,7 +40,7 @@ struct GeneralTab: View {
             if let serial = draft.game.metadata[.serial], !serial.isEmpty {
                 Text("\(serial)  ·  CRC \(PadLayoutGameIdentity.normalizedCRC(draft.game.metadata[.crc] ?? ""))")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
                     .textSelection(.enabled)
 #if ARMSX2_PS2_MODE
                     .ps2Line("\(serial)  CRC \(PadLayoutGameIdentity.normalizedCRC(draft.game.metadata[.crc] ?? ""))", style: .dim)
@@ -47,7 +48,7 @@ struct GeneralTab: View {
             }
             Text(settings.localized(draft.hasPendingChanges ? "Not saved yet." : "No pending changes."))
                 .font(.caption)
-                .foregroundStyle(draft.hasPendingChanges ? AnyShapeStyle(accentColour) : AnyShapeStyle(.secondary))
+                .foregroundStyle(draft.hasPendingChanges ? AnyShapeStyle(accentColour) : smallPrintStyle)
         }
         .padding(.vertical, 4)
     }

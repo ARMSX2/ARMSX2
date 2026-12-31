@@ -10,6 +10,7 @@
 #include "EeFpuModel.h"
 #include "VuEfuModel.h"
 #include "VuMulBand.h"
+#include "VuNeonInterp.h"
 #include "R5900OpcodeTables.h"
 
 VuMulBandSlot g_vuMulBand[2];
@@ -53,7 +54,7 @@ EEFPU_MODEL_CALL void vuMulShortTailBandVu1()
 {
 	vuMulShortTailBandLanes(g_vuMulBand[1].fs, g_vuMulBand[1].ft, g_vuMulBand[1].product);
 }
-u32 laststall = 0;
+
 //Lower/Upper instructions can use that..
 #define _Ft_ ((VU->code >> 16) & 0x1F)  // The rt part of the instruction register
 #define _Fs_ ((VU->code >> 11) & 0x1F)  // The rd part of the instruction register
@@ -77,7 +78,26 @@ u32 laststall = 0;
 
 #define VI_BACKUP
 
-alignas(16) static VECTOR RDzero;
+alignas(16) static VECTOR s_rdZero[2]; // One per VU: VU0 and VU1 can run on two threads.
+
+static __ri bool _vuFDIVflush(VURegs* VU)
+{
+	if (VU->fdiv.enable == 0)
+		return false;
+
+	if ((VU->cycle - VU->fdiv.sCycle) >= VU->fdiv.Cycle)
+	{
+		VUM_LOG("flushing FDIV pipe");
+
+		VU->fdiv.enable = 0;
+		VU->VI[REG_Q].UL = VU->fdiv.reg.UL;
+		// FDIV only affects D/I
+		VU->VI[REG_STATUS_FLAG].UL = (VU->VI[REG_STATUS_FLAG].UL & 0xFCF) | (VU->fdiv.statusflag & 0xC30);
+
+		return true;
+	}
+	return false;
+}
 
 static __ri bool _vuFMACflush(VURegs* VU)
 {
@@ -103,7 +123,12 @@ static __ri bool _vuFMACflush(VURegs* VU)
 		// divide unit, which publishes both halves from its own pipe; FSSET is
 		// the exception and writes the whole sticky field.
 		if (VU->fmac[i].flagreg & (1 << REG_STATUS_FLAG))
+		{
+			// A stall can pass both landings at once: a divide that lands first goes under the FSSET (worked out, not measured).
+			if (VU->fdiv.sCycle + VU->fdiv.Cycle < VU->fmac[i].sCycle + VU->fmac[i].Cycle)
+				_vuFDIVflush(VU);
 			VU->VI[REG_STATUS_FLAG].UL = (VU->VI[REG_STATUS_FLAG].UL & 0x30) | (VU->fmac[i].statusflag & 0xFC0) | (VU->fmac[i].statusflag & 0xF);
+		}
 		else
 			VU->VI[REG_STATUS_FLAG].UL = (VU->VI[REG_STATUS_FLAG].UL & 0xFF0) | (VU->fmac[i].statusflag & 0x3C0) | (VU->fmac[i].statusflag & 0xF);
 		VU->VI[REG_MAC_FLAG].UL = VU->fmac[i].macflag;
@@ -133,25 +158,6 @@ static __ri bool _vuIALUflush(VURegs* VU)
 		didflush = true;
 	}
 	return didflush;
-}
-
-static __ri bool _vuFDIVflush(VURegs* VU)
-{
-	if (VU->fdiv.enable == 0)
-		return false;
-
-	if ((VU->cycle - VU->fdiv.sCycle) >= VU->fdiv.Cycle)
-	{
-		VUM_LOG("flushing FDIV pipe");
-
-		VU->fdiv.enable = 0;
-		VU->VI[REG_Q].UL = VU->fdiv.reg.UL;
-		// FDIV only affects D/I
-		VU->VI[REG_STATUS_FLAG].UL = (VU->VI[REG_STATUS_FLAG].UL & 0xFCF) | (VU->fdiv.statusflag & 0xC30);
-
-		return true;
-	}
-	return false;
 }
 
 static __ri bool _vuEFUflush(VURegs* VU)
@@ -189,12 +195,10 @@ void _vuFlushAll(VURegs* VU)
 
 	if (VU->fdiv.enable)
 	{
-		VU->fdiv.enable = 0;
-		VU->VI[REG_Q].UL = VU->fdiv.reg.UL;
-		VU->VI[REG_STATUS_FLAG].UL = (VU->VI[REG_STATUS_FLAG].UL & 0xFCF) | (VU->fdiv.statusflag & 0xC30);
-
 		if ((VU->cycle - VU->fdiv.sCycle) < VU->fdiv.Cycle)
 			VU->cycle = VU->fdiv.sCycle + VU->fdiv.Cycle;
+		_vuFMACflush(VU);
+		_vuFDIVflush(VU);
 	}
 
 	if (VU->efu.enable)
@@ -412,7 +416,8 @@ static __ri void _vuFDIVAdd(VURegs* VU, int cycles)
 	VU->fdiv.sCycle = VU->cycle;
 	VU->fdiv.Cycle = cycles;
 	VU->fdiv.reg.F = VU->q.F;
-	VU->fdiv.statusflag = VU->statusflag;
+	// Only this divide's own sticky bits: an FSSET may clear the older ones before it lands.
+	VU->fdiv.statusflag = (VU->statusflag & 0x30) | ((VU->statusflag & 0x30) << 6);
 }
 
 static __ri void _vuEFUAdd(VURegs* VU, int cycles)
@@ -551,56 +556,11 @@ static __fi float vuDouble(u32 f)
 }
 #endif
 
-// One lane of an FMAC: the word, plus the two facts the flag registers need
-// that the word cannot carry (VUflags.h). mulSticky is the multiply stage's
-// own cause nibble on a MADD/MSUB, which the cause field does not show.
-struct VuMacValue
-{
-	u32 bits;
-	bool overflow;
-	bool underflow;
-	u32 mulSticky;
-};
-
-// The multiply stage's contribution to the sticky field, in VU_STAT_UPDATE's
-// bit order. S is the product's sign bit and is independent of the other
-// three: a negative product whose sum comes back positive leaves the MAC flag
-// clear and sticky S set.
-static __fi u32 vuProductSticky(const EeFpuModel::Result& s)
-{
-	const u32 sign = (s.bits >> 30) & 0x2u;
-	if (s.overflow)
-		return sign | 0x8u;
-	if (s.underflow)
-		return sign | 0x5u;
-	return sign | ((s.bits & 0x7FFFFFFFu) == 0 ? 0x1u : 0u);
-}
-
-static __fi VuMacValue vuMacValue(const EeFpuModel::Result& s, u32 mulSticky = 0)
-{
-	return {s.bits, s.overflow, s.underflow, mulSticky};
-}
-
-template <u32(*Fn)(u32)>
-void __fi applyUnaryFunction(VURegs* VU)
+void __fi _vuABS(VURegs* VU)
 {
 	if (_Ft_ == 0)
 		return;
-
-	if (_X) { VU->VF[_Ft_].i.x = Fn(VU->VF[_Fs_].i.x); }
-	if (_Y) { VU->VF[_Ft_].i.y = Fn(VU->VF[_Fs_].i.y); }
-	if (_Z) { VU->VF[_Ft_].i.z = Fn(VU->VF[_Fs_].i.z); }
-	if (_W) { VU->VF[_Ft_].i.w = Fn(VU->VF[_Fs_].i.w); }
-}
-
-u32 __fi vuOpABS(u32 fs)
-{
-	return fs & 0x7fffffff;
-}
-
-void __fi _vuABS(VURegs* VU)
-{
-	return applyUnaryFunction<vuOpABS>(VU);
+	VuNeonInterp::Abs(&VU->VF[_Ft_], VU->VF[_Fs_], _XYZW);
 }
 
 enum class MACOpDst { Fd, Acc };
@@ -611,48 +571,19 @@ static __fi VECTOR* _getDst(VURegs* VU)
 	if (Dst == MACOpDst::Acc)
 		return &VU->ACC;
 	else if (_Fd_ == 0)
-		return &RDzero;
+		return &s_rdZero[VU->idx];
 	else
 		return &VU->VF[_Fd_];
 }
 
-template <VuMacValue(*Fn)(u32, u32), MACOpDst Dst>
-static __fi void applyBinaryMACOp(VURegs* VU)
-{
-	VECTOR* dst = _getDst<Dst>(VU);
-	u32 sticky = 0;
-	if (_X) { const VuMacValue rx = Fn(VU->VF[_Fs_].i.x, VU->VF[_Ft_].i.x); dst->i.x = VU_MACx_UPDATE(VU, rx.bits, rx.overflow, rx.underflow); sticky |= rx.mulSticky; } else VU_MACx_CLEAR(VU);
-	if (_Y) { const VuMacValue ry = Fn(VU->VF[_Fs_].i.y, VU->VF[_Ft_].i.y); dst->i.y = VU_MACy_UPDATE(VU, ry.bits, ry.overflow, ry.underflow); sticky |= ry.mulSticky; } else VU_MACy_CLEAR(VU);
-	if (_Z) { const VuMacValue rz = Fn(VU->VF[_Fs_].i.z, VU->VF[_Ft_].i.z); dst->i.z = VU_MACz_UPDATE(VU, rz.bits, rz.overflow, rz.underflow); sticky |= rz.mulSticky; } else VU_MACz_CLEAR(VU);
-	if (_W) { const VuMacValue rw = Fn(VU->VF[_Fs_].i.w, VU->VF[_Ft_].i.w); dst->i.w = VU_MACw_UPDATE(VU, rw.bits, rw.overflow, rw.underflow); sticky |= rw.mulSticky; } else VU_MACw_CLEAR(VU);
-	VU_STAT_UPDATE(VU, sticky);
-}
-
-template <VuMacValue(*Fn)(u32, u32), MACOpDst Dst>
-static __fi void applyBinaryMACOpBroadcast(VURegs* VU, u32 bc)
-{
-	VECTOR* dst = _getDst<Dst>(VU);
-	u32 sticky = 0;
-	if (_X) { const VuMacValue rx = Fn(VU->VF[_Fs_].i.x, bc); dst->i.x = VU_MACx_UPDATE(VU, rx.bits, rx.overflow, rx.underflow); sticky |= rx.mulSticky; } else VU_MACx_CLEAR(VU);
-	if (_Y) { const VuMacValue ry = Fn(VU->VF[_Fs_].i.y, bc); dst->i.y = VU_MACy_UPDATE(VU, ry.bits, ry.overflow, ry.underflow); sticky |= ry.mulSticky; } else VU_MACy_CLEAR(VU);
-	if (_Z) { const VuMacValue rz = Fn(VU->VF[_Fs_].i.z, bc); dst->i.z = VU_MACz_UPDATE(VU, rz.bits, rz.overflow, rz.underflow); sticky |= rz.mulSticky; } else VU_MACz_CLEAR(VU);
-	if (_W) { const VuMacValue rw = Fn(VU->VF[_Fs_].i.w, bc); dst->i.w = VU_MACw_UPDATE(VU, rw.bits, rw.overflow, rw.underflow); sticky |= rw.mulSticky; } else VU_MACw_CLEAR(VU);
-	VU_STAT_UPDATE(VU, sticky);
-}
-
-static __fi VuMacValue _vuOpADD(u32 fs, u32 ft)
-{
-	return vuMacValue(EeFpuModel::AddSub(fs, ft, false));
-}
-
 static __fi void _vuADD(VURegs* VU)
 {
-	applyBinaryMACOp<_vuOpADD, MACOpDst::Fd>(VU);
+	VuNeonInterp::AddSub(VU, _getDst<MACOpDst::Fd>(VU), VU->VF[_Fs_], VU->VF[_Ft_], _XYZW, false);
 }
 
 static __fi void vuADDbc(VURegs* VU, u32 bc)
 {
-	applyBinaryMACOpBroadcast<_vuOpADD, MACOpDst::Fd>(VU, bc);
+	VuNeonInterp::AddSubBroadcast(VU, _getDst<MACOpDst::Fd>(VU), VU->VF[_Fs_], bc, _XYZW, false);
 }
 
 // The tri-ace ADDi gamefix flushed whichever operand sat 25 or more exponents
@@ -672,12 +603,12 @@ static __fi void _vuADDw(VURegs* VU) { vuADDbc(VU, VU->VF[_Ft_].i.w); }
 
 static __fi void _vuADDA(VURegs* VU)
 {
-	applyBinaryMACOp<_vuOpADD, MACOpDst::Acc>(VU);
+	VuNeonInterp::AddSub(VU, _getDst<MACOpDst::Acc>(VU), VU->VF[_Fs_], VU->VF[_Ft_], _XYZW, false);
 }
 
 static __fi void vuADDAbc(VURegs* VU, u32 bc)
 {
-	applyBinaryMACOpBroadcast<_vuOpADD, MACOpDst::Acc>(VU, bc);
+	VuNeonInterp::AddSubBroadcast(VU, _getDst<MACOpDst::Acc>(VU), VU->VF[_Fs_], bc, _XYZW, false);
 }
 
 static __fi void _vuADDAi(VURegs* VU) { vuADDAbc(VU, VU->VI[REG_I].UL); }
@@ -687,19 +618,14 @@ static __fi void _vuADDAy(VURegs* VU) { vuADDAbc(VU, VU->VF[_Ft_].i.y); }
 static __fi void _vuADDAz(VURegs* VU) { vuADDAbc(VU, VU->VF[_Ft_].i.z); }
 static __fi void _vuADDAw(VURegs* VU) { vuADDAbc(VU, VU->VF[_Ft_].i.w); }
 
-static __fi VuMacValue _vuOpSUB(u32 fs, u32 ft)
-{
-	return vuMacValue(EeFpuModel::AddSub(fs, ft, true));
-}
-
 static __fi void _vuSUB(VURegs* VU)
 {
-	applyBinaryMACOp<_vuOpSUB, MACOpDst::Fd>(VU);
+	VuNeonInterp::AddSub(VU, _getDst<MACOpDst::Fd>(VU), VU->VF[_Fs_], VU->VF[_Ft_], _XYZW, true);
 }
 
 static __fi void vuSUBbc(VURegs* VU, u32 bc)
 {
-	applyBinaryMACOpBroadcast<_vuOpSUB, MACOpDst::Fd>(VU, bc);
+	VuNeonInterp::AddSubBroadcast(VU, _getDst<MACOpDst::Fd>(VU), VU->VF[_Fs_], bc, _XYZW, true);
 }
 
 static __fi void _vuSUBi(VURegs* VU) { vuSUBbc(VU, VU->VI[REG_I].UL); }
@@ -711,12 +637,12 @@ static __fi void _vuSUBw(VURegs* VU) { vuSUBbc(VU, VU->VF[_Ft_].i.w); }
 
 static __fi void _vuSUBA(VURegs* VU)
 {
-	applyBinaryMACOp<_vuOpSUB, MACOpDst::Acc>(VU);
+	VuNeonInterp::AddSub(VU, _getDst<MACOpDst::Acc>(VU), VU->VF[_Fs_], VU->VF[_Ft_], _XYZW, true);
 }
 
 static __fi void vuSUBAbc(VURegs* VU, u32 bc)
 {
-	applyBinaryMACOpBroadcast<_vuOpSUB, MACOpDst::Acc>(VU, bc);
+	VuNeonInterp::AddSubBroadcast(VU, _getDst<MACOpDst::Acc>(VU), VU->VF[_Fs_], bc, _XYZW, true);
 }
 
 static __fi void _vuSUBAi(VURegs* VU) { vuSUBAbc(VU, VU->VI[REG_I].UL); }
@@ -726,19 +652,14 @@ static __fi void _vuSUBAy(VURegs* VU) { vuSUBAbc(VU, VU->VF[_Ft_].i.y); }
 static __fi void _vuSUBAz(VURegs* VU) { vuSUBAbc(VU, VU->VF[_Ft_].i.z); }
 static __fi void _vuSUBAw(VURegs* VU) { vuSUBAbc(VU, VU->VF[_Ft_].i.w); }
 
-static __fi VuMacValue _vuOpMUL(u32 fs, u32 ft)
-{
-	return vuMacValue(EeFpuModel::Mul(fs, ft));
-}
-
 static __fi void _vuMUL(VURegs* VU)
 {
-	applyBinaryMACOp<_vuOpMUL, MACOpDst::Fd>(VU);
+	VuNeonInterp::Mul(VU, _getDst<MACOpDst::Fd>(VU), VU->VF[_Fs_], VU->VF[_Ft_], _XYZW);
 }
 
 static __fi void vuMULbc(VURegs* VU, u32 bc)
 {
-	applyBinaryMACOpBroadcast<_vuOpMUL, MACOpDst::Fd>(VU, bc);
+	VuNeonInterp::MulBroadcast(VU, _getDst<MACOpDst::Fd>(VU), VU->VF[_Fs_], bc, _XYZW);
 }
 
 static __fi void _vuMULi(VURegs* VU) { vuMULbc(VU, VU->VI[REG_I].UL); }
@@ -751,12 +672,12 @@ static __fi void _vuMULw(VURegs* VU) { vuMULbc(VU, VU->VF[_Ft_].i.w); }
 
 static __fi void _vuMULA(VURegs* VU)
 {
-	applyBinaryMACOp<_vuOpMUL, MACOpDst::Acc>(VU);
+	VuNeonInterp::Mul(VU, _getDst<MACOpDst::Acc>(VU), VU->VF[_Fs_], VU->VF[_Ft_], _XYZW);
 }
 
 static __fi void vuMULAbc(VURegs* VU, u32 bc)
 {
-	applyBinaryMACOpBroadcast<_vuOpMUL, MACOpDst::Acc>(VU, bc);
+	VuNeonInterp::MulBroadcast(VU, _getDst<MACOpDst::Acc>(VU), VU->VF[_Fs_], bc, _XYZW);
 }
 
 static __fi void _vuMULAi(VURegs* VU) { vuMULAbc(VU, VU->VI[REG_I].UL); }
@@ -766,44 +687,14 @@ static __fi void _vuMULAy(VURegs* VU) { vuMULAbc(VU, VU->VF[_Ft_].i.y); }
 static __fi void _vuMULAz(VURegs* VU) { vuMULAbc(VU, VU->VF[_Ft_].i.z); }
 static __fi void _vuMULAw(VURegs* VU) { vuMULAbc(VU, VU->VF[_Ft_].i.w); }
 
-template <VuMacValue(*Fn)(u32, u32, u32), MACOpDst Dst>
-static __fi void applyTernaryMACOp(VURegs* VU)
-{
-	VECTOR* dst = _getDst<Dst>(VU);
-	u32 sticky = 0;
-	if (_X) { const VuMacValue rx = Fn(VU->ACC.i.x, VU->VF[_Fs_].i.x, VU->VF[_Ft_].i.x); dst->i.x = VU_MACx_UPDATE(VU, rx.bits, rx.overflow, rx.underflow); sticky |= rx.mulSticky; } else VU_MACx_CLEAR(VU);
-	if (_Y) { const VuMacValue ry = Fn(VU->ACC.i.y, VU->VF[_Fs_].i.y, VU->VF[_Ft_].i.y); dst->i.y = VU_MACy_UPDATE(VU, ry.bits, ry.overflow, ry.underflow); sticky |= ry.mulSticky; } else VU_MACy_CLEAR(VU);
-	if (_Z) { const VuMacValue rz = Fn(VU->ACC.i.z, VU->VF[_Fs_].i.z, VU->VF[_Ft_].i.z); dst->i.z = VU_MACz_UPDATE(VU, rz.bits, rz.overflow, rz.underflow); sticky |= rz.mulSticky; } else VU_MACz_CLEAR(VU);
-	if (_W) { const VuMacValue rw = Fn(VU->ACC.i.w, VU->VF[_Fs_].i.w, VU->VF[_Ft_].i.w); dst->i.w = VU_MACw_UPDATE(VU, rw.bits, rw.overflow, rw.underflow); sticky |= rw.mulSticky; } else VU_MACw_CLEAR(VU);
-	VU_STAT_UPDATE(VU, sticky);
-}
-
-template <VuMacValue(*Fn)(u32, u32, u32), MACOpDst Dst>
-static __fi void applyTernaryMACOpBroadcast(VURegs* VU, u32 bc)
-{
-	VECTOR* dst = _getDst<Dst>(VU);
-	u32 sticky = 0;
-	if (_X) { const VuMacValue rx = Fn(VU->ACC.i.x, VU->VF[_Fs_].i.x, bc); dst->i.x = VU_MACx_UPDATE(VU, rx.bits, rx.overflow, rx.underflow); sticky |= rx.mulSticky; } else VU_MACx_CLEAR(VU);
-	if (_Y) { const VuMacValue ry = Fn(VU->ACC.i.y, VU->VF[_Fs_].i.y, bc); dst->i.y = VU_MACy_UPDATE(VU, ry.bits, ry.overflow, ry.underflow); sticky |= ry.mulSticky; } else VU_MACy_CLEAR(VU);
-	if (_Z) { const VuMacValue rz = Fn(VU->ACC.i.z, VU->VF[_Fs_].i.z, bc); dst->i.z = VU_MACz_UPDATE(VU, rz.bits, rz.overflow, rz.underflow); sticky |= rz.mulSticky; } else VU_MACz_CLEAR(VU);
-	if (_W) { const VuMacValue rw = Fn(VU->ACC.i.w, VU->VF[_Fs_].i.w, bc); dst->i.w = VU_MACw_UPDATE(VU, rw.bits, rw.overflow, rw.underflow); sticky |= rw.mulSticky; } else VU_MACw_CLEAR(VU);
-	VU_STAT_UPDATE(VU, sticky);
-}
-
-static __fi VuMacValue _vuOpMADD(u32 acc, u32 fs, u32 ft)
-{
-	const EeFpuModel::Accumulate r = EeFpuModel::MulAccumulate(acc, fs, ft, false);
-	return vuMacValue(r.result, vuProductSticky(r.product));
-}
-
 static __fi void _vuMADD(VURegs* VU)
 {
-	applyTernaryMACOp<_vuOpMADD, MACOpDst::Fd>(VU);
+	VuNeonInterp::MaddSub(VU, _getDst<MACOpDst::Fd>(VU), VU->ACC, VU->VF[_Fs_], VU->VF[_Ft_], _XYZW, false);
 }
 
 static __fi void vuMADDbc(VURegs* VU, u32 bc)
 {
-	applyTernaryMACOpBroadcast<_vuOpMADD, MACOpDst::Fd>(VU, bc);
+	VuNeonInterp::MaddSubBroadcast(VU, _getDst<MACOpDst::Fd>(VU), VU->ACC, VU->VF[_Fs_], bc, _XYZW, false);
 }
 
 static __fi void _vuMADDi(VURegs* VU) { vuMADDbc(VU, VU->VI[REG_I].UL); }
@@ -815,12 +706,12 @@ static __fi void _vuMADDw(VURegs* VU) { vuMADDbc(VU, VU->VF[_Ft_].i.w); }
 
 static __fi void _vuMADDA(VURegs* VU)
 {
-	applyTernaryMACOp<_vuOpMADD, MACOpDst::Acc>(VU);
+	VuNeonInterp::MaddSub(VU, _getDst<MACOpDst::Acc>(VU), VU->ACC, VU->VF[_Fs_], VU->VF[_Ft_], _XYZW, false);
 }
 
 static __fi void vuMADDAbc(VURegs* VU, u32 bc)
 {
-	applyTernaryMACOpBroadcast<_vuOpMADD, MACOpDst::Acc>(VU, bc);
+	VuNeonInterp::MaddSubBroadcast(VU, _getDst<MACOpDst::Acc>(VU), VU->ACC, VU->VF[_Fs_], bc, _XYZW, false);
 }
 
 static __fi void _vuMADDAi(VURegs* VU) { vuMADDAbc(VU, VU->VI[REG_I].UL); }
@@ -830,20 +721,14 @@ static __fi void _vuMADDAy(VURegs* VU) { vuMADDAbc(VU, VU->VF[_Ft_].i.y); }
 static __fi void _vuMADDAz(VURegs* VU) { vuMADDAbc(VU, VU->VF[_Ft_].i.z); }
 static __fi void _vuMADDAw(VURegs* VU) { vuMADDAbc(VU, VU->VF[_Ft_].i.w); }
 
-static __fi VuMacValue _vuOpMSUB(u32 acc, u32 fs, u32 ft)
-{
-	const EeFpuModel::Accumulate r = EeFpuModel::MulAccumulate(acc, fs, ft, true);
-	return vuMacValue(r.result, vuProductSticky(r.product));
-}
-
 static __fi void _vuMSUB(VURegs* VU)
 {
-	applyTernaryMACOp<_vuOpMSUB, MACOpDst::Fd>(VU);
+	VuNeonInterp::MaddSub(VU, _getDst<MACOpDst::Fd>(VU), VU->ACC, VU->VF[_Fs_], VU->VF[_Ft_], _XYZW, true);
 }
 
 static __fi void vuMSUBbc(VURegs* VU, u32 bc)
 {
-	applyTernaryMACOpBroadcast<_vuOpMSUB, MACOpDst::Fd>(VU, bc);
+	VuNeonInterp::MaddSubBroadcast(VU, _getDst<MACOpDst::Fd>(VU), VU->ACC, VU->VF[_Fs_], bc, _XYZW, true);
 }
 
 static __fi void _vuMSUBi(VURegs* VU) { vuMSUBbc(VU, VU->VI[REG_I].UL); }
@@ -855,12 +740,12 @@ static __fi void _vuMSUBw(VURegs* VU) { vuMSUBbc(VU, VU->VF[_Ft_].i.w); }
 
 static __fi void _vuMSUBA(VURegs* VU)
 {
-	applyTernaryMACOp<_vuOpMSUB, MACOpDst::Acc>(VU);
+	VuNeonInterp::MaddSub(VU, _getDst<MACOpDst::Acc>(VU), VU->ACC, VU->VF[_Fs_], VU->VF[_Ft_], _XYZW, true);
 }
 
 static __fi void vuMSUBAbc(VURegs* VU, u32 bc)
 {
-	applyTernaryMACOpBroadcast<_vuOpMSUB, MACOpDst::Acc>(VU, bc);
+	VuNeonInterp::MaddSubBroadcast(VU, _getDst<MACOpDst::Acc>(VU), VU->ACC, VU->VF[_Fs_], bc, _XYZW, true);
 }
 
 static __fi void _vuMSUBAi(VURegs* VU) { vuMSUBAbc(VU, VU->VI[REG_I].UL); }
@@ -870,64 +755,45 @@ static __fi void _vuMSUBAy(VURegs* VU) { vuMSUBAbc(VU, VU->VF[_Ft_].i.y); }
 static __fi void _vuMSUBAz(VURegs* VU) { vuMSUBAbc(VU, VU->VF[_Ft_].i.z); }
 static __fi void _vuMSUBAw(VURegs* VU) { vuMSUBAbc(VU, VU->VF[_Ft_].i.w); }
 
-// The functions below are floating point semantics min/max on integer representations to get
-// the effect of a floating point min/max without issues with denormal and special numbers.
-
-static __fi u32 fp_max(u32 a, u32 b)
-{
-	return ((s32)a < 0 && (s32)b < 0) ? std::min<s32>(a, b) : std::max<s32>(a, b);
-}
-
-static __fi u32 fp_min(u32 a, u32 b)
-{
-	return ((s32)a < 0 && (s32)b < 0) ? std::max<s32>(a, b) : std::min<s32>(a, b);
-}
-
-template <u32(*Fn)(u32, u32)>
-static __fi void applyMinMax(VURegs* VU)
-{
-	if (_Fd_ == 0)
-		return;
-
-	if (_X) VU->VF[_Fd_].i.x = Fn(VU->VF[_Fs_].i.x, VU->VF[_Ft_].i.x);
-	if (_Y) VU->VF[_Fd_].i.y = Fn(VU->VF[_Fs_].i.y, VU->VF[_Ft_].i.y);
-	if (_Z) VU->VF[_Fd_].i.z = Fn(VU->VF[_Fs_].i.z, VU->VF[_Ft_].i.z);
-	if (_W) VU->VF[_Fd_].i.w = Fn(VU->VF[_Fs_].i.w, VU->VF[_Ft_].i.w);
-}
-
-template <u32(*Fn)(u32, u32)>
-static __fi void applyMinMaxBroadcast(VURegs* VU, u32 bc)
-{
-	if (_Fd_ == 0)
-		return;
-
-	if (_X) VU->VF[_Fd_].i.x = Fn(VU->VF[_Fs_].i.x, bc);
-	if (_Y) VU->VF[_Fd_].i.y = Fn(VU->VF[_Fs_].i.y, bc);
-	if (_Z) VU->VF[_Fd_].i.z = Fn(VU->VF[_Fs_].i.z, bc);
-	if (_W) VU->VF[_Fd_].i.w = Fn(VU->VF[_Fs_].i.w, bc);
-}
-
 static __fi void _vuMAX(VURegs* VU)
 {
-	applyMinMax<fp_max>(VU);
+	if (_Fd_ == 0)
+		return;
+	VuNeonInterp::Max(&VU->VF[_Fd_], VU->VF[_Fs_], VU->VF[_Ft_], _XYZW);
 }
 
-static __fi void _vuMAXi(VURegs* VU) { applyMinMaxBroadcast<fp_max>(VU, VU->VI[REG_I].UL); }
-static __fi void _vuMAXx(VURegs* VU) { applyMinMaxBroadcast<fp_max>(VU, VU->VF[_Ft_].i.x); }
-static __fi void _vuMAXy(VURegs* VU) { applyMinMaxBroadcast<fp_max>(VU, VU->VF[_Ft_].i.y); }
-static __fi void _vuMAXz(VURegs* VU) { applyMinMaxBroadcast<fp_max>(VU, VU->VF[_Ft_].i.z); }
-static __fi void _vuMAXw(VURegs* VU) { applyMinMaxBroadcast<fp_max>(VU, VU->VF[_Ft_].i.w); }
+static __fi void _vuMAXbc(VURegs* VU, u32 bc)
+{
+	if (_Fd_ == 0)
+		return;
+	VuNeonInterp::MaxBroadcast(&VU->VF[_Fd_], VU->VF[_Fs_], bc, _XYZW);
+}
+
+static __fi void _vuMAXi(VURegs* VU) { _vuMAXbc(VU, VU->VI[REG_I].UL); }
+static __fi void _vuMAXx(VURegs* VU) { _vuMAXbc(VU, VU->VF[_Ft_].i.x); }
+static __fi void _vuMAXy(VURegs* VU) { _vuMAXbc(VU, VU->VF[_Ft_].i.y); }
+static __fi void _vuMAXz(VURegs* VU) { _vuMAXbc(VU, VU->VF[_Ft_].i.z); }
+static __fi void _vuMAXw(VURegs* VU) { _vuMAXbc(VU, VU->VF[_Ft_].i.w); }
 
 static __fi void _vuMINI(VURegs* VU)
 {
-	applyMinMax<fp_min>(VU);
+	if (_Fd_ == 0)
+		return;
+	VuNeonInterp::Mini(&VU->VF[_Fd_], VU->VF[_Fs_], VU->VF[_Ft_], _XYZW);
 }
 
-static __fi void _vuMINIi(VURegs* VU) { applyMinMaxBroadcast<fp_min>(VU, VU->VI[REG_I].UL); }
-static __fi void _vuMINIx(VURegs* VU) { applyMinMaxBroadcast<fp_min>(VU, VU->VF[_Ft_].i.x); }
-static __fi void _vuMINIy(VURegs* VU) { applyMinMaxBroadcast<fp_min>(VU, VU->VF[_Ft_].i.y); }
-static __fi void _vuMINIz(VURegs* VU) { applyMinMaxBroadcast<fp_min>(VU, VU->VF[_Ft_].i.z); }
-static __fi void _vuMINIw(VURegs* VU) { applyMinMaxBroadcast<fp_min>(VU, VU->VF[_Ft_].i.w); }
+static __fi void _vuMINIbc(VURegs* VU, u32 bc)
+{
+	if (_Fd_ == 0)
+		return;
+	VuNeonInterp::MiniBroadcast(&VU->VF[_Fd_], VU->VF[_Fs_], bc, _XYZW);
+}
+
+static __fi void _vuMINIi(VURegs* VU) { _vuMINIbc(VU, VU->VI[REG_I].UL); }
+static __fi void _vuMINIx(VURegs* VU) { _vuMINIbc(VU, VU->VF[_Ft_].i.x); }
+static __fi void _vuMINIy(VURegs* VU) { _vuMINIbc(VU, VU->VF[_Ft_].i.y); }
+static __fi void _vuMINIz(VURegs* VU) { _vuMINIbc(VU, VU->VF[_Ft_].i.z); }
+static __fi void _vuMINIw(VURegs* VU) { _vuMINIbc(VU, VU->VF[_Ft_].i.w); }
 
 // The OP ops are ordinary four-lane FMACs whose operands are rotated:
 //
@@ -936,38 +802,14 @@ static __fi void _vuMINIw(VURegs* VU) { applyMinMaxBroadcast<fp_min>(VU, VU->VF[
 //
 // Lane w's second multiplicand is the I register, not Ft.w. In micro mode it is
 // the I that MULi on the same pair would read.
-struct VuOpOperands
-{
-	u32 fs[4], ft[4];
-};
-
-static __fi VuOpOperands _vuOpRotate(const VURegs* VU)
-{
-	return {{VU->VF[_Fs_].i.y, VU->VF[_Fs_].i.z, VU->VF[_Fs_].i.x, VU->VF[_Fs_].i.w},
-		{VU->VF[_Ft_].i.z, VU->VF[_Ft_].i.x, VU->VF[_Ft_].i.y, VU->VI[REG_I].UL}};
-}
-
 static __fi void _vuOPMULA(VURegs* VU)
 {
-	const VuOpOperands op = _vuOpRotate(VU);
-	u32 sticky = 0;
-	if (_X) { const VuMacValue rx = _vuOpMUL(op.fs[0], op.ft[0]); VU->ACC.i.x = VU_MACx_UPDATE(VU, rx.bits, rx.overflow, rx.underflow); sticky |= rx.mulSticky; } else VU_MACx_CLEAR(VU);
-	if (_Y) { const VuMacValue ry = _vuOpMUL(op.fs[1], op.ft[1]); VU->ACC.i.y = VU_MACy_UPDATE(VU, ry.bits, ry.overflow, ry.underflow); sticky |= ry.mulSticky; } else VU_MACy_CLEAR(VU);
-	if (_Z) { const VuMacValue rz = _vuOpMUL(op.fs[2], op.ft[2]); VU->ACC.i.z = VU_MACz_UPDATE(VU, rz.bits, rz.overflow, rz.underflow); sticky |= rz.mulSticky; } else VU_MACz_CLEAR(VU);
-	if (_W) { const VuMacValue rw = _vuOpMUL(op.fs[3], op.ft[3]); VU->ACC.i.w = VU_MACw_UPDATE(VU, rw.bits, rw.overflow, rw.underflow); sticky |= rw.mulSticky; } else VU_MACw_CLEAR(VU);
-	VU_STAT_UPDATE(VU, sticky);
+	VuNeonInterp::OpMula(VU, VU->VF[_Fs_], VU->VF[_Ft_], _XYZW);
 }
 
 static __fi void _vuOPMSUB(VURegs* VU)
 {
-	VECTOR* dst = _getDst<MACOpDst::Fd>(VU);
-	const VuOpOperands op = _vuOpRotate(VU);
-	u32 sticky = 0;
-	if (_X) { const VuMacValue rx = _vuOpMSUB(VU->ACC.i.x, op.fs[0], op.ft[0]); dst->i.x = VU_MACx_UPDATE(VU, rx.bits, rx.overflow, rx.underflow); sticky |= rx.mulSticky; } else VU_MACx_CLEAR(VU);
-	if (_Y) { const VuMacValue ry = _vuOpMSUB(VU->ACC.i.y, op.fs[1], op.ft[1]); dst->i.y = VU_MACy_UPDATE(VU, ry.bits, ry.overflow, ry.underflow); sticky |= ry.mulSticky; } else VU_MACy_CLEAR(VU);
-	if (_Z) { const VuMacValue rz = _vuOpMSUB(VU->ACC.i.z, op.fs[2], op.ft[2]); dst->i.z = VU_MACz_UPDATE(VU, rz.bits, rz.overflow, rz.underflow); sticky |= rz.mulSticky; } else VU_MACz_CLEAR(VU);
-	if (_W) { const VuMacValue rw = _vuOpMSUB(VU->ACC.i.w, op.fs[3], op.ft[3]); dst->i.w = VU_MACw_UPDATE(VU, rw.bits, rw.overflow, rw.underflow); sticky |= rw.mulSticky; } else VU_MACw_CLEAR(VU);
-	VU_STAT_UPDATE(VU, sticky);
+	VuNeonInterp::OpMsub(VU, _getDst<MACOpDst::Fd>(VU), VU->ACC, VU->VF[_Fs_], VU->VF[_Ft_], _XYZW);
 }
 
 static __fi void _vuNOP(VURegs* VU)
@@ -975,54 +817,34 @@ static __fi void _vuNOP(VURegs* VU)
 }
 
 template <u32 Offset>
-static __fi u32 floatToInt(u32 uvalue)
+static __fi void _vuFTOI(VURegs* VU)
 {
-	float fvalue = std::bit_cast<float>(uvalue);
-	if (Offset)
-		fvalue *= std::bit_cast<float>(0x3f800000 + (Offset << 23));
-	uvalue = std::bit_cast<u32>(fvalue);
-
-	if ((uvalue & 0x7f800000) >= 0x4f000000)
-		return (uvalue & 0x80000000) ? 0x80000000 : 0x7fffffff;
-	else
-		return static_cast<u32>(static_cast<s32>(fvalue));
+	if (_Ft_ == 0)
+		return;
+	VuNeonInterp::Ftoi<Offset>(&VU->VF[_Ft_], VU->VF[_Fs_], _XYZW);
 }
 
-static __fi void _vuFTOI0 (VURegs* VU) { applyUnaryFunction<floatToInt< 0>>(VU); }
-static __fi void _vuFTOI4 (VURegs* VU) { applyUnaryFunction<floatToInt< 4>>(VU); }
-static __fi void _vuFTOI12(VURegs* VU) { applyUnaryFunction<floatToInt<12>>(VU); }
-static __fi void _vuFTOI15(VURegs* VU) { applyUnaryFunction<floatToInt<15>>(VU); }
+static __fi void _vuFTOI0 (VURegs* VU) { _vuFTOI< 0>(VU); }
+static __fi void _vuFTOI4 (VURegs* VU) { _vuFTOI< 4>(VU); }
+static __fi void _vuFTOI12(VURegs* VU) { _vuFTOI<12>(VU); }
+static __fi void _vuFTOI15(VURegs* VU) { _vuFTOI<15>(VU); }
 
 template <u32 Offset>
-static __fi u32 intToFloat(u32 uvalue)
+static __fi void _vuITOF(VURegs* VU)
 {
-	float fvalue = static_cast<float>(static_cast<s32>(uvalue));
-	if (Offset)
-		fvalue *= std::bit_cast<float>(0x3f800000 - (Offset << 23));
-	return std::bit_cast<u32>(fvalue);
+	if (_Ft_ == 0)
+		return;
+	VuNeonInterp::Itof<Offset>(&VU->VF[_Ft_], VU->VF[_Fs_], _XYZW);
 }
 
-static __fi void _vuITOF0 (VURegs* VU) { applyUnaryFunction<intToFloat< 0>>(VU); }
-static __fi void _vuITOF4 (VURegs* VU) { applyUnaryFunction<intToFloat< 4>>(VU); }
-static __fi void _vuITOF12(VURegs* VU) { applyUnaryFunction<intToFloat<12>>(VU); }
-static __fi void _vuITOF15(VURegs* VU) { applyUnaryFunction<intToFloat<15>>(VU); }
+static __fi void _vuITOF0 (VURegs* VU) { _vuITOF< 0>(VU); }
+static __fi void _vuITOF4 (VURegs* VU) { _vuITOF< 4>(VU); }
+static __fi void _vuITOF12(VURegs* VU) { _vuITOF<12>(VU); }
+static __fi void _vuITOF15(VURegs* VU) { _vuITOF<15>(VU); }
 
 static __fi void _vuCLIP(VURegs* VU)
 {
-	s32 value = VU->VF[_Ft_].i.w;
-	// If denormal, set to the highest possible denormal value so only non-denormals compare higher
-	value = (value & 0x7f800000) ? value & 0x7fffffff : 0x007fffff;
-	const u32 pos = 0x00000000;
-	const u32 neg = 0x80000000;
-
-	VU->clipflag <<= 6;
-	if (static_cast<s32>(VU->VF[_Fs_].i.x ^ pos) > value) VU->clipflag |= 0x01;
-	if (static_cast<s32>(VU->VF[_Fs_].i.x ^ neg) > value) VU->clipflag |= 0x02;
-	if (static_cast<s32>(VU->VF[_Fs_].i.y ^ pos) > value) VU->clipflag |= 0x04;
-	if (static_cast<s32>(VU->VF[_Fs_].i.y ^ neg) > value) VU->clipflag |= 0x08;
-	if (static_cast<s32>(VU->VF[_Fs_].i.z ^ pos) > value) VU->clipflag |= 0x10;
-	if (static_cast<s32>(VU->VF[_Fs_].i.z ^ neg) > value) VU->clipflag |= 0x20;
-	VU->clipflag = VU->clipflag & 0xFFFFFF;
+	VuNeonInterp::Clip(VU, VU->VF[_Fs_], VU->VF[_Ft_].i.w);
 }
 
 /******************************/
@@ -1198,11 +1020,7 @@ static __fi void _vuMOVE(VURegs* VU)
 {
 	if (_Ft_ == 0)
 		return;
-
-	if (_X) VU->VF[_Ft_].UL[0] = VU->VF[_Fs_].UL[0];
-	if (_Y) VU->VF[_Ft_].UL[1] = VU->VF[_Fs_].UL[1];
-	if (_Z) VU->VF[_Ft_].UL[2] = VU->VF[_Fs_].UL[2];
-	if (_W) VU->VF[_Ft_].UL[3] = VU->VF[_Fs_].UL[3];
+	VuNeonInterp::Move(&VU->VF[_Ft_], VU->VF[_Fs_], _XYZW);
 }
 
 static __fi void _vuMFIR(VURegs* VU)
@@ -1228,15 +1046,9 @@ static __fi void _vuMTIR(VURegs* VU)
 
 static __fi void _vuMR32(VURegs* VU)
 {
-	u32 tx;
 	if (_Ft_ == 0)
 		return;
-
-	tx = VU->VF[_Fs_].i.x;
-	if (_X) VU->VF[_Ft_].i.x = VU->VF[_Fs_].i.y;
-	if (_Y) VU->VF[_Ft_].i.y = VU->VF[_Fs_].i.z;
-	if (_Z) VU->VF[_Ft_].i.z = VU->VF[_Fs_].i.w;
-	if (_W) VU->VF[_Ft_].i.w = tx;
+	VuNeonInterp::Mr32(&VU->VF[_Ft_], VU->VF[_Fs_], _XYZW);
 }
 
 // --------------------------------------------------------------------------------------
@@ -1249,6 +1061,8 @@ __fi u32* GET_VU_MEM(VURegs* VU, u32 addr) // non-static, also used by sVU for n
 		return (u32*)(vuRegs[1].Mem + (addr & 0x3fff));
 	else if (addr & 0x4000)
 	{
+		if (THREAD_VU1)
+			vu1Thread.WaitVU();
 		if (((addr & 0x3ff) >> 4) == VU0_WINDOW_VU1_STATUS_QWORD)
 			vuAotNoteOutsideStatusRead();
 		return (u32*)((u8*)vuRegs[1].VF + (addr & 0x3ff)); // get VF and VI regs (they're mapped to 0x4xx0 in VU0 mem!)
@@ -1271,11 +1085,8 @@ static __ri void _vuLQ(VURegs* VU)
 	s16 imm = (VU->code & 0x400) ? (VU->code & 0x3ff) | 0xfc00 : (VU->code & 0x3ff);
 	u16 addr = ((imm + VU->VI[_Is_].SS[0]) * 16);
 
- 	u32* ptr = (u32*)GET_VU_MEM(VU, addr);
-	if (_X) VU->VF[_Ft_].UL[0] = ptr[0];
-	if (_Y) VU->VF[_Ft_].UL[1] = ptr[1];
-	if (_Z) VU->VF[_Ft_].UL[2] = ptr[2];
-	if (_W) VU->VF[_Ft_].UL[3] = ptr[3];
+	u32* ptr = (u32*)GET_VU_MEM(VU, addr);
+	VuNeonInterp::LoadQuad(&VU->VF[_Ft_], ptr, _XYZW);
 	ObserveVuAccess(VU, ptr, false);
 }
 
@@ -1293,10 +1104,7 @@ static __ri void _vuLQD(VURegs* VU)
 
 	u32 addr = (stepped * 16);
 	u32* ptr = (u32*)GET_VU_MEM(VU, addr);
-	if (_X) VU->VF[_Ft_].UL[0] = ptr[0];
-	if (_Y) VU->VF[_Ft_].UL[1] = ptr[1];
-	if (_Z) VU->VF[_Ft_].UL[2] = ptr[2];
-	if (_W) VU->VF[_Ft_].UL[3] = ptr[3];
+	VuNeonInterp::LoadQuad(&VU->VF[_Ft_], ptr, _XYZW);
 	ObserveVuAccess(VU, ptr, false);
 }
 
@@ -1307,10 +1115,7 @@ static __ri void _vuLQI(VURegs* VU)
 	{
 		u32 addr = (VU->VI[_Is_].US[0] * 16);
 		u32* ptr = (u32*)GET_VU_MEM(VU, addr);
-		if (_X) VU->VF[_Ft_].UL[0] = ptr[0];
-		if (_Y) VU->VF[_Ft_].UL[1] = ptr[1];
-		if (_Z) VU->VF[_Ft_].UL[2] = ptr[2];
-		if (_W) VU->VF[_Ft_].UL[3] = ptr[3];
+		VuNeonInterp::LoadQuad(&VU->VF[_Ft_], ptr, _XYZW);
 		ObserveVuAccess(VU, ptr, false);
 	}
 	if (_Is_ != 0)
@@ -1322,10 +1127,7 @@ static __ri void _vuSQ(VURegs* VU)
 	s16 imm = (VU->code & 0x400) ? (VU->code & 0x3ff) | 0xfc00 : (VU->code & 0x3ff);
 	u16 addr = ((imm + VU->VI[_It_].SS[0]) * 16);
 	u32* ptr = (u32*)GET_VU_MEM(VU, addr);
-	if (_X) ptr[0] = VU->VF[_Fs_].UL[0];
-	if (_Y) ptr[1] = VU->VF[_Fs_].UL[1];
-	if (_Z) ptr[2] = VU->VF[_Fs_].UL[2];
-	if (_W) ptr[3] = VU->VF[_Fs_].UL[3];
+	VuNeonInterp::StoreQuad(ptr, VU->VF[_Fs_], _XYZW);
 	ObserveVuAccess(VU, ptr, true);
 }
 
@@ -1337,10 +1139,7 @@ static __ri void _vuSQD(VURegs* VU)
 		VU->VI[_It_].US[0] = stepped;
 	u32 addr = (stepped * 16);
 	u32* ptr = (u32*)GET_VU_MEM(VU, addr);
-	if (_X) ptr[0] = VU->VF[_Fs_].UL[0];
-	if (_Y) ptr[1] = VU->VF[_Fs_].UL[1];
-	if (_Z) ptr[2] = VU->VF[_Fs_].UL[2];
-	if (_W) ptr[3] = VU->VF[_Fs_].UL[3];
+	VuNeonInterp::StoreQuad(ptr, VU->VF[_Fs_], _XYZW);
 	ObserveVuAccess(VU, ptr, true);
 }
 
@@ -1349,10 +1148,7 @@ static __ri void _vuSQI(VURegs* VU)
 	_vuBackupVI(VU, _It_);
 	u32 addr = (VU->VI[_It_].US[0] * 16);
 	u32* ptr = (u32*)GET_VU_MEM(VU, addr);
-	if (_X) ptr[0] = VU->VF[_Fs_].UL[0];
-	if (_Y) ptr[1] = VU->VF[_Fs_].UL[1];
-	if (_Z) ptr[2] = VU->VF[_Fs_].UL[2];
-	if (_W) ptr[3] = VU->VF[_Fs_].UL[3];
+	VuNeonInterp::StoreQuad(ptr, VU->VF[_Fs_], _XYZW);
 	ObserveVuAccess(VU, ptr, true);
 	if(_It_ != 0) VU->VI[_It_].US[0]++;
 }
@@ -1798,9 +1594,20 @@ static __fi u32 _vuEfuDiv(u32 a, u32 b)
 }
 
 static __fi u32 _vuEfuRecip(u32 d) { return _vuEfuDiv(0x3F800000, d); }
-static __fi u32 _vuEfuMul(u32 a, u32 b) { return EeFpuModel::Mul(a, b).bits; }
-static __fi u32 _vuEfuAdd(u32 a, u32 b) { return EeFpuModel::AddSub(a, b, false).bits; }
-static __fi u32 _vuEfuSub(u32 a, u32 b) { return EeFpuModel::AddSub(a, b, true).bits; }
+// Uses the host's floats where the inputs guarantee the full model's answer (EeFpuModel::Chop).
+static __fi u32 _vuEfuMul(u32 a, u32 b)
+{
+	u32 product;
+	return EeFpuModel::Chop::Mul(a, b, product) ? product : EeFpuModel::Mul(a, b).bits;
+}
+static __fi u32 _vuEfuAddSub(u32 a, u32 b, bool issub)
+{
+	if (EeFpuModel::Chop::AddSubOperand(a) && EeFpuModel::Chop::AddSubOperand(b))
+		return EeFpuModel::Chop::AddSub(a, b, issub);
+	return EeFpuModel::AddSub(a, b, issub).bits;
+}
+static __fi u32 _vuEfuAdd(u32 a, u32 b) { return _vuEfuAddSub(a, b, false); }
+static __fi u32 _vuEfuSub(u32 a, u32 b) { return _vuEfuAddSub(a, b, true); }
 
 // x*x + y*y + z*z, accumulated left to right.
 static __fi u32 _vuEfuSquareSum(u32 x, u32 y, u32 z)
@@ -2040,6 +1847,38 @@ static __ri void _vuXITOP(VURegs* VU)
 		VU->VI[_It_].US[0] = VU->GetVifRegs().itop & ((VU == &VU1) ? 0x3ff : 0xff);
 }
 
+static void _vuXGKICKTransferMTVU(u32 addr)
+{
+	addr = (addr & 0x3ff) * 16;
+	const u32 diff = 0x4000 - addr;
+	const u32 size = gifUnit.GetGSPacketSize(GIF_PATH_1, vuRegs[1].Mem, addr, ~0u, true);
+	if (size == 0)
+		return;
+
+	if (size > diff)
+	{
+		gifUnit.gifPath[GIF_PATH_1].CopyGSPacketData(&vuRegs[1].Mem[addr], diff);
+		gifUnit.TransferGSPacketData(GIF_TRANS_XGKICK, &vuRegs[1].Mem[0], size - diff);
+	}
+	else
+	{
+		gifUnit.TransferGSPacketData(GIF_TRANS_XGKICK, &vuRegs[1].Mem[addr], size);
+	}
+}
+
+// With MTVU and no XGKICK hack a packet leaves in one go, after the pair that follows XGKICK: a store there is part of it.
+void vu1KickLatch(u32 addr)
+{
+	vu1KickFire();
+	vu1Thread.kickAddr = static_cast<s32>(addr);
+}
+
+void vu1KickFire()
+{
+	if (vu1Thread.kickAddr >= 0)
+		_vuXGKICKTransferMTVU(std::exchange(vu1Thread.kickAddr, -1));
+}
+
 void _vuXGKICKTransfer(s32 cycles, bool flush)
 {
 	if (!VU1.xgkickenable)
@@ -2059,7 +1898,7 @@ void _vuXGKICKTransfer(s32 cycles, bool flush)
 			VUM_LOG("XGKICK reading new tag from %x", VU1.xgkickaddr);
 			u32 size = gifUnit.GetGSPacketSize(GIF_PATH_1, vuRegs[1].Mem, VU1.xgkickaddr, ~0u, flush);
 			VU1.xgkicksizeremaining = size & 0xFFFF;
-			VU1.xgkickendpacket = size >> 31;
+			VU1.xgkickendpacket = (THREAD_VU1 && !CHECK_XGKICKHACK) ? true : (size >> 31);
 			VU1.xgkickdiff = 0x4000 - VU1.xgkickaddr;
 
 			if (VU1.xgkicksizeremaining == 0)
@@ -2085,21 +1924,19 @@ void _vuXGKICKTransfer(s32 cycles, bool flush)
 
 		VUM_LOG("XGKICK Transferring %x bytes from %x size %x", transfersize * 0x10, VU1.xgkickaddr, VU1.xgkicksizeremaining);
 
-		// Would be "nicer" to do the copy until it's all up, however this really screws up PATH3 masking stuff
-		// So lets just do it the other way :)
-		/*if (THREAD_VU1)
+		if (THREAD_VU1)
 		{
 			if ((transfersize * 0x10) < VU1.xgkicksizeremaining)
 				gifUnit.gifPath[GIF_PATH_1].CopyGSPacketData(&VU1.Mem[VU1.xgkickaddr], transfersize * 0x10);
 			else
 				gifUnit.TransferGSPacketData(GIF_TRANS_XGKICK, &vuRegs[1].Mem[VU1.xgkickaddr], transfersize * 0x10);
 		}
-		else*/
-		//{
+		else
+		{
 			gifUnit.TransferGSPacketData(GIF_TRANS_XGKICK, &vuRegs[1].Mem[VU1.xgkickaddr], transfersize * 0x10);
-		//}
+		}
 
-		if ((VU0.VI[REG_VPU_STAT].UL & 0x100) && flush)
+		if (flush && (THREAD_VU1 || (VU0.VI[REG_VPU_STAT].UL & 0x100)))
 			VU1.cycle += transfersize * 2;
 
 		VU1.xgkickcyclecount -= transfersize * 2;
@@ -2114,12 +1951,15 @@ void _vuXGKICKTransfer(s32 cycles, bool flush)
 		{
 			VUM_LOG("XGKICK transfer finished");
 			VU1.xgkickenable = false;
-			VU0.VI[REG_VPU_STAT].UL &= ~(1 << 12);
-			// Check if VIF is waiting for the GIF to not be busy
-			if (vif1Regs.stat.VGW)
+			if (!THREAD_VU1)
 			{
-				vif1Regs.stat.VGW = false;
-				CPU_INT(DMAC_VIF1, 8);
+				VU0.VI[REG_VPU_STAT].UL &= ~(1 << 12);
+				// Check if VIF is waiting for the GIF to not be busy
+				if (vif1Regs.stat.VGW)
+				{
+					vif1Regs.stat.VGW = false;
+					CPU_INT(DMAC_VIF1, 8);
+				}
 			}
 		}
 	}
@@ -2136,6 +1976,12 @@ static __ri void _vuXGKICK(VURegs* VU)
 	if (VU->xgkickenable)
 		_vuXGKICKTransfer(0, true);
 
+	if (THREAD_VU1 && !CHECK_XGKICKHACK)
+	{
+		vu1KickLatch(VU->VI[_Is_].US[0]);
+		return;
+	}
+
 	u32 addr = (VU->VI[_Is_].US[0] & 0x3ff) * 16;
 	u32 diff = 0x4000 - addr;
 
@@ -2150,7 +1996,8 @@ static __ri void _vuXGKICK(VURegs* VU)
 	// XGKick command counts as one cycle for the transfer.
 	// Can be tested with Resident Evil: Outbreak, Kingdom Hearts, CART Fury.
 	VU->xgkickcyclecount = 1;
-	VU0.VI[REG_VPU_STAT].UL |= (1 << 12);
+	if (!THREAD_VU1)
+		VU0.VI[REG_VPU_STAT].UL |= (1 << 12);
 	VUM_LOG("XGKICK addr %x", addr);
 }
 

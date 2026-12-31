@@ -246,6 +246,8 @@ typedef void (^ARMSX2RetroAchievementsLeaderboardCompletion)(NSArray<NSDictionar
 + (nonnull NSString *)buildVersion;
 + (BOOL)isJITAvailable;
 + (BOOL)isNoJITFallbackActive;
+/// For code that both builds share. A text or call that must not be in the App Store app needs `#if !ARMSX2_APP_STORE`.
++ (BOOL)isAppStoreBuild;
 + (BOOL)isIdleVMPrewarmResolved;
 
 // OSD overlay

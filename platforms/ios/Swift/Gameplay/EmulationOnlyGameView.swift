@@ -21,6 +21,22 @@ struct PadPlacement {
     var layout: PadLayoutSnapshot
     /// Set where the pad is sized for its area, so stick badges and touch areas follow.
     var scale: CGFloat?
+    /// The extra buttons that had no place of their own before the Duo's fit.
+    var unplaced: Set<String> = []
+
+    /// The buttons in a deck of `size`. With `v2` they are a full skin's, whose canvas starts `deckTop` higher.
+    @MainActor
+    func frames(size: CGSize, landscape: Bool, stickScale: Float, v2: SkinManifestRuntimeLayout?, deckTop: CGFloat) -> [CGRect] {
+        guard let v2 else {
+            return layout.controlGeometries(size: size, landscape: landscape, analogStickScale: CGFloat(SettingsStore.clampedAnalogStickScale(stickScale)))
+                .map(\.visibleFrame)
+        }
+        let canvas = CGSize(width: size.width, height: size.height + deckTop)
+        let fixed = v2.fixedAreas(canvasSize: canvas, deckTop: deckTop, fitsDeck: scale != nil && !landscape)
+        let extras = layout.placingExtras(size: size, landscape: landscape, around: fixed, unplaced: unplaced)
+            .controlGeometries(size: size, landscape: landscape, analogStickScale: 1).filter { PadLayoutStore.isExtra($0.id) }
+        return fixed.controls + extras.map(\.visibleFrame)
+    }
 }
 
 /// The portrait game height and the pad in the deck below, which the Duo fits any layout to.
@@ -56,7 +72,7 @@ func portraitGameSplit(
     let fit = PadPortraitFit(envelope: envelope, deck: deck, barBase: barBase)
     let stored = reference(layout, deckWidth: width / (fit?.scale ?? 1))
     let fitted = fit.map { stored.fittedToPortraitDeck($0, size: deck, analogStickScale: stickScale) } ?? stored
-    return (gameHeight, PadPlacement(layout: fitted, scale: fit?.scale ?? 1), fit)
+    return (gameHeight, PadPlacement(layout: fitted, scale: fit?.scale ?? 1, unplaced: stored.unplacedExtras(landscape: false)), fit)
 }
 
 /// The pad over a landscape window, which the Duo's inner screen plays from its book layout.
@@ -271,6 +287,7 @@ struct EmulationOnlyGameView: View {
             touchActionSession: touchActionSession,
             largeLayout: usesLargeLayout(windowSize: screen),
             fitScale: pad.scale,
+            unplacedExtras: pad.unplaced,
             onPauseMenu: nil,
             preloadedV2Layout: preloadedV2Layout,
             usesParentV2Layout: true,

@@ -30,6 +30,11 @@ using r128 = __m128i;
 	return _mm_load_si128(reinterpret_cast<const r128*>(ptr));
 }
 
+[[maybe_unused]] __fi static r128 r128_load_unaligned(const void* ptr)
+{
+	return _mm_loadu_si128(reinterpret_cast<const r128*>(ptr));
+}
+
 [[maybe_unused]] __fi static void r128_store(void* ptr, r128 val)
 {
 	return _mm_store_si128(reinterpret_cast<r128*>(ptr), val);
@@ -134,6 +139,11 @@ using r128 = uint32x4_t;
 [[maybe_unused]] __fi static r128 r128_load(const void* ptr)
 {
 	return vld1q_u32(reinterpret_cast<const uint32_t*>(ptr));
+}
+
+[[maybe_unused]] __fi static r128 r128_load_unaligned(const void* ptr)
+{
+	return vreinterpretq_u32_u8(vld1q_u8(reinterpret_cast<const uint8_t*>(ptr)));
 }
 
 [[maybe_unused]] __fi static void r128_store(void* ptr, r128 value)

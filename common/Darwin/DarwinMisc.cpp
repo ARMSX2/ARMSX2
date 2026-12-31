@@ -49,7 +49,15 @@
 #include <xpc/xpc.h>
 #endif
 
-#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+// An App Store build may hold no JIT, jailbreak check or private call.
+#if TARGET_OS_IPHONE && !defined(ARMSX2_APP_STORE)
+#define ARMSX2_IOS_JIT 1
+#else
+#define ARMSX2_IOS_JIT 0
+#endif
+#define ARMSX2_DEVICE_JIT (ARMSX2_IOS_JIT && !TARGET_OS_SIMULATOR)
+
+#if ARMSX2_DEVICE_JIT
 static constexpr u32 CS_KILL_FLAG = 0x00000200u;
 static constexpr u32 CS_DEBUGGED_FLAG = 0x10000000u;
 
@@ -369,7 +377,7 @@ size_t HostSys::GetRuntimeCacheLineSize()
 
 #ifdef ARCH_ARM64
 
-#if TARGET_OS_IPHONE
+#if ARMSX2_IOS_JIT
 static void* s_legacy_code_base = nullptr;
 static size_t s_legacy_code_size = 0;
 static bool s_legacy_is_writable = true;
@@ -379,7 +387,7 @@ static bool s_legacy_range_log_done = false;
 static thread_local int s_code_write_depth = 0;
 static thread_local int s_code_write_range_full_depth = 0;
 
-#if TARGET_OS_IPHONE
+#if ARMSX2_IOS_JIT
 static bool LegacyProtectCodeRange(void* address, size_t size, int prot, const char* tag)
 {
 	if (!s_legacy_code_base || !address || size == 0)
@@ -434,7 +442,7 @@ void HostSys::BeginCodeWrite()
 {
 	if ((s_code_write_depth++) == 0)
 	{
-#if TARGET_OS_IPHONE
+#if ARMSX2_IOS_JIT
 		if (DarwinMisc::g_code_rw_offset == 0 &&
 			DarwinMisc::GetJitMode() == DarwinMisc::JitMode::Legacy && s_legacy_code_base)
 		{
@@ -456,7 +464,7 @@ void HostSys::BeginCodeWrite()
 			if (func)
 				func(0);
 		}
-#else
+#elif !TARGET_OS_IPHONE
 		// [jit-transplant] Skip the MAP_JIT toggle when a dual-mapping is
 		// active (ARMSX2_FORCE_DUAL_MAP test hook): writes go through the RW
 		// alias, there is no MAP_JIT region, and the toggle is meaningless.
@@ -472,7 +480,7 @@ void HostSys::EndCodeWrite()
 	pxAssert(s_code_write_depth > 0);
 	if ((--s_code_write_depth) == 0)
 	{
-#if TARGET_OS_IPHONE
+#if ARMSX2_IOS_JIT
 		if (DarwinMisc::g_code_rw_offset == 0 &&
 			DarwinMisc::GetJitMode() == DarwinMisc::JitMode::Legacy && s_legacy_code_base)
 		{
@@ -494,7 +502,7 @@ void HostSys::EndCodeWrite()
 			if (func)
 				func(1);
 		}
-#else
+#elif !TARGET_OS_IPHONE
 		// [jit-transplant] See BeginCodeWrite — no toggle under a dual-mapping.
 		if (DarwinMisc::g_code_rw_offset == 0)
 			pthread_jit_write_protect_np(1);
@@ -504,7 +512,7 @@ void HostSys::EndCodeWrite()
 
 void HostSys::BeginCodeWriteRange(void* address, size_t size)
 {
-#if TARGET_OS_IPHONE
+#if ARMSX2_IOS_JIT
 	if (DarwinMisc::g_code_rw_offset == 0 &&
 		DarwinMisc::GetJitMode() == DarwinMisc::JitMode::Legacy && s_legacy_code_base &&
 		LegacyProtectCodeRange(address, size, PROT_READ | PROT_WRITE, "range_rw"))
@@ -525,7 +533,7 @@ void HostSys::EndCodeWriteRange(void* address, size_t size)
 		return;
 	}
 
-#if TARGET_OS_IPHONE
+#if ARMSX2_IOS_JIT
 	if (DarwinMisc::g_code_rw_offset == 0 &&
 		DarwinMisc::GetJitMode() == DarwinMisc::JitMode::Legacy && s_legacy_code_base)
 	{
@@ -584,7 +592,12 @@ namespace
 
 int DarwinMisc::iPSX2_CRASH_DIAG = 0;
 int DarwinMisc::iPSX2_REC_DIAG = 0;
+#ifdef ARMSX2_APP_STORE
+int DarwinMisc::iPSX2_FORCE_EE_INTERP = 1;
+#else
 int DarwinMisc::iPSX2_FORCE_EE_INTERP = 0;
+#endif
+bool DarwinMisc::appStoreBuild = false;
 int DarwinMisc::iPSX2_FORCE_JIT_VERIFY = 0;
 int DarwinMisc::iPSX2_CALL_TGT_X9 = 0;
 int DarwinMisc::iPSX2_CRASH_PACK = 0;
@@ -662,7 +675,7 @@ uintptr_t DarwinMisc::GetLastRecPtr()
 	return s_last_rec_ptr;
 }
 
-static const char* JitModeName(DarwinMisc::JitMode mode)
+[[maybe_unused]] static const char* JitModeName(DarwinMisc::JitMode mode)
 {
 	switch (mode)
 	{
@@ -679,7 +692,7 @@ static const char* JitModeName(DarwinMisc::JitMode mode)
 	}
 }
 
-#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+#if ARMSX2_DEVICE_JIT
 // 1 or 0 from the device tree, -1 when it can't be read. A12-A14 on iOS 26 have
 // no TXM. IOKit has no iOS SDK header, so it is resolved by name (ported from ARMSX3).
 static int ReadTXMPresent()
@@ -751,7 +764,7 @@ static xpc_object_t JailbreakServerCall(uint64_t action, const char* key)
 
 void DarwinMisc::TryJailbreakJITCheckin()
 {
-#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+#if ARMSX2_DEVICE_JIT
 	bool systemhook = false;
 	for (u32 i = 0, count = _dyld_image_count(); i < count && !systemhook; i++)
 	{
@@ -809,7 +822,9 @@ void DarwinMisc::TryJailbreakJITCheckin()
 
 bool DarwinMisc::IsJITAvailable()
 {
-#if TARGET_OS_SIMULATOR
+#ifdef ARMSX2_APP_STORE
+	return false;
+#elif TARGET_OS_SIMULATOR
 	return true;
 #elif TARGET_OS_IPHONE
 	u32 cs_flags = 0;
@@ -868,7 +883,9 @@ void DarwinMisc::SetJITActivityQuery(bool (*query)())
 
 bool DarwinMisc::ValidateJITAlive()
 {
-#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+#ifdef ARMSX2_APP_STORE
+	return false;
+#elif ARMSX2_DEVICE_JIT
 	// Check 1: CS_DEBUGGED still set?
 	u32 cs_flags = 0;
 	const bool cs_debugged = ReadCsFlags(&cs_flags) && ((cs_flags & CS_DEBUGGED_FLAG) != 0);
@@ -977,7 +994,7 @@ DarwinMisc::JitMode DarwinMisc::DetectJitMode()
 {
 #if TARGET_OS_SIMULATOR
 	s_jit_mode = JitMode::Simulator;
-#elif TARGET_OS_IPHONE
+#elif ARMSX2_DEVICE_JIT
 	char version[64] = {};
 	size_t version_len = sizeof(version);
 	if (sysctlbyname("kern.osproductversion", version, &version_len, nullptr, 0) != 0)
@@ -1017,7 +1034,7 @@ DarwinMisc::JitMode DarwinMisc::GetJitMode()
 	return s_jit_mode;
 }
 
-#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+#if ARMSX2_DEVICE_JIT
 __attribute__((noinline, optnone))
 static void JIT26PrepareRegion(void* addr, size_t len)
 {
@@ -1039,7 +1056,9 @@ static void JIT26Detach(void)
 
 void* DarwinMisc::MmapCodeDualMap(size_t size)
 {
-#if !TARGET_OS_IPHONE || TARGET_OS_SIMULATOR
+#ifdef ARMSX2_APP_STORE
+	return nullptr;
+#elif !TARGET_OS_IPHONE || TARGET_OS_SIMULATOR
 	// [jit-transplant] CI-only test hook: ARMSX2_FORCE_DUAL_MAP=1 on macOS
 	// builds the iOS-style vm_remap RW alias (g_code_rw_offset != 0) instead
 	// of MAP_JIT, so the recompiler test suite can exercise every RW-alias
@@ -1354,7 +1373,7 @@ void DarwinMisc::MunmapCodeDualMap(void* rx_ptr, size_t size)
 		vm_deallocate(mach_task_self(), static_cast<vm_address_t>(rw_base), static_cast<vm_size_t>(rw_size));
 	if (rx_ptr)
 		munmap(rx_ptr, size);
-#if TARGET_OS_IPHONE
+#if ARMSX2_IOS_JIT
 	s_legacy_code_base = nullptr;
 	s_legacy_code_size = 0;
 	s_legacy_is_writable = true;
@@ -1362,7 +1381,7 @@ void DarwinMisc::MunmapCodeDualMap(void* rx_ptr, size_t size)
 #endif
 }
 
-#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+#if ARMSX2_DEVICE_JIT
 namespace
 {
 	constexpr int SELFTEST_SIGNALS[3] = {SIGBUS, SIGSEGV, SIGILL};
@@ -1391,7 +1410,7 @@ namespace
 
 int DarwinMisc::VerifyCodeExecutes(void* rx_ptr, size_t size)
 {
-#if TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+#if ARMSX2_DEVICE_JIT
 	// With CS_KILL still set, running an unsigned page is a kill no handler can catch.
 	u32 flags = 0;
 	if (!ReadCsFlags(&flags) || !(flags & CS_DEBUGGED_FLAG) || (flags & CS_KILL_FLAG))
@@ -1472,7 +1491,7 @@ int DarwinMisc::VerifyCodeExecutes(void* rx_ptr, size_t size)
 
 void DarwinMisc::LegacyEnsureExecutable()
 {
-#if TARGET_OS_IPHONE
+#if ARMSX2_IOS_JIT
 	if (!s_legacy_code_base || !s_legacy_is_writable)
 		return;
 
@@ -1494,7 +1513,7 @@ bool DarwinMisc::FindJitBlock(uintptr_t site, u32* out_guest_pc, void** out_recp
 // mach_msg_overwrite, task_get/set_exception_ports and
 // thread_set_exception_ports are all API_UNAVAILABLE(tvos). There it takes the
 // sigaction path below, which is the same one every non-Darwin platform uses.
-#if !TARGET_OS_TV
+#if !TARGET_OS_TV && !defined(ARMSX2_APP_STORE)
 #define USE_MACH_EXCEPTION_PORTS
 #endif
 
@@ -1683,6 +1702,9 @@ bool PageFaultHandler::Install(Error* error)
 
 bool PageFaultHandler::InstallSecondaryThread()
 {
+	if (!s_installed || !s_port)
+		return true;
+
 	kern_return_t r = thread_set_exception_ports(mach_thread_self(), EXC_MASK_BAD_ACCESS, s_port, EXCEPTION_STATE | MACH_EXCEPTION_CODES, THREAD_STATE64);
 	if (r)
 	{
@@ -1757,7 +1779,7 @@ bool PageFaultHandler::Install(Error* error)
 
 	// Allow us to ignore faults when running under lldb. Not on tvOS, where the
 	// call is unavailable - and where nothing is running under lldb.
-#if !TARGET_OS_TV
+#if !TARGET_OS_TV && !defined(ARMSX2_APP_STORE)
 	task_set_exception_ports(mach_task_self(), EXC_MASK_BAD_ACCESS, MACH_PORT_NULL, EXCEPTION_DEFAULT, 0);
 #endif
 

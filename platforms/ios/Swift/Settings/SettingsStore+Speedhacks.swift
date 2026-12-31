@@ -9,6 +9,7 @@ extension SettingsStore {
         return ARMSX2Bridge.getINIBool("GameISO", key: "FastBoot", defaultValue: coreFastBoot)
     }
 
+#if !ARMSX2_APP_STORE
     static func loadedJITScriptProtocol() -> JITScriptProtocol {
         let protocolValue = JITScriptProtocol.normalized(
             ARMSX2Bridge.getINIString("ARMSX2iOS/JIT", key: "ScriptProtocol", defaultValue: JITScriptProtocol.defaultValue.rawValue)
@@ -25,6 +26,7 @@ extension SettingsStore {
         }
         return protocolValue
     }
+#endif
 }
 
 extension SettingsStore {
@@ -56,6 +58,9 @@ extension SettingsStore {
         codec: .cycleSkip)
     static let _vuFlagHackConfig = Setting<Bool>(
         section: "EmuCore/Speedhacks", key: "vuFlagHack", default: true,
+        codec: .bool)
+    static let _vu1FastMathConfig = Setting<Bool>(
+        section: "EmuCore/Speedhacks", key: "vu1FastMath", default: true,
         codec: .bool)
     static let _enableCheatsConfig = Setting<Bool>(
         section: "EmuCore", key: "EnableCheats", default: false,
@@ -91,6 +96,7 @@ extension SettingsStore {
         section: "EmuCore", key: "AutoTune", default: false,
         suppressible: false,
         codec: .bool)
+#if !ARMSX2_APP_STORE
     static let _autoOpenStikDebugConfig = Setting<Bool>(
         section: "ARMSX2iOS/JIT", key: "AutoOpenStikDebug", default: false,
         codec: .bool)
@@ -99,4 +105,5 @@ extension SettingsStore {
         // Which one is right depends on the iOS version, so ask rather than assume.
         default: JITScriptProtocol.defaultValue,
         codec: .rawString)
+#endif
 }

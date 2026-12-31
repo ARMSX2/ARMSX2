@@ -335,13 +335,16 @@ final class PS2OnlineIcons {
         return true
     }
 
-    /// Tells the counter which icons the player got: their hashes, nothing else.
+    /// Tells the counter which icons the player got: their hashes, nothing else. The App Store app tells
+    /// it nothing.
     private nonisolated static func report(_ hashes: [String]) async {
+#if !ARMSX2_APP_STORE
         var request = Self.request(counter.appendingPathComponent("hit"))
         request.httpMethod = "POST"
         request.setValue("text/plain; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(hashes.prefix(100).joined(separator: "\n").utf8)
         _ = await ask(request)
+#endif
     }
 }
 

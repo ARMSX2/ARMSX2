@@ -39,7 +39,7 @@ struct SpeedControlPanel: View {
                         )
                         .onChange(of: settings.fastForwardScalar) { shortcutPercent = nil }
                     if let shortcutPercent {
-                        LabeledContent(settings.localized("Emulation Speed"), value: "\(shortcutPercent)%")
+                        LabeledContent(settings.localized("Emulation Speed")) { Text("\(shortcutPercent)%").panelSmallPrint() }
                     }
                 }
 
@@ -47,13 +47,15 @@ struct SpeedControlPanel: View {
                     Section(settings.localized("Hardcore Mode")) {
                         Text(settings.localized("Hardcore mode blocks slowdown and frame advance. Fast forward stays available; Normal Speed is locked at 100% or higher."))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .panelSmallPrint()
                     }
                 }
 
                 Section {
-                    LabeledContent(settings.localized("Normal Speed"), value: Self.formatPercent(
-                        SettingsStore.normalSpeedScalar(frameLimiterEnabled: settings.frameLimiterEnabled)))
+                    LabeledContent(settings.localized("Normal Speed")) {
+                        Text(Self.formatPercent(SettingsStore.normalSpeedScalar(frameLimiterEnabled: settings.frameLimiterEnabled)))
+                            .panelSmallPrint()
+                    }
                 }
             }
             .scrollContentBackground(.hidden)

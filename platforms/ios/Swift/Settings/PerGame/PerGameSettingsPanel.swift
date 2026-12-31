@@ -300,7 +300,8 @@ struct PerGameSettingsPanel: View {
                 launchContext: draft.savesToRunningGame ? .inGame : .library,
                 controllerInput: controllerInput
             )
-            .glassSurface(clear: false, cornerRadius: 26)
+            .contextMenuPanelTextAppearance(text: .white)
+            .overlayPanelSurface()
             .appStatusBarHidden()
         }
     }
@@ -329,10 +330,7 @@ struct PerGameSettingsPanel: View {
                             // the panel's glass, so the page gets its own regular Liquid Glass layer.
                             .background {
                                 Color.clear
-                                    .glassSurface(
-                                        clear: false,
-                                        cornerRadius: 0
-                                    )
+                                    .overlayPanelSurface(cornerRadius: 0)
                                     .ignoresSafeArea()
                             }
                             .navigationTitle(

@@ -20,6 +20,7 @@
 #include <chrono>
 #include <csignal>
 #include <map>
+#include <unordered_map>
 #include <cstdlib>
 #include <cstring>
 #include <condition_variable>
@@ -40,6 +41,10 @@
 #include <sys/ioctl.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#endif
+
+#ifdef ENABLE_VU_WEB
+#include "VuWeb.h"
 #endif
 
 #ifdef _WIN32
@@ -98,7 +103,10 @@
 #include "pcsx2/IopCounters.h"
 #include "pcsx2/MTVU.h"
 #include "pcsx2/R3000A.h"
+#include "pcsx2/no-jit-improvements.h"
 #include "pcsx2/Vif_Dma.h"
+#include "pcsx2/Vif_Dynarec.h"
+#include "pcsx2/VuCachedInterp.h"
 
 #include "pcsx2/ee_divtrace.h"
 #ifndef XXH_versionNumber
@@ -210,6 +218,7 @@ static uint32_t s_gsdump_at = 30;         // --gsdump-at F: start recording afte
 static std::string s_shots_prefix;         // --shots <prefix>: per-frame PNG basename
 static uint32_t s_shots_every = 1;        // --shots-every N: one PNG every N frames
 static uint32_t s_shots_from = 0;         // --shots-from F: first frame to capture
+static bool s_ee_pc_profile = false;      // --ee-pc-profile: sample the EE PC through a liverun
 
 // twindiff (cross-BUILD divergence finder) state — see the big comment above
 // RunTwinDump. The same byte-identical runner is built in two trees (working
@@ -234,8 +243,8 @@ static bool s_threadperf_frontend = false; // --threadperf-frontend: @THREADPERF
 static u32 s_churn_every = 0;          // --settings-churn N <kind>: apply a settings change every N frames of a twin pass
 static std::vector<bool> s_no_vm_vuaot_flips; // --no-vm-vuaot-flips 0,1,0: EnableVUAot set to each value in turn and the settings applied with no VM running
 static std::string s_churn_kind;       // "lockstep": flip the IOP thread between Off and Lockstep; "threaded": between Off and Threaded; "lag": flip the IOP thread lag; "vuaot": flip EnableVUAot
+#if defined(ARCH_ARM64) && defined(PCSX2_RECOMPILER_TESTS)
 static u32 s_rec_fallback_groups = 0; // --rec-fallback <groups>: EE opcode groups forced to interp
-#if defined(ARCH_ARM64)
 static u32 s_rec_fallback_reg_masks[EERecFallback::kCop2MoveOpCount] = {~0u, ~0u, ~0u, ~0u}; // per-COP2-move-op register filters
 static u64 s_rec_fallback_fpu_mask[EERecFallback::kFpuIdCount / 64] = {~0ull, ~0ull}; // per-FPU-op filter
 static u64 s_rec_fallback_vu_mask[EERecFallback::kCop2VuIdCount / 64] = {~0ull, ~0ull, ~0ull, ~0ull}; // per-VU-macro-op filter
@@ -884,6 +893,10 @@ static std::vector<std::string> s_host_actions_pending; // delivered at the next
 static std::string s_pad_script_path;
 static std::string s_pad_record_path;
 static std::string s_frame_hashes_path;
+static bool s_bios_flushcache = false;
+#ifdef ENABLE_VU_WEB
+static std::string s_vuweb_path;
+#endif
 
 // Work posted with Host::RunOnCPUThread. Tasks run outside the lock, so one that posts more cannot deadlock.
 static void DrainCpuThreadTasks()
@@ -1005,6 +1018,8 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "  --liverun:   Reproduce the in-game HANG headlessly: single EE-jit pass with the LIVE subsystems\n");
 	std::fprintf(stderr, "               the diff modes suppress (real GS so GIF is consumed, MTVU on). A 10s no-frame-\n");
 	std::fprintf(stderr, "               progress watchdog samples the live EE PC to fingerprint the spin loop, then exits 42.\n");
+	std::fprintf(stderr, "               With no per-frame option (--frame-hashes, --shots, --settings-churn, ...) the frames run\n");
+	std::fprintf(stderr, "               without a pause between them, as a player's VM does; otherwise it pauses after each frame.\n");
 	std::fprintf(stderr, "  --vu0diff:   Pin EE interp in both passes, toggle only VU0 micro engine; diff COP2 read-streams.\n");
 	std::fprintf(stderr, "  --localize / --repro: aliases of --stepdiff (the old jittery frame-boundary funnel was removed).\n");
 	std::fprintf(stderr, "  --selfcheck: Characterize run-to-run determinism (interp only). Expected to flag benign ~10-cycle\n");
@@ -1101,9 +1116,21 @@ static void PrintCommandLineHelp(const char* progname)
 	std::fprintf(stderr, "               frame N, from the CPU thread, as the input manager does for a bound key, with the pause hold of the\n");
 	std::fprintf(stderr, "               frame-by-frame liverun let go, as a running VM has none. Repeatable.\n");
 	std::fprintf(stderr, "  --pad-script <file>: in a --liverun, play this pad script (SIO/Pad/PadScript.h), frame 0 at the savestate load.\n");
+	std::fprintf(stderr, "  --ee-pc-profile: in a --liverun, sample the EE PC every 100 us and print the hottest PCs, 256-byte ranges\n");
+	std::fprintf(stderr, "               and the code around the hottest one: where the game spends its EE time.\n");
 	std::fprintf(stderr, "  --pad-record <file>: in a --liverun, record the pad input as a pad script, frame 0 at the savestate load.\n");
 	std::fprintf(stderr, "  --frame-hashes <file>: in a --liverun, write one line per frame: frame, EE cycle, hashes of the EE registers,\n");
-	std::fprintf(stderr, "               EE RAM and scratchpad, IOP RAM, VU0 and VU1 memory, VU0 registers. Two runs compare line by line.\n");
+	std::fprintf(stderr, "               EE RAM and scratchpad, IOP RAM, VU0 and VU1 memory, VU0's registers, and every PATH1 byte sent so far\n");
+	std::fprintf(stderr, "               (only in a build with test hooks).\n");
+	std::fprintf(stderr, "               Two runs from one state compare line by line.\n");
+#ifdef PCSX2_RECOMPILER_TESTS
+	std::fprintf(stderr, "  --no-vif-rec: unpack VIF data in C instead of generated code.\n");
+	std::fprintf(stderr, "  --bios-flushcache: run the BIOS routine for the FlushCache syscall instead of skipping it.\n");
+	std::fprintf(stderr, "  --step <list>: run the interpreters named in the comma-separated list (ee, iop, vu) without their block cache.\n");
+#endif
+#ifdef ENABLE_VU_WEB
+	std::fprintf(stderr, "  --vuweb <folder>: run VU1 in a web view, with the page in this folder (tools/vu1web).\n");
+#endif
 	std::fprintf(stderr, "  --iop-assert-log: an IOP thread ownership assert (a Devel build's IOP_SIDE_ASSERT/EE_SIDE_ASSERT) logs\n");
 	std::fprintf(stderr, "               the first violation at each site and the run goes on, instead of stopping at the first. The\n");
 	std::fprintf(stderr, "               IOPTHREAD: line at the end of the run says how many there were.\n");
@@ -1280,6 +1307,11 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 					return false;
 				}
 				s_shots_from = n.value();
+				continue;
+			}
+			else if (CHECK_ARG("--ee-pc-profile"))
+			{
+				s_ee_pc_profile = true;
 				continue;
 			}
 			else if (CHECK_ARG("--perf-jitdump"))
@@ -1520,6 +1552,43 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 				s_pad_record_path = StringUtil::StripWhitespace(argv[++i]);
 				continue;
 			}
+#ifdef PCSX2_RECOMPILER_TESTS
+			else if (CHECK_ARG("--no-vif-rec"))
+			{
+				g_vif_test_c_unpack = true;
+				continue;
+			}
+			else if (CHECK_ARG("--bios-flushcache"))
+			{
+				s_bios_flushcache = true;
+				continue;
+			}
+			else if (CHECK_ARG_PARAM("--step"))
+			{
+				for (const std::string_view name : StringUtil::SplitString(argv[++i], ','))
+				{
+					if (name == "ee")
+						NoJITImprovements::SetStepForTest(true);
+					else if (name == "iop")
+						psxIntSetTapeEnabledForTest(false);
+					else if (name == "vu")
+						VuCachedInterp::SetEnabled(false);
+					else
+					{
+						Console.ErrorFmt("--step: unknown name '{}' (use ee, iop, vu)", name);
+						return false;
+					}
+				}
+				continue;
+			}
+#endif
+#ifdef ENABLE_VU_WEB
+			else if (CHECK_ARG_PARAM("--vuweb"))
+			{
+				s_vuweb_path = StringUtil::StripWhitespace(argv[++i]);
+				continue;
+			}
+#endif
 			else if (CHECK_ARG_PARAM("--frame-hashes"))
 			{
 				s_frame_hashes_path = StringUtil::StripWhitespace(argv[++i]);
@@ -1665,8 +1734,8 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 			}
 			else if (CHECK_ARG_PARAM("--rec-fallback"))
 			{
+#if defined(ARCH_ARM64) && defined(PCSX2_RECOMPILER_TESTS)
 				const std::string_view list = StringUtil::StripWhitespace(argv[++i]);
-#if defined(ARCH_ARM64)
 				std::string err;
 				u32 mask = 0;
 				u32 reg_masks[EERecFallback::kCop2MoveOpCount] = {};
@@ -1682,7 +1751,7 @@ bool EERunner::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 				std::memcpy(s_rec_fallback_fpu_mask, fpu_mask, sizeof(fpu_mask));
 				std::memcpy(s_rec_fallback_vu_mask, vu_mask, sizeof(vu_mask));
 #else
-				Console.Error("--rec-fallback is implemented for the arm64 EE recompiler only.");
+				Console.Error("--rec-fallback needs an arm64 build with recompiler test hooks.");
 				return false;
 #endif
 				continue;
@@ -2198,7 +2267,7 @@ void EERunner::SettingsOverride()
 		}
 	}
 
-#if defined(ARCH_ARM64)
+#if defined(ARCH_ARM64) && defined(PCSX2_RECOMPILER_TESTS)
 	// --rec-fallback: route whole EE opcode groups through the interpreter. Not a
 	// setting (it lives in the recompiler, not EmuConfig), so it is applied here,
 	// before any block is compiled, and stays put for the whole run.
@@ -4338,7 +4407,7 @@ static int RunMkState()
 	VMManager::WaitForSaveStateFlush();
 	Console.WriteLn(fmt::format("MKSTATE: {} after {} frames -> {}",
 		ok ? "wrote state" : "FAILED", s_frames, s_mkstate_path));
-#if defined(ARCH_ARM64)
+#if defined(ARCH_ARM64) && defined(PCSX2_RECOMPILER_TESTS)
 	// Which VU macro ops this run actually compiled — the candidate list for a
 	// `--rec-fallback cop2vu:<mnemonic>` bisect.
 	Console.WriteLn(fmt::format("COP2VU CENSUS: {}", EERecFallback::DescribeCop2VuCensus()));
@@ -5190,7 +5259,6 @@ static int RunStateReport()
 	return EXIT_SUCCESS;
 }
 
-static std::atomic<uint32_t> s_liverun_frame{0};
 static u32 s_liverun_first_frame = 0; // g_FrameCount when the liverun's frames began, for per-frame figures
 static std::atomic<bool>     s_liverun_done{false};
 
@@ -5575,6 +5643,15 @@ static void StressStep(u32 frame)
 	}
 }
 
+static XXH3_state_t s_path1_hash;
+
+#ifdef PCSX2_RECOMPILER_TESTS
+static void HashPath1(const u8* data, u32 size)
+{
+	XXH3_64bits_update(&s_path1_hash, data, size);
+}
+#endif
+
 // The machine's state at the end of a liverun frame, for --frame-hashes. Each part is hashed on its own, so a
 // comparison of two runs says which part moved first. The EE cycle is printed as it is.
 static void WriteFrameHashes(std::FILE* out, u32 frame)
@@ -5582,6 +5659,7 @@ static void WriteFrameHashes(std::FILE* out, u32 frame)
 	// With MTVU the VU1 thread may still be running the frame's last program; VU1 memory is read once it is idle.
 	if (THREAD_VU1)
 		vu1Thread.WaitVU();
+	VuCachedInterp::SettleVu0();
 	const u64 regs = ee_divtrace::FingerprintCpu();
 	const u64 ee_ram = ee_divtrace::HashMemory();
 	const u64 iop_ram = iopMem ? XXH3_64bits(iopMem->Main, Ps2MemSize::IopRam) : 0;
@@ -5590,11 +5668,35 @@ static void WriteFrameHashes(std::FILE* out, u32 frame)
 	// VU0's register file, flags, flag instances, Q and P with their pending values, its clock and its run
 	// flags: everything in VURegs ahead of the memory pointers.
 	const u64 vu0_regs = XXH3_64bits(&VU0, offsetof(VURegs, Mem));
-	std::fprintf(out, "%u %llu %016llx %016llx %016llx %016llx %016llx %016llx\n", frame,
+	std::fprintf(out, "%u %llu %016llx %016llx %016llx %016llx %016llx %016llx %016llx\n", frame,
 		static_cast<unsigned long long>(cpuRegs.cycle), static_cast<unsigned long long>(regs),
 		static_cast<unsigned long long>(ee_ram), static_cast<unsigned long long>(iop_ram),
 		static_cast<unsigned long long>(vu0), static_cast<unsigned long long>(vu1),
-		static_cast<unsigned long long>(vu0_regs));
+		static_cast<unsigned long long>(vu0_regs), static_cast<unsigned long long>(XXH3_64bits_digest(&s_path1_hash)));
+}
+
+// Racy reads of cpuRegs.pc from another thread: a statistical profile, good to a sample or two.
+static void ReportPcProfile(const std::unordered_map<u32, u32>& hist, u64 samples)
+{
+	if (samples == 0)
+		return;
+	std::unordered_map<u32, u32> ranges;
+	for (const auto& [pc, n] : hist)
+		ranges[pc & ~0xFFu] += n;
+	const auto top = [](const std::unordered_map<u32, u32>& m, size_t count) {
+		std::vector<std::pair<u32, u32>> v(m.begin(), m.end());
+		std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+		v.resize(std::min(v.size(), count));
+		return v;
+	};
+	Console.WriteLn(fmt::format("@PCPROF@ {} samples, {} distinct PCs", samples, hist.size()));
+	for (const auto& [base, n] : top(ranges, 12))
+		Console.WriteLn(fmt::format("@PCPROF@ range {:#010x}-{:#010x} {:5.1f}%", base, base + 0xFF, 100.0 * n / samples));
+	const auto pcs = top(hist, 24);
+	for (const auto& [pc, n] : pcs)
+		Console.WriteLn(fmt::format("@PCPROF@ pc {:#010x} {:5.1f}%", pc, 100.0 * n / samples));
+	if (!pcs.empty())
+		DisasmBlock(pcs[0].first - 0x40, 64);
 }
 
 static int RunLiveRun()
@@ -5635,7 +5737,11 @@ static int RunLiveRun()
 			Console.ErrorFmt("liverun: --frame-hashes: {}", error.GetDescription());
 			return EXIT_FAILURE;
 		}
-		std::fprintf(frame_hashes, "# frame ee_cycle ee_regs ee_ram iop_ram vu0_mem vu1_mem vu0_regs\n");
+		std::fprintf(frame_hashes, "# frame ee_cycle ee_regs ee_ram iop_ram vu0_mem vu1_mem vu0_regs path1\n");
+		XXH3_64bits_reset(&s_path1_hash);
+#ifdef PCSX2_RECOMPILER_TESTS
+		gif_test_hooks::g_path1_tap = HashPath1;
+#endif
 	}
 
 	if (!VMManager::LoadState(s_savestate_path.c_str(), &error))
@@ -5656,15 +5762,33 @@ static int RunLiveRun()
 		EmuConfig.Cpu.Recompiler.EnableVU1 ? "jit" : "interp",
 		EmuConfig.Speedhacks.vuThread ? "on" : "off", s_frames));
 
+	std::unordered_map<u32, u32> pc_hist;
+	u64 pc_samples = 0;
+	std::thread pc_profiler;
+	if (s_ee_pc_profile)
+	{
+		pc_profiler = std::thread([&pc_hist, &pc_samples]() {
+			while (!s_liverun_done.load(std::memory_order_relaxed))
+			{
+				pc_hist[cpuRegs.pc]++;
+				pc_samples++;
+				std::this_thread::sleep_for(std::chrono::microseconds(100));
+			}
+		});
+	}
+
 	std::thread watchdog([]() {
 		uint32_t last = 0;
 		int stalled = 0;
 		while (!s_liverun_done.load(std::memory_order_relaxed))
 		{
-			std::this_thread::sleep_for(std::chrono::milliseconds(500));
+			// 10 ms slices: the run joins this thread, so a whole 500 ms sleep would land in its wall time.
+			for (int i = 0; i < 50 && !s_liverun_done.load(std::memory_order_relaxed); i++)
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
 			if (s_liverun_done.load(std::memory_order_relaxed))
 				return;
-			const uint32_t cur = s_liverun_frame.load(std::memory_order_relaxed);
+			// g_FrameCount, not the loop counter: a free run advances every frame in one Execute().
+			const uint32_t cur = g_FrameCount - s_liverun_first_frame;
 			if (cur != last)
 			{
 				last = cur;
@@ -5764,7 +5888,21 @@ static int RunLiveRun()
 
 	EeRateDriver rate("liverun");
 
-	for (uint32_t f = 0; f < s_frames && VMManager::GetState() != VMState::Shutdown; ++f)
+	// Without per-frame work the run advances every frame at once: each pause makes the EE wait for VU1 and the GS
+	// (VMManager::SetState), which a player never does, and MTVU loses its overlap. An option that does work per frame
+	// must be listed here.
+	const bool step_frames = frame_hashes || s_churn_every || s_stress || s_reload_state_at || s_pause_toggle_at ||
+		s_iop_stats_every || s_change_disc_at || !s_host_actions.empty() || !s_gsdump_path.empty() ||
+		!s_shots_prefix.empty() || watch_addr || !s_ee_rate_script.empty() || s_ee_rate_hitch || s_vuaot_trip_at;
+	if (!step_frames && s_frames > 0)
+	{
+		VMManager::FrameAdvance(s_frames);
+		while (VMManager::GetState() == VMState::Running)
+			VMManager::Execute();
+		Console.WriteLn(fmt::format("PLACEMENT@{}: {}", s_frames, VMManager::Internal::GetThreadPlacementDebug()));
+	}
+
+	for (uint32_t f = 0; step_frames && f < s_frames && VMManager::GetState() != VMState::Shutdown; ++f)
 	{
 		const EeRateFrameTimer frame_timer; // starts before the transition: the reset is part of the frame that pays it
 		rate.BeforeFrame(f);
@@ -5781,7 +5919,6 @@ static int RunLiveRun()
 			s_churn_pending = true;
 		if (s_stress)
 			StressStep(f + 1);
-		s_liverun_frame.store(f + 1, std::memory_order_relaxed);
 #if defined(ARCH_ARM64) && defined(PCSX2_RECOMPILER_TESTS)
 		if (s_vuaot_trip_at && (f + 1) == s_vuaot_trip_at)
 		{
@@ -5906,6 +6043,11 @@ static int RunLiveRun()
 	if (stormthread.joinable())
 		stormthread.join();
 	watchdog.join();
+	if (pc_profiler.joinable())
+	{
+		pc_profiler.join();
+		ReportPcProfile(pc_hist, pc_samples);
+	}
 
 	// Per-frame GS stats (averaged over g_perfmon's last 32-frame window): draws, render
 	// passes, readbacks (RB), texture copies/uploads. Read cross-thread while the VM is
@@ -6188,6 +6330,7 @@ static void CPUThreadMain(VMBootParameters* params, std::atomic<int>* ret)
 						s_stress_seed, s_stress_counts.switches, s_stress_counts.lags, s_stress_counts.saves, s_stress_counts.loads,
 						s_stress_counts.load_failures, s_stress_counts.pauses, s_stress_counts.resets, s_stress_counts.hotkeys));
 				}
+#ifdef PCSX2_RECOMPILER_TESTS
 				if (s_mode == RunMode::LiveRun)
 				{
 					// What the EE and the IOP did per frame, in every mode, for the "sane against Off" check of the Threaded runs: EE event
@@ -6198,6 +6341,7 @@ static void CPUThreadMain(VMBootParameters* params, std::atomic<int>* ret)
 						mode_names[static_cast<int>(IopThread::GetMode())], static_cast<u32>(frames), g_twinEeEventTests, g_twinEeEventTests / std::max(frames, 1.0),
 						slices, slices / std::max(frames, 1.0)));
 				}
+#endif
 				if (IopThread::GetMode() == IopThreadMode::Threaded && s_mode == RunMode::LiveRun)
 				{
 					const double frames = static_cast<double>(g_FrameCount - s_liverun_first_frame);
@@ -6280,8 +6424,9 @@ int main(int argc, char* argv[])
 	// passes so both timelines stay bit-identical across that ABI-benign divergence
 	// (otherwise the JIT skip vs interp-runs-handler shows up as a register + kernel-
 	// stack diff that masks real bugs downstream). Harmless for --selfcheck (both
-	// interp runs skip identically), so we set it for every mode the runner uses.
-	ee_divtrace::g_skip_flushcache_syscall = true;
+	// interp runs skip identically), so we set it for every mode the runner uses,
+	// unless --bios-flushcache asks for the BIOS routine.
+	ee_divtrace::g_skip_flushcache_syscall = !s_bios_flushcache;
 
 	// EERUNNER_NOFP=1: drop the FPU register file + ACC from the alignment
 	// fingerprint and the diff helpers, so the zoom walks PAST FP-register
@@ -6301,6 +6446,10 @@ int main(int argc, char* argv[])
 	EERunner::SettingsOverride();
 
 	std::atomic<int> thread_ret;
+#ifdef ENABLE_VU_WEB
+	if (!s_vuweb_path.empty())
+		return VuWeb::RunWithPage(s_vuweb_path, [&] { CPUThreadMain(&params, &thread_ret); return thread_ret.load(); });
+#endif
 	std::thread cputhread(CPUThreadMain, &params, &thread_ret);
 	cputhread.join();
 

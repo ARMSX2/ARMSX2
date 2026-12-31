@@ -37,6 +37,34 @@ private let licenses: [LicenseEntry] = [
     LicenseEntry(name: "Glass Ribbons Background", license: "MIT", copyright: "© 2025 Mart"),
 ]
 
+#if ARMSX2_APP_STORE
+private let appStoreLicenses: [LicenseEntry] = [
+    LicenseEntry(name: "Dear ImGui", license: "MIT", copyright: "© Omar Cornut"),
+    LicenseEntry(name: "librashader", license: "MPL 2.0 / GPL v3", copyright: "© SnowflakePowered"),
+    LicenseEntry(name: "libretro slang shaders", license: "GPL, MIT and public domain", copyright: "Authors are listed in shaders/ATTRIBUTION.md"),
+    LicenseEntry(name: "AMD FidelityFX CAS and FSR", license: "MIT", copyright: "© Advanced Micro Devices, Inc."),
+    LicenseEntry(name: "RAISR filters", license: "BSD 3-Clause", copyright: "© Intel Corporation"),
+    LicenseEntry(name: "libpng", license: "PNG Reference Library License v2", copyright: "© Cosmin Truta, Glenn Randers-Pehrson and others"),
+    LicenseEntry(name: "libjpeg-turbo", license: "IJG / BSD 3-Clause", copyright: "© D. R. Commander and others"),
+    LicenseEntry(name: "libwebp", license: "BSD 3-Clause", copyright: "© Google Inc."),
+    LicenseEntry(name: "PlutoVG", license: "MIT", copyright: "© Samuel Ugochukwu"),
+    LicenseEntry(name: "FreeSurround", license: "GPL v2", copyright: "© Christian Kothe"),
+    LicenseEntry(name: "Rapid YAML", license: "MIT", copyright: "© Joao Paulo Magalhaes"),
+    LicenseEntry(name: "RapidJSON", license: "MIT", copyright: "© THL A29 Limited, Milo Yip"),
+    LicenseEntry(name: "simpleini", license: "MIT", copyright: "© Brodie Thiesfield"),
+    LicenseEntry(name: "fast_float", license: "MIT / Apache 2.0 / Boost", copyright: "© The fast_float authors"),
+    LicenseEntry(name: "xxHash", license: "BSD 2-Clause", copyright: "© Yann Collet"),
+    LicenseEntry(name: "stb", license: "MIT / Public Domain", copyright: "© Sean Barrett"),
+    LicenseEntry(name: "Chaos Compiler Collection", license: "MIT", copyright: "© chaoticgd"),
+    LicenseEntry(name: "GNU demangler", license: "GPL / LGPL", copyright: "© Free Software Foundation, Inc."),
+    LicenseEntry(name: "Font Awesome Free", license: "CC BY 4.0 / SIL OFL 1.1", copyright: "© Fonticons, Inc."),
+    LicenseEntry(name: "PromptFont", license: "SIL OFL 1.1", copyright: "© Yukari Hafner"),
+    LicenseEntry(name: "Roboto", license: "SIL OFL 1.1", copyright: "© The Roboto Project Authors"),
+    LicenseEntry(name: "Twemoji", license: "MIT / CC BY 4.0", copyright: "© Twitter, Mozilla Foundation"),
+]
+#else
+private let appStoreLicenses: [LicenseEntry] = []
+#endif
 
 #if ARMSX2_PS2_MODE
 private let ps2ModeLicenses: [LicenseEntry] = ARMSX2Media.isAvailable
@@ -50,7 +78,7 @@ struct LicenseView: View {
     @State private var licenseText: URL?
 
     var body: some View {
-        let licenses = licenses + ps2ModeLicenses
+        let licenses = licenses + appStoreLicenses + ps2ModeLicenses
         SettingsForm(order: licenses.map(Self.targetID)) {
             SettingsGroup {
                 ForEach(licenses) { entry in
@@ -80,11 +108,26 @@ struct LicenseView: View {
         }
         .navigationTitle(SettingsStore.shared.localized("Licences & Credits"))
         .navigationBarTitleDisplayMode(.inline)
+#if ARMSX2_APP_STORE
+        .toolbar {
+            Menu("Full Texts", systemImage: "doc.text") {
+                Link("Source Code", destination: URL(string: "https://github.com/ARMSX2/ARMSX2/commit/\(ARMSX2Bridge.appCommit())")!)
+                Button("GPL v3") { licenseText = Bundle.main.url(forResource: "GPL", withExtension: "html") }
+                Button("Third-Party Licences") {
+                    licenseText = Bundle.main.url(forResource: "ThirdPartyLicenses", withExtension: "html")
+                }
+                if let text = Bundle.main.url(forResource: "LGPL", withExtension: "txt") {
+                    Button("LGPL v2.1") { licenseText = text }
+                }
+            }
+        }
+#else
         .toolbar {
             if let text = Bundle.main.url(forResource: "LGPL", withExtension: "txt") {
                 Button("LGPL v2.1", systemImage: "doc.text") { licenseText = text }
             }
         }
+#endif
         .quickLookPreview($licenseText)
     }
 

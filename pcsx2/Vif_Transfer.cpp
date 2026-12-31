@@ -16,7 +16,7 @@
 // handler or vifExecQueue runs, and at the end. The register-setting commands and NOP are done in the loop
 // itself, exactly as their handlers' first pass does them, and an UNPACK takes its data in the same step as its
 // setup when the transfer holds more words, as the next trip round the loop would have.
-static void vif1TransferLoop(u32*& data_ref)
+static __fi void vif1TransferLoop(u32*& data_ref)
 {
 	vifStruct& vifX = vif1;
 	VIFregisters& regs = vif1Regs;
@@ -49,7 +49,8 @@ static void vif1TransferLoop(u32*& data_ref)
 			{
 				case 0x00: // NOP
 					vifX.vifpacketsize = n;
-					vifExecQueue(1);
+					if (vifX.queued_program)
+						vifExecQueue(1);
 					if (n > 1 && ((data[1] >> 24) & 0x7f) == 0x6 && (data[1] & 0x1)) // MSKPATH3 next
 					{
 						vifX.vifstalled.enabled = VifStallEnable(vif1ch);
@@ -122,7 +123,7 @@ static void vif1TransferLoop(u32*& data_ref)
 }
 
 // Interprets packet
-_vifT void vifTransferLoop(u32* &data) {
+_vifT static __fi void vifTransferLoop(u32* &data) {
 	if constexpr (idx == 1)
 	{
 		vif1TransferLoop(data);
@@ -225,7 +226,8 @@ _vifT static __fi bool vifTransfer(u32 *data, int size, bool TTE) {
 			vifX.irqoffset.enabled = false;
 	}
 
-	vifExecQueue(idx);
+	if (vifX.queued_program)
+		vifExecQueue(idx);
 
 	return !vifX.vifstalled.enabled;
 }

@@ -294,7 +294,10 @@ void vifMFIFOInterrupt()
 		if ((isDirect && !gifUnit.CanDoPath2()) || (isDirectHL && !gifUnit.CanDoPath2HL()))
 		{
 			GUNIT_WARN("vifMFIFOInterrupt() - Waiting for Path 2 to be ready");
-			CPU_INT(DMAC_MFIFO_VIF, 128);
+			if (gifUnit.gsSIGNAL.queued) // EETimingHack would retry every 8 cycles until the EE clears CSR.SIGNAL
+				cpuSchedulePacingEvent(DMAC_MFIFO_VIF, 128);
+			else
+				CPU_INT(DMAC_MFIFO_VIF, 128);
 			CPU_SET_DMASTALL(DMAC_MFIFO_VIF, true);
 			return;
 		}

@@ -36,8 +36,6 @@ u32 g_psxHasConstReg, g_psxFlushedConstReg;
 // is true, even if it's already running ahead a bit.
 bool iopEventAction = false;
 
-static constexpr uint iopWaitCycles = 384; // Keep inline with EE wait cycle max.
-
 bool iopEventTestIsActive = false;
 
 alignas(16) psxRegisters psxRegs;

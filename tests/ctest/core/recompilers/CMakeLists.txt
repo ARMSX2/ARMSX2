@@ -16,6 +16,7 @@ add_pcsx2_test(recompiler_tests
 	harness/RecompilerTestEnvironment.cpp
 	harness/JitTestHarness.cpp
 	harness/EeRecTestHarness.cpp
+	harness/EeInterpTestHarness.cpp
 	harness/StateSnapshot.cpp
 	harness/VuSnapshot.cpp
 	harness/VuTestHarness.cpp
@@ -44,6 +45,7 @@ add_pcsx2_test(recompiler_tests
 	iop_smc_device_tests.cpp
 	iop_cop0_exception_tests.cpp
 	iop_irx_hle_tests.cpp
+	iop_interp_block_cache_tests.cpp
 	arm64_baseblocks_link_tests.cpp
 	arm64_alloc_thread_tests.cpp
 	ee_rec_alu_tests.cpp
@@ -76,6 +78,7 @@ add_pcsx2_test(recompiler_tests
 	mtvu_notify_tests.cpp
 	mtvu_ring_tests.cpp
 	mtvu_end_tests.cpp
+	mtvu_interp_tests.cpp
 	ee_rec_cycle_rate_tests.cpp
 	ee_rec_delay_slot_bracket_tests.cpp
 	ee_rec_divide_charge_tests.cpp
@@ -98,6 +101,10 @@ add_pcsx2_test(recompiler_tests
 	ee_rec_syscall_seam_tests.cpp
 	ee_rec_exception_charge_tests.cpp
 	ee_issue_model_tests.cpp
+	ee_interp_blocks_tests.cpp
+	ee_interp_loops_tests.cpp
+	ee_interp_random_tests.cpp
+	ee_interp_vu0_tests.cpp
 	ee_rec_issue_charge_tests.cpp
 	ee_rec_event_stub_tests.cpp
 	ee_rec_extended_ram_tests.cpp
@@ -171,6 +178,7 @@ add_pcsx2_test(recompiler_tests
 	vu1_efu_p_pipeline_tests.cpp
 	vu1_xgkick_tests.cpp
 	vu1_xgkick_drain_tests.cpp
+	vu_cached_interp_tests.cpp
 	ee_vu1_vif_dispatch_tests.cpp
 	vif_fifo_tests.cpp
 	vif_mpg_wrap_tests.cpp
@@ -232,6 +240,7 @@ add_pcsx2_test(recompiler_tests
 	ee_fpu_divunit_console_tests.cpp
 	ee_fpu_divunit_exhaustive_tests.cpp
 	ee_fpu_divunit_arm64_form_tests.cpp
+	ee_fpu_divunit_memo_tests.cpp
 	ee_fpu_guarded_addsub_console_tests.cpp
 	ee_fpu_ou_rounding_console_tests.cpp
 	ee_fpu_underflow_console_tests.cpp
@@ -268,6 +277,7 @@ add_pcsx2_test(recompiler_tests
 	vu_passthrough_tests.cpp
 	vu_operand_magnitude_tests.cpp
 	vu_mul_deficit_tests.cpp
+	vu_neon_interp_conformance_tests.cpp
 	vu_packed_add_tests.cpp
 	vm_reset_tests.cpp
 )

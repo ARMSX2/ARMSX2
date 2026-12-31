@@ -113,7 +113,9 @@ final class PS2Menus {
     private(set) lazy var achievements = PS2Achievements(controller) { [weak self] in self?.files.ask($0) }
     private lazy var museum = PS2IconMuseum(controller)
     private lazy var onlineIcons = PS2OnlineIconsPage(controller)
+#if !ARMSX2_APP_STORE
     private lazy var news = PS2News(controller)
+#endif
     /// Where the cursor was on each of the Browser's pages.
     private var cursors: [Int: Int] = [:]
 
@@ -436,7 +438,9 @@ final class PS2Menus {
                 own.first { pane.key == "settings.root.\($0.key.rawValue)" }?.value ?? pane
             }
             var last = [launchNode(), PS2About.node(controller), report()].compactMap(\.self)
+#if !ARMSX2_APP_STORE
             last.insert(news.node(), at: 1)
+#endif
             return ownSettings() + [bios.node(), patches.node()] + panes + last
         }
         return PS2Node(key: PS2Controller.systemConfiguration, title: ps2Text("System Configuration"), kind: .folder(folder))

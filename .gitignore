@@ -40,6 +40,7 @@ svnrev.h
 *.profdata
 !/platforms/linux/pgo/armsx2-libretro.profdata
 !/platforms/linux/pgo/armsx2-qt.profdata
+!/platforms/ios/pgo/armsx2-ios-appstore.profdata
 
 .DS_Store
 Thumbs.db

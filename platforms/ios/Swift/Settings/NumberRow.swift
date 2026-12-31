@@ -464,7 +464,7 @@ struct NumberRow: View {
                 .contentShape(Rectangle().inset(by: -rowStyle.readoutHitInset))
         }
         .buttonStyle(.borderless)
-        .foregroundStyle(.secondary)
+        .panelSmallPrint()
         .accessibilityLabel(label)
 
         if inheritedControllerTargetID == nil {

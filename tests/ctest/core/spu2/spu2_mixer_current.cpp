@@ -10,7 +10,12 @@
 
 #include "SPU2/Mixer.cpp"
 
+void CurrentSpu2MixMany(u32 samples)
+{
+	isa_current::spu2Mix(samples);
+}
+
 void CurrentSpu2Mix()
 {
-	isa_current::spu2Mix();
+	CurrentSpu2MixMany(1);
 }

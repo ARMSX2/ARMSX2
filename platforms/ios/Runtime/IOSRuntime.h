@@ -154,11 +154,14 @@ bool ARMSX2RepairIOSARM64JITSettings(SettingsInterface* si, const char* reason);
 void ARMSX2MigratePerGameDeinterlaceBlend(SettingsInterface* si);
 // Null is no longer offered, so a game saved with it would boot to a black screen for good.
 void ARMSX2ReplacePerGameNullRenderer();
+#ifndef ARMSX2_APP_STORE
 void ARMSX2MigrateJITScriptProtocolForIOS(SettingsInterface* si, const char* reason);
+#endif
 void ARMSX2IOSSanitizeFolderSettings(SettingsInterface* si, const std::string& dataRoot,
                                      const char* reason);
 void ARMSX2IOSApplyRetroAchievementsOverlayDefaults(SettingsInterface* si, const char* reason);
 void ARMSX2ApplyIOSOsdPresetFromConfig(const char* reason);
+void ARMSX2UpdateVU1Web();
 float ARMSX2SanitizedNominalScalar(float scalar);
 void ARMSX2SanitizeFrameLimiterConfig(const char* reason);
 void ARMSX2IOSLogMemoryCardConfig(const char* reason);
@@ -176,6 +179,8 @@ void ARMSX2ConfigureImGuiFonts(const char* reason);
 void ARMSX2SessionDiagnosticsStart();
 void ARMSX2SessionDiagnosticsGame(const std::string& title, const std::string& elf_override, const std::string& disc_path, const std::string& serial, unsigned int disc_crc, unsigned int current_crc);
 void ARMSX2SessionDiagnosticsStop();
+#ifndef ARMSX2_APP_STORE
 void ARMSX2ApplyJITScriptProtocol(const char* reason);
+#endif
 void ARMSX2ApplyIOSMultitapConfig(const char* reason);
 void ARMSX2DisableRetroAchievementsHardcoreForIOS(SettingsInterface* si, const char* reason);

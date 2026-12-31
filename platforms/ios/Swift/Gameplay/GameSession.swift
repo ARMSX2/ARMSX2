@@ -272,6 +272,11 @@ final class GameSession {
         }
     }
 
+    // The App Store build has no JIT to ask for.
+    private var needsJITWarning: Bool {
+        !ARMSX2Bridge.isJITAvailable() && !ARMSX2Bridge.isAppStoreBuild()
+    }
+
     @MainActor
     func resumeAutomaticGameAfterJITIfReady() {
         guard automaticGameStartupPending, pendingJITGameBoot != nil,
@@ -294,7 +299,7 @@ final class GameSession {
             return false
         }
         guard requireBootableBIOS() else { return false }
-        guard ARMSX2Bridge.isJITAvailable() else {
+        guard !needsJITWarning else {
             pendingJITGameBoot = PendingJITGameBoot(
                 isoName: isoName,
                 launchTransition: launchTransition,
@@ -379,9 +384,11 @@ final class GameSession {
         if launchTransition == nil {
             releaseMenuBackgroundResourcesForGameplay()
         }
+#if !ARMSX2_APP_STORE
         Task { @MainActor in
             StikDebugLauncher.autoOpenIfNeeded(reason: "game boot")
         }
+#endif
         // Before bootISO, which reads the per-game file and its absolute preset path.
         PerGameShaderSelection.repair(forISO: isoName)
         // Restart Game is a wish to begin again, unless states load by themselves.
@@ -475,9 +482,11 @@ final class GameSession {
         emulationOnlyStartupReady = false
         cancelGameplayLaunchTransition()
         releaseMenuBackgroundResourcesForGameplay()
+#if !ARMSX2_APP_STORE
         Task { @MainActor in
             StikDebugLauncher.autoOpenIfNeeded(reason: "BIOS boot")
         }
+#endif
         SettingsStore._bootISOConfig.write("")
         ARMSX2Bridge.prepareGameRenderViewForCurrentRenderer()
         runningGameName = "BIOS"
@@ -523,7 +532,7 @@ final class GameSession {
         saveState: String? = nil
     ) {
         guard requireBootableBIOS() else { return }
-        guard ARMSX2Bridge.isJITAvailable() else {
+        guard !needsJITWarning else {
             pendingJITGameBoot = PendingJITGameBoot(
                 isoName: isoName,
                 launchTransition: launchTransition,

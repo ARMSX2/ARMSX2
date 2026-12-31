@@ -156,7 +156,7 @@ struct ShaderChainSection: View {
                     Text(localized("Preset"))
                     Spacer()
                     Text(presetName)
-                        .foregroundStyle(.secondary)
+                        .panelSmallPrint()
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Image(systemName: "chevron.forward")
@@ -269,7 +269,7 @@ struct ShaderChainSection: View {
                      ? localized("RetroArch Slang Shaders are installed.")
                      : String(format: localized("Installed %@. Pick a preset from it under Preset."), installed))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .panelSmallPrint()
             }
 
             if let failure = importer.installProblem, params.loadFailure == nil {
@@ -389,7 +389,7 @@ struct ShaderChainSection: View {
         } else {
             Text(param.label)
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .panelSmallPrint()
         }
     }
 
