@@ -91,6 +91,7 @@
         android:allowNativeHeapPointerTagging="false"
         tools:targetApi="31"
         >
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
         <!-- Declare game mode support (Android 12+) — routes app through GameManager
              performance profile so the OS scheduler and CPU/GPU governors prefer
              big cores and peak clocks instead of throttling as a normal app. -->

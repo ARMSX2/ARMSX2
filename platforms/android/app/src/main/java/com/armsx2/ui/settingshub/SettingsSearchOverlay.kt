@@ -264,6 +264,8 @@ internal fun SettingsSearchEntry.available(settings: com.armsx2.config.Settings,
         "fixes.cpuSprite.coverage" -> settings.hwFixes.cpuSpriteRenderBw != 0
         "perf.lsfg.multiplier.label", "perf.lsfg.adaptive.label",
         "perf.lsfg.fp16.label", "perf.lsfg.flowScale.label" -> graphics.lsfgEnabled
+        "perf.lsfg.npu.label" -> graphics.lsfgEnabled && graphics.lsfgModel == 0 &&
+            graphics.lsfgMultiplier == 2 && graphics.lsfgDllPath.isNotBlank()
         "perf.lsfg.performance.label" -> graphics.lsfgEnabled && graphics.lsfgModel == 1
         "renderer.gsDump.label" -> !stopped
         "perf.fix.skipBios", "renderer.clearShaderCache.label", "app.bootLogo", "app.library.recents",

@@ -172,6 +172,7 @@ fun LsfgSection(
                     scratch.delete()
                 }
                 // Same path as last time, new bytes behind it: the cached verdict is stale.
+                if (LsfgNpu.tier(context) != 0) LsfgNpu.choose(context, 0)
                 NativeApp.lsfgDllChanged()
                 found
             }
@@ -233,6 +234,10 @@ fun LsfgSection(
         }
 
         SettingsDivider()
+        if (!reading && reason == LsfgReason.AVAILABLE && model == 0 && multiplier == 2 && path.isNotBlank()) {
+            LsfgNpuRow(path, importCount)
+            SettingsDivider()
+        }
         // Adaptive pacing. Stored as a concrete Hz because the native pacer needs a number, but
         // presented as a switch: picking a target rate by hand is not a decision anyone can make
         // usefully, and the only sensible answer is the panel's own refresh rate.

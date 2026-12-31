@@ -5,8 +5,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Ported from Eden (eden-emu PR #4263), src/video_core/renderer_vulkan/present/frame_gen.h.
-// The orchestration is unchanged — warm-up counting, the rebuild conditions, the flow-scale
-// derivation and the pacer plumbing are all Eden's. What differs is structural:
+// The GPU path follows Eden's warm-up, flow-scale and pacing logic. Switching the optional
+// Hexagon mode rebuilds the chain so pending DSP transfers never outlive their images.
 //
 //  * Eden's methods take a `Frame*` out of PresentManager's pool. PCSX2 has no such pool, so the
 //    fields they read (image, storage view, extent, index) arrive as explicit parameters instead.
@@ -52,6 +52,11 @@ public:
     void Process(const Device& device, vk::CommandBuffer cmdbuf, VkImage image,
                  VkImageView storage_view, VkExtent2D extent, VkFormat format,
                  VkExtent2D guest_extent);
+
+#ifdef ARMSX2_HAS_HEXAGON
+    bool NeedsMotion() const { return use_npu; }
+    void FinishMotion(VkCommandBuffer cmd, VkImage real);
+#endif
 
     [[nodiscard]] size_t WantedGenerations(size_t capacity);
 
@@ -102,6 +107,8 @@ private:
     size_t last_generations{};
     u32 warm_streak{};
     bool generated{};
+    bool use_npu{};
+    int npu_mode{};
     bool unavailable{};
 };
 

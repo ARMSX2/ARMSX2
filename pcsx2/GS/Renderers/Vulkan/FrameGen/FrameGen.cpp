@@ -15,6 +15,10 @@
 #include "common/Console.h"
 
 #include "FrameGen.h"
+#ifdef ARMSX2_HAS_HEXAGON
+#include "LsfgNpu.h"
+#include "LsfgNpuPlan.h"
+#endif
 #include "LsfgChain.h"
 #include "LsfgCommon.h"
 #include "LsfgShaders.h"
@@ -159,6 +163,7 @@ FrameGen::~FrameGen() {
         // ★ Device idle before teardown — see WaitForIdle. The chain is about to be destroyed by
         // the member destructor, and its images and pipelines go with it immediately.
         WaitForIdle();
+        Release();
     }
 }
 
@@ -168,6 +173,7 @@ void FrameGen::Process(const Device& device, vk::CommandBuffer cmdbuf, VkImage i
     generated = false;
 
     if (unavailable || !GSConfig.LsfgEnabled) {
+        use_npu = false;
         if (Built()) {
             // ★ Device idle before teardown — see WaitForIdle. Stands in for Eden's
             // scheduler.Finish() ahead of the same chain.reset().
@@ -179,6 +185,7 @@ void FrameGen::Process(const Device& device, vk::CommandBuffer cmdbuf, VkImage i
     }
 
     if (storage_view == VK_NULL_HANDLE) {
+        use_npu = false;
         unavailable = true;
         return;
     }
@@ -215,10 +222,18 @@ void FrameGen::Process(const Device& device, vk::CommandBuffer cmdbuf, VkImage i
         }
     }
 
-    if (!Built() || built_lsfg4 != want_lsfg4 || built_extent.width != extent.width ||
+    // Snapshot once. Switching mode retires all prior Vulkan transfers and DSP
+    // history before either side can overwrite or destroy a pending buffer.
+#ifdef ARMSX2_HAS_HEXAGON
+    const int selected = LsfgNpu::SelectMode(LsfgNpu::RequestedMode(), GSConfig.LsfgModel, GSConfig.LsfgMultiplier);
+#else
+    constexpr int selected = 0;
+#endif
+    if (selected != npu_mode || !Built() || built_lsfg4 != want_lsfg4 || built_extent.width != extent.width ||
         built_extent.height != extent.height || built_format != format ||
         built_flow_scale != flow_scale || built_lsfg4_light != lsfg4_light) {
         Rebuild(device, extent, format, flow_scale, want_lsfg4, lsfg4_light);
+        npu_mode = selected;
     }
 
     const u64 count = frame_count++;
@@ -240,11 +255,32 @@ void FrameGen::Process(const Device& device, vk::CommandBuffer cmdbuf, VkImage i
         return;
     }
     CopyPresentedFrame(cmdbuf, image, chain->Input(count), extent);
+#ifdef ARMSX2_HAS_HEXAGON
+    const bool was_npu = use_npu;
+    use_npu = LsfgNpu::Prepare(*chain, npu_mode);
+    if (use_npu) {
+        if (npu_mode == 1) chain->DispatchFlow(cmdbuf, count);
+        LsfgNpu::Readback(*cmdbuf, *chain, count);
+        return;
+    }
+    if (was_npu) {
+        // The GPU feature history was not advanced while the DSP was active.
+        warm_streak = 0;
+        generated = false;
+    }
+#endif
     if (warm) {
         chain->DispatchShared(cmdbuf, count);
     }
 }
 
+#ifdef ARMSX2_HAS_HEXAGON
+void FrameGen::FinishMotion(VkCommandBuffer cmd, VkImage real) {
+    if (!LsfgNpu::Motion(cmd, *chain, last_count, real))
+        generated = false;
+}
+
+#endif
 size_t FrameGen::WantedGenerations(size_t capacity) {
     if (unavailable) {
         plan = {};
@@ -274,6 +310,12 @@ void FrameGen::GenerateInto(const Device& device, vk::CommandBuffer cmdbuf, VkIm
                                    built_extent);
         return;
     }
+#ifdef ARMSX2_HAS_HEXAGON
+    if (use_npu && npu_mode >= 2) {
+        LsfgNpu::PresentGenerated(*cmdbuf, image, built_extent);
+        return;
+    }
+#endif
     chain->SetTarget(device, last_generations, generation, target, storage_view);
 
     // PORT: Eden reads the destination Frame's own size. Everything we generate into is a
@@ -281,11 +323,21 @@ void FrameGen::GenerateInto(const Device& device, vk::CommandBuffer cmdbuf, VkIm
     const VkExtent2D extent = built_extent;
 
     // PORT: recorded into the caller's buffer, as in Process.
+#ifdef ARMSX2_HAS_HEXAGON
+    if (use_npu) {
+        chain->Compose(cmdbuf, last_count, target, image, extent);
+        return;
+    }
+#endif
     chain->DispatchGeneration(cmdbuf, last_count, last_generations, generation, target, image,
                               extent);
 }
 
 void FrameGen::Release() {
+#ifdef ARMSX2_HAS_HEXAGON
+    LsfgNpu::Release();
+#endif
+    use_npu = false;
     chain.reset();
     chain4.reset();
 }

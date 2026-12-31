@@ -118,6 +118,10 @@ val generateLicenseDocs by tasks.registering(Sync::class) {
     from(rootProject.layout.projectDirectory.dir("../../bin/docs")) {
         include("GPL.html", "ThirdPartyLicenses.html")
     }
+    from(rootProject.layout.projectDirectory.dir("../../3rdparty/lsfg-hexagon")) {
+        include("LICENSE", "THIRD_PARTY_NOTICES.md", "LICENSES/*.txt")
+        into("lsfg-hexagon")
+    }
     into(layout.buildDirectory.dir("generated/licenseDocs/licenses"))
 }
 

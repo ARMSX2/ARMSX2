@@ -71,6 +71,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
@@ -1486,11 +1487,15 @@ fun SegmentedRow(
     selectedIndex: Int,
     description: String? = null,
     field: String? = null,
+    enabledCount: Int = options.size,
     onChange: (Int) -> Unit,
 ) {
     val tint = rowTint(field)
+    // Keep unavailable trailing choices visible on touch. Neither the pad nor
+    // the PS2 list editor may enter a disabled choice.
+    val count = enabledCount.coerceIn(0, options.size)
     com.armsx2.ui.ps2.LocalPs2Collector.current?.let { c ->
-        ps2Choice(c, label, options, selectedIndex, description, tint, onChange)
+        ps2Choice(c, label, if (count == options.size) options else options.take(count), selectedIndex, description, tint, onChange)
         return
     }
     // Menu SFX: a select blip when the chosen option changes — covers the chip tap and the
@@ -1507,16 +1512,16 @@ fun SegmentedRow(
                 info = description?.let { label to it },
                 controllerId = "segmented:$label",
                 onConfirm = {
-                    if (options.isNotEmpty())
-                        emit((selectedIndex + 1).floorMod(options.size))
+                    if (count > 0)
+                        emit((selectedIndex + 1).floorMod(count))
                 },
                 onLeft = {
-                    if (options.isNotEmpty())
+                    if (count > 0)
                         emit((selectedIndex - 1).coerceAtLeast(0))
                 },
                 onRight = {
-                    if (options.isNotEmpty())
-                        emit((selectedIndex + 1).coerceAtMost(options.lastIndex))
+                    if (count > 0)
+                        emit((selectedIndex + 1).coerceAtMost(count - 1))
                 },
             )
             .padding(vertical = 14.dp),
@@ -1548,10 +1553,12 @@ fun SegmentedRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 options.forEachIndexed { idx, option ->
+                    val enabled = idx < count
                     val on = idx == selectedIndex
                     Box(
                         Modifier
                             .defaultMinSize(minHeight = 42.dp)
+                            .alpha(if (enabled) 1f else 0.38f)
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
                             .border(
@@ -1559,7 +1566,7 @@ fun SegmentedRow(
                                 if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
                                 RoundedCornerShape(12.dp),
                             )
-                            .clickable { emit(idx) }
+                            .clickable(enabled = enabled) { emit(idx) }
                             .padding(horizontal = 13.dp, vertical = 8.dp),
                     ) {
                         Text(
