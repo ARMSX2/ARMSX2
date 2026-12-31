@@ -153,5 +153,9 @@ StereoOut32 V_Core::DoReverb(StereoOut32 Input)
 
 	RevbSampleBufPos = (RevbSampleBufPos + 1) & 63;
 
+	// Inaudible, and nothing keeps it.
+	if (FxVol.Left == 0 && FxVol.Right == 0)
+		return StereoOut32::Empty;
+
 	return ReverbUpsample(*this);
 }

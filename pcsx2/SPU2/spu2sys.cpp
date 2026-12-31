@@ -19,6 +19,8 @@
 
 #include "common/Console.h"
 
+#include <utility>
+
 s16 spu2regs[0x010000 / sizeof(s16)];
 s16 _spu2mem[0x200000 / sizeof(s16)];
 s16 VoiceSamples[2][V_Core::NumVoices][pcm_DecodedSamplesPerBlock];
@@ -38,7 +40,9 @@ StereoOut32 (*ReverbUpsample)(V_Core& core);
 s32 (*ReverbDownsample)(V_Core& core, bool right);
 
 // Function pointer for multi-isa mixer 
-void (*spu2Mix)();
+void (*spu2Mix)(u32 samples);
+
+static u32 s_owed_samples; // not mixed yet
 
 static bool psxmode = false;
 
@@ -308,7 +312,21 @@ __forceinline void CheckDMAProgress(int cid)
 static constexpr uint TickInterval = 768;
 static constexpr int SanityInterval = 4800;
 
-__forceinline void TimeUpdate(u64 cClocks)
+void spu2MixOwed()
+{
+	if (const u32 samples = std::exchange(s_owed_samples, 0))
+		spu2Mix(samples);
+}
+
+// Whether the sample just owed can wait. It can't if mixing it may be seen from outside the SPU2 before the next access:
+// it moves an AutoDMA's MADR, it refills the input buffer (ReadInput), or it may raise an IRQ.
+static __forceinline bool CanOweSample()
+{
+	return !Cores[0].IRQEnable && !Cores[1].IRQEnable && !Cores[0].InputDataTransferred && !Cores[1].InputDataTransferred &&
+		   (OutPos + s_owed_samples - 1) % SPU2_MAX_OWED_SAMPLES != 0;
+}
+
+void TimeUpdate(u64 cClocks, bool can_owe)
 {
 	u32 dClocks = cClocks - lClocks;
 
@@ -317,7 +335,11 @@ __forceinline void TimeUpdate(u64 cClocks)
 	//  such cases we just want to ignore the TimeUpdate call.
 
 	if (dClocks > (u32)-15)
+	{
+		if (!can_owe)
+			spu2MixOwed();
 		return;
+	}
 
 	//  But if for some reason our clock value seems way off base (typically due to bad dma
 	//  timings from PCSX2), just mix out a little bit, skip the rest, and hope the ship
@@ -353,8 +375,13 @@ __forceinline void TimeUpdate(u64 cClocks)
 			}
 		}
 
-		spu2Mix();
+		s_owed_samples++;
+		if (!CanOweSample())
+			spu2MixOwed();
 	}
+
+	if (!can_owe || Cores[0].DMAICounter > 0 || Cores[1].DMAICounter > 0)
+		spu2MixOwed();
 
 	CheckDMAProgress(0);
 	CheckDMAProgress(1);

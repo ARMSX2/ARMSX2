@@ -89,6 +89,31 @@ struct IrqWatch
 	}
 };
 
+// The blocks a voice may only read in step with everything else: those that raise an IRQ, and those the mix itself writes
+// (everything below SPU2_DYN_MEMLINE and the reverb work areas).
+struct SharedBlocks
+{
+	IrqWatch irq;
+	u32 start[2], size[2];
+
+	SharedBlocks()
+	{
+		for (int i = 0; i < 2; i++)
+		{
+			const V_Core& core = Cores[i];
+			start[i] = core.EffectsStartA & 0x3f'ffff;
+			size[i] = core.FxEnable ? ((core.EffectsEndA & 0x3f'ffff) | 0xffff) - start[i] + 1 : 0;
+		}
+	}
+
+	__forceinline bool Has(u32 addr) const
+	{
+		const u32 header = addr & 0xFFFF8;
+		return addr < SPU2_DYN_MEMLINE || (addr ^ irq.a[0]) < 8 || (addr ^ irq.a[1]) < 8 ||
+			   ((header - start[0]) & 0xfffff) < size[0] || ((header - start[1]) & 0xfffff) < size[1];
+	}
+};
+
 static void __forceinline IncrementNextA(V_Core& thiscore, uint voiceidx, const IrqWatch& irq)
 {
 	V_Voice& vc(thiscore.Voices[voiceidx]);
@@ -382,6 +407,12 @@ static __forceinline void spu2M_WriteFast(u32 addr, s16 value, const IrqWatch& i
 	*GetMemPtr(addr) = value;
 }
 
+// Write-back of raw voice data (post ADSR applied)
+static constexpr u32 CAPTURED_VOICES = (1 << 1) | (1 << 3);
+static __forceinline void CaptureVoice(uint coreidx, uint voiceidx, s16 value, const IrqWatch& irq)
+{
+	spu2M_WriteFast((coreidx ? 0xc00 : 0x400) + (voiceidx == 3 ? 0x200 : 0) + OutPos, value, irq);
+}
 
 // Mixes one voice for one output sample. Returns false when the voice is not playing, which contributes nothing to the sum;
 // otherwise the voice's stereo output is stored in voiceOut.
@@ -429,16 +460,92 @@ static __forceinline bool MixVoice(uint coreidx, uint voiceidx, const IrqWatch& 
 
 	ConsumeSamples(thiscore, voiceidx);
 
-	// Write-back of raw voice data (post ADSR applied)
-	if (voiceidx == 1)
-		spu2M_WriteFast(((0 == coreidx) ? 0x400 : 0xc00) + OutPos, Value, irq);
-	else if (voiceidx == 3)
-		spu2M_WriteFast(((0 == coreidx) ? 0x600 : 0xe00) + OutPos, Value, irq);
+	if (CAPTURED_VOICES & (1 << voiceidx))
+		CaptureVoice(coreidx, voiceidx, Value, irq);
 
 	return playing;
 }
 
-static __forceinline void MixCoreVoices(VoiceMixSet& dest, const uint coreidx, const IrqWatch& irq)
+// Steps a voice that is not playing over all the samples of a mix: it only walks through its ADPCM blocks.
+// Returns false, with nothing changed, if it has more to do.
+static __forceinline bool SkipSilentVoice(V_Core& thiscore, uint voiceidx, u32 samples, const SharedBlocks& shared)
+{
+	V_Voice& vc(thiscore.Voices[voiceidx]);
+	const s32 buffered = vc.DecPosWrite - vc.DecPosRead;
+	if (vc.ADSR.Phase != V_ADSR::PHASE_STOPPED || buffered < 9 || (vc.Modulated && voiceidx != 0) ||
+		vc.Volume.Left.Enable || vc.Volume.Right.Enable)
+	{
+		return false;
+	}
+
+	const u32 pitch = std::min<u32>(vc.Pitch, 0x3FFF);
+	const auto consumed = [&](u32 count) { return static_cast<s32>((vc.SP + pitch * count) >> 12); };
+
+	u32 next = vc.NextA, loop_start = vc.LoopStartA;
+	s8 flags;
+	bool moved = false, ended = false, stopped = false;
+	const auto next_block = [&]() {
+		if (flags & XAFLAG_LOOP_END)
+		{
+			ended = true;
+			stopped |= !(flags & XAFLAG_LOOP);
+			next = loop_start;
+		}
+		next = (next + 1) & 0xFFFFF;
+		moved = true;
+	};
+
+	// Four samples are fetched whenever 12 or fewer are left, so there are 13 to 16 after each fetch. The last sample is
+	// stepped on its own, because a block's header is only read on the sample after the one that enters it.
+	s32 fetches = std::clamp<s32>((16 - buffered + consumed(samples - 2)) >> 2, 0, samples - 1);
+	for (u32 left = fetches;;)
+	{
+		if (shared.Has(next))
+			return false;
+
+		flags = *GetMemPtr(next & 0xFFFF8) >> 8;
+		if ((flags & XAFLAG_LOOP_START) && !vc.LoopMode)
+			loop_start = next & 0xFFFF8;
+
+		const u32 words = 8 - (next & 7);
+		if (left < words)
+		{
+			next += left;
+			break;
+		}
+		left -= words;
+		next = (next + words) & 0xFFFFF;
+		next_block();
+	}
+
+	if (buffered + fetches * 4 - consumed(samples - 1) <= 12)
+	{
+		fetches++;
+		next = (next + 1) & 0xFFFFF;
+		if ((next & 7) == 0)
+		{
+			next_block();
+			if (shared.Has(next))
+				return false;
+		}
+	}
+
+	vc.NextA = next;
+	vc.LoopStartA = loop_start;
+	vc.LoopFlags = flags;
+	vc.DecPosWrite += fetches * 4;
+	vc.DecPosRead += consumed(samples);
+	vc.SP = (vc.SP + pitch * samples) & 0xfff;
+	if (moved)
+		vc.SBuffer = nullptr;
+	if (ended)
+		thiscore.Regs.ENDX |= 1 << voiceidx;
+	if (stopped)
+		vc.Stop();
+	return true;
+}
+
+static __forceinline void MixCoreVoices(VoiceMixSet& dest, const uint coreidx, u32 voices, const IrqWatch& irq)
 {
 	V_Core& thiscore(Cores[coreidx]);
 
@@ -452,6 +559,12 @@ static __forceinline void MixCoreVoices(VoiceMixSet& dest, const uint coreidx, c
 	int32x2_t wet = vld1_s32(&dest.Wet.Left);
 	for (uint voiceidx = 0; voiceidx < V_Core::NumVoices; ++voiceidx)
 	{
+		if (!(voices & (1 << voiceidx)))
+		{
+			if (CAPTURED_VOICES & (1 << voiceidx))
+				CaptureVoice(coreidx, voiceidx, 0, irq);
+			continue;
+		}
 		StereoOut32 VVal;
 		if (!MixVoice(coreidx, voiceidx, irq, VVal))
 			continue;
@@ -465,6 +578,12 @@ static __forceinline void MixCoreVoices(VoiceMixSet& dest, const uint coreidx, c
 #else
 	for (uint voiceidx = 0; voiceidx < V_Core::NumVoices; ++voiceidx)
 	{
+		if (!(voices & (1 << voiceidx)))
+		{
+			if (CAPTURED_VOICES & (1 << voiceidx))
+				CaptureVoice(coreidx, voiceidx, 0, irq);
+			continue;
+		}
 		StereoOut32 VVal;
 		if (!MixVoice(coreidx, voiceidx, irq, VVal))
 			continue;
@@ -568,7 +687,7 @@ static __forceinline StereoOut32 MixCore(const uint coreidx, const VoiceMixSet& 
 	return TD + ApplyVolume(RV, thiscore.FxVol);
 }
 
-void spu2Mix()
+static __forceinline void MixSample(const u32 (&voices)[2], const IrqWatch& irq)
 {
 	// Note: Playmode 4 is SPDIF, which overrides other inputs.
 	// An arcade board's SPDIF (Time Crisis 4's EXSOUND board) consumes core 0's input at the HiFi rate,
@@ -605,9 +724,8 @@ void spu2Mix()
 	// Todo: Replace me with memzero initializer!
 	VoiceMixSet VoiceData[2] = {{StereoOut32(), StereoOut32()}, {StereoOut32(), StereoOut32()}}; // mixed voice data for each core.
 
-	const IrqWatch irq;
-	MixCoreVoices(VoiceData[0], 0, irq);
-	MixCoreVoices(VoiceData[1], 1, irq);
+	MixCoreVoices(VoiceData[0], 0, voices[0], irq);
+	MixCoreVoices(VoiceData[1], 1, voices[1], irq);
 
 	StereoOut32 Ext(MixCore(0, VoiceData[0], InputData[0], StereoOut32::Empty, irq));
 
@@ -668,6 +786,28 @@ void spu2Mix()
 	OutPos++;
 	if (OutPos >= 0x200)
 		OutPos = 0;
+}
+
+// Mixes this many samples; Cycles is that of the last one.
+void spu2Mix(u32 samples)
+{
+	const SharedBlocks shared;
+
+	u32 voices[2] = {0xFFFFFF, 0xFFFFFF}; // those with something to do on every sample
+	if (samples > 2) // looking ahead doesn't pay for fewer
+	{
+		for (int c = 0; c < 2; c++)
+			for (uint v = 0; v < V_Core::NumVoices; v++)
+				if (SkipSilentVoice(Cores[c], v, samples, shared))
+					voices[c] &= ~(1 << v);
+	}
+
+	Cycles -= samples;
+	while (samples--)
+	{
+		Cycles++;
+		MixSample(voices, shared.irq);
+	}
 }
 
 MULTI_ISA_UNSHARED_END
