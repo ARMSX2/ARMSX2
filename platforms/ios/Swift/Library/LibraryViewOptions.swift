@@ -167,7 +167,7 @@ struct LibraryViewOptionsPanel: View {
             }
             .environment(\.layoutDirection, layoutDirection)
             .frame(width: size.width, height: size.height)
-            .glassSurface(clear: false, cornerRadius: 24)
+            .overlayPanelSurface(cornerRadius: 24)
             .contextMenuPanelTextAppearance(focusedText: .white)
             .offset(
                 x: min(room.width, max(0, place.x * room.width + moved.width)),

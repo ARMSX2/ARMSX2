@@ -88,6 +88,8 @@ extension SettingsSearch {
               words: "star, glow"),
         .init("Cover Colours in Game Menus", .appearanceGlass, row: "settings.appearance.game-menu-cover-colours",
               words: "artwork, tint, color"),
+        .init("Dark Game Menus", .appearanceGlass, row: "settings.appearance.dark-game-menus",
+              words: "dark, black, readable, contrast, glass"),
         .init("Hide Status Bar During Gameplay", .appearanceGlass, row: "settings.appearance.hide-gameplay-status-bar",
               words: "clock, time, battery, full screen"),
         .init("Hide Status Bar in Menus", .appearanceGlass, row: "settings.appearance.hide-menu-status-bar",

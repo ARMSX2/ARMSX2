@@ -418,7 +418,7 @@ struct LibraryFolderStylePanel: View {
                 }
             }
         }
-        .glassSurface(clear: false, cornerRadius: 26)
+        .overlayPanelSurface()
         .task(id: pickedPhoto) { await usePickedPhoto() }
         .controllerAccessibilityNavigation(
             controllerInput: controllerInput, scopeKey: "library.folder.\(folder.id)", priority: 640,

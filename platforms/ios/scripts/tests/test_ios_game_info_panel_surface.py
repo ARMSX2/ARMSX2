@@ -19,7 +19,20 @@ class GameInfoPanelSurface(unittest.TestCase):
                 body = block(source, name)
                 self.assertIn(".scrollContentBackground(.hidden)", body)
                 self.assertIn(".navigationBarTitleDisplayMode(.inline)", body)
-                self.assertIn(".glassSurface(clear: false, cornerRadius: 26)", body)
+                self.assertIn(".overlayPanelSurface()", body)
+
+    def test_the_panel_surface_is_glass_and_solid_when_asked(self):
+        body = block(without_comments(read(swift("OverlayDesignSystem.swift"))), "struct OverlayPanelSurface")
+        self.assertIn(".glassSurface(clear: clear,", body)
+        self.assertIn("reduceTransparency || colorSchemeContrast == .increased", body)
+
+    def test_the_dark_layer_is_off_until_a_player_wants_it(self):
+        body = block(without_comments(read(swift("OverlayDesignSystem.swift"))), "struct OverlayPanelSurface")
+        self.assertIn("isDark = SettingsStore.shared.appearance.darkGameMenus", body)
+        self.assertIn('darkGameMenus = UserDefaults.standard.bool(forKey: "ARMSX2iOSDarkGameMenus")',
+                      read(swift("SettingsStoreAppearance.swift")))
+        page = read(swift("AppearanceSettingsView.swift")) + read(swift("AppearanceInterfaceSections.swift"))
+        self.assertEqual(page.count('"settings.appearance.dark-game-menus"'), 2)
 
 
 if __name__ == "__main__":

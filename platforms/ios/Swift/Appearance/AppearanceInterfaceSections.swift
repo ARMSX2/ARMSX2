@@ -24,6 +24,11 @@ struct AppearanceInterfaceSections: View, AppearanceSettingsEditing {
                            line: "Game menus take the cover's colours.",
                            info: "The pause menu and a game's own settings use colours from its cover instead of the theme.",
                            default: true)
+            SettingsToggle("Dark Game Menus", id: "settings.appearance.dark-game-menus",
+                           isOn: Bindable(settings.appearance).darkGameMenus,
+                           line: "A dark layer behind the text.",
+                           info: "Adds a dark layer to the pause menu, a game's own settings and the menu you get by holding a game, so text is easier to read on a bright cover.",
+                           default: false)
         }
 
         SettingsGroup("Status Bar") {

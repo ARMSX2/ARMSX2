@@ -54,6 +54,8 @@ enum OverlayTheme {
 
     static let shellGlassTint: Double = 0.72
     static let cardGlassTint: Double = 0.28
+    /// Dark enough for white text and small print on a bright cover.
+    static let panelGlassTint: Double = 0.5
     static let glassTopHighlight = Color.white.opacity(0.10)
     static let cardTopHighlight = Color.white.opacity(0.07)
     static let cardShadow = Color.black.opacity(0.18)
@@ -96,6 +98,42 @@ struct OverlayFrostBackground: View {
                     .padding(.top, 0.5)
             }
         }
+    }
+}
+
+/// The glass of a menu or page over a game or the colours of its cover. Dark Game Menus puts an even graphite layer
+/// in it, for light text on a bright cover; Increase Contrast and Reduce Transparency always make the panel solid.
+private struct OverlayPanelSurface: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    let clear: Bool
+    let cornerRadius: CGFloat
+    let cornerRadii: RectangleCornerRadii?
+
+    func body(content: Content) -> some View {
+        let isSolid = reduceTransparency || colorSchemeContrast == .increased
+        let isDark = SettingsStore.shared.appearance.darkGameMenus
+        content
+            .background(
+                OverlayTheme.shell.opacity(isSolid ? 1 : isDark ? OverlayTheme.panelGlassTint : 0),
+                in: UnevenRoundedRectangle(
+                    cornerRadii: cornerRadii ?? RectangleCornerRadii(
+                        topLeading: cornerRadius, bottomLeading: cornerRadius,
+                        bottomTrailing: cornerRadius, topTrailing: cornerRadius
+                    ),
+                    style: .continuous
+                )
+            )
+            .glassSurface(clear: clear, cornerRadius: cornerRadius, cornerRadii: cornerRadii)
+    }
+}
+
+extension View {
+    /// `clear` leaves the game behind it in sight, as the pause menu does.
+    func overlayPanelSurface(
+        clear: Bool = false, cornerRadius: CGFloat = 26, cornerRadii: RectangleCornerRadii? = nil
+    ) -> some View {
+        modifier(OverlayPanelSurface(clear: clear, cornerRadius: cornerRadius, cornerRadii: cornerRadii))
     }
 }
 
@@ -158,11 +196,7 @@ struct OverlayPanelScaffold<Content: View>: View {
         content
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             .tint(accentColour)
-            .glassSurface(
-                clear: !usesRegularGlass,
-                cornerRadius: 26,
-                cornerRadii: cornerRadii
-            )
+            .overlayPanelSurface(clear: !usesRegularGlass, cornerRadii: cornerRadii)
     }
 }
 

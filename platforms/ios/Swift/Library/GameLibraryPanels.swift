@@ -183,7 +183,7 @@ struct GameInfoPanel: View {
             }
         }
         .clipShape(.rect(cornerRadius: 26, style: .continuous))
-        .glassSurface(clear: false, cornerRadius: 26)
+        .overlayPanelSurface()
         .task {
             guard achievementsEnabled, let path = game.fileURL?.path else { return }
             ARMSX2Bridge.fetchRetroAchievementsProgress(forImage: path) { progress in
@@ -275,7 +275,7 @@ struct DiscLinkPicker: View {
             }
         }
         .clipShape(.rect(cornerRadius: 26, style: .continuous))
-        .glassSurface(clear: false, cornerRadius: 26)
+        .overlayPanelSurface()
     }
 
     /// Linking a playlist stores its first disc.

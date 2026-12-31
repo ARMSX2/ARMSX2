@@ -59,7 +59,7 @@ struct SkinPickerPanel: View {
                 }
             }
             .clearNavigationContainerBackground()
-            .glassSurface(clear: false, cornerRadius: 26)
+            .overlayPanelSurface()
             .controllerAccessibilityNavigation(
                 controllerInput: controllerInput,
                 scopeKey: "skin-picker",

@@ -198,6 +198,7 @@ extension AppearanceSettingsView {
         "settings.appearance.game-card-zoom",
         "settings.appearance.favorite-glowing-effect",
         "settings.appearance.game-menu-cover-colours",
+        "settings.appearance.dark-game-menus",
         "settings.appearance.hide-intro-status-bar",
         "settings.appearance.hide-menu-status-bar",
         "settings.appearance.hide-gameplay-status-bar",
