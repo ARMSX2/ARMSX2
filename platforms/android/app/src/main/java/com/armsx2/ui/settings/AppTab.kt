@@ -350,11 +350,26 @@ fun AppTab() {
         )
         if (com.armsx2.SecondScreen.enabled.value) {
             ToggleRow(
-                label = str("secondScreen.swap"),
-                value = com.armsx2.SecondScreen.swap.value,
-                description = str("secondScreen.swap.desc"),
-                onChange = { com.armsx2.SecondScreen.setSwap(appContext.applicationContext, it) },
+                label = str("secondScreen.floating"),
+                value = com.armsx2.SecondScreen.floating.value,
+                description = str("secondScreen.floating.desc"),
+                onChange = { com.armsx2.SecondScreen.setFloating(appContext.applicationContext, it) },
             )
+            if (com.armsx2.SecondScreen.floating.value) {
+                ToggleRow(
+                    label = str("secondScreen.floating.keepAspect"),
+                    value = com.armsx2.SecondScreen.floatingKeepAspect.value,
+                    description = str("secondScreen.floating.keepAspect.desc"),
+                    onChange = { com.armsx2.SecondScreen.setFloatingKeepAspect(it) },
+                )
+            } else {
+                ToggleRow(
+                    label = str("secondScreen.swap"),
+                    value = com.armsx2.SecondScreen.swap.value,
+                    description = str("secondScreen.swap.desc"),
+                    onChange = { com.armsx2.SecondScreen.setSwap(appContext.applicationContext, it) },
+                )
+            }
 
             // The panel now takes its colours from whichever theme is selected, so this is only
             // about the GROUND behind the tiles: the theme's own, the library's backdrop for

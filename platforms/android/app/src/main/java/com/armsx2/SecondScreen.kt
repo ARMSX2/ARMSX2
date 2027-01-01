@@ -35,6 +35,43 @@ import kr.co.iefriends.pcsx2.NativeApp
 
 internal enum class SecondScreenRole { Panel, Game }
 
+internal fun secondScreenActive(
+    enabled: Boolean,
+    floating: Boolean,
+    foreground: Boolean,
+    visible: Boolean,
+    inGame: Boolean,
+): Boolean = enabled && if (floating) (visible && inGame) else foreground
+
+internal fun shouldKeepFloatingOnPause(
+    floating: Boolean,
+    visible: Boolean,
+    floatingShowing: Boolean,
+): Boolean = floating && visible && floatingShowing
+
+/** Ensures the startup "missing overlay permission" toast fires at most once until reset or granted. */
+internal class FloatingPermissionGate {
+    private var warned = false
+
+    fun reset() {
+        warned = false
+    }
+
+    fun markPrompted() {
+        warned = true
+    }
+
+    fun onPermissionGranted() {
+        warned = false
+    }
+
+    fun onMissingPermission(): Boolean {
+        if (warned) return false
+        warned = true
+        return true
+    }
+}
+
 internal fun secondScreenRoute(
     swap: Boolean, inGame: Boolean, displayId: Int, state: Int, flags: Int, type: Int, hasProduct: Boolean,
 ): SecondScreenRole? = when {
@@ -213,6 +250,13 @@ object SecondScreen {
     private const val PREF_KEY = "secondScreen.enabled"
     private const val PREF_OSD_KEY = "secondScreen.moveOsd"
     private const val PREF_SWAP = "secondScreen.swap"
+    private const val PREF_FLOATING = "secondScreen.floating"
+    private const val PREF_FLOATING_KEEP_ASPECT = "secondScreen.floating.keepAspect"
+    private const val PREF_FLOATING_X = "secondScreen.floating.x"
+    private const val PREF_FLOATING_Y = "secondScreen.floating.y"
+    private const val PREF_FLOATING_W = "secondScreen.floating.w"
+    private const val PREF_FLOATING_H = "secondScreen.floating.h"
+    private const val PREF_FLOATING_ZOOM = "secondScreen.floating.zoom"
     private const val TICK_MS = 500L
     /** As often as the emulator takes a sample of a game's gauges. */
     private const val GAUGES_TICK_MS = 50L
@@ -248,9 +292,80 @@ object SecondScreen {
     /** Swap screens: while a game is up it is drawn on the second display, and the panel on the main screen. */
     val swap = mutableStateOf(false)
 
+    /** Show the second-screen panel as a draggable, resizable floating overlay on the main screen. */
+    val floating = mutableStateOf(false)
+    val floatingKeepAspect = mutableStateOf(true)
+    val floatingZoom = mutableStateOf(FloatingSecondScreenGeometry.DEFAULT_ZOOM)
+    private val floatingPermissionGate = FloatingPermissionGate()
+
+    fun setFloating(context: Context, value: Boolean) {
+        if (floating.value == value && (!value || floatingWindow?.isShowing == true)) return
+        floating.value = value
+        runCatching { MainActivityRuntime.prefs.edit().putBoolean(PREF_FLOATING, value).apply() }
+        if (value && !android.provider.Settings.canDrawOverlays(context)) {
+            floatingPermissionGate.markPrompted()
+            com.armsx2.ui.ps2.ps2Toast(context, I18n.get("secondScreen.floating.permission"), long = true)
+            runCatching {
+                val intent = android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:${context.packageName}"),
+                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            }
+            detach()
+            return
+        }
+        if (enabled.value && foreground) {
+            detach()
+            refresh(context)
+        }
+    }
+
+    fun setFloatingKeepAspect(value: Boolean) {
+        if (floatingKeepAspect.value == value) return
+        floatingKeepAspect.value = value
+        runCatching { MainActivityRuntime.prefs.edit().putBoolean(PREF_FLOATING_KEEP_ASPECT, value).apply() }
+        embeddedPanel?.setStretch(!value)
+        floatingWindow?.setKeepAspect(value)
+    }
+
+    internal fun saveFloatingZoom(zoom: Float) {
+        val clamped = FloatingSecondScreenGeometry.clampZoom(zoom)
+        floatingZoom.value = clamped
+        runCatching {
+            MainActivityRuntime.prefs.edit().putFloat(PREF_FLOATING_ZOOM, clamped).apply()
+        }
+    }
+
+    internal fun loadFloatingBounds(): FloatingRect? = runCatching {
+        val prefs = MainActivityRuntime.prefs
+        if (!prefs.contains(PREF_FLOATING_W) || !prefs.contains(PREF_FLOATING_H)) return@runCatching null
+        val w = prefs.getFloat(PREF_FLOATING_W, 0f)
+        val h = prefs.getFloat(PREF_FLOATING_H, 0f)
+        if (w <= 0f || h <= 0f) return@runCatching null
+        FloatingRect(
+            x = prefs.getFloat(PREF_FLOATING_X, 0f),
+            y = prefs.getFloat(PREF_FLOATING_Y, 0f),
+            width = w,
+            height = h,
+        )
+    }.getOrNull()
+
+    internal fun saveFloatingBounds(rect: FloatingRect) {
+        runCatching {
+            MainActivityRuntime.prefs.edit()
+                .putFloat(PREF_FLOATING_X, rect.x)
+                .putFloat(PREF_FLOATING_Y, rect.y)
+                .putFloat(PREF_FLOATING_W, rect.width)
+                .putFloat(PREF_FLOATING_H, rect.height)
+                .apply()
+        }
+    }
+
     fun setSwap(context: Context, value: Boolean, hotkey: Boolean = false): Boolean {
         val error = when {
             !enabled.value -> "secondScreen.swap.disabled"
+            floating.value -> "secondScreen.swap.floating"
             hotkey && !inGame -> "secondScreen.swap.noGame"
             inGame && (TvMode.active.value || TvMode.appOnTv) -> "secondScreen.swap.tv"
             hotkey && !isUp -> "secondScreen.swap.unavailable"
@@ -277,16 +392,17 @@ object SecondScreen {
 
     /** The panel's views while the screens are swapped, for the activity to show under its menus. */
     val mainScreenPanel = mutableStateOf<View?>(null)
+    private var floatingWindow: FloatingSecondScreenWindow? = null
     private var gameScreen: TvMode.Screen? = null
     private var inGame = false
 
     fun setInGame(context: Context, value: Boolean) {
         if (inGame == value) return
         inGame = value
-        if (swap.value) refresh(context)
+        if (swap.value || floating.value) refresh(context)
     }
 
-    private val isUp get() = gameScreen != null || presentation?.isShowing == true
+    private val isUp get() = gameScreen != null || presentation?.isShowing == true || floatingWindow?.isShowing == true
 
     private var presentation: PanelWindow? = null
     private var embeddedPanel: Panel? = null
@@ -294,10 +410,16 @@ object SecondScreen {
     private val handler = Handler(Looper.getMainLooper())
 
     fun load() {
+        floatingPermissionGate.reset()
         enabled.value = choice ?: false
         runCatching {
             moveOsd.value = MainActivityRuntime.prefs.getBoolean(PREF_OSD_KEY, true)
             swap.value = MainActivityRuntime.prefs.getBoolean(PREF_SWAP, false)
+            floating.value = MainActivityRuntime.prefs.getBoolean(PREF_FLOATING, false)
+            floatingKeepAspect.value = MainActivityRuntime.prefs.getBoolean(PREF_FLOATING_KEEP_ASPECT, true)
+            floatingZoom.value = FloatingSecondScreenGeometry.clampZoom(
+                MainActivityRuntime.prefs.getFloat(PREF_FLOATING_ZOOM, FloatingSecondScreenGeometry.DEFAULT_ZOOM),
+            )
         }
         runCatching { GamePanel.loadPreferences() }
         loadBackground()
@@ -307,6 +429,7 @@ object SecondScreen {
     }
 
     fun set(context: Context, value: Boolean) {
+        if (value) floatingPermissionGate.reset()
         enabled.value = value
         runCatching { MainActivityRuntime.prefs.edit().putBoolean(PREF_KEY, value).apply() }
         if (value) attach(context) else detach()
@@ -325,6 +448,22 @@ object SecondScreen {
      *  the user was off doing something else entirely — reported, and it also meant a stale FPS
      *  reading sitting on screen. Driven from the activity's onResume/onPause. */
     @Volatile private var foreground: Boolean = true
+    /** Whether ARMSX2 is visible on screen (between onStart and onStop), even if a split-screen or
+     *  pop-up app has focus. Used to keep the floating overlay up while ARMSX2 stays visible, and
+     *  hide it when ARMSX2 is minimized. */
+    @Volatile private var visible: Boolean = true
+
+    private val isActive get() = secondScreenActive(enabled.value, floating.value, foreground, visible, inGame)
+
+    fun setVisible(context: Context, value: Boolean) {
+        val changed = visible != value
+        visible = value
+        if (value) {
+            if (floating.value && enabled.value && inGame) attach(context)
+        } else if (changed && floatingWindow?.isShowing == true) {
+            detach()
+        }
+    }
 
     fun setForeground(context: Context, value: Boolean) {
         val changed = foreground != value
@@ -333,15 +472,27 @@ object SecondScreen {
         // on a different display than it left on (dual-screen handhelds let you move the app),
         // and refresh() is the only thing that re-picks the target. Idempotent — a panel already
         // on the right display is left alone. Detach still only fires on a real change.
-        if (value) attach(context) else if (changed) detach()
+        if (value) attach(context) else if (changed) {
+            if (!shouldKeepFloatingOnPause(floating.value, visible, floatingWindow?.isShowing == true)) detach()
+        }
     }
 
     /** Start watching for a second display and show the panel on one if present. */
     fun attach(context: Context) {
-        if (!enabled.value || !foreground) return
+        if (enabled.value && floating.value && visible &&
+            !android.provider.Settings.canDrawOverlays(context.applicationContext) &&
+            floatingPermissionGate.onMissingPermission()
+        ) {
+            com.armsx2.ui.ps2.ps2Toast(
+                context.applicationContext,
+                I18n.get("secondScreen.floating.permissionMissing"),
+                long = true,
+            )
+        }
+        if (!isActive) return
         if (listener == null) {
             val app = context.applicationContext
-            listener = watchDisplays(app) { if (enabled.value && foreground) refresh(app) }
+            listener = watchDisplays(app) { if (isActive) refresh(app) }
         }
         refresh(context)
     }
@@ -366,6 +517,20 @@ object SecondScreen {
     fun rebuild() {
         if (!isUp) return
         val activity = MainActivityRuntime.instance ?: return
+        val fw = floatingWindow
+        if (fw != null && fw.isShowing) {
+            val panel = Panel(
+                activity.applicationContext,
+                panelDisplay = null,
+                showMenuButton = false,
+                stretchGauges = !floatingKeepAspect.value,
+            )
+            embeddedPanel?.stopTicking()
+            embeddedPanel = panel
+            fw.setContent(panel.build())
+            panel.startTicking()
+            return
+        }
         if (gameScreen != null) {
             val panel = Panel(activity)
             showEmbedded(panel, panel.build())
@@ -373,6 +538,39 @@ object SecondScreen {
         }
         detach()
         attach(activity.applicationContext)
+    }
+
+    private fun showFloating(context: Context) {
+        if (floatingWindow?.isShowing == true) return
+        val appContext = context.applicationContext
+        if (!android.provider.Settings.canDrawOverlays(appContext)) {
+            if (floatingPermissionGate.onMissingPermission()) {
+                com.armsx2.ui.ps2.ps2Toast(appContext, I18n.get("secondScreen.floating.permissionMissing"), long = true)
+            }
+            return
+        }
+        floatingPermissionGate.onPermissionGranted()
+        detach()
+        val panel = Panel(
+            appContext,
+            panelDisplay = null,
+            showMenuButton = false,
+            stretchGauges = !floatingKeepAspect.value,
+        )
+        val win = FloatingSecondScreenWindow(
+            context = appContext,
+            initialKeepAspect = floatingKeepAspect.value,
+            initialZoom = floatingZoom.value,
+            initialContent = panel.build(),
+        )
+        runCatching { win.show() }.onFailure {
+            runCatching { win.dismiss() }
+            return
+        }
+        embeddedPanel = panel
+        floatingWindow = win
+        panel.startTicking()
+        applyOsdRouting()
     }
 
     private fun showEmbedded(panel: Panel, views: View) {
@@ -388,6 +586,8 @@ object SecondScreen {
         runCatching { presentation?.dismiss() }
         presentation = null
         mainScreenPanel.value = null
+        runCatching { floatingWindow?.dismiss() }
+        floatingWindow = null
         gameScreen?.let { screen ->
             gameScreen = null
             screen.closeGame()
@@ -531,7 +731,8 @@ object SecondScreen {
             handler.removeCallbacks(retryRefresh)
             retries = 0
         }
-        if (!enabled.value || !foreground) { detach(); return }
+        if (!isActive) { detach(); return }
+        if (floating.value) { showFloating(context); return }
         val target = freeDisplay(context)
         if (target == null) { detach(); return }
         runCatching { show(context, target) }.onFailure { e ->
@@ -613,7 +814,12 @@ object SecondScreen {
     }
 
     /** A null display means the panel shares the activity with the menus. */
-    private class Panel(private val context: Context, private val panelDisplay: Display? = null) {
+    private class Panel(
+        private val context: Context,
+        private val panelDisplay: Display? = null,
+        private val showMenuButton: Boolean = panelDisplay == null,
+        private var stretchGauges: Boolean = false,
+    ) {
 
         private lateinit var stats: TextView
         private lateinit var idleLabel: TextView
@@ -723,7 +929,7 @@ object SecondScreen {
                 }
             }
             bar = PanelBar(context, topBarClock, barStatus, topBarBattery, pageSwitch, gap = (dp * 12).toInt())
-            if (panelDisplay != null) {
+            if (!showMenuButton) {
                 rootView.addView(bar, lp())
             } else {
                 // Reserve a real touch target even with the clock hidden or the gauges showing.
@@ -753,7 +959,10 @@ object SecondScreen {
                     .apply { bottomMargin = (dp * 10).toInt() },
             )
 
-            gaugesPage = GamePanelView(context).apply { contentDescription = I18n.get("secondScreen.page.gauges") }
+            gaugesPage = GamePanelView(context).apply {
+                contentDescription = I18n.get("secondScreen.page.gauges")
+                stretch = stretchGauges
+            }
             rootView.addView(gaugesPage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             val buttons = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             buttonsPage = buttons
@@ -1459,6 +1668,11 @@ object SecondScreen {
             pct >= 40 -> "▰▰▱▱"
             pct >= 20 -> "▰▱▱▱"
             else -> "▱▱▱▱"
+        }
+
+        fun setStretch(stretch: Boolean) {
+            stretchGauges = stretch
+            if (::gaugesPage.isInitialized) gaugesPage.stretch = stretch
         }
 
         fun startTicking() {

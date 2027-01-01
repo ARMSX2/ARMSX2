@@ -6843,6 +6843,7 @@ open class MainActivityRuntime : ComponentActivity() {
         // A game that is running is in view again: its crash marker says foreground (BugReport).
         runCatching { com.armsx2.bugreport.BugReport.onActivityStarted() }
         outOfSight = false
+        runCatching { com.armsx2.SecondScreen.setVisible(applicationContext, true) }
         runCatching { NativeApp.setAppBackgrounded(false) }
         com.armsx2.DiscordPresence.setForeground(true)
         // Keeps the core's microphone list current while microphones are plugged in and out (MicDevices).
@@ -6864,6 +6865,7 @@ open class MainActivityRuntime : ComponentActivity() {
         runCatching { com.armsx2.bugreport.BugReport.onActivityStopped() }
         runCatching { NativeApp.setAppBackgrounded(true) }
         outOfSight = true
+        runCatching { com.armsx2.SecondScreen.setVisible(applicationContext, false) }
         runCatching { autosaveOutOfSight() }
         com.armsx2.DiscordPresence.setForeground(false)
         super.onStop()

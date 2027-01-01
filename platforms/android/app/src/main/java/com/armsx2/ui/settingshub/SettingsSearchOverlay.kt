@@ -114,7 +114,8 @@ internal fun SettingsSearchOverlay(scope: BoxScope, gameSpecific: Boolean, gameM
     val settings = com.armsx2.ui.InGameOverlay.settingsState.value
     val stopped = com.armsx2.runtime.MainActivityRuntime.eState.value == com.armsx2.EmuState.STOPPED
     val panelEnabled = com.armsx2.SecondScreen.enabled.value
-    val results = remember(q, I18n.current, gameSpecific, gameMetadataAvailable, settings, stopped, panelEnabled) {
+    val panelFloating = com.armsx2.SecondScreen.floating.value
+    val results = remember(q, I18n.current, gameSpecific, gameMetadataAvailable, settings, stopped, panelEnabled, panelFloating) {
         if (q.isEmpty()) emptyList() else {
             val entries = SETTINGS_SEARCH_INDEX + hotkeySearchEntries()
             val controls = entries.asSequence()
@@ -135,8 +136,15 @@ internal fun SettingsSearchOverlay(scope: BoxScope, gameSpecific: Boolean, gameM
                         }
                     }
                     if (!matchesQuery(q, words)) return@mapNotNull null
-                    val focusId = if (e.text == "secondScreen.swap" && !panelEnabled)
-                        "toggle:" + I18n.get("secondScreen.label") else e.focusId
+                    val focusId = when {
+                        e.text in listOf("secondScreen.swap", "secondScreen.floating", "secondScreen.floating.keepAspect") && !panelEnabled ->
+                            "toggle:" + I18n.get("secondScreen.label")
+                        e.text == "secondScreen.floating.keepAspect" && !panelFloating ->
+                            "toggle:" + I18n.get("secondScreen.floating")
+                        e.text == "secondScreen.swap" && panelFloating ->
+                            "toggle:" + I18n.get("secondScreen.floating")
+                        else -> e.focusId
+                    }
                     SettingsSearch.Result(label, e.category, e.sections.map { I18n.get(it) }, focusId)
                 }
                 .toList()

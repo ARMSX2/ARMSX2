@@ -73,7 +73,14 @@ private fun FeatureSwitches(state: EmulationMenuUiState, viewModel: EmulationMen
     val app = LocalContext.current.applicationContext
     MenuSwitchRow(str("pause.second"), SecondScreen.enabled.value) { SecondScreen.set(app, it) }
     if (SecondScreen.enabled.value) {
-        MenuSwitchRow(str("secondScreen.swap"), SecondScreen.swap.value) { SecondScreen.setSwap(app, it) }
+        MenuSwitchRow(str("secondScreen.floating"), SecondScreen.floating.value) { SecondScreen.setFloating(app, it) }
+        if (SecondScreen.floating.value) {
+            MenuSwitchRow(str("secondScreen.floating.keepAspect"), SecondScreen.floatingKeepAspect.value) {
+                SecondScreen.setFloatingKeepAspect(it)
+            }
+        } else {
+            MenuSwitchRow(str("secondScreen.swap"), SecondScreen.swap.value) { SecondScreen.setSwap(app, it) }
+        }
         MenuSwitchRow(str("secondScreen.moveOsd"), SecondScreen.moveOsd.value) { SecondScreen.setMoveOsd(it) }
     }
     MenuSwitchRow(str("pause.tv"), TvMode.enabled.value) { TvMode.setEnabled(it) }

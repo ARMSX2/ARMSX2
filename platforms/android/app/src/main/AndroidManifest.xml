@@ -4,6 +4,9 @@
 
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Optional: only requested when the user enables the Second Screen floating overlay window
+         so it can stay visible over split-screen / pop-up apps. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="archos.permission.FULLSCREEN.FULL" />
     <!-- Cover artwork can be loaded from the configured remote artwork source. -->
     <!-- TV mode: back to the app already on the TV when it is opened again on the handheld. -->

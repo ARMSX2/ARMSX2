@@ -7,6 +7,7 @@ import android.view.Display
 import com.armsx2.input.ControllerMappings
 import com.armsx2.input.ControllerMappings.SysHotkey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -51,6 +52,8 @@ class SecondScreenRouteTest {
     fun searchCanFindThePanelAndItsSwitch() {
         val entries = com.armsx2.ui.settingshub.SETTINGS_SEARCH_INDEX
         assertTrue(entries.any { it.text == "secondScreen.label" })
+        assertTrue(entries.any { it.text == "secondScreen.floating" })
+        assertTrue(entries.any { it.text == "secondScreen.floating.keepAspect" })
         assertTrue(entries.any { it.text == "secondScreen.swap" })
     }
 
@@ -59,5 +62,45 @@ class SecondScreenRouteTest {
         val order = ControllerMappings.hotkeysInDisplayOrder
         assertEquals(SysHotkey.SWAP_SCREENS, order[order.indexOf(SysHotkey.SECOND_SCREEN) + 1])
         assertEquals(SysHotkey.TURBO_TOGGLE.ordinal + 1, SysHotkey.SWAP_SCREENS.ordinal)
+    }
+
+    @Test
+    fun floatingOverlayStaysActiveInSplitScreenAndHidesWhenMinimizedOrNotInGame() {
+        assertFalse(secondScreenActive(enabled = false, floating = true, foreground = true, visible = true, inGame = true))
+        // Floating overlay only shows while a game is running/paused.
+        assertFalse(secondScreenActive(enabled = true, floating = true, foreground = true, visible = true, inGame = false))
+        assertTrue(secondScreenActive(enabled = true, floating = true, foreground = true, visible = true, inGame = true))
+        // Physical second display still shows in the library when focused.
+        assertTrue(secondScreenActive(enabled = true, floating = false, foreground = true, visible = true, inGame = false))
+        // Split-screen / pop-up app focused (foreground=false, visible=true): only floating stays active in-game.
+        assertFalse(secondScreenActive(enabled = true, floating = false, foreground = false, visible = true, inGame = true))
+        assertTrue(secondScreenActive(enabled = true, floating = true, foreground = false, visible = true, inGame = true))
+        // Minimized (foreground=false, visible=false): both modes deactivate.
+        assertFalse(secondScreenActive(enabled = true, floating = true, foreground = false, visible = false, inGame = true))
+    }
+
+    @Test
+    fun pauseKeepsFloatingWindowOnlyWhenVisibleAndShowing() {
+        assertTrue(shouldKeepFloatingOnPause(floating = true, visible = true, floatingShowing = true))
+        assertFalse(shouldKeepFloatingOnPause(floating = true, visible = false, floatingShowing = true))
+        assertFalse(shouldKeepFloatingOnPause(floating = true, visible = true, floatingShowing = false))
+        assertFalse(shouldKeepFloatingOnPause(floating = false, visible = true, floatingShowing = true))
+    }
+
+    @Test
+    fun floatingPermissionGateWarnsOnceUntilResetOrGranted() {
+        val gate = FloatingPermissionGate()
+        assertTrue(gate.onMissingPermission())
+        assertFalse(gate.onMissingPermission())
+
+        gate.onPermissionGranted()
+        assertTrue(gate.onMissingPermission())
+
+        gate.reset()
+        gate.markPrompted()
+        assertFalse(gate.onMissingPermission())
+
+        gate.reset()
+        assertTrue(gate.onMissingPermission())
     }
 }
