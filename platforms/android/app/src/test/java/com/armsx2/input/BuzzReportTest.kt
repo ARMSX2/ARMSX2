@@ -31,4 +31,10 @@ class BuzzReportTest {
         BuzzReport.changes(0b100001, (1 shl 15) or (1 shl 5)) { bind, pressed -> sent += bind to pressed }
         assertEquals(listOf(0 to false, 15 to true), sent)
     }
+
+    @Test
+    fun eachLampHasItsOwnByte() {
+        assertEquals(listOf<Byte>(0, 0, 0, 0, 0, 0, 0), BuzzReport.lamps(0).toList())
+        assertEquals(listOf<Byte>(0, -1, 0, 0, -1, 0, 0), BuzzReport.lamps(0b1001).toList())
+    }
 }

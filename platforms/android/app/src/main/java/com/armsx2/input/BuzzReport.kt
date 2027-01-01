@@ -1,10 +1,12 @@
 package com.armsx2.input
 
 /**
- * The input report of a PS2 Buzz controller: four buzzers behind one USB device.
+ * The reports of a PS2 Buzz controller: four buzzers behind one USB device.
  *
- * Two constant axis bytes, then 20 button bits, five for each buzzer, low bit first. The order
+ * Input: two constant axis bytes, then 20 button bits, five for each buzzer, low bit first. The order
  * within a buzzer is red, yellow, green, orange, blue (see BuzzState in pcsx2/USB/usb-pad/usb-buzz.h).
+ *
+ * Output: an unused byte, one byte for the lamp of each buzzer, two unused bytes.
  */
 internal object BuzzReport {
     const val BUTTONS = 20
@@ -24,6 +26,11 @@ internal object BuzzReport {
 
     /** BuzzControlID of the button at [bit], 0 until [BUTTONS]. */
     fun bind(bit: Int): Int = bit / 5 * 5 + BIND[bit % 5]
+
+    /** The output report that lights the lamps in [lights], bit 0 being buzzer 1. */
+    fun lamps(lights: Int) = ByteArray(7).also {
+        for (buzzer in 0 until 4) if (lights and (1 shl buzzer) != 0) it[1 + buzzer] = 0xFF.toByte()
+    }
 
     /** Calls [send] with the BuzzControlID and new state of every button that differs. */
     inline fun changes(before: Int, after: Int, send: (bind: Int, pressed: Boolean) -> Unit) {

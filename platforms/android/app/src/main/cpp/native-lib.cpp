@@ -59,6 +59,7 @@
 #include "USB/USB.h"
 #include "USB/deviceproxy.h"
 #include "USB/usb-mic/audiodev-oboe.h" // Android microphone capture (Audio settings, Microphone)
+#include "USB/usb-pad/usb-buzz.h" // Buzz lamps
 #include "USB/usb-eyetoy/cam-android.h" // Android EyeToy camera (Controls, USB Devices)
 #include "DEV9/ACCardReader.h"
 #include "DEV9/ACJV.h"
@@ -216,6 +217,7 @@ static jmethodID  s_playSound_mid    = nullptr;
 static jmethodID  s_onAutoTuneCommitted_mid = nullptr;
 static jmethodID  s_onAutoTuneDisplayScale_mid = nullptr;
 static jmethodID  s_onEyeToyCameraWanted_mid = nullptr;
+static jmethodID  s_onBuzzLights_mid = nullptr;
 // NativeApp's file helpers, which the native file system layer calls from any thread.
 static jmethodID  s_openContentUri_mid = nullptr;
 static jmethodID  s_createDirectoryPath_mid = nullptr;
@@ -446,6 +448,7 @@ static int AndroidDisplayScalerGet();
 static int AndroidDisplayScalerBaseShortSide();
 static void AndroidDisplayScalerSet(int value);
 static void AndroidEyeToyCameraWanted();
+static void AndroidBuzzLights(u32 port, u32 lights);
 static const AutoTune::DisplayScaler s_android_display_scaler = {
     &AndroidDisplayScalerGet, &AndroidDisplayScalerBaseShortSide, &AndroidDisplayScalerSet};
 
@@ -475,6 +478,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
             "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
         s_onAutoTuneDisplayScale_mid = env->GetStaticMethodID(s_NativeApp_class, "onAutoTuneDisplayScale", "(I)V");
         s_onEyeToyCameraWanted_mid = env->GetStaticMethodID(s_NativeApp_class, "onEyeToyCameraWanted", "()V");
+        s_onBuzzLights_mid = env->GetStaticMethodID(s_NativeApp_class, "onBuzzLights", "(II)V");
 
         const auto bind_file_helper = [env](const char* name, const char* sig) {
             jmethodID mid = env->GetStaticMethodID(s_NativeApp_class, name, sig);
@@ -510,6 +514,7 @@ Java_kr_co_iefriends_pcsx2_NativeApp_initialize(JNIEnv *env, jclass clazz,
     AutoTune::g_on_committed = &AndroidOnAutoTuneCommitted;
     AutoTune::g_display_scaler = &s_android_display_scaler;
     usb_eyetoy::android_api::SetAccessWantedCallback(&AndroidEyeToyCameraWanted);
+    usb_pad::SetBuzzLightsCallback(&AndroidBuzzLights);
     EmuFolders::AppRoot = _szPath;
     EmuFolders::DataRoot = _szPath;
     EmuFolders::SetResourcesDirectory();
@@ -2975,6 +2980,35 @@ static void AndroidEyeToyCameraWanted()
     }
 
     env->CallStaticVoidMethod(s_NativeApp_class, s_onEyeToyCameraWanted_mid);
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+    }
+
+    if (attached)
+        s_jvm->DetachCurrentThread();
+}
+
+// A game changed the lamps of the Buzz controller in a USB port (BuzzUsb.lights). Called from the
+// thread that emulates the USB.
+static void AndroidBuzzLights(u32 port, u32 lights)
+{
+    if (!s_jvm || !s_NativeApp_class || !s_onBuzzLights_mid)
+        return;
+
+    JNIEnv* env = nullptr;
+    bool attached = false;
+    const int status = s_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
+    if (status == JNI_EDETACHED) {
+        if (s_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK)
+            return;
+        attached = true;
+    } else if (status != JNI_OK) {
+        return;
+    }
+
+    env->CallStaticVoidMethod(s_NativeApp_class, s_onBuzzLights_mid,
+        static_cast<jint>(port), static_cast<jint>(lights));
     if (env->ExceptionCheck()) {
         env->ExceptionDescribe();
         env->ExceptionClear();
