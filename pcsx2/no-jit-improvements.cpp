@@ -1341,6 +1341,8 @@ namespace NoJITImprovements
 
 		static bool IsRamLinear()
 		{
+			if (!vtlb_private::vtlbdata.vmap)
+				return false;
 			for (u32 addr = 0; addr < Ps2MemSize::MainRam; addr += 0x1000u)
 			{
 				if (vtlb_private::vtlbdata.vmap[addr >> 12].raw() + addr != reinterpret_cast<uptr>(eeMem->Main) + addr)
