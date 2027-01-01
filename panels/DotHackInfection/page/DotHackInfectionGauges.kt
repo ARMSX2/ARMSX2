@@ -3,7 +3,7 @@
 package com.armsx2.gamepanel
 
 /** A tap on Kite opts into replacing the field party strip. Skills show costs and effects. */
-internal class DotHackInfectionGauges : GameGauges() {
+internal class DotHackInfectionGauges : GameGauges(), IdleGauges {
     private data class ViewBeforeBattle(
         val guide: Boolean, val offset: Int, val close: Boolean,
         val slot: Int, val member: Int, val gear: Boolean
@@ -51,6 +51,22 @@ internal class DotHackInfectionGauges : GameGauges() {
         battle = false
         beforeBattle = null
         terrain.reset()
+    }
+
+    // Match the gameplay page while the disc is identified but the party is absent.
+    override fun Pen.idle(): Boolean {
+        val cx = (left + right) * .5f
+        val cy = (top + bottom) * .5f
+        val w = minOf((right - left) * .56f, (bottom - top) * 1.06f)
+        val h = w * 47f / 142f
+        val x = cx - w * .5f
+        val y = cy - h * .5f
+        picture("dh-world", 0f, at(0f), 1280f, 800f * tall)
+        if (picture("dh-logo", x + 3f, y + 6f, w, h, SHADOW))
+            picture("dh-logo", x, y, w, h)
+        else
+            label("The World", cx, cy + w * .036f, w * .12f, HONEY, Pen.CENTER)
+        return true
     }
 
     override fun Pen.ground() {
@@ -177,6 +193,10 @@ internal class DotHackInfectionGauges : GameGauges() {
 
     override fun Pen.draw(v: GamePanelFrame) {
         val data = DotHackInfectionFrame(v)
+        if (data.members == 0) {
+            idle()
+            return
+        }
         followScene(data)
         native = picture("dh-world", 0f, at(0f), 1280f, 800f * tall)
         if (data.who(0) == 1)

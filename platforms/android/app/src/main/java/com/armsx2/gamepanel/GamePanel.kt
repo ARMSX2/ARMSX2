@@ -11,6 +11,11 @@ import android.os.SystemClock
 import com.armsx2.EmuState
 import com.armsx2.runtime.MainActivityRuntime
 
+/** A page that can draw without a reading, using only the identified disc's pictures. */
+internal interface IdleGauges {
+    fun Pen.idle(): Boolean
+}
+
 /**
  * The gauges of the running game: its last reading, what the drawing remembers from earlier ones, and its pictures.
  * Apart from the panel's window, which is built again at every change of theme or layout and finds all of it here.
@@ -99,7 +104,7 @@ internal object GamePanel {
 
     /** Has the game leave out only what the gauges on the screen show. */
     private fun updateDrawn() {
-        val items = gauges?.takeIf { onScreen }?.draws(pictures).orEmpty()
+        val items = gauges?.takeIf { onScreen && frame[Field.Valid] != 0 }?.draws(pictures).orEmpty()
         if (items == drawn) return
         drawn = items
         GamePanelNative.draws(items.sumOf { 1 shl it.ordinal })
@@ -118,8 +123,15 @@ internal object GamePanel {
         if (next[Field.Id] != 0) lastSeen = now
         if (next[Field.Valid] == 0) {
             // Short gaps keep the last reading on the screen. After a long one the graphs start over.
-            if (!GamePanelRules.recent(lastReading, now)) gauges?.reset()
-            return
+            val id = next[Field.Id]
+            if (id != game && gauges is IdleGauges) forget()
+            // An identified disc can have its own loading screen before its first reading.
+            if (game == 0 && id != 0) start(id, next[Field.Generation], next[Field.Scene])
+            if (id != game || gauges !is IdleGauges) {
+                if (!GamePanelRules.recent(lastReading, now)) gauges?.reset()
+                return
+            }
+            if (frame[Field.Valid] != 0) gauges?.reset()
         }
         // After a menu, a loading screen or a film there can be textures that were not there before.
         if (!GamePanelRules.recent(lastReading, now)) search.again()
@@ -132,7 +144,7 @@ internal object GamePanel {
         }
         if (!next.values.contentEquals(frame.values)) revision++
         frame = next.also { next = frame }
-        if (!paused && gauges?.sample(frame, now) == true) revision++
+        if (frame[Field.Valid] != 0 && !paused && gauges?.sample(frame, now) == true) revision++
         if (chosen == GamePanelPage.Gauges) loadPictures(now)
         if (discToCome != search.discToCome) {
             discToCome = !discToCome

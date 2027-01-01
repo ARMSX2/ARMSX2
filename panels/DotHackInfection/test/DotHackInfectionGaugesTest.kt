@@ -7,6 +7,28 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DotHackInfectionGaugesTest {
+    @Test fun idleShowsOnlyTheTitleAndDropsOldTouches() {
+        for (height in listOf(800f, 960f, 1050f)) {
+            val pen = NotingPen(height)
+            val page = DotHackInfectionGauges()
+            val live = DotHackInfectionFrames.example(1)
+            pen.page(page, live)
+            assertTrue(pen.tap(740f, pen.at(170f), false))
+            assertEquals(setOf(Item.Party), page.draws(pen.pictures))
+
+            page.reset()
+            pen.page(page, GamePanelFrame())
+            assertEquals(listOf("The World"), pen.texts.map { it.text })
+            assertTrue(page.draws(pen.pictures).isEmpty())
+            assertFalse(pen.tap(740f, pen.at(170f), false))
+            assertFalse(pen.tap(1030f, pen.at(735f), false))
+
+            pen.page(page, live)
+            assertFalse(pen.has("The World"))
+            assertTrue(pen.tap(1030f, pen.at(735f), false))
+        }
+    }
+
     @Test fun skillRowsShowLocalEffectsAndCostsWithoutChangingTheReading() {
         for (h in listOf(800f, 870f, 896f, 960f, 1049f)) {
             val page = DotHackInfectionGauges()
