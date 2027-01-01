@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: GPL-3.0+
+// Only the North American Part 1 executable. No addresses travel to the UI.
+s32 area Points+0
+s32 inFight InFight
+s32 infection Points+1
+s32 members Points+2
+s32 cores[3] Points+4
+s32 fieldType Points+7
+
+// Preserve party slots including gaps. who is one plus the party ID, zero for empty.
+const PARTY 3
+s32 who[PARTY] Points+8 11
+s32 hp[PARTY] Points+9 11
+s32 hpMax[PARTY] Points+10 11
+s32 sp[PARTY] Points+11 11
+s32 spMax[PARTY] Points+12 11
+s32 conditions[PARTY] Points+13 11
+s32 level[PARTY] Points+14 11
+text name[PARTY] Points+15 11 4
+
+// Position in thousandths of the displayed map. Negative gate coordinates mean no gate.
+s32 mapKind Points+41
+s32 floorIndex Points+42
+s32 playerX Points+43
+s32 playerY Points+44
+s32 gateX Points+45
+s32 gateY Points+46
+s32 heading Points+47
+// 64 x 64, row-major, 16 two-bit samples per word. No increase in frame size.
+u2 cell[4096] Crowd+0
+// When rectCount is positive, these same 256 words hold lossless explored
+// dungeon rectangles. No change in transport size or other games' frames.
+s32 rectCount Health
+// If both explored layers fit, roomRect[rectCount..] holds the previous floor.
+s32 previousCount StuntmanNeeded
+s32 roomRect[256] Crowd+0
+// The 64 words from Criticals to StuntmanStunts describe either field
+// scenery in the close view or markers in explored rooms of this floor.
+s32 markerCount Accuracy
+const MARKERS 64
+
+// The remaining words carry the player's equipped skill labels and SP costs.
+// Optional help text uses the unused scalar fields Vehicle..Nearby, Miles..
+// Indoors and unoccupied skill records only. Scene and portals stay intact.
+s32 skillCount Points+48
+s32 kiteFace Points+49
+text skillName[20] Crowd+256 6 5
+// The last word of each entry holds the SP cost and the skill table index.
+u10 skillCost[20] Crowd+261 6
+u9 skillId[20] Crowd+261:10 6
+
+// In a Root Town only areaWord[0] is set. Server 0 unknown, 1 Delta, 2 Theta.
+text areaWord[3] Points+50 4 4
+s32 server Points+62
+// A field and its dungeon share the gate's Battle Level and Element.
+// Zero if unavailable. 1 Earth, 2 Water, 3 Fire, 4 Wood, 5 Thunder, 6 Darkness.
+s32 battleLevel StuntmanSign
+s32 attribute StuntmanPenalty
+
+// Field markers use native cell coordinates, x+1 then y+1. Zero means absent.
+s32 spring Points+63
+s32 portal[8] Crowd+376
+
+// Party details. Height through Moves are 90 otherwise unused words, packed
+// as 3 members x 5 equipment labels x 6 words. No overlap with Points or Crowd.
+// Labels are weapon, head, body, hand, leg. An empty label is unavailable.
+const GEAR_COUNT 5
+const GEAR_WORDS 6
+bool details[PARTY] StyleMoves
+bool stats[PARTY] Thief
+u10 exp[PARTY] GadgetL1
+u3 job[PARTY] GadgetL2
+s32 gpA GadgetR2
+s32 gpB Goals
+s32 gpC Gems
+// ParameterDisp shows the signed tenths truncated toward zero.
+s10 atk[PARTY] DarkEco
+s10 def[PARTY] LightEco
+s10 acc[PARTY] Guns
+s10 eva[PARTY] Powers
+s10 magicAtk[PARTY] Changed
+s10 magicDef[PARTY] Event
+s10 magicAcc[PARTY] Pilot
+s10 magicEva[PARTY] LapRecord
+s10 earth[PARTY] Factor
+s10 water[PARTY] Aim
+s10 fire[PARTY] Medal
+s10 wood[PARTY] AimCount
+s10 thunder[PARTY] Eliminated
+s10 dark[PARTY] StoryStep
+s10 mindRes[PARTY] Materia
+s10 bodyRes[PARTY] MateriaLevel
+
+// Only the current, visible battle target. Zero HP means no target.
+// Its US name occupies five spare words Ailments through Bagged.
+s32 targetHp Members
+s32 targetMax Foes
+const TARGET_WORDS 5

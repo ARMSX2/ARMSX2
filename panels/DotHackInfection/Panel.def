@@ -1,0 +1,3 @@
+// SPDX-License-Identifier: GPL-3.0+
+PANEL(DotHackInfection, DotHackInfectionGauges())
+DISC(DotHackInfection, "SLUS-20267", 0x38A894C6)
