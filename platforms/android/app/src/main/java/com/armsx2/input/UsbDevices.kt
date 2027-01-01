@@ -98,6 +98,7 @@ object UsbDevices {
         // Keep the lightgun's own state honest: it owns aiming, and it must not believe a gun is
         // attached once this port holds a drum kit.
         Lightgun.syncFromPort(port, type)
+        BuzzUsb.portsChanged()
     }
 
     fun setSubtype(port: Int, subtype: Int) {

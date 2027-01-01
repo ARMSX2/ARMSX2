@@ -3314,6 +3314,7 @@ open class MainActivityRuntime : ComponentActivity() {
         // slot routing (2 vs 8 slots) is correct from the first controller event.
         com.armsx2.input.PadRouter.multitapEnabled = ControllerMappings.multitapEnabled()
         com.armsx2.input.UsbRumble.start(this)
+        com.armsx2.input.BuzzUsb.start(this)
         // #394: watch for controller unplug / re-enumeration so a departed pad frees its slot (see
         // inputDeviceListener). Registered until onDestroy so a sleep/wake remove is caught even
         // while the activity is paused.
