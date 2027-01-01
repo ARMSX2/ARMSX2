@@ -5,7 +5,9 @@
 #include "GamePanels/GamePanels.h"
 #include "GamePanels/DotHackInfectionFrame.h"
 #include "GamePanelTestSupport.h"
+#include "GamePanelArtTestSupport.h"
 
+#include <algorithm>
 #include <cstring>
 #include <numbers>
 #include <span>
@@ -81,6 +83,35 @@ TEST(GamePanels, DotHackInfectionRequiresTheUSDiscAndUsableMemory)
 	ExpectRejected(good, GAME, PARTY + 0x18, 3, "count disagrees with slots");
 	ExpectRejected<s16>(good, GAME, ALLY + 0x70, 101, "HP exceeds maximum");
 	ExpectRejected<s16>(good, GAME, PLAYER + 0x72, -1, "negative SP");
+}
+
+TEST(GamePanels, DotHackInfectionSkipsMissingOrDamagedDiscArt)
+{
+	Collector out;
+	EXPECT_FALSE(PublishDisc(GAME, {}, out.Sink()));
+	const SectorReader unreadable = [](u32, std::span<u8>) { return false; };
+	EXPECT_FALSE(PublishDisc(GAME, unreadable, out.Sink()));
+
+	// A sector read can succeed even when the gzip body is damaged. Supply
+	// the expected trailers for both mandatory members but no valid stream.
+	int reads = 0;
+	const SectorReader damaged = [&](u32 sector, std::span<u8> data) {
+		const bool font = sector == 12464;
+		if (!font && sector != 12558)
+			return false;
+		const size_t length = font ? 4890 : 27961;
+		if (data.size() < length)
+			return false;
+		std::fill(data.begin(), data.end(), 0);
+		const u32 trailer[] = {font ? 0x28bbbf0eu : 0x54287f08u, font ? 33164u : 142988u};
+		std::memcpy(data.data() + length - sizeof(trailer), trailer, sizeof(trailer));
+		reads++;
+		return true;
+	};
+	EXPECT_FALSE(PublishDisc(GAME, damaged, out.Sink()));
+	EXPECT_GT(reads, 0);
+	EXPECT_TRUE(out.pictures.empty());
+	EXPECT_EQ(InField().Read(GAME)[Valid], 1);
 }
 
 TEST(GamePanels, DotHackInfectionKeepsPartySlotsAndLiveConditions)
