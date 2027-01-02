@@ -410,6 +410,15 @@ TEST(HitmanBloodMoney, FindsAndDecodesWeaponTextureFromMemory)
 	EXPECT_EQ(next & got, 0u);
 }
 
+TEST(HitmanBloodMoney, SkipsOnlyTheMarkerWithANonfiniteTransform)
+{
+	GuestMemory mem = VintageYear();
+	mem.Put(GEOM_BASE + 3 * GEOM_STRIDE + 7 * 4, 0x7fc00000u);
+	const Frame f = mem.Read(GAME);
+	ASSERT_EQ(f[Valid], 1);
+	EXPECT_EQ(f[Nearby], 2);
+}
+
 TEST(HitmanBloodMoney, PreservesLateTargetsAndExitsWhenTheRadarIsFull)
 {
 	GuestMemory mem = VintageYear();

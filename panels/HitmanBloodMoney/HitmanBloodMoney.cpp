@@ -350,9 +350,6 @@ namespace GamePanels
 					raw[k] = m.Read<float>(node + BASEGEOM_MAT + k * 4);
 				for (u32 k = 0; k < 3; k++)
 					lp[k] = m.Read<float>(node + BASEGEOM_POS + k * 4);
-				if (!std::isfinite(lp[0]) || !std::isfinite(lp[1]) || !std::isfinite(lp[2]) || !std::isfinite(raw[0]) ||
-					!std::isfinite(raw[8]))
-					return false;
 				// Reorder Glacier's {Row0=Z, Row1=Y, Row2=X} into standard {Row0=X, Row1=Y, Row2=Z}.
 				const std::array<float, 9> lm = {
 					raw[6], raw[7], raw[8],
@@ -371,7 +368,8 @@ namespace GamePanels
 				out.pos = np;
 				out.mat = nm;
 			}
-			return true;
+			const auto finite = [](float v) { return std::isfinite(v); };
+			return std::ranges::all_of(out.pos, finite) && std::ranges::all_of(out.mat, finite);
 		}
 
 		u32 GeomRefToBasePtr(const Memory& m, u32 ref)
@@ -1309,9 +1307,9 @@ namespace GamePanels
 						}
 
 						// PS2 VIF STROW (initial R0..R2) + STMOD=2 (delta accumulation) + UNPACK (V4_16 / V4_8 / V3_16 / V3_8 / V4_32).
-						s32 rx = m.Read<s32>(vtx_ptr + 0);
-						s32 ry = m.Read<s32>(vtx_ptr + 4);
-						s32 rz = m.Read<s32>(vtx_ptr + 8);
+						s64 rx = m.Read<s32>(vtx_ptr + 0);
+						s64 ry = m.Read<s32>(vtx_ptr + 4);
+						s64 rz = m.Read<s32>(vtx_ptr + 8);
 						const u32 unpack = m.Read(vtx_ptr + 28);
 						const u32 cmd = (unpack >> 24) & 0x7fu;
 						u32 dp = vtx_ptr + 32;
@@ -1368,6 +1366,8 @@ namespace GamePanels
 							vx[k] = tm.pos[0] + lx * tm.mat[0] + ly * tm.mat[3] + lz * tm.mat[6];
 							vy[k] = tm.pos[1] + lx * tm.mat[1] + ly * tm.mat[4] + lz * tm.mat[7];
 							vz[k] = tm.pos[2] + lx * tm.mat[2] + ly * tm.mat[5] + lz * tm.mat[8];
+							if (!std::isfinite(vx[k]) || !std::isfinite(vy[k]) || !std::isfinite(vz[k]))
+								break;
 							decoded++;
 						}
 
