@@ -144,13 +144,14 @@ jobs:
           aria2c -Z "${{ inputs.patchesUrl }}/patches.zip"
 
       # RetroAchievements grants hardcore by the client name and version in the user agent, which
-      # pcsx2/Host.cpp reads from a gitignored header. A stable build must carry it, so a missing
-      # secret fails here; other builds go on without it, softcore only.
+      # pcsx2/Host.cpp reads from a gitignored header. Master and stable builds carry it (Host.cpp
+      # carries ccache:disable so the shared ccache cannot leak or stale-cache it); stable builds
+      # require the secret, while pull requests stay softcore only.
       - name: Embed the RetroAchievements client identity
-        if: inputs.stableBuild == true
+        if: ${{ github.repository == 'ARMSX2/ARMSX2' && (inputs.stableBuild == true || inputs.stableBuild == 'true' || github.ref == 'refs/heads/master') }}
         env:
           RA_UA_VERSION: ${{ secrets.RA_UA_VERSION }}
-          RA_UA_REQUIRED: "1"
+          RA_UA_REQUIRED: ${{ (inputs.stableBuild == true || inputs.stableBuild == 'true') && '1' || '' }}
         run: bash .github/workflows/scripts/common/write-ra-ua-secret.sh
 
       - name: Generate CMake
@@ -191,10 +192,10 @@ jobs:
 
       # The client doesn't report a refused agent, so check the identity reached the binary.
       - name: Verify the client identity reached the binary
-        if: inputs.stableBuild == true
+        if: ${{ github.repository == 'ARMSX2/ARMSX2' && (inputs.stableBuild == true || inputs.stableBuild == 'true' || github.ref == 'refs/heads/master') }}
         env:
           RA_UA_VERSION: ${{ secrets.RA_UA_VERSION }}
-          RA_UA_REQUIRED: "1"
+          RA_UA_REQUIRED: ${{ (inputs.stableBuild == true || inputs.stableBuild == 'true') && '1' || '' }}
         run: bash .github/workflows/scripts/common/verify-ra-ua-agent.sh build/bin/armsx2-qt armsx2
 
       - name: Run Tests
