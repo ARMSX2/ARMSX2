@@ -57,7 +57,7 @@ struct SkinManifestControllerOverlay<InputZones: View>: View {
                 .overlay(alignment: .bottom) {
                     // The bar goes a point under the background, so no gap shows between them.
                     VStack(spacing: -1) {
-                        if topInset > 0, topInset + transform.originY > 0 {
+                        if topInset > 0 || layout.topAssetPath != nil, topInset + transform.originY > 0 {
                             topBar(width: transform.scaleX, height: topInset + transform.originY + 1)
                         }
                         Image(uiImage: image)

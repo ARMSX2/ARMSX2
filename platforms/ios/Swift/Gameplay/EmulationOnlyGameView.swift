@@ -273,7 +273,7 @@ struct EmulationOnlyGameView: View {
             SkinManifestRuntimeLayout.cached(
                 for: $0,
                 isLandscape: isLandscape,
-                device: usesLargeLayout(windowSize: screen) ? .ipad : .iphone,
+                device: .current(largeLayout: usesLargeLayout(windowSize: screen)),
                 screenClass: SkinManifestRuntimeLayout.currentScreenClass()
             )
         }

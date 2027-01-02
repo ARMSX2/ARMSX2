@@ -306,7 +306,7 @@ struct SkinManifestRuntimeLayout {
         let background = Self.bestBackgroundPath(in: representation.assets, directory: directory)
         return SkinManifestRuntimeLayout(
             backgroundAssetPath: background,
-            topAssetPath: Self.bestBackgroundPath(in: representation.topAssets, directory: directory),
+            topAssetPath: isLandscape || screenFrame == nil ? nil : Self.bestBackgroundPath(in: representation.topAssets, directory: directory),
             topEdge: isLandscape || screenFrame == nil ? nil : image(forRelativePath: background, in: directory).map {
                 Self.topEdge(of: $0, mapping: CGSize(width: mappingWidth, height: mappingHeight))
             },

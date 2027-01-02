@@ -94,7 +94,7 @@ struct PadEditorView: View {
     /// The full skin's own layout, which play draws in place of the pad's.
     private func fullSkin(landscape: Bool, largeLayout: Bool) -> SkinManifestRuntimeLayout? {
         SkinManifestRuntimeLayout.cached(
-            for: shownSkin, isLandscape: landscape, device: largeLayout ? .ipad : .iphone,
+            for: shownSkin, isLandscape: landscape, device: .current(largeLayout: largeLayout),
             screenClass: SkinManifestRuntimeLayout.currentScreenClass()
         )
     }

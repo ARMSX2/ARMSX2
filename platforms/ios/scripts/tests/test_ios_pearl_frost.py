@@ -28,12 +28,13 @@ class PearlFrostTests(unittest.TestCase):
         self.assertEqual(files, named | {"manifest-v2.json", "skin_landscape.webp"})
 
     def test_every_layout_has_all_controls_inside_it(self):
-        for device in ("iphone", "ipad"):
+        for device in ("iphone", "iphoneDuo", "ipad"):
             for orientation in ("portrait", "landscape"):
                 with self.subTest(device=device, orientation=orientation):
                     layout = self.manifest["representations"][device]["edgeToEdge"][orientation]
                     size, controls = layout["mappingSize"], layout["controls"]
                     kinds = [c["kind"] for c in controls]
+                    self.assertEqual("topAssets" in layout, orientation == "portrait")
                     self.assertEqual({c["inputs"][0] for c in controls if c["kind"] == "button"}, BUTTONS)
                     self.assertEqual((kinds.count("dpad"), kinds.count("thumbstick")), (1, 2))
                     self.assertEqual([c["action"] for c in controls if c["kind"] == "function"], ["pauseResume"])

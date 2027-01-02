@@ -258,14 +258,21 @@ enum SkinVisibility: Equatable {
 
 enum SkinDevice: Equatable {
     case iphone
+    /// iPhone Duo while closed. Open, it uses the iPad layouts.
+    case iphoneDuo
     case ipad
     case unknown
 
+    @MainActor static func current(largeLayout: Bool) -> SkinDevice {
+        largeLayout ? .ipad : AppState.shared.hingePresent ? .iphoneDuo : .iphone
+    }
+
     static func from(_ raw: String) -> SkinDevice {
         switch raw.lowercased() {
-        case "iphone":  return .iphone
-        case "ipad":    return .ipad
-        default:        return .unknown
+        case "iphone":     return .iphone
+        case "iphoneduo":  return .iphoneDuo
+        case "ipad":       return .ipad
+        default:           return .unknown
         }
     }
 }
@@ -440,7 +447,8 @@ extension SkinManifestV2 {
             guard let byScreenClass = available[device] else { continue }
             for screenClass in Self.orderedRawScreenClasses(preferred: query.screenClass) {
                 guard let set = byScreenClass[screenClass] else { continue }
-                for orientation in Self.orderedRawOrientations(preferred: query.orientation) {
+                // A skin with a single Duo layout plays its iPhone one the other way round.
+                for orientation in Self.orderedRawOrientations(preferred: query.orientation).prefix(device == "iphoneDuo" ? 1 : 2) {
                     if orientation == "portrait", let portrait = set.portrait {
                         return ResolvedRepresentation(representation: portrait)
                     }
@@ -464,7 +472,11 @@ extension SkinManifestV2 {
     }
 
     private static func orderedRawDevices(preferred: SkinDevice) -> [String] {
-        preferred == .ipad ? ["ipad", "iphone"] : ["iphone", "ipad"]
+        switch preferred {
+        case .ipad:       return ["ipad", "iphone"]
+        case .iphoneDuo:  return ["iphoneDuo", "iphone", "ipad"]
+        default:          return ["iphone", "ipad"]
+        }
     }
 
     private static func orderedRawScreenClasses(preferred: SkinScreenClass) -> [String] {

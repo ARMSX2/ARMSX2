@@ -121,6 +121,8 @@ class SkinBezelAndPauseTests(unittest.TestCase):
         self.assertIn(".frame(width: w, height: h)\n        .clipped()\n        .background(alignment: .bottom) { background(transform) }", body)
         background = block(self.overlay, "private func background(")
         self.assertIn("Color.clear\n                .frame(width: w, height: h + topInset)\n                .overlay(alignment: .bottom) {", background)
+        # A skin's top picture also fills the space above a skin that is shorter than the screen.
+        self.assertIn("if topInset > 0 || layout.topAssetPath != nil, topInset + transform.originY > 0 {", background)
         stick = block(self.overlay, "private func v2StickView(")
         self.assertIn("let hasCustomArt = normalPath != nil || knobPath != nil", stick)
         self.assertIn(".environment(\\.padUsesFullSkin, hasCustomArt)", stick)

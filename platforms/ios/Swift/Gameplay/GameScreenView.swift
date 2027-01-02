@@ -499,7 +499,7 @@ struct GameScreenView: View {
         SkinManifestRuntimeLayout.cached(
             for: descriptor,
             isLandscape: isLandscape,
-            device: usesLargeLayout(windowSize: screen) ? .ipad : .iphone,
+            device: .current(largeLayout: usesLargeLayout(windowSize: screen)),
             screenClass: SkinManifestRuntimeLayout.currentScreenClass(),
             skinLibrary: skinLibrary
         )

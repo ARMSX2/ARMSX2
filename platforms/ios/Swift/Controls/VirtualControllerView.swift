@@ -62,7 +62,7 @@ struct VirtualControllerView: View {
         return SkinManifestRuntimeLayout.cached(
             for: effectiveSkinDescriptor,
             isLandscape: isLandscape,
-            device: largeLayout ? .ipad : .iphone,
+            device: .current(largeLayout: largeLayout),
             screenClass: SkinManifestRuntimeLayout.currentScreenClass(),
             skinLibrary: skinLibrary
         )

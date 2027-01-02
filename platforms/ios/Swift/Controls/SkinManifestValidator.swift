@@ -80,7 +80,7 @@ enum SkinManifestValidator {
         for deviceKey in representations.keys.sorted() {
             let devicePath = "representations.\(deviceKey)"
             if SkinDevice.from(deviceKey) == .unknown {
-                result.warnings.append(Issue(location: devicePath, message: "unsupported device \"\(deviceKey)\"; supported: iphone, ipad"))
+                result.warnings.append(Issue(location: devicePath, message: "unsupported device \"\(deviceKey)\"; supported: iphone, iphoneDuo, ipad"))
             }
             guard let byScreenClass = representations[deviceKey], !byScreenClass.isEmpty else {
                 result.errors.append(Issue(location: devicePath, message: "no screen classes defined"))
