@@ -335,6 +335,16 @@ public class NativeApp {
 		}
 	}
 
+	/** Called from native (the thread that emulates the USB) when a game changes the lamps of the Buzz
+	 *  controller in {@code port}. Bit 0 of {@code lights} is buzzer 1. */
+	public static void onBuzzLights(int port, int lights) {
+		try {
+			com.armsx2.input.BuzzUsb.INSTANCE.lights(port, lights);
+		} catch (Throwable t) {
+			android.util.Log.e("ARMSX2", "onBuzzLights failed", t);
+		}
+	}
+
 	// ---- Microphone (Audio settings) -------------------------------------------
 
 	/** The phone's microphones as one {@code "<Android device id>\t<name>"} per line, where the name is

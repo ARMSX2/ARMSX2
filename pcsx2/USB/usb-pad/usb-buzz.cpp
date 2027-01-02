@@ -120,11 +120,32 @@ namespace usb_pad
 	{
 	}
 
-	BuzzState::~BuzzState() = default;
+	static BuzzLightsCallback s_lights_callback = nullptr;
+
+	void SetBuzzLightsCallback(BuzzLightsCallback callback)
+	{
+		s_lights_callback = callback;
+	}
+
+	BuzzState::~BuzzState()
+	{
+		SetLights(0);
+	}
+
+	void BuzzState::SetLights(u32 new_lights)
+	{
+		if (lights == new_lights)
+			return;
+
+		lights = new_lights;
+		if (s_lights_callback)
+			s_lights_callback(port, lights);
+	}
 
 	static void buzz_handle_control(USBDevice* dev, USBPacket* p,
 		int request, int value, int index, int length, uint8_t* data)
 	{
+		BuzzState* s = USB_CONTAINER_OF(dev, BuzzState, dev);
 		int ret = 0;
 
 		switch (request)
@@ -140,6 +161,16 @@ namespace usb_pad
 				}
 				break;
 			case SET_IDLE:
+				break;
+			case SET_REPORT:
+				// The output report: an unused byte, a byte for the lamp of each buzzer, two unused bytes.
+				if (length >= 5)
+				{
+					u32 new_lights = 0;
+					for (u32 i = 0; i < 4; i++)
+						new_lights |= (data[1 + i] != 0) ? (1u << i) : 0u;
+					s->SetLights(new_lights);
+				}
 				break;
 			default:
 				ret = usb_desc_handle_control(dev, p, request, value, index, length, data);

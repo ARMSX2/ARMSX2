@@ -34,16 +34,24 @@ namespace usb_pad
 		CID_BUZZ_COUNT,
 	};
 
+	/// Called when a game changes the lamps of the Buzz controller in a USB port. Bit 0 is buzzer 1.
+	/// Runs on the thread that emulates the USB, so it must not block. Set it before a game starts.
+	using BuzzLightsCallback = void (*)(u32 port, u32 lights);
+	void SetBuzzLightsCallback(BuzzLightsCallback callback);
+
 	struct BuzzState
 	{
 		BuzzState(u32 port_);
 		~BuzzState();
+
+		void SetLights(u32 new_lights);
 
 		USBDevice dev{};
 		USBDesc desc{};
 		USBDescDevice desc_dev{};
 
 		u32 port = 0;
+		u32 lights = 0;
 
 		#pragma pack(push, 1)
 		struct
