@@ -432,9 +432,19 @@ TEST(HitmanBloodMoney, PreservesLateTargetsAndExitsWhenTheRadarIsFull)
 	EXPECT_TRUE(exit);
 }
 
+TEST(HitmanBloodMoney, ReadsTheScoringCurveFromTheRunningGame)
+{
+	GuestMemory mem = VintageYear();
+	mem.Put(0x54a970 + 0x3c, 1u);
+	EXPECT_EQ(mem.Read(GAME)[Points + HITMAN_RATING], 0xff);
+	mem.Put<float>(0x5b8a98 + 4, 5.0f);
+	EXPECT_EQ(mem.Read(GAME)[Points + HITMAN_RATING], 3);
+}
+
 TEST(HitmanBloodMoney, CalculatesExactProjectedRatingFromStats)
 {
 	GuestMemory mem = VintageYear();
+	mem.Put<float>(0x5b8a98 + 4, 1.0f);
 	// Clean run -> Silent Assassin (eViolence=0, eNoise=0 -> 0x00)
 	EXPECT_EQ(mem.Read(GAME)[Points + HITMAN_RATING], 0x00);
 
@@ -548,7 +558,7 @@ TEST(HitmanBloodMoney, RasterizesFloorplanFromSMapGroupMeshes)
 	EXPECT_GT(opaque, 100000);
 }
 
-TEST(HitmanBloodMoney, ExtractsRatingNamesFromM01NewsLocOnDisc)
+static void CheckRatingsArchive(bool deflated)
 {
 	// Build a minimal synthetic M01_news.LOC containing a 49-entry Rating section.
 	std::vector<u8> loc;
@@ -590,34 +600,43 @@ TEST(HitmanBloodMoney, ExtractsRatingNamesFromM01NewsLocOnDisc)
 		push_u32(loc, off);
 	loc.insert(loc.end(), entries.begin(), entries.end());
 
-	// Wrap M01_news.LOC in a stored (method 0) ZIP archive.
+	// For method 8, wrap the text in one final uncompressed DEFLATE block.
+	std::vector<u8> payload;
+	if (deflated)
+	{
+		payload.push_back(1);
+		push_u16(payload, static_cast<u16>(loc.size()));
+		push_u16(payload, static_cast<u16>(~loc.size()));
+	}
+	payload.insert(payload.end(), loc.begin(), loc.end());
 	std::vector<u8> zip;
 	const std::string entry_name = "Scenes/M01/M01_news.LOC";
 	// Local file header
 	push_u32(zip, 0x04034b50u);
 	push_u16(zip, 20);
 	push_u16(zip, 0);
-	push_u16(zip, 0); // method 0 = stored
+	push_u16(zip, deflated ? 8 : 0);
 	push_u16(zip, 0);
 	push_u16(zip, 0);
 	push_u32(zip, 0);
-	push_u32(zip, static_cast<u32>(loc.size()));
+	push_u32(zip, static_cast<u32>(payload.size()));
 	push_u32(zip, static_cast<u32>(loc.size()));
 	push_u16(zip, static_cast<u16>(entry_name.size()));
 	push_u16(zip, 0);
 	zip.insert(zip.end(), entry_name.begin(), entry_name.end());
-	zip.insert(zip.end(), loc.begin(), loc.end());
+	const size_t data_at = zip.size();
+	zip.insert(zip.end(), payload.begin(), payload.end());
 	const u32 cd_off = static_cast<u32>(zip.size());
 	// Central directory header
 	push_u32(zip, 0x02014b50u);
 	push_u16(zip, 20);
 	push_u16(zip, 20);
 	push_u16(zip, 0);
-	push_u16(zip, 0);
+	push_u16(zip, deflated ? 8 : 0);
 	push_u16(zip, 0);
 	push_u16(zip, 0);
 	push_u32(zip, 0);
-	push_u32(zip, static_cast<u32>(loc.size()));
+	push_u32(zip, static_cast<u32>(payload.size()));
 	push_u32(zip, static_cast<u32>(loc.size()));
 	push_u16(zip, static_cast<u16>(entry_name.size()));
 	push_u16(zip, 0);
@@ -697,4 +716,20 @@ TEST(HitmanBloodMoney, ExtractsRatingNamesFromM01NewsLocOnDisc)
 	}, 0, LASTING_PART));
 	EXPECT_TRUE(got_ratings);
 	EXPECT_EQ(first_rating, "SILENT ASSASSIN");
+
+	const Publish accept = [](const char*, int, int, int, const std::vector<u32>&) { return true; };
+	put_u32le(20 * SEC + cd_off + 24, static_cast<u32>(loc.size() + 1));
+	EXPECT_FALSE(PublishDisc(GAME, reader, accept, 0, LASTING_PART));
+	if (deflated)
+	{
+		put_u32le(20 * SEC + cd_off + 24, static_cast<u32>(loc.size()));
+		disc[20 * SEC + data_at] = 0; // All bytes arrived, but no final block.
+		EXPECT_FALSE(PublishDisc(GAME, reader, accept, 0, LASTING_PART));
+	}
+}
+
+TEST(HitmanBloodMoney, ExtractsRatingNamesFromM01NewsLocOnDisc)
+{
+	CheckRatingsArchive(false);
+	CheckRatingsArchive(true);
 }

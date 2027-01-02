@@ -100,11 +100,7 @@ namespace GamePanels
 		constexpr u32 STAT_CAUGHT_ON_TAPE = 0xec;
 		constexpr u32 STAT_CUSTOM_WEAPON_LEFT = 0xf4;
 
-		// Exact ZRatingSystem::m_afRatingCalcIndex table from 0x5b8a98 (34 floats).
-		constexpr float RATING_CALC_INDEX[34] = {
-			0.0f, 1.0f, 1.5f, 2.0f, 2.5f, 3.0f, 3.25f, 3.5f, 3.75f, 4.0f, 4.13f, 4.25f, 4.38f, 4.5f, 4.63f, 4.75f, 4.88f,
-			5.0f, 5.06f, 5.13f, 5.19f, 5.25f, 5.31f, 5.38f, 5.44f, 5.5f, 5.56f, 5.63f, 5.69f, 5.75f, 5.81f, 5.88f, 5.94f, 6.0f,
-		};
+		constexpr u32 RATING_CURVE = 0x5b8a98; // ZRatingSystem::m_afRatingCalcIndex, 34 floats
 
 		// ZOSD
 		constexpr u32 OSD_DRAW_OSD = 0x11;
@@ -493,15 +489,8 @@ namespace GamePanels
 			PackAsciiString(m, str_ptr, dst, HitmanBloodMoneyFrame::NAME_WORDS);
 		}
 
-		float CalcStatForRating(u32 count, u32 weight)
-		{
-			const u32 idx = std::min(count, 33u);
-			return RATING_CALC_INDEX[idx] * static_cast<float>(weight);
-		}
-
-		// Exact 1:1 port of ZRatingSystem::CalculateRating (0x406734) on ZHM3LevelControl::m_stats (0x54a970).
-		// Returns (eViolence << 4) | eNoise where each is 0..6 (0x00 = Silent Assassin).
-		s32 CalculateProjectedRating(const Memory& m, const State& s)
+		// The two axes select a rank in M01_news.LOC. If the scoring curve isn't loaded, leave the rank blank.
+		void ReadProjectedRating(const Memory& m, const State& s, HitmanBloodMoneyFrame panel)
 		{
 			const u32 diff = m.Read(s.gd + GD_LEVEL_LINKING + LINKING_DIFFICULTY);
 			const auto stat = [&](u32 off) -> u32 {
@@ -509,14 +498,27 @@ namespace GamePanels
 				return v < 10000u ? v : 0u;
 			};
 
+			bool valid = true;
+			const auto score = [&](u32 count, u32 weight) {
+				if (!count)
+					return 0.0f;
+				const float value = m.Read<float>(RATING_CURVE + std::min(count, 33u) * 4);
+				if (!(value > 0.0f && value <= 6.0f))
+				{
+					valid = false;
+					return 0.0f;
+				}
+				return value * static_cast<float>(weight);
+			};
+
 			float noise = 0.0f;
-			noise += CalcStatForRating(stat(STAT_FRISK_FAILED), 6);
-			noise += CalcStatForRating(stat(STAT_BLOOD_TRAILS_FOUND), 6);
+			noise += score(stat(STAT_FRISK_FAILED), 6);
+			noise += score(stat(STAT_BLOOD_TRAILS_FOUND), 6);
 			const u32 bodies = stat(STAT_BODIES_FOUND) + (diff >= 2 ? stat(STAT_TARGET_BODIES_FOUND) : 0u);
-			noise += CalcStatForRating(bodies, 6);
-			noise += CalcStatForRating(stat(STAT_SEDATED_BODIES_FOUND), 6);
-			noise += CalcStatForRating(stat(STAT_WITNESSES), 8);
-			noise += CalcStatForRating(stat(STAT_CAUGHT_ON_TAPE), 10);
+			noise += score(bodies, 6);
+			noise += score(stat(STAT_SEDATED_BODIES_FOUND), 6);
+			noise += score(stat(STAT_WITNESSES), 8);
+			noise += score(stat(STAT_CAUGHT_ON_TAPE), 10);
 			if (diff == 3)
 			{
 				if (stat(STAT_CUSTOM_WEAPON_LEFT))
@@ -528,16 +530,17 @@ namespace GamePanels
 			const s32 e_noise = std::clamp(static_cast<s32>(std::ceil(noise * 0.06f)), 0, 6);
 
 			float violence = 0.0f;
-			violence += CalcStatForRating(stat(STAT_INNOCENTS_KILLED), 12);
-			violence += CalcStatForRating(stat(STAT_INNOCENTS_WOUNDED), 6);
-			violence += CalcStatForRating(stat(STAT_ENEMIES_KILLED), 6);
-			violence += CalcStatForRating(stat(STAT_ENEMIES_WOUNDED), 3);
-			violence += CalcStatForRating(stat(STAT_POLICE_KILLED), 9);
-			violence += CalcStatForRating(stat(STAT_POLICE_WOUNDED), 5);
+			violence += score(stat(STAT_INNOCENTS_KILLED), 12);
+			violence += score(stat(STAT_INNOCENTS_WOUNDED), 6);
+			violence += score(stat(STAT_ENEMIES_KILLED), 6);
+			violence += score(stat(STAT_ENEMIES_WOUNDED), 3);
+			violence += score(stat(STAT_POLICE_KILLED), 9);
+			violence += score(stat(STAT_POLICE_WOUNDED), 5);
 			violence = std::min(violence, 100.0f);
 			const s32 e_violence = std::clamp(static_cast<s32>(std::ceil(violence * 0.06f)), 0, 6);
 
-			return (e_violence << 4) | e_noise;
+			panel.setNoise(valid ? e_noise : 15);
+			panel.setViolence(valid ? e_violence : 15);
 		}
 
 		// Exact 1:1 port of ZBaseGeom::GetOwnerRoom (0x11e6f4) including GetDynamicParentPtr (0x11ba0c).
@@ -903,9 +906,7 @@ namespace GamePanels
 			panel.suspicion() = Share(disguise * 0.01f);
 			panel.visibility() = Share(vis);
 			panel.level() = s->level;
-			const s32 rating = CalculateProjectedRating(m, *s);
-			panel.setNoise(rating & 15);
-			panel.setViolence(rating >> 4);
+			ReadProjectedRating(m, *s, panel);
 			if (show_weapon)
 				PackWeaponName(m, s->wd, panel.weaponName());
 
@@ -1758,11 +1759,14 @@ namespace GamePanels
 						return {};
 					const u16 l_name = static_cast<u16>(lfh[26] | (lfh[27] << 8));
 					const u16 l_extra = static_cast<u16>(lfh[28] | (lfh[29] << 8));
-					const u32 data_off = local_off + 30u + l_name + l_extra;
+					const u32 header_size = 30u + l_name + l_extra;
+					if (header_size > zip.size - local_off)
+						return {};
+					const u32 data_off = local_off + header_size;
 					Buffer compressed;
 					if (!ReadDiscRange(read, zip, data_off, comp_size, compressed))
 						return {};
-					if (method == 0)
+					if (method == 0 && comp_size == uncomp_size)
 						return compressed;
 					if (method != 8)
 						return {};
@@ -1778,9 +1782,8 @@ namespace GamePanels
 					const int res = inflate(&zs, Z_FINISH);
 					const size_t produced = zs.total_out;
 					inflateEnd(&zs);
-					if (res != Z_STREAM_END && produced != uncomp_size)
+					if (res != Z_STREAM_END || produced != uncomp_size)
 						return {};
-					out.resize(produced);
 					return out;
 				}
 				pos += 46u + name_len + extra_len + comment_len;
