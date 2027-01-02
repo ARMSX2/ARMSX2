@@ -32,6 +32,9 @@ import kotlin.math.sin
  * versions of the games they belong to; what ARMSX2 itself says goes through I18n.
  */
 internal abstract class GameGauges {
+    /** Whether the page can draw from the identified disc alone between valid readings. */
+    open val showsIdle: Boolean get() = false
+
     /** How many squares the game's street map has in a row, and so has the picture with the icons of its radar. */
     open val mapColumns: Int get() = 1
 

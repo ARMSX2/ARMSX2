@@ -13,18 +13,18 @@ class DotHackInfectionGaugesTest {
             val page = DotHackInfectionGauges()
             val live = DotHackInfectionFrames.example(1)
             pen.page(page, live)
-            assertTrue(pen.tap(740f, pen.at(170f), false))
             assertEquals(setOf(Item.Party), page.draws(pen.pictures))
+            assertTrue(pen.tap(740f, pen.at(170f), false))
 
             page.reset()
             pen.page(page, GamePanelFrame())
             assertEquals(listOf("The World"), pen.texts.map { it.text })
-            assertTrue(page.draws(pen.pictures).isEmpty())
             assertFalse(pen.tap(740f, pen.at(170f), false))
             assertFalse(pen.tap(1030f, pen.at(735f), false))
 
             pen.page(page, live)
             assertFalse(pen.has("The World"))
+            assertEquals(setOf(Item.Party), page.draws(pen.pictures))
             assertTrue(pen.tap(1030f, pen.at(735f), false))
         }
     }
@@ -64,7 +64,7 @@ class DotHackInfectionGaugesTest {
             draw()
             assertTrue(pen.has("Tap a skill for details"))
             assertTrue(pen.has("VIRUS CORES"))
-            assertTrue(page.draws(pen.pictures).isEmpty())
+            assertEquals(setOf(Item.Party), page.draws(pen.pictures))
             assertTrue(before.contentEquals(a))
         }
     }
@@ -310,7 +310,7 @@ class DotHackInfectionGaugesTest {
         assertEquals("", page.helpText(d, 6))
     }
 
-    @Test fun portraitIsOptInAndSurvivesSkillPaging() {
+    @Test fun partyMovesAutomaticallyAndKitesPortraitOpensHisStatus() {
         for (height in listOf(800f, 896f, 960f, 1049f)) {
             val page = DotHackInfectionGauges()
             val pen = NotingPen(height)
@@ -321,8 +321,11 @@ class DotHackInfectionGaugesTest {
                 draw()
             }
             draw()
-            assertTrue(page.draws(pen.pictures).isEmpty())
+            assertEquals(setOf(Item.Party), page.draws(pen.pictures))
             assertFalse(pen.tap(740f, pen.at(170f), true))
+            tap(740f, 170f)
+            assertTrue(pen.has("STATUS"))
+            assertTrue(pen.has("Kite"))
             tap(740f, 170f)
             assertEquals(setOf(Item.Party), page.draws(pen.pictures))
             assertTrue(pen.has("Repth"))
@@ -339,11 +342,10 @@ class DotHackInfectionGaugesTest {
             assertTrue(pen.has("2×   −"))
             assertEquals(setOf(Item.Party), page.draws(pen.pictures))
             tap(740f, 170f)
-            assertTrue(page.draws(pen.pictures).isEmpty())
-            tap(740f, 170f)
+            assertTrue(pen.has("STATUS"))
             page.reset()
             draw()
-            assertTrue(page.draws(pen.pictures).isEmpty())
+            assertEquals(setOf(Item.Party), page.draws(pen.pictures))
             assertTrue(pen.has("Repth"))
             tap(1030f, 735f)
             assertTrue(pen.has("Fit   +"))

@@ -2,8 +2,10 @@
 
 package com.armsx2.gamepanel
 
-/** A tap on Kite opts into replacing the field party strip. Skills show costs and effects. */
-internal class DotHackInfectionGauges : GameGauges(), IdleGauges {
+/** Tap a party member for status and equipment, or a skill for its cost and effect. */
+internal class DotHackInfectionGauges : GameGauges() {
+    override val showsIdle = true
+
     private data class ViewBeforeBattle(
         val guide: Boolean, val offset: Int, val close: Boolean,
         val slot: Int, val member: Int, val gear: Boolean
@@ -15,7 +17,6 @@ internal class DotHackInfectionGauges : GameGauges(), IdleGauges {
     private var guide = false
     private var offset = 0
     private var native = false
-    private var partyHereOnly = false
     private var memberSlot = -1
     private var selectedMember = 0
     private var gear = false
@@ -32,8 +33,7 @@ internal class DotHackInfectionGauges : GameGauges(), IdleGauges {
         pickedId = -1
     }
 
-    override fun draws(pictures: Pictures): Set<Item> =
-        if (partyHereOnly) setOf(Item.Party) else emptySet()
+    override fun draws(pictures: Pictures) = setOf(Item.Party)
 
     override fun reset() {
         clearChoice()
@@ -41,7 +41,6 @@ internal class DotHackInfectionGauges : GameGauges(), IdleGauges {
         prior = false
         guide = false
         offset = 0
-        partyHereOnly = false
         memberSlot = -1
         selectedMember = 0
         gear = false
@@ -54,7 +53,7 @@ internal class DotHackInfectionGauges : GameGauges(), IdleGauges {
     }
 
     // Match the gameplay page while the disc is identified but the party is absent.
-    override fun Pen.idle(): Boolean {
+    private fun Pen.idle() {
         val cx = (left + right) * .5f
         val cy = (top + bottom) * .5f
         val w = minOf((right - left) * .56f, (bottom - top) * 1.06f)
@@ -66,7 +65,6 @@ internal class DotHackInfectionGauges : GameGauges(), IdleGauges {
             picture("dh-logo", x, y, w, h)
         else
             label("The World", cx, cy + w * .036f, w * .12f, HONEY, Pen.CENTER)
-        return true
     }
 
     override fun Pen.ground() {
@@ -199,8 +197,6 @@ internal class DotHackInfectionGauges : GameGauges(), IdleGauges {
         }
         followScene(data)
         native = picture("dh-world", 0f, at(0f), 1280f, 800f * tall)
-        if (data.who(0) == 1)
-            onTap(628f, at(87f), portraitWidth(), 177f * tall, false) { partyHereOnly = !partyHereOnly }
         if (memberSlot >= 0 && data.who(memberSlot) != selectedMember) memberSlot = -1
         if (native) {
             worldPage(data)
@@ -335,8 +331,6 @@ internal class DotHackInfectionGauges : GameGauges(), IdleGauges {
 
     // Let the straight portions of the gauge absorb the extra width when
     // ARMSX2 reserves some height for its controls. Keep the portrait round.
-    private fun Pen.portraitWidth() = if (native) 80f * 1.98f * tall else 226f
-
     private fun Pen.facePanel(d: DotHackInfectionFrame, i: Int, y: Float) {
         val x = 628f
         val sy = tall * 1.98f
@@ -955,12 +949,11 @@ internal class DotHackInfectionGauges : GameGauges(), IdleGauges {
     private fun Pen.partyTaps(d: DotHackInfectionFrame) {
         for (i in 0..2) if (d.who(i) != 0) {
             val y = at(87f + 189f * i)
-            val x = if (i == 0) 630f + portraitWidth() else 628f
             if (memberSlot == i) {
                 if (native) picture("dh-pointer", 596f, y + 54 * tall, 57f, 57f)
                 else jewel(613f, y + 84 * tall)
             }
-            onTap(x, y, 1241f - x, 177f * tall, false) { inspect(d, i) }
+            onTap(628f, y, 613f, 177f * tall, false) { inspect(d, i) }
         }
     }
 

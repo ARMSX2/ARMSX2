@@ -11,11 +11,6 @@ import android.os.SystemClock
 import com.armsx2.EmuState
 import com.armsx2.runtime.MainActivityRuntime
 
-/** A page that can draw without a reading, using only the identified disc's pictures. */
-internal interface IdleGauges {
-    fun Pen.idle(): Boolean
-}
-
 /**
  * The gauges of the running game: its last reading, what the drawing remembers from earlier ones, and its pictures.
  * Apart from the panel's window, which is built again at every change of theme or layout and finds all of it here.
@@ -124,14 +119,14 @@ internal object GamePanel {
         if (next[Field.Valid] == 0) {
             // Short gaps keep the last reading on the screen. After a long one the graphs start over.
             val id = next[Field.Id]
-            if (id == 0 && gauges is IdleGauges) forget()
+            if (id == 0 && gauges?.showsIdle == true) forget()
             // An identified disc can have its own loading screen before its first reading.
             // Never carry a previous game's reading across a disc change.
             if (id != 0 && id != game) {
                 lastReading = GamePanelRules.NEVER
                 start(id, next[Field.Generation], next[Field.Scene])
             }
-            if (id != game || gauges !is IdleGauges) {
+            if (id != game || gauges?.showsIdle != true) {
                 if (!GamePanelRules.recent(lastReading, now)) gauges?.reset()
                 return
             }
@@ -171,7 +166,10 @@ internal object GamePanel {
      * each scene, such as a race track, gives every scene a number.
      */
     private fun start(id: Int, newGeneration: Int, newScene: Int) {
-        if (id != game) gauges = GamePanelNative.game(id).gauges?.invoke() else gauges?.reset()
+        if (id != game) {
+            frame.values.fill(0)
+            gauges = GamePanelNative.game(id).gauges?.invoke()
+        } else gauges?.reset()
         if (id != game || newScene != scene) {
             val same = gauges.takeIf { id == game }
             textures = same?.let { textures.filterKeys(it::stays) }.orEmpty()
