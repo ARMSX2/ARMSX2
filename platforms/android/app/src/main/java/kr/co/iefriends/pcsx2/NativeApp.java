@@ -1256,6 +1256,9 @@ public class NativeApp {
 	 *  lsfgAvailability() re-reads it. The import always writes to the same path, so nothing
 	 *  else can notice. */
 	public static native void lsfgDllChanged();
+    public static native int lsfgNpuCheck(String root, String dll);
+    public static native boolean lsfgNpuSelect(int tier);
+    public static native int lsfgNpuStatus();
 
 	/** Whether the Lossless.dll at the path has LSFG 4 (Lossless Scaling 3.3 or later). Reads the
 	 *  whole file: call it off the main thread, once per import. */

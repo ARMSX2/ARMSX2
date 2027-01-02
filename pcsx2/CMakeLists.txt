@@ -947,6 +947,7 @@ if(USE_VULKAN)
 	# define it. There, tests/ctest/core compiles these files into its own test program.
 	if(ARMSX2_ENABLE_LSFG)
 		list(APPEND pcsx2GSSources
+			GS/Renderers/Vulkan/FrameGen/LsfgNpu.cpp
 			GS/Renderers/Vulkan/FrameGen/FrameGen.cpp
 			GS/Renderers/Vulkan/FrameGen/FrameGenPacer.cpp
 			GS/Renderers/Vulkan/FrameGen/LosslessDll.cpp

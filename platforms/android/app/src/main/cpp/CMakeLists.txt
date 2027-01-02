@@ -490,6 +490,21 @@ endif()
 # the code behind #ifdef ARMSX2_HAS_LSFG would vanish, and the build would succeed anyway —
 # shipping the toggle with nothing behind it. Verify with `strings` on the core, not the log.
 if(ARMSX2_ENABLE_LSFG)
-	# Only the define is needed: the sources are part of the core (pcsx2/CMakeLists.txt).
+	set(hex_host "${ARMSX2_ROOT}/3rdparty/lsfg-hexagon/host")
+	add_library(lsfg_hexagon STATIC
+		${hex_host}/lsfg_npu_client.c
+		${hex_host}/lsfg_npu_engine.c
+		${hex_host}/lsfg_npu_local.c
+		${hex_host}/lsfg_npu_params_fit.c
+		${hex_host}/lsfg_npu_params_model.c
+		${hex_host}/lsfg_npu_params_pack.c
+		${hex_host}/lsfg_npu_params_spv.c
+		${hex_host}/lsfg_npu_pipe.c
+		${hex_host}/lsfg_npu_rpc.c
+	)
+	target_compile_options(lsfg_hexagon PRIVATE -march=armv8.2-a+fp16 -fvisibility=hidden)
+	target_include_directories(PCSX2_FLAGS INTERFACE ${hex_host})
+	target_link_libraries(emucore PRIVATE lsfg_hexagon)
+	target_compile_definitions(PCSX2_FLAGS INTERFACE ARMSX2_HAS_HEXAGON=1)
 	target_compile_definitions(PCSX2_FLAGS INTERFACE ARMSX2_HAS_LSFG=1)
 endif()

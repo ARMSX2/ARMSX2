@@ -31,6 +31,7 @@
 #include "imgui.h"
 
 #include "GS/Renderers/Vulkan/FrameGen/FrameGen.h"
+#include "GS/Renderers/Vulkan/FrameGen/LsfgNpu.h"
 #include "GS/Renderers/Vulkan/FrameGen/LosslessDll.h"
 #include "GS/Renderers/Vulkan/FrameGen/LsfgVkCompat.h"
 
@@ -287,6 +288,11 @@ namespace GSLsfg
 		std::string text = fmt::format("LSFG: {:.2f}", fps);
 		if (s_fp16_active.load(std::memory_order_relaxed))
 			text += " fp16";
+#ifdef ARMSX2_HAS_HEXAGON
+		if (const auto npu = LsfgNpu::Overlay(); !npu.empty())
+			text += npu;
+		else
+#endif
 		if (const float gpu_ms = s_gpu_ms.load(std::memory_order_relaxed); gpu_ms > 0.0f)
 			text += fmt::format(" \u00b7 {:.2f} ms", gpu_ms);
 		if (s_resting.load(std::memory_order_relaxed))
@@ -398,6 +404,7 @@ namespace GSLsfg
 		VkExtent2D s_capture_guest = {};
 		/// The capture is the game's frame under a turned present: generated frames are drawn turned.
 		bool s_capture_turned = false;
+		bool s_full_screen_capture = false;
 		float s_draw_rect[4] = {};
 		bool s_draw_linear = false;
 		/// The captured frame is the one the RetroArch shader chain ran on (GameFrame::shade): each
@@ -1207,7 +1214,8 @@ namespace GSLsfg
 				ici.tiling = VK_IMAGE_TILING_OPTIMAL;
 				// STORAGE to be dispatched into, TRANSFER_SRC to be copied out of. Ordinary
 				// device-local images, which is the entire point — nothing here is a WSI image.
-				ici.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+				ici.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+					VK_IMAGE_USAGE_TRANSFER_DST_BIT; // Tier 2 uploads the completed frame.
 				ici.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 				ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
@@ -1659,6 +1667,7 @@ namespace GSLsfg
 			VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
 
 		s_capture_extent = extent;
+		s_full_screen_capture = screen;
 		s_capture_turned = !screen && turn != DisplayRotation::Rot0;
 		s_capture_guest = (frame->guest[0] && frame->guest[1]) ? VkExtent2D{frame->guest[0], frame->guest[1]} : extent;
 		std::copy(std::begin(frame->draw), std::end(frame->draw), s_draw_rect);
@@ -1767,6 +1776,9 @@ namespace GSLsfg
 
 		if (StartsToRest())
 		{
+#ifdef ARMSX2_HAS_HEXAGON
+			LsfgNpu::Discontinuity();
+#endif
 			NoteFramesDisplayed(1, 0);
 			return false;
 		}
@@ -1873,6 +1885,57 @@ namespace GSLsfg
 				guest_extent);
 			s_last_run_extent = s_extent;
 		}
+#ifdef ARMSX2_HAS_HEXAGON
+		// Both NPU modes need a CPU-visible boundary before GenerateInto. The game
+		// submission and prefix use the same graphics queue. The image barriers
+		// above order the copy. Leave render_finished for the final submission
+		// (or regular present on failure), and return the real image to PRESENT
+		// before a prefix can execute. No extra swapchain image acquired yet.
+		const bool split = s_frame_gen->NeedsMotion();
+		if (split)
+		{
+			if (!game_res)
+				TransitionImage(slot.cmd, real_image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+					VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_MEMORY_READ_BIT);
+			auto abandon = [] {
+				s_restart = true;
+				NoteFramesDisplayed(1, 0);
+				return false;
+			};
+			if (vkEndCommandBuffer(slot.cmd) != VK_SUCCESS ||
+				vkResetFences(s_vk_device, 1, &slot.fence) != VK_SUCCESS)
+				return abandon();
+			VkSubmitInfo pre{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+			pre.commandBufferCount = 1;
+			pre.pCommandBuffers = &slot.cmd;
+			slot.submitted = vkQueueSubmit(GSDeviceVK::GetInstance()->GetGraphicsQueue(), 1, &pre, slot.fence) == VK_SUCCESS;
+			if (!slot.submitted ||
+				vkWaitForFences(s_vk_device, 1, &slot.fence, VK_TRUE, 200000000ULL) != VK_SUCCESS ||
+				vkResetCommandBuffer(slot.cmd, 0) != VK_SUCCESS ||
+				vkBeginCommandBuffer(slot.cmd, &begin) != VK_SUCCESS)
+				return abandon();
+			// A full, pre-rotated screen is also in swapchain coordinates.
+			// That capture excludes the overlay, so draw it on the delayed real
+			// image as well as on the generated image.
+			const bool screen = game_res && s_full_screen_capture && !shade &&
+				s_capture_extent.width == s_extent.width && s_capture_extent.height == s_extent.height;
+			const auto fb = screen && !s_overlay_draws.empty() && LsfgNpu::RequestedMode() >= 3 ?
+				swap_chain->GetTexture(real_index)->GetFramebuffer(false) : VK_NULL_HANDLE;
+			const bool delayable = !game_res || (screen && (s_overlay_draws.empty() || fb));
+			s_frame_gen->FinishMotion(slot.cmd, delayable ? real_image : VK_NULL_HANDLE);
+			if (fb && LsfgNpu::DelayedReal())
+			{
+				TransitionImage(slot.cmd, real_image, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+					VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+					VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+				DrawOverlay(slot.cmd, fb, slot);
+				TransitionImage(slot.cmd, real_image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+					VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT);
+			}
+		}
+#else
+		constexpr bool split = false;
+#endif
 		s_last_run_game = game_res;
 		s_fp16_active.store(s_frame_gen->UsingFp16(), std::memory_order_relaxed);
 
@@ -1951,7 +2014,7 @@ namespace GSLsfg
 			// then hand that back to the presentation engine.
 			VkImage dst = swap_chain->GetImage(image_index);
 			TransitionImage(slot.cmd, *gen.image, VK_IMAGE_LAYOUT_GENERAL,
-				VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+				VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
 			TransitionImage(slot.cmd, dst, VK_IMAGE_LAYOUT_UNDEFINED,
 				VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
 
@@ -2085,8 +2148,8 @@ namespace GSLsfg
 			acquired_index[acquired++] = image_index;
 		}
 
-		// Only the finished-screen path borrowed the real image.
-		if (!game_res)
+		// The split path already restored this image in its first submission.
+		if (!game_res && !split)
 		{
 			TransitionImage(slot.cmd, real_image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
 				VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_MEMORY_READ_BIT);
@@ -2106,7 +2169,7 @@ namespace GSLsfg
 		if (vkEndCommandBuffer(slot.cmd) != VK_SUCCESS)
 			return commands_lost();
 
-		// 3. ONE submit. It waits on the caller's render-finished semaphore plus every acquire,
+		// 3. Final submit. It waits on the caller's render-finished semaphore plus every acquire,
 		//    and signals one semaphore per present that follows — see the note by s_cmd_pool for
 		//    why this is not a submit per frame.
 		VkSemaphore wait_sems[1 + VideoCore::FrameGen::MAX_GENERATIONS] = {};

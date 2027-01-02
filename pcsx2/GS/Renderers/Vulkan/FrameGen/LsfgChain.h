@@ -36,6 +36,11 @@ public:
     LsfgChain(const LsfgChain&) = delete;
     LsfgChain& operator=(const LsfgChain&) = delete;
 
+    void DispatchFlow(vk::CommandBuffer cmdbuf, u64 count) { mipmaps.Dispatch(cmdbuf, count); }
+    void Compose(vk::CommandBuffer cmd, u64 count, u32 target, VkImage image, VkExtent2D extent) {
+        generate.Dispatch(cmd, count, LsfgGenerationSlot(1, 0), target, image, extent);
+    }
+
     void DispatchShared(vk::CommandBuffer cmdbuf, u64 frame_count);
 
     void DispatchGeneration(vk::CommandBuffer cmdbuf, u64 frame_count, size_t generation_count,

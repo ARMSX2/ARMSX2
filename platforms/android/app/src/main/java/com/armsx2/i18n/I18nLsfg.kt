@@ -4,6 +4,19 @@ package com.armsx2.i18n
  * Frame-generation strings, merged into [EN]. In both flavours.
  */
 internal val LSFG_EN: Map<String, String> = mapOf(
+    "perf.lsfg.npu.label" to "LSFG processor (all games)",
+    "perf.lsfg.npu.gpu" to "GPU",
+    "perf.lsfg.npu.tier1" to "NPU · Tier 1",
+    "perf.lsfg.npu.tier2" to "NPU · Tier 2",
+    "perf.lsfg.npu.checking" to "Checking the cDSP and Lossless.dll…",
+    "perf.lsfg.npu.failed" to "The NPU session failed. LSFG has switched to the GPU.",
+    "perf.lsfg.npu.dll" to "This Lossless.dll does not support the NPU.",
+    "perf.lsfg.npu.unavailable" to "NPU unavailable. Check that the cDSP is active.",
+    "perf.lsfg.npu.motion" to "Tier 1 runs motion estimation on the NPU. Transfers can lower FPS or increase power use, especially if the GPU already keeps up.",
+    "perf.lsfg.npu.generate" to "Experimental. Tier 2 also generates frames on the NPU. FPS can drop below the target, and power use may rise.",
+    "perf.lsfg.npu.ready" to "GPU is the default. Either NPU tier can lower FPS or increase power use. Try Tier 1 first.",
+    "perf.lsfg.npu.resolution" to "Tier 2 generated frame",
+    "perf.lsfg.npu.latency" to "Start at 720p. At 900p and 1080p, parallel processing can add one game frame of input lag. The original resolution stays the same.",
     "perf.lsfg.label" to "Frame Generation (LSFG)",
     "perf.lsfg.description" to "Insert interpolated frames between rendered ones. Needs Vulkan, an Adreno 7xx or newer GPU (or a 6xx running a Turnip driver) or a Mali GPU running malisx2, and your own copy of Lossless Scaling.",
     "perf.lsfg.multiplier.label" to "Generated Frames",

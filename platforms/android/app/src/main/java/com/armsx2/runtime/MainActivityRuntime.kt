@@ -3414,6 +3414,8 @@ open class MainActivityRuntime : ComponentActivity() {
         // before any game runs. Referencing NativeApp also loads the native lib (static init).
         runCatching { kr.co.iefriends.pcsx2.NativeApp.setAdpfEnabled(prefs.getBoolean("ui.adpf", false)) }
 
+        com.armsx2.ui.common.LsfgNpu.restore(applicationContext)
+
         // Arcade holds Compose state the first frame reads (its launch notice), and the emucore
         // init below reaches it first, from its own thread (forgetArcadeBiosPick). A state made on another
         // thread while a composition is running cannot be read by that composition, so it is made

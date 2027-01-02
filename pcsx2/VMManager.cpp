@@ -63,6 +63,9 @@
 #include "USB/USB.h"
 #include "Vif_Dynarec.h"
 #include "VMManager.h"
+#ifdef ARMSX2_HAS_HEXAGON
+#include "GS/Renderers/Vulkan/FrameGen/LsfgNpu.h"
+#endif
 #include "ps2/BiosTools.h"
 #include "DEV9/ACATA.h"
 #include "DEV9/ACATAPI.h"
@@ -3496,6 +3499,9 @@ static void FinishStateLoad(const char* filename)
 {
 	Host::OnSaveStateLoaded(filename, true);
 	GSPace::OnStateLoaded();
+#ifdef ARMSX2_HAS_HEXAGON
+	LsfgNpu::Discontinuity();
+#endif
 	RestartFastForwardResolution();
 	// A state taken in the game skips the entry point, which normally reports this.
 	if (s_elf_executed)
