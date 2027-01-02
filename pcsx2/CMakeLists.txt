@@ -1178,6 +1178,8 @@ set(pcsx2IPUSourcesUnshared
 
 # IPU headers
 set(pcsx2IPUHeaders
+	HLE/Movie.h
+	HLE/MovieDecoder.h
 	IPU/IPU.h
 	IPU/IPU_Fifo.h
 	IPU/IPU_MultiISA.h
@@ -1595,6 +1597,10 @@ set(pcsx2x86Headers
 
 # ARM64
 set(pcsx2arm64Sources
+	HLE/Movie.cpp
+	HLE/MovieSoftware.cpp
+	HLE/MovieDecoderMPP.cpp
+	HLE/MovieDecoderV4L2.cpp
 	arm64/AsmHelpers.cpp
 	arm64/BlockLut-arm64.cpp
 	arm64/FPU-divunit-arm64.cpp

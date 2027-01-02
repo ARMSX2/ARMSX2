@@ -35,6 +35,7 @@
 #include "R5900OpcodeTables.h"
 #include "R5900IssueModel.h"
 #include "Common.h"
+#include "HLE/Movie.h"
 #include "VMManager.h"
 #include "Patch.h"
 #include "Config.h"
@@ -5698,6 +5699,26 @@ static void recRecompile(const u32 startpc)
 			armReloadEEClobberedPins(); // see GoemonPreloadTlb above
 		}
 	}
+
+#if defined(__linux__) && !defined(__ANDROID__)
+	if (MovieHLE::IsPictureDecoder(startpc))
+	{
+		armFlushCycleDelta();
+		armFlushEEGPRPins();
+		// Linked block entries do not necessarily have the current PC in cpuRegs.
+		armAsm->Mov(RWARG1, startpc);
+		armEmitCall(reinterpret_cast<const void*>(&MovieHLE::DecodePicture));
+		a64::Label run_guest;
+		armAsm->Cbz(RWARG1, &run_guest);
+		armReloadCycleDelta();
+		armReloadEEGPRPins();
+		armAsm->Cmp(RECCYCLE, 0);
+		armEmitCondBranch(a64::ge, DispatcherEvent);
+		armEmitJmp(DispatcherReg);
+		armAsm->Bind(&run_guest);
+		armReloadEEClobberedPins();
+	}
+#endif
 
 	// Scan for block boundary
 	i = startpc;

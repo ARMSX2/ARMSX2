@@ -7,6 +7,7 @@ add_pcsx2_test(ipu_dither_tests
 	ipu_dither_tests.cpp
 	ipu_csc_tests.cpp
 	ipu_idct_tests.cpp
+	ipu_movie_tests.cpp
 	ipu_resume_tests.cpp
 )
 

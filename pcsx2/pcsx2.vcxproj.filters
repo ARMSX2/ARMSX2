@@ -1982,6 +1982,12 @@
     <ClInclude Include="CDVD\CDVDcommon.h">
       <Filter>System\Ps2\Iop\CDVD</Filter>
     </ClInclude>
+    <ClInclude Include="HLE\Movie.h">
+      <Filter>System\Ps2\IPU</Filter>
+    </ClInclude>
+    <ClInclude Include="HLE\MovieDecoder.h">
+      <Filter>System\Ps2\IPU</Filter>
+    </ClInclude>
     <ClInclude Include="IPU\IPU.h">
       <Filter>System\Ps2\IPU</Filter>
     </ClInclude>

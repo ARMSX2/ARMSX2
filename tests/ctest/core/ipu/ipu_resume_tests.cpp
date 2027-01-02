@@ -10,6 +10,12 @@
 #include "SaveState.h"
 #include "GS/MultiISA.h"
 
+#if defined(ARCH_ARM64) && defined(__linux__) && !defined(__ANDROID__)
+#include "Counters.h"
+#include "R3000A.h"
+#include "common/ScopedGuard.h"
+#endif
+
 #include "gtest/gtest.h"
 
 #include <cstring>
@@ -760,3 +766,103 @@ namespace
 		}
 	}
 } // namespace
+
+#if defined(ARCH_ARM64) && defined(__linux__) && !defined(__ANDROID__)
+TEST(IpuResume, MovieConversionWaitDoesNotPublishUntilDue)
+{
+	const auto saved_cpu = cpuRegs;
+	const auto saved_iop_event = psxRegs.iopNextEventCycle;
+	const auto saved_owed = EEsCycle;
+	const bool saved_action = iopEventAction;
+	const auto saved_counter = nextStartCounter;
+	const auto saved_delta = nextDeltaCounter;
+	const bool saved_active = eeEventTestIsActive;
+	auto* original = eeMem;
+	std::vector<u8> hardware(eeHw, eeHw + sizeof(eeHw));
+	eeMem = new EEVM_MemoryAllocMess;
+	const ScopedGuard restore = [&]() {
+		delete eeMem;
+		eeMem = original;
+		cpuRegs = saved_cpu;
+		psxRegs.iopNextEventCycle = saved_iop_event;
+		EEsCycle = saved_owed;
+		iopEventAction = saved_action;
+		nextStartCounter = saved_counter;
+		nextDeltaCounter = saved_delta;
+		eeEventTestIsActive = saved_active;
+		std::memcpy(eeHw, hardware.data(), hardware.size());
+		ipuDmaReset();
+	};
+	constexpr u32 loop[] = {0x8c620000, 0x00021202, 0x30420001, 0, 0, 0x1440fffa, 0};
+	constexpr u32 pc = 0x100000, src = 0x200000, dest = 0x300000;
+	std::memcpy(eeMem->Main + pc, loop, sizeof(loop));
+	for (int mode = 0; mode < 7; mode++)
+	{
+		SCOPED_TRACE(mode);
+		std::memset(eeHw, 0, sizeof(eeHw));
+		ResetIpu();
+		cpuRegs.interrupt = 0;
+		cpuRegs.dmastall = 0;
+		cpuRegs.pc = pc;
+		cpuRegs.GPR.n.v1.UL[0] = mode == 1 ? 0x1000a000 : 0x1000b000;
+		eeEventTestIsActive = true;
+		nextStartCounter = cpuRegs.cycle;
+		nextDeltaCounter = mode == 2 ? 100 : 5000;
+		psxRegs.iopNextEventCycle = psxRegs.cycle + (mode == 6 ? 40 : 384);
+		EEsCycle = 0;
+		iopEventAction = false;
+		dmacRegs.ctrl.DMAE = 1;
+		ipu1ch.chcr.STR = 1;
+		IPU1Status.InProgress = true;
+		ipu1ch.madr = src;
+		ipu1ch.qwc = 96;
+		ipu0ch.madr = mode == 3 ? src : dest;
+		ipu0ch.qwc = 256;
+		std::memset(eeMem->Main + dest, 0x35, 4096);
+		std::memset(eeMem->Main + src, 128, 1536);
+		tIPU_CMD_CSC command(0);
+		command.cmd = SCE_IPU_CSC;
+		command.MBC = 7;
+		ipu_cmd.current = command._u32;
+		ipuRegs.ctrl.BUSY = 1;
+		// Arrive at three consecutive block boundaries, with the same loop period.
+		for (int block = 1; block <= 3; block++)
+		{
+			ipu_cmd.index = block;
+			IPUCoreStatus.WaitingOnIPUTo = false;
+			cpuRegs.cycle += (mode == 5 && block == 3) ? 224 : 216;
+			nextStartCounter = cpuRegs.cycle;
+			MULTI_ISA_SELECT(IPUWorker)();
+			if (block < 3)
+				EXPECT_EQ(ipu_cmd.pos[2], 0);
+		}
+		EXPECT_EQ(eeMem->Main[dest], 0x35);
+		EXPECT_EQ(ipu1ch.madr, src);
+		EXPECT_EQ(ipu0ch.qwc, 256u);
+		if (mode != 0 && mode != 4)
+		{
+			EXPECT_EQ(ipu_cmd.pos[2], 0);
+			continue;
+		}
+		ASSERT_EQ(ipu_cmd.pos[2], 3);
+		EXPECT_EQ(cpuRegs.eCycle[IPU_PROCESS], 3u * 216u);
+		ASSERT_TRUE(cpuRegs.interrupt & (1u << IPU_PROCESS));
+		Snapshot save;
+		Save(save);
+		ipu_cmd.pos[2] = 0;
+		Load(save);
+		ASSERT_EQ(ipu_cmd.pos[2], 3);
+		if (mode == 4)
+			gifch.chcr.STR = 1;
+		cpuRegs.cycle += cpuRegs.eCycle[IPU_PROCESS];
+		cpuClearInt(IPU_PROCESS);
+		MULTI_ISA_SELECT(IPUWorker)();
+		EXPECT_EQ(ipu_cmd.pos[2], 0);
+		EXPECT_EQ(ipu0ch.qwc, mode == 4 ? 256u : 64u);
+		EXPECT_EQ(ipu1ch.qwc, mode == 4 ? 96u : 24u);
+		EXPECT_EQ(eeMem->Main[dest + 3072], 0x35);
+		for (int i = 0; i < 3072; i++)
+			ASSERT_EQ(eeMem->Main[dest + i], mode == 4 ? 0x35 : (i % 4 == 3 ? 128 : 130));
+	}
+}
+#endif

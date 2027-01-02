@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "HLE/Movie.h"
 
 #include "IPU.h"
 #include "IPU_MultiISA.h"
@@ -90,6 +91,7 @@ __fi void IPUProcessInterrupt()
 
 void ipuReset()
 {
+	MovieHLE::Reset();
 	IPUWorker = MULTI_ISA_SELECT(IPUWorker);
 	std::memset(&ipuRegs, 0, sizeof(ipuRegs));
 	std::memset(&g_BP, 0, sizeof(g_BP));
@@ -135,6 +137,9 @@ bool SaveStateBase::ipuFreeze()
 	Freeze(decoder);
 	Freeze(ipu_cmd);
 	Freeze(IPUCoreStatus);
+
+	if (IsLoading())
+		MovieHLE::Reset();
 
 	return IsOkay();
 }
@@ -308,6 +313,7 @@ __fi u64 ipuRead64(u32 mem)
 
 void ipuSoftReset()
 {
+	MovieHLE::Reset();
 	ipu_fifo.clear();
 	std::memset(&g_BP, 0, sizeof(g_BP));
 
@@ -390,6 +396,7 @@ __fi bool ipuWrite64(u32 mem, u64 value)
 
 static void ipuBCLR(u32 val)
 {
+	MovieHLE::NoteClear(val & 0x7F);
 	ipu_fifo.in.clear();
 	std::memset(&g_BP, 0, sizeof(g_BP));
 	g_BP.BP = val & 0x7F;
