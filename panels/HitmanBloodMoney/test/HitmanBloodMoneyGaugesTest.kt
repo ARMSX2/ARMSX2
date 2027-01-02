@@ -37,6 +37,22 @@ class HitmanBloodMoneyGaugesTest {
         )
     }
 
+    @Test fun readsTheLastMarkerAndTheSelectedSpriteFromTheFrame() {
+        val v = vintageYear(selected = 3)
+        val last = Field.Points.ordinal + GamePanelFrame.POINT_COUNT + 191 * 2
+        v.values[last] = (-1250 shl 16) or 275
+        v.values[last + 1] = (359 shl 10) or (2 shl 6) or 13
+        val mark = HitmanBloodMoneyGauges.RadarIcon(HitmanBloodMoneyFrame(v), 191)
+        assertEquals(-1250, mark.rightDm)
+        assertEquals(275, mark.aheadDm)
+        assertEquals(359, mark.facingDeg)
+        assertEquals(2, mark.floorRel)
+        assertEquals(13, mark.icon)
+        val needed = HitmanBloodMoneyGauges().needed(v)
+        assertTrue("weapon3" in needed)
+        assertFalse("weapon2" in needed)
+    }
+
     @Test fun fallsBackGracefullyBeforeRatingsLoad() {
         val pen = page(vintageYear(rating = 0x01), known = emptyMap())
         assertTrue(pen.has("\u2014"))
@@ -84,7 +100,7 @@ class HitmanBloodMoneyGaugesTest {
 
     @Test fun handlesCoinItemAndM00WithAlwaysOnCompassRose() {
         val m00 = vintageYear(
-            flags = HitmanBloodMoneyGauges.HAS_WEAPON,
+            flags = 0b010,
             weaponName = "COIN",
             selected = 10,
             tension = 0,
@@ -142,8 +158,7 @@ class HitmanBloodMoneyGaugesTest {
         }
 
         fun vintageYear(
-            flags: Int = HitmanBloodMoneyGauges.HAS_COMPASS or HitmanBloodMoneyGauges.HAS_WEAPON or
-                HitmanBloodMoneyGauges.HAS_BULLETS,
+            flags: Int = 0b111,
             health: Int = 780,
             facing: Int = 0,
             selected: Int = 2,
@@ -168,21 +183,21 @@ class HitmanBloodMoneyGaugesTest {
             f.values[Field.Selected.ordinal] = selected
             f.values[Field.Clip.ordinal] = clip
             f.values[Field.Reserve.ordinal] = reserve
-            f.values[Field.Points.ordinal + HitmanBloodMoneyGauges.FLAGS] = flags
-            f.values[Field.Points.ordinal + HitmanBloodMoneyGauges.TENSION] = tension
-            f.values[Field.Points.ordinal + HitmanBloodMoneyGauges.DISGUISE] = disguise
-            f.values[Field.Points.ordinal + HitmanBloodMoneyGauges.RATING] = rating
-            f.values[Field.Points.ordinal + HitmanBloodMoneyGauges.FLOOR] = 65
-            f.values[Field.Points.ordinal + HitmanBloodMoneyGauges.TARGETS_ALIVE] = targetsAlive
-            f.values[Field.Points.ordinal + HitmanBloodMoneyGauges.TARGETS_TOTAL] = targetsTotal
-            pack(f, HitmanBloodMoneyGauges.WEAPON_NAME, HitmanBloodMoneyGauges.WEAPON_NAME_WORDS, weaponName)
-            pack(f, HitmanBloodMoneyGauges.FLOOR_NAME, HitmanBloodMoneyGauges.FLOOR_NAME_WORDS, floorName)
+            f.values[Field.Points.ordinal] = flags
+            f.values[Field.Points.ordinal + 1] = tension
+            f.values[Field.Points.ordinal + 2] = disguise
+            f.values[Field.Points.ordinal + 16] = rating
+            f.values[Field.Points.ordinal + 6] = targetsAlive
+            f.values[Field.Points.ordinal + 7] = targetsTotal
+            pack(f, 10, 6, weaponName)
+            pack(f, 18, 6, floorName)
+            val crowd = Field.Points.ordinal + GamePanelFrame.POINT_COUNT
             // Add a target and guard on the map
             f.values[Field.Nearby.ordinal] = 2
-            f.values[HitmanBloodMoneyGauges.CROWD + 0] = (0 shl 16) or (150 and 0xffff)
-            f.values[HitmanBloodMoneyGauges.CROWD + 1] = HitmanBloodMoneyGauges.ICON_TARGET
-            f.values[HitmanBloodMoneyGauges.CROWD + 2] = (120 shl 16) or (0 and 0xffff)
-            f.values[HitmanBloodMoneyGauges.CROWD + 3] = (90 shl 10) or (1 shl 6) or HitmanBloodMoneyGauges.ICON_ENEMY
+            f.values[crowd + 0] = (0 shl 16) or (150 and 0xffff)
+            f.values[crowd + 1] = HitmanBloodMoneyGauges.ICON_TARGET
+            f.values[crowd + 2] = (120 shl 16) or (0 and 0xffff)
+            f.values[crowd + 3] = (90 shl 10) or (1 shl 6) or HitmanBloodMoneyGauges.ICON_ENEMY
             return f
         }
     }

@@ -4,7 +4,6 @@
 package com.armsx2.gamepanel
 
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
@@ -77,8 +76,9 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
     }
 
     override fun needed(v: GamePanelFrame): List<String> {
-        val sid = v[Field.Selected]
-        return if (v.value(FLAGS) and HAS_WEAPON != 0 && sid in 0 until SPRITE_COUNT) {
+        val panel = HitmanBloodMoneyFrame(v)
+        val sid = panel.selected
+        return if (panel.hasWeapon && sid in 0 until SPRITE_COUNT) {
             NEEDED_UNARMED + "weapon$sid"
         } else {
             NEEDED_UNARMED
@@ -166,11 +166,12 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
     override fun Pen.ground() = canvas.drawPaint(backdrop)
 
     override fun Pen.draw(v: GamePanelFrame) {
+        val panel = HitmanBloodMoneyFrame(v)
         val top = at(14f)
         val bottom = at(786f)
         val totalH = bottom - top
 
-        inGameMapPanel(v, 20f, top, 640f, totalH)
+        inGameMapPanel(panel, 20f, top, 640f, totalH)
 
         val rightX = 680f
         val rightW = 580f
@@ -179,12 +180,10 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
         val weaponH = totalH * 0.40f
         val intelH = totalH - statusH - weaponH - gap * 2
 
-        statusPanel(v, rightX, top, rightW, statusH)
-        weaponPanel(v, rightX, top + statusH + gap, rightW, weaponH)
-        intelPanel(v, rightX, top + statusH + weaponH + gap * 2, rightW, intelH)
+        statusPanel(panel, rightX, top, rightW, statusH)
+        weaponPanel(panel, rightX, top + statusH + gap, rightW, weaponH)
+        intelPanel(panel, rightX, top + statusH + weaponH + gap * 2, rightW, intelH)
     }
-
-    private fun GamePanelFrame.value(at: Int) = values[Field.Points.ordinal + at]
 
     /** Authentic Blood Money menu panel: sharp 0px corners, steel hairline border, optional crimson or dark header. */
     private fun Pen.bmPanel(x: Float, y: Float, w: Float, h: Float, headerH: Float = 0f, redHeader: Boolean = true) {
@@ -199,8 +198,8 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
 
     // ---- 1. Left column: Full 1:1 Dark Slate-Olive In-Game Map ----
 
-    private fun Pen.inGameMapPanel(v: GamePanelFrame, mapX: Float, mapY: Float, mapW: Float, mapH: Float) {
-        val heading = ((v[Field.Facing] % 360) + 360) % 360
+    private fun Pen.inGameMapPanel(panel: HitmanBloodMoneyFrame, mapX: Float, mapY: Float, mapW: Float, mapH: Float) {
+        val heading = ((panel.facing % 360) + 360) % 360
         val rangeMetres = ZOOM_RANGES[zoomIndex]
 
         val cx = mapX + mapW / 2
@@ -242,8 +241,8 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
             val mapNorthDm = bounds[1] / 10f
             val mapSpanDm = bounds[2] / 10f
             val drawSize = mapSpanDm * scale
-            val dx = (mapEastDm - v[Field.East]) * scale
-            val dy = -(mapNorthDm - v[Field.North]) * scale
+            val dx = (mapEastDm - panel.east) * scale
+            val dy = -(mapNorthDm - panel.north) * scale
             picture("map", cx + dx - drawSize / 2, cy + dy - drawSize / 2, drawSize, drawSize)
         }
 
@@ -252,8 +251,8 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
         if (labels.isNotEmpty()) {
             val lblSize = (22f * iconZoom).coerceIn(17f, 28f)
             for (lbl in labels) {
-                val lx = cx + (lbl.eastDm - v[Field.East]) * scale
-                val ly = cy - (lbl.northDm - v[Field.North]) * scale
+                val lx = cx + (lbl.eastDm - panel.east) * scale
+                val ly = cy - (lbl.northDm - panel.north) * scale
                 if (lx < mapX - 80f || lx > mapX + mapW + 80f || ly < mapY - 30f || ly > mapY + mapH + 30f) continue
                 label(lbl.text, lx + 1.5f, ly + 1.5f, lblSize, 0xc0101412.toInt(), Pen.CENTER, bold = true)
                 label(lbl.text, lx, ly, lblSize, IVORY, Pen.CENTER, bold = true)
@@ -261,10 +260,10 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
         }
 
         // Live CIngameMap icons (North-Up, locked 1:1 to the floorplan bitmap).
-        val count = v[Field.Nearby].coerceIn(0, GamePanelFrame.CROWD_COUNT / MARK_SIZE)
+        val count = panel.nearby.coerceIn(0, HitmanBloodMoneyFrame.MARKS)
         val maxDistSq = (maxDm * 1.45f).let { it * it }
         for (i in 0 until count) {
-            val mark = RadarIcon(v, i)
+            val mark = RadarIcon(panel, i)
             val rx = mark.rightDm.toFloat()
             val az = mark.aheadDm.toFloat()
             if (rx * rx + az * az > maxDistSq) continue
@@ -283,7 +282,7 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
         canvas.restore()
 
         // In-game map overlays: floor title (top-left), always-on N/E/S/W compass rose (top-right), zoom footer (bottom).
-        val rawFloor = unpackAscii(v, FLOOR_NAME, FLOOR_NAME_WORDS)
+        val rawFloor = panel.floorName.trim()
         val floorTitle = rawFloor.substringAfterLast('/').ifEmpty { "MAP" }
         val floorSize = if (floorTitle.any { it.isDigit() }) 32f else 28f
         label(floorTitle, mapX + 26f, mapY + 50f, floorSize, IVORY, bold = true, width = mapW - 180f)
@@ -400,7 +399,7 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
 
     // ---- 2. Right top: In-Game Health & Dynamic Unsegmented Suspicion HUD with Symbols ----
 
-    private fun Pen.statusPanel(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+    private fun Pen.statusPanel(panel: HitmanBloodMoneyFrame, x: Float, y: Float, w: Float, h: Float) {
         bmPanel(x, y, w, h, headerH = 0f)
         box(x + 2f, y + 2f, w - 4f, 4f, HEADER_RED_HI, 0f)
 
@@ -410,10 +409,10 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
         val barW = w - pad * 2 - iconBox - 14f
         val meterH = pick(26f, 34f)
 
-        val hp = v[Field.Health].coerceIn(0, 1000)
+        val hp = panel.health.coerceIn(0, 1000)
         val hpPct = if (hp > 0) ((hp + 5) / 10).coerceAtLeast(1) else 0
         // Blood Money's actual in-game suspicion meter (ZOSD::DrawDisguiseBar 0x3a3904) reads OSD_DISGUISE (+0x188) only.
-        val suspicion = v.value(DISGUISE).coerceIn(0, 1000)
+        val suspicion = panel.suspicion.coerceIn(0, 1000)
 
         // Health row with in-game medical cross symbol
         val hpRowY = y + h * 0.30f
@@ -476,19 +475,18 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
 
     // ---- 3. Right middle: Equipped Item/Weapon Box with Cleanly Sized, Centered Sprite & Ammo ----
 
-    private fun Pen.weaponPanel(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+    private fun Pen.weaponPanel(panel: HitmanBloodMoneyFrame, x: Float, y: Float, w: Float, h: Float) {
         val hdrH = 46f
         bmPanel(x, y, w, h, hdrH, redHeader = true)
         val pad = 22f
-        val flags = v.value(FLAGS)
-        val hasWeapon = flags and HAS_WEAPON != 0
-        val hasBullets = flags and HAS_BULLETS != 0
+        val hasWeapon = panel.hasWeapon
+        val hasBullets = panel.hasBullets
 
-        val rawWeapon = if (hasWeapon) unpackAscii(v, WEAPON_NAME, WEAPON_NAME_WORDS) else ""
+        val rawWeapon = if (hasWeapon) panel.weaponName.trim() else ""
         val weaponName = when {
             !hasWeapon -> "UNARMED"
             rawWeapon.isNotEmpty() -> rawWeapon
-            else -> fallbackWeaponName(v[Field.Selected])
+            else -> fallbackWeaponName(panel.selected)
         }
 
         label("EQUIPPED", x + pad, y + 34f, 26f, SILVER, bold = true)
@@ -504,7 +502,7 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
         box(artX + 2f, artY + 2f, artW - 4f, artH - 4f, WEAPON_TRAY, 0f)
 
         if (hasWeapon) {
-            val weaponKey = "weapon${v[Field.Selected]}"
+            val weaponKey = "weapon${panel.selected}"
             val tw = pictures.widthOf(weaponKey)
             val th = pictures.heightOf(weaponKey)
             if (tw != null && th != null && tw > 0 && th > 0) {
@@ -517,8 +515,8 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
                 picture(weaponKey, artX + (artW - dw) / 2, artY + (artH - dh) / 2, dw, dh)
             }
             if (hasBullets) {
-                val clip = v[Field.Clip].coerceAtLeast(0)
-                val reserve = v[Field.Reserve].coerceAtLeast(0)
+                val clip = panel.clip.coerceAtLeast(0)
+                val reserve = panel.reserve.coerceAtLeast(0)
                 label("$clip / $reserve", artX + artW - 16f, artY + artH - 16f, 40f, IVORY, Pen.RIGHT, bold = true, width = artW - 32f)
             }
         }
@@ -526,16 +524,15 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
 
     // ---- 4. Right bottom: TARGETS | RANK | TIME ----
 
-    private fun Pen.intelPanel(v: GamePanelFrame, x: Float, y: Float, w: Float, h: Float) {
+    private fun Pen.intelPanel(panel: HitmanBloodMoneyFrame, x: Float, y: Float, w: Float, h: Float) {
         val gap = 12f
         val targetsW = w * 0.25f
         val timeW = w * 0.27f
         val rankW = w - targetsW - timeW - gap * 2
 
-        val alive = v.value(TARGETS_ALIVE)
-        val total = v.value(TARGETS_TOTAL)
-        val ratingCode = v.value(RATING)
-        val elapsedSec = v[Field.LapTime].coerceAtLeast(0)
+        val alive = panel.targetsAlive
+        val total = panel.targetsTotal
+        val elapsedSec = panel.missionSeconds.coerceAtLeast(0)
 
         val targetVal = when {
             total <= 0 -> "NONE"
@@ -545,10 +542,10 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
         val targetColor = if (total > 0 && alive == 0) IVORY else CRIMSON_BRIGHT
         intelCell(x, y, targetsW, h, "TARGETS", targetVal, targetColor, redHeader = false)
 
-        val rankName = ratingNameOf(ratingCode, decodeRatings(pictures.numbers("ratings")))
+        val rankName = decodeRatings(pictures.numbers("ratings"))?.getOrNull(panel.violence * 7 + panel.noise).orEmpty().ifEmpty { "\u2014" }
         val rankColor = when {
-            ratingCode == 0 -> IVORY
-            (ratingCode ushr 4) <= 1 && (ratingCode and 0xf) <= 2 -> SUSP_YELLOW
+            panel.violence == 0 && panel.noise == 0 -> IVORY
+            panel.violence <= 1 && panel.noise <= 2 -> SUSP_YELLOW
             else -> CRIMSON_BRIGHT
         }
         intelCell(x + targetsW + gap, y, rankW, h, "RANK", rankName, rankColor, redHeader = true)
@@ -576,14 +573,12 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
         label(value, cx, y + hdrH + (h - hdrH) * 0.65f, valSize, color, Pen.CENTER, bold = true, width = w - 14f)
     }
 
-    internal class RadarIcon(v: GamePanelFrame, at: Int) {
-        private val pos = v.values[CROWD + at * MARK_SIZE]
-        private val meta = v.values[CROWD + at * MARK_SIZE + 1]
-        val rightDm = pos shr 16
-        val aheadDm = pos.toShort().toInt()
-        val icon = meta and 0x3f
-        val floorRel = (meta ushr 6) and 0x3
-        val facingDeg = (meta ushr 10) and 0x1ff
+    internal class RadarIcon(panel: HitmanBloodMoneyFrame, at: Int) {
+        val rightDm = panel.rightDm(at)
+        val aheadDm = panel.aheadDm(at)
+        val icon = panel.icon(at)
+        val floorRel = panel.floorRel(at)
+        val facingDeg = panel.facingDeg(at)
     }
 
     internal data class AtlasIconDef(val u: Int, val v: Int, val w: Int, val h: Int, val rotates: Boolean)
@@ -591,32 +586,6 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
     internal companion object {
         private const val SPRITE_COUNT = 17
         private val NEEDED_UNARMED = listOf("healthbar", "mapicons", "map", "ratings")
-
-        // Indices into Field.Points matching GamePanels.h (HITMAN_*).
-        const val FLAGS = 0
-        const val TENSION = 1
-        const val DISGUISE = 2
-        const val VISIBILITY = 3
-        const val LEVEL = 4
-        const val WITNESSES = 5
-        const val TARGETS_ALIVE = 6
-        const val TARGETS_TOTAL = 7
-        const val OBJ_DONE = 8
-        const val OBJ_TOTAL = 9
-        const val WEAPON_NAME = 10
-        const val WEAPON_NAME_WORDS = 6
-        const val RATING = 16
-        const val FLOOR = 17
-        const val FLOOR_NAME = 18
-        const val FLOOR_NAME_WORDS = 6
-
-        const val HAS_COMPASS = 1 shl 0
-        const val HAS_WEAPON = 1 shl 1
-        const val HAS_BULLETS = 1 shl 2
-        const val M13_ONLY_HEALTH = 1 shl 3
-
-        const val MARK_SIZE = 2
-        val CROWD = Field.Points.ordinal + GamePanelFrame.POINT_COUNT
 
         // CMapObject::EIconType values from SLUS-21108 s_aIconDefs (0x005aa778)
         const val ICON_SEWER = 0
@@ -718,10 +687,12 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
 
         private fun lerpColor(a: Int, b: Int, t: Float): Int {
             val f = t.coerceIn(0f, 1f)
-            val r = (Color.red(a) + (Color.red(b) - Color.red(a)) * f).toInt()
-            val g = (Color.green(a) + (Color.green(b) - Color.green(a)) * f).toInt()
-            val bl = (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * f).toInt()
-            return Color.rgb(r, g, bl)
+            fun channel(shift: Int): Int {
+                val start = a ushr shift and 255
+                val end = b ushr shift and 255
+                return (start + (end - start) * f).toInt() shl shift
+            }
+            return 0xff000000.toInt() or channel(16) or channel(8) or channel(0)
         }
 
         /** Smooth dynamic color across 0..1000 matching Blood Money's green -> yellow -> orange -> red meter. */
@@ -739,12 +710,6 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
             suspicion >= 350 -> "ALERT"
             suspicion > 0 -> "SUSPICIOUS"
             else -> "SAFE"
-        }
-
-        fun ratingNameOf(code: Int, ratings: Array<String>?): String {
-            val v = (code ushr 4).coerceIn(0, 6)
-            val n = (code and 0xf).coerceIn(0, 6)
-            return ratings?.getOrNull(v * 7 + n)?.takeIf { it.isNotEmpty() } ?: "\u2014"
         }
 
         fun iconRotates(icon: Int): Boolean = ICON_DEFS[icon]?.rotates == true
@@ -769,19 +734,6 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
             ICON_PICKUP, ICON_ICA, ICON_GUARDQUARTERS -> ICON_GOLD
             ICON_INTEREST -> ICON_GUARD_AMBER
             else -> 0
-        }
-
-        fun unpackAscii(v: GamePanelFrame, startSlot: Int, words: Int): String {
-            val sb = StringBuilder()
-            for (w in 0 until words) {
-                val word = v.values[Field.Points.ordinal + startSlot + w]
-                for (b in 0 until 4) {
-                    val ch = (word ushr (b * 8)) and 0xff
-                    if (ch == 0) return sb.toString().trim()
-                    sb.append(ch.toChar())
-                }
-            }
-            return sb.toString().trim()
         }
 
         fun fallbackWeaponName(sid: Int): String = when (sid) {

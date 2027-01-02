@@ -3,7 +3,6 @@
 
 // Hitman: Blood Money (USA, SLUS-21108): telemetry reader, HUD switches, radar marks, and weapon texture extraction.
 
-#include "panels/HitmanBloodMoney/Layout.h"
 #include "GamePanelArtTestSupport.h"
 #include "GamePanelTestSupport.h"
 
@@ -17,6 +16,12 @@ using namespace GamePanelTest;
 namespace
 {
 	constexpr Game GAME = Game::HitmanBloodMoney;
+
+	// Independent word offsets for checking the reader's output.
+	constexpr u32 HITMAN_FLAGS = 0, HITMAN_TENSION = 1, HITMAN_DISGUISE = 2, HITMAN_VISIBILITY = 3;
+	constexpr u32 HITMAN_LEVEL = 4, HITMAN_WITNESSES = 5, HITMAN_TARGETS_ALIVE = 6, HITMAN_TARGETS_TOTAL = 7;
+	constexpr u32 HITMAN_OBJ_DONE = 8, HITMAN_WEAPON_NAME = 10, HITMAN_WEAPON_NAME_WORDS = 6, HITMAN_RATING = 16;
+	constexpr u32 HITMAN_HAS_COMPASS = 1, HITMAN_HAS_WEAPON = 2, HITMAN_HAS_BULLETS = 4;
 
 	// Synthetic heap addresses in 32 MB EE RAM.
 	constexpr u32 SYS = 0x1000000;
@@ -390,6 +395,28 @@ TEST(HitmanBloodMoney, FindsAndDecodesWeaponTextureFromMemory)
 	EXPECT_EQ(published_name, "weapon2");
 	EXPECT_EQ(pw, 16);
 	EXPECT_EQ(ph, 16);
+}
+
+TEST(HitmanBloodMoney, PreservesLateTargetsAndExitsWhenTheRadarIsFull)
+{
+	GuestMemory mem = VintageYear();
+	mem.Put(MAP + 0x1d4 + 0x0c, 256u);
+	mem.Put<s32>(MAP + 0x1d4 + 0x14, 194);
+	for (u32 i = 0; i < 192; i++)
+		PutMapIcon(mem, i, 1, 1, 11, 1000, 0, 2100);
+	PutMapIcon(mem, 192, 2, 1, 13, 13500, 0, 2000); // 125 metres east
+	PutMapIcon(mem, 193, 3, 1, 8, 1000, 0, 4000);
+	const Frame f = mem.Read(GAME);
+	ASSERT_EQ(f[Nearby], 192);
+	bool target = false, exit = false;
+	for (int i = 0; i < f[Nearby]; i++)
+	{
+		const s32 kind = f[Crowd + i * 2 + 1] & 63;
+		target |= kind == 13 && PointX(f[Crowd + i * 2]) == 1250;
+		exit |= kind == 8 && PointY(f[Crowd + i * 2]) == 200;
+	}
+	EXPECT_TRUE(target);
+	EXPECT_TRUE(exit);
 }
 
 TEST(HitmanBloodMoney, CalculatesExactProjectedRatingFromStats)

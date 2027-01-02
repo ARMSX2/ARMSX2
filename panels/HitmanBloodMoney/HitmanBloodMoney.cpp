@@ -7,7 +7,7 @@
 // screen and setting ZOSD's compass skip flag to a self-marking value keeps crosshairs, action/pickup/container menus,
 // subtitles, and hints on the main screen.
 
-#include "panels/HitmanBloodMoney/Layout.h"
+#include "GamePanels/HitmanBloodMoneyFrame.h"
 #include "GamePanels/Panel.h"
 
 #include <algorithm>
@@ -227,6 +227,7 @@ namespace GamePanels
 		constexpr u32 COMPASS_HIDDEN_MARK = 0x00000200; // byte +0x31 = 2 (self-marking; game only writes 0 or 1)
 
 		// Map icon indices (CMapObject::EIconType)
+		constexpr s32 ICON_EXIT = 8;
 		constexpr s32 ICON_HITMAN = 10;
 		constexpr s32 ICON_TARGET = 13;
 		constexpr s32 ICON_NONE = 14;
@@ -489,18 +490,7 @@ namespace GamePanels
 			u32 str_ptr = ReadTextObjStrPtr(m, text_obj);
 			if (!str_ptr)
 				str_ptr = m.Object(wd + WD_TOTAL_STRING);
-			PackAsciiString(m, str_ptr, dst, HITMAN_WEAPON_NAME_WORDS);
-		}
-
-		int PopCount(u32 v)
-		{
-			int c = 0;
-			while (v)
-			{
-				v &= v - 1;
-				c++;
-			}
-			return c;
+			PackAsciiString(m, str_ptr, dst, HitmanBloodMoneyFrame::NAME_WORDS);
 		}
 
 		float CalcStatForRating(u32 count, u32 weight)
@@ -737,7 +727,7 @@ namespace GamePanels
 			return fallback_ref;
 		}
 
-		void ReadMapIcons(const Memory& m, const State& s, const Transform& player_tm, u32 active_world_bg, u32 active_map_bg, Frame& f)
+		void ReadMapIcons(const Memory& m, const State& s, const Transform& player_tm, u32 active_world_bg, u32 active_map_bg, HitmanBloodMoneyFrame panel)
 		{
 			if (!s.map)
 				return;
@@ -751,6 +741,8 @@ namespace GamePanels
 			const u32 legend_group = m.Object(s.map + MAP_LEGEND_GROUP);
 			const u32 legend_bg = legend_group ? m.Object(legend_group + 4) : 0;
 
+			const auto priority = [](s32 icon) { return icon == ICON_TARGET || icon == ICON_OPT_TARGET || icon == ICON_EXIT; };
+			s32 replace = HitmanBloodMoneyFrame::MARKS;
 			s32 targets_alive = 0, targets_total = 0;
 			u32 blk = m.Object(rt + REFTAB_FIRST_BLK);
 			u32 in_blk = 0;
@@ -794,8 +786,20 @@ namespace GamePanels
 				const float dz = tm.pos[2] - player_tm.pos[2];
 				if (dx * dx + dz * dz > RADAR_MAX_DIST * RADAR_MAX_DIST)
 					continue;
-				if (f[Nearby] >= static_cast<s32>(CROWD_COUNT / HITMAN_MARK_SIZE))
-					continue;
+				s32 slot = panel.nearby();
+				if (slot < HitmanBloodMoneyFrame::MARKS)
+					panel.nearby()++;
+				else
+				{
+					// Keep targets and exits even when the game lists the guards first.
+					if (!priority(icon))
+						continue;
+					while (replace > 0 && priority(panel.icon(replace - 1)))
+						--replace;
+					if (replace == 0)
+						continue;
+					slot = --replace;
+				}
 
 				// Exact 1:1 in-game map orientation from 0x5aa5c0 (Camera Right = +X, Camera Up = +Z), in decimetres.
 				const s32 rx = std::clamp(static_cast<s32>(std::lround(dx / 10.0f)), -32767, 32767);
@@ -806,18 +810,21 @@ namespace GamePanels
 				const float fx = -tm.mat[6], fz = -tm.mat[8];
 				const s32 deg = (static_cast<s32>(std::lround(std::atan2(fx, fz) * (180.0f / std::numbers::pi_v<float>))) + 360) % 360;
 
-				s32* out = &f[Crowd + f[Nearby]++ * HITMAN_MARK_SIZE];
-				out[0] = (rx << 16) | (rz & 0xffff);
-				out[1] = static_cast<s32>((static_cast<u32>(deg) << 10) | (floor_rel << 6) | static_cast<u32>(icon));
+				panel.setRightDm(slot, rx);
+				panel.setAheadDm(slot, rz);
+				panel.setFacingDeg(slot, deg);
+				panel.setFloorRel(slot, floor_rel);
+				panel.setIcon(slot, icon);
 			}
-			f[Points + HITMAN_TARGETS_ALIVE] = targets_alive;
-			f[Points + HITMAN_TARGETS_TOTAL] = targets_total;
+			panel.targetsAlive() = targets_alive;
+			panel.targetsTotal() = targets_total;
 		}
 
 		// ---- The reader ----
 
 		bool ReadHitmanBloodMoney(const Memory& m, Frame& f)
 		{
+			HitmanBloodMoneyFrame panel{f};
 			const std::optional<State> s = FindState(m);
 			if (!s || !IsPlaying(m, *s))
 				return false;
@@ -835,15 +842,15 @@ namespace GamePanels
 			if (std::isfinite(hm_hp) && std::isfinite(hm_max) && hm_max > 0.0f && hm_hp >= 0.0f && hm_hp <= hm_max * 1.05f)
 			{
 				const s32 scaled = Share(hm_hp / hm_max);
-				f[Health] = (hm_hp > 0.0f && scaled == 0) ? 1 : scaled;
+				panel.health() = (hm_hp > 0.0f && scaled == 0) ? 1 : scaled;
 			}
 			else
 			{
-				f[Health] = Share(hp);
+				panel.health() = Share(hp);
 			}
-			f[Capacity] = 1000;
+			panel.capacity() = 1000;
 			const s32 level_ticks = m.Read<s32>(s->sys + SYS_LEVEL_TIME);
-			f[LapTime] = (level_ticks > 0 && level_ticks < 1024 * 360000) ? (level_ticks >> 10) : 0;
+			panel.missionSeconds() = (level_ticks > 0 && level_ticks < 1024 * 360000) ? (level_ticks >> 10) : 0;
 
 			// Read Hitman's world transform once for map position, heading (-Z forward), floorplan, and radar icons.
 			const u32 hitman_bg = m.Object(s->hitman + HITMAN_BASE_GEOM);
@@ -852,60 +859,55 @@ namespace GamePanels
 			if (has_hitman_tm && (hitman_tm.mat[6] * hitman_tm.mat[6] + hitman_tm.mat[8] * hitman_tm.mat[8]) > 1e-8f)
 			{
 				const float rad = std::atan2(-hitman_tm.mat[6], -hitman_tm.mat[8]);
-				f[Facing] = (static_cast<s32>(std::lround(rad * (180.0f / std::numbers::pi_v<float>))) + 360) % 360;
+				panel.facing() = (static_cast<s32>(std::lround(rad * (180.0f / std::numbers::pi_v<float>))) + 360) % 360;
 			}
 			else if (std::isfinite(compass_scale))
 			{
-				f[Facing] = (static_cast<s32>(std::lround(compass_scale * 180.0f)) % 360 + 360) % 360;
+				panel.facing() = (static_cast<s32>(std::lround(compass_scale * 180.0f)) % 360 + 360) % 360;
 			}
 
 			const s32 sid = m.Read<s32>(s->osd + OSD_WEAPON_SID);
 			const bool show_weapon = m.Read<u8>(s->osd + OSD_DRAW_WEAPON) != 0 && m.Read<u8>(s->wd + WD_SHOW_WEAPON) != 0 &&
 				sid >= 0 && sid < SI_NUM_OF_SPRITES;
 			const bool show_bullets = show_weapon && m.Read<u8>(s->wd + WD_SHOW_BULLETS) != 0;
-			f[Selected] = show_weapon ? sid : -1;
+			panel.selected() = show_weapon ? sid : -1;
 			if (show_bullets)
 			{
-				f[Clip] = std::clamp(m.Read<s32>(s->wd + WD_BULLETS), 0, 9999);
-				f[Reserve] = std::clamp(m.Read<s32>(s->wd + WD_SPARE), 0, 9999);
+				panel.clip() = std::clamp(m.Read<s32>(s->wd + WD_BULLETS), 0, 9999);
+				panel.reserve() = std::clamp(m.Read<s32>(s->wd + WD_SPARE), 0, 9999);
 			}
 			else
 			{
-				f[Clip] = -1;
-				f[Reserve] = -1;
+				panel.clip() = -1;
+				panel.reserve() = -1;
 			}
 
-			u32 flags = 0;
 			const u8 compass_byte = m.Read<u8>(s->osd + OSD_HIDE_COMPASS);
 			// M00 sets m_bIsM00AndConsole = 1; panel sets 2 when hiding the compass on other levels.
-			if (compass_byte != 1)
-				flags |= HITMAN_HAS_COMPASS;
-			if (show_weapon)
-				flags |= HITMAN_HAS_WEAPON;
-			if (show_bullets)
-				flags |= HITMAN_HAS_BULLETS;
-			if (m.Read<u8>(s->osd + OSD_M13_ONLY_HEALTH))
-				flags |= HITMAN_M13_ONLY_HEALTH;
+			panel.setHasCompass(compass_byte != 1);
+			panel.setHasWeapon(show_weapon);
+			panel.setHasBullets(show_bullets);
+			panel.setOnlyHealth(m.Read<u8>(s->osd + OSD_M13_ONLY_HEALTH));
 
 			if (s->lc)
 			{
 				const s32 witnesses = m.Read<s32>(s->lc + LC_WITNESSES_COUNT);
-				f[Points + HITMAN_WITNESSES] = (witnesses >= 0 && witnesses < 1000) ? witnesses : 0;
+				panel.witnesses() = (witnesses >= 0 && witnesses < 1000) ? witnesses : 0;
 				const u32 hidden = m.Read(s->lc + LC_OBJ_HIDDEN);
 				const u32 done = m.Read(s->lc + LC_OBJ_COMPLETED);
-				f[Points + HITMAN_OBJ_DONE] = PopCount(done & ~hidden);
-				f[Points + HITMAN_OBJ_TOTAL] = PopCount(done & ~hidden);
+				panel.objectivesDone() = std::popcount(done & ~hidden);
 			}
 
-			f[Points + HITMAN_FLAGS] = static_cast<s32>(flags);
-			f[Points + HITMAN_TENSION] = Share(tense);
+			panel.tension() = Share(tense);
 			// ZOSD::DrawDisguiseBar (0x3a3920) multiplies OSD_DISGUISE (+0x188, 0..100%) by 0.01f (0x5a9e34).
-			f[Points + HITMAN_DISGUISE] = Share(disguise * 0.01f);
-			f[Points + HITMAN_VISIBILITY] = Share(vis);
-			f[Points + HITMAN_LEVEL] = s->level;
-			f[Points + HITMAN_RATING] = CalculateProjectedRating(m, *s);
+			panel.suspicion() = Share(disguise * 0.01f);
+			panel.visibility() = Share(vis);
+			panel.level() = s->level;
+			const s32 rating = CalculateProjectedRating(m, *s);
+			panel.setNoise(rating & 15);
+			panel.setViolence(rating >> 4);
 			if (show_weapon)
-				PackWeaponName(m, s->wd, &f[Points + HITMAN_WEAPON_NAME]);
+				PackWeaponName(m, s->wd, panel.weaponName());
 
 			// Live map icons and floorplan group selection relative to Hitman's world transform.
 			s32 floor_idx = 0;
@@ -914,13 +916,12 @@ namespace GamePanels
 			if (has_hitman_tm)
 			{
 				// Exact 1:1 in-game map axes from 0x5aa5c0: East = +X, North = +Z.
-				f[East] = static_cast<s32>(std::lround(hitman_tm.pos[0] / 10.0f));
-				f[North] = static_cast<s32>(std::lround(hitman_tm.pos[2] / 10.0f));
+				panel.east() = static_cast<s32>(std::lround(hitman_tm.pos[0] / 10.0f));
+				panel.north() = static_cast<s32>(std::lround(hitman_tm.pos[2] / 10.0f));
 				const u32 active_map_ref = FindActiveMapGroup(m, s->map, hitman_bg, hitman_tm.pos, floor_idx, &floor_name_ptr, &active_world_bg);
 				const u32 active_map_bg = GeomRefToBasePtr(m, active_map_ref);
-				f[Points + HITMAN_FLOOR] = ((s->level >= 0 ? s->level : 0) + 1) * 64 + (floor_idx + 1);
-				PackFloorName(m, floor_name_ptr, &f[Points + HITMAN_FLOOR_NAME], HITMAN_FLOOR_NAME_WORDS);
-				ReadMapIcons(m, *s, hitman_tm, active_world_bg, active_map_bg, f);
+				PackFloorName(m, floor_name_ptr, panel.floorName(), HitmanBloodMoneyFrame::NAME_WORDS);
+				ReadMapIcons(m, *s, hitman_tm, active_world_bg, active_map_bg, panel);
 			}
 
 			// Prefer authoritative contract target counts from ZHM3LevelControl::m_arTargets[6] + m_stats.lTargetsKilled
@@ -943,12 +944,12 @@ namespace GamePanels
 			const s32 auth_total = lc_total > 0 ? lc_total : ((main_targets > 0 && main_targets <= 16) ? main_targets : 0);
 			if (auth_total > 0)
 			{
-				f[Points + HITMAN_TARGETS_TOTAL] = auth_total;
-				f[Points + HITMAN_TARGETS_ALIVE] = std::max<s32>(0, auth_total - std::max(lc_killed, targets_killed));
+				panel.targetsTotal() = auth_total;
+				panel.targetsAlive() = std::max<s32>(0, auth_total - std::max(lc_killed, targets_killed));
 			}
 
 			// Scene tracks ONLY level + active floor so weapon swaps never discard/flash the rasterized floorplan map.
-			f[Scene] = ((s->level >= 0 ? s->level : 0) + 1) * 64 + floor_idx;
+			panel.scene() = ((s->level >= 0 ? s->level : 0) + 1) * 64 + floor_idx;
 
 			return true;
 		}

@@ -1,0 +1,41 @@
+// SPDX-FileCopyrightText: 2027 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+s32 health Health
+s32 capacity Capacity
+s32 missionSeconds LapTime
+s32 facing Facing
+s32 selected Selected
+s32 clip Clip
+s32 reserve Reserve
+s32 east East
+s32 north North
+s32 nearby Nearby
+s32 scene Scene
+
+bool hasCompass Points+0
+bool hasWeapon Points+0:1
+bool hasBullets Points+0:2
+bool onlyHealth Points+0:3
+s32 tension Points+1
+s32 suspicion Points+2
+s32 visibility Points+3
+s32 level Points+4
+s32 witnesses Points+5
+s32 targetsAlive Points+6
+s32 targetsTotal Points+7
+s32 objectivesDone Points+8
+
+const NAME_WORDS 6
+text weaponName Points+10 NAME_WORDS
+u4 noise Points+16
+u4 violence Points+16:4
+text floorName Points+18 NAME_WORDS
+
+// Displacements from the player in decimetres. Facing is clockwise from north.
+const MARKS 192
+s16 rightDm[MARKS] Crowd+0:16 2
+s16 aheadDm[MARKS] Crowd+0 2
+u6 icon[MARKS] Crowd+1 2
+u2 floorRel[MARKS] Crowd+1:6 2
+u9 facingDeg[MARKS] Crowd+1:10 2
