@@ -124,8 +124,13 @@ void GamePanelHost::OnGameChanged(std::string_view elf_override, std::string_vie
 		game = s_game;
 	// With another disc in the drive, or none, the same program runs on without a panel. Otherwise there is a new program in
 	// memory, or the same one from its start.
-	if (game != s_game && current_crc != 0 && current_crc == s_program && eeMem)
-		s_own_display.PutBack(s_game, eeMem->Main);
+	if (game != s_game)
+	{
+		if (current_crc != 0 && current_crc == s_program && eeMem)
+			s_own_display.PutBack(s_game, eeMem->Main);
+		// An idle page can request disc art before the first valid sample sets the scene.
+		s_scene.store(0);
+	}
 	s_own_display = {};
 	s_game = game;
 	s_program = current_crc;
@@ -153,6 +158,7 @@ void GamePanelHost::OnStateSaving()
 void GamePanelHost::OnVMDestroyed()
 {
 	s_game = Game::None;
+	s_scene.store(0);
 	s_program = 0;
 	s_unknown.clear();
 	s_generation++;
