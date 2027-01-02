@@ -1779,8 +1779,6 @@ struct Pcsx2Config
 
 		HostFs : 1,
 
-		EnableHardwareMovieDecoder : 1, // gives libmpeg's pictures to a hardware MPEG-2 decoder (HLE/Movie.cpp)
-
 		// Auto-tune (pcsx2/AutoTune): tries one slowdown countermeasure at a time and keeps what helped.
 		// Kept out of Cpu/Speedhacks on purpose: those are compared in CheckForCPUConfigChanges, and
 		// flipping this switch must not flush the recompiler caches.

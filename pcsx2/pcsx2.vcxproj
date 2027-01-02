@@ -1364,6 +1364,8 @@
     <ClInclude Include="CDVD\CDVD.h" />
     <ClInclude Include="CDVD\CDVD_internal.h" />
     <ClInclude Include="CDVD\CDVDcommon.h" />
+    <ClInclude Include="HLE\Movie.h" />
+    <ClInclude Include="HLE\MovieDecoder.h" />
     <ClInclude Include="Ipu\IPU.h" />
     <ClInclude Include="Ipu\IPU_Fifo.h" />
     <ClInclude Include="Ipu\IPU_MultiISA.h" />

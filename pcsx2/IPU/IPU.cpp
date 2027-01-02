@@ -139,7 +139,7 @@ bool SaveStateBase::ipuFreeze()
 	Freeze(IPUCoreStatus);
 
 	if (IsLoading())
-		MovieHLE::StateLoaded();
+		MovieHLE::Reset();
 
 	return IsOkay();
 }
@@ -313,6 +313,7 @@ __fi u64 ipuRead64(u32 mem)
 
 void ipuSoftReset()
 {
+	MovieHLE::Reset();
 	ipu_fifo.clear();
 	std::memset(&g_BP, 0, sizeof(g_BP));
 
