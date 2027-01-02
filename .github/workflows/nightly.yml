@@ -185,6 +185,7 @@ jobs:
       cmakeflags: ""
       buildAppImage: true
       fetchTags: true
+    secrets: inherit
 
   pc-windows-arm64:
     name: PC · Windows arm64 (Qt)

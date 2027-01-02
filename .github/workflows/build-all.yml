@@ -62,6 +62,7 @@ jobs:
       compiler: clang
       cmakeflags: ""
       buildAppImage: true
+    secrets: inherit
 
   # ---- libretro core (linux arm64) ---------------------------------------
   pc-linux-arm64-libretro:
