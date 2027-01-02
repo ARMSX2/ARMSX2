@@ -378,6 +378,36 @@ namespace MovieHLE
 			g_BP.FillBuffer(32);
 		}
 
+		// libmpeg 3.0 keeps the coded picture parameters and its two reference descriptors
+		// in the same object. Use the guest references even when entering after a load.
+		bool SoftwarePicture(u32 base, const Packet& packet, u32 columns, u32 rows, std::span<u8> dest)
+		{
+			if (Read(base + 0x13c) != columns || Read(base + 0x140) != rows ||
+				!Read(base + 0x858) || Read(base + 0x190))
+				return false;
+			SliceFrame frame{};
+			frame.columns = columns;
+			frame.rows = rows;
+			frame.type = packet.type;
+			frame.frame_only = Read(base + 0x18c) != 0;
+			for (u32 i = 0; i < 4; i++)
+				frame.f_code[i] = Read(base + 0x174 + i * 4);
+			for (int d = 0; d < packet.type - 1; d++)
+			{
+				const u32 ref = Physical(Read(base + 0x1c8 + d * 4));
+				if (!InRam(ref, 20) || Read(ref + 12) != columns || Read(ref + 16) != rows)
+					return false;
+				const u32 addr = Physical(Read(ref));
+				if (!InRam(addr, dest.size()) || (addr & 15))
+					return false;
+				const u8* pixels = eeMem->Main + addr;
+				if (pixels < dest.data() + dest.size() && dest.data() < pixels + dest.size())
+					return false;
+				(d ? frame.backward : frame.forward) = {pixels, dest.size()};
+			}
+			return DecodeSlices(frame, {s_input.data() + packet.slices, packet.size - packet.slices + 4}, dest);
+		}
+
 		bool TryPicture(u32 pc, bool& keep_sequence)
 		{
 			if (!CanRead() || s_history.empty() || !InRam(cpuRegs.GPR.n.ra.UL[0], 4))
@@ -405,10 +435,10 @@ namespace MovieHLE
 				overlaps(ipu1ch.madr, ipu1ch.qwc * 16) || (!v22 && overlaps(base, 0x87c)))
 				return false;
 
-			// Once a stream falls back, do not snapshot DMA again until another independent sequence.
+			const bool software = !MovieDecoder::Available() && !v22;
 			const size_t pos = Position();
 			const size_t start = HeaderStart(pos);
-			if (start == pos || (!s_decoder && s_history[start + 3] != 0xb3))
+			if (start == pos || (!software && !s_decoder && s_history[start + 3] != 0xb3))
 				return false;
 			s_input.assign(s_history.begin() + start, s_history.end());
 			for (u32 i = 0; i < g_BP.IFC; i++)
@@ -432,21 +462,28 @@ namespace MovieHLE
 					keep_sequence = s_decoder->Skip(packet.type);
 				return false;
 			}
-			if (!s_decoder)
+			const std::span<u8> output(eeMem->Main + dest, size);
+			if (software)
 			{
-				if (!packet.sequence || packet.type != 1)
+				if (!SoftwarePicture(base, packet, columns, rows, output))
 					return false;
-				s_decoder = MovieDecoder::Open(width, height);
-				if (!s_decoder)
-					return false;
-				s_owner = base;
 			}
-			// Nothing above this point advanced the guest. Decode only writes after it owns
-			// the complete, validated reference. No host callback or pending save is needed.
-			if (!s_decoder->Decode(s_input, width, height, {eeMem->Main + dest, size}))
-				return false;
-			if (packet.last)
-				s_decoder.reset();
+			else
+			{
+				if (!s_decoder)
+				{
+					if (!packet.sequence || packet.type != 1)
+						return false;
+					s_decoder = MovieDecoder::Open(width, height);
+					if (!s_decoder)
+						return false;
+					s_owner = base;
+				}
+				if (!s_decoder->Decode(s_input, width, height, output))
+					return false;
+				if (packet.last)
+					s_decoder.reset();
+			}
 
 			Advance(packet.size - dma);
 			const u8* next = s_input.data() + packet.size;
@@ -467,7 +504,10 @@ namespace MovieHLE
 
 	bool IsPictureDecoder(u32 pc)
 	{
-		return MovieDecoder::Available() && Identify(pc) != Version::Unknown;
+		if (!eeMem)
+			return false;
+		const Version version = Identify(pc);
+		return version == Version::V30 || (version == Version::V22 && MovieDecoder::Available());
 	}
 
 	u32 DecodePicture(u32 pc)
@@ -485,8 +525,6 @@ namespace MovieHLE
 		// Colour conversion and packing share the FIFO. Their pixel bytes can look
 		// like start codes and must never enter the elementary stream.
 		if (ipu_cmd.CMD == SCE_IPU_CSC || ipu_cmd.CMD == SCE_IPU_PACK)
-			return;
-		if (!MovieDecoder::Available())
 			return;
 		if (s_history.size() >= 16384)
 			s_history.erase(s_history.begin(), s_history.begin() + 8192);

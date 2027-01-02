@@ -292,7 +292,7 @@ TEST(IpuMovie, RechecksQueuedDataBeforePublishing)
 	EXPECT_EQ(out, first);
 }
 
-TEST(IpuMovie, UnsupportedDevicesDoNotReadGuestCode)
+TEST(IpuMovie, NoGuestMemoryDoesNotMatchAPictureDecoder)
 {
 	if (!MovieDecoder::Available())
 	{
@@ -304,35 +304,81 @@ TEST(IpuMovie, UnsupportedDevicesDoNotReadGuestCode)
 	}
 }
 
+namespace
+{
+	struct FlatMovie
+	{
+		std::vector<u8> bytes;
+		std::vector<size_t> sizes, slices;
+		FlatMovie()
+		{
+			// FFmpeg encoded four flat 128x128 pictures with luma 60, 100, 140, 140.
+			// In coding order the B picture is third. It uses the first two references.
+			auto append = [&](std::initializer_list<u8> header, std::initializer_list<u8> slice) {
+				const size_t start = bytes.size();
+				slices.push_back(header.size());
+				bytes.insert(bytes.end(), header);
+				for (u8 row = 1; row <= 8; row++)
+				{
+					bytes.insert(bytes.end(), {0, 0, 1, row});
+					bytes.insert(bytes.end(), slice);
+				}
+				sizes.push_back(bytes.size() - start);
+			};
+			append({0, 0, 1, 0xb3, 8, 0, 0x80, 0x15, 0xff, 0xff, 0xe0, 0x18, 0, 0, 1, 0xb5, 0x14, 0x8a, 0, 1, 0, 0, 0, 0, 1, 0xb8, 0, 8, 0, 0x40, 0, 0, 1, 0, 0, 0xf, 0xff, 0xf8, 0, 0, 1, 0xb5, 0x8f, 0xff, 0xf3, 0x41, 0x80},
+				{0x13, 0xf9, 0xdd, 0x29, 0x48, 0x8b, 0x94, 0xa5, 0x22, 0x2e, 0x52, 0x94, 0x88, 0xb9, 0x4a, 0x52, 0x22, 0xe5, 0x29, 0x48, 0x8b, 0x94, 0xa5, 0x22, 0x2e, 0x52, 0x94, 0x88, 0xb9, 0x4a, 0x52, 0x22});
+			append({0, 0, 1, 0, 0, 0x97, 0xff, 0xfb, 0x80, 0, 0, 1, 0xb5, 0x81, 0x1f, 0xf3, 0x41, 0x80},
+				{0x12, 0x3d, 0x94, 0xa5, 0x22, 0x28, 0xe5, 0x29, 0x48, 0x8a, 0x39, 0x4a, 0x52, 0x22, 0x8e, 0x52, 0x94, 0x88, 0xa3, 0x94, 0xa5, 0x22, 0x28, 0xe5, 0x29, 0x48, 0x8a, 0x39, 0x4a, 0x52, 0x22, 0x8e, 0x52, 0x94, 0x88, 0x80});
+			append({0, 0, 1, 0, 0, 0x5f, 0xff, 0xfb, 0xb8, 0, 0, 1, 0xb5, 0x81, 0x11, 0x13, 0x41, 0x80},
+				{0x1b, 0x78, 0xaf});
+			append({0, 0, 1, 0, 0, 0xd7, 0xff, 0xfb, 0x80, 0, 0, 1, 0xb5, 0x81, 0x1f, 0xf3, 0x41, 0x80},
+				{0x12, 0x71, 0x1c});
+			bytes.insert(bytes.end(), {0, 0, 1, 0xb7});
+		}
+	};
+} // namespace
+
+#if defined(__linux__) && !defined(__ANDROID__)
+TEST(IpuMovie, SoftwareDecodesInGuestBlockOrderAndRejectsPartialPictures)
+{
+	const FlatMovie clip;
+	MovieHLE::SliceFrame frame{};
+	frame.columns = frame.rows = 8;
+	frame.frame_only = true;
+	std::fill_n(frame.f_code, 4, 1u);
+	constexpr u8 types[] = {1, 2, 3, 2};
+	constexpr u8 luma[] = {60, 140, 100, 140};
+	std::vector<u8> first, second, pixels(64 * 384);
+	size_t pos = 0;
+	for (size_t i = 0; i < 4; i++)
+	{
+		frame.type = types[i];
+		frame.forward = i == 3 ? second : first;
+		frame.backward = second;
+		const auto input = std::span(clip.bytes).subspan(pos + clip.slices[i], clip.sizes[i] - clip.slices[i] + 4);
+		std::fill(pixels.begin(), pixels.end(), 0x5a);
+		EXPECT_FALSE(MovieHLE::DecodeSlices(frame, input.first(input.size() / 2), pixels));
+		EXPECT_EQ(pixels, std::vector<u8>(pixels.size(), 0x5a));
+		ASSERT_TRUE(MovieHLE::DecodeSlices(frame, input, pixels)) << i;
+		for (size_t j = 0; j < pixels.size(); j++)
+			ASSERT_EQ(pixels[j], j % 384 < 256 ? luma[i] : 128) << i << ", " << j;
+		if (i == 0)
+			first = pixels;
+		if (i == 1)
+			second = pixels;
+		pos += clip.sizes[i];
+	}
+}
+#endif
+
 TEST(IpuMovie, HardwareDecodesReferenceAndBidirectionalPictures)
 {
 	if (!MovieDecoder::Available())
 		GTEST_SKIP() << "No hardware MPEG-2 decoder";
 
-	// FFmpeg encoded four flat 128x128 pictures with luma 60, 100, 140, 140.
-	// In coding order the B picture is third. It uses the first two references.
-	std::vector<u8> bytes;
-	std::vector<size_t> sizes;
-	auto append = [&](std::initializer_list<u8> header, std::initializer_list<u8> slice) {
-		const size_t start = bytes.size();
-		bytes.insert(bytes.end(), header);
-		for (u8 row = 1; row <= 8; row++)
-		{
-			bytes.insert(bytes.end(), {0, 0, 1, row});
-			bytes.insert(bytes.end(), slice);
-		}
-		sizes.push_back(bytes.size() - start);
-	};
-	append({0, 0, 1, 0xb3, 8, 0, 0x80, 0x15, 0xff, 0xff, 0xe0, 0x18, 0, 0, 1, 0xb5, 0x14, 0x8a, 0, 1, 0, 0, 0, 0, 1, 0xb8, 0, 8, 0, 0x40, 0, 0, 1, 0, 0, 0xf, 0xff, 0xf8, 0, 0, 1, 0xb5, 0x8f, 0xff, 0xf3, 0x41, 0x80},
-		{0x13, 0xf9, 0xdd, 0x29, 0x48, 0x8b, 0x94, 0xa5, 0x22, 0x2e, 0x52, 0x94, 0x88, 0xb9, 0x4a, 0x52, 0x22, 0xe5, 0x29, 0x48, 0x8b, 0x94, 0xa5, 0x22, 0x2e, 0x52, 0x94, 0x88, 0xb9, 0x4a, 0x52, 0x22});
-	append({0, 0, 1, 0, 0, 0x97, 0xff, 0xfb, 0x80, 0, 0, 1, 0xb5, 0x81, 0x1f, 0xf3, 0x41, 0x80},
-		{0x12, 0x3d, 0x94, 0xa5, 0x22, 0x28, 0xe5, 0x29, 0x48, 0x8a, 0x39, 0x4a, 0x52, 0x22, 0x8e, 0x52, 0x94, 0x88, 0xa3, 0x94, 0xa5, 0x22, 0x28, 0xe5, 0x29, 0x48, 0x8a, 0x39, 0x4a, 0x52, 0x22, 0x8e, 0x52, 0x94, 0x88, 0x80});
-	append({0, 0, 1, 0, 0, 0x5f, 0xff, 0xfb, 0xb8, 0, 0, 1, 0xb5, 0x81, 0x11, 0x13, 0x41, 0x80},
-		{0x1b, 0x78, 0xaf});
-	append({0, 0, 1, 0, 0, 0xd7, 0xff, 0xfb, 0x80, 0, 0, 1, 0xb5, 0x81, 0x1f, 0xf3, 0x41, 0x80},
-		{0x12, 0x71, 0x1c});
-	bytes.insert(bytes.end(), {0, 0, 1, 0xb7});
-
+	const FlatMovie clip;
+	const auto& bytes = clip.bytes;
+	const auto& sizes = clip.sizes;
 	auto hardware = MovieDecoder::Open(128, 128);
 	ASSERT_TRUE(hardware);
 	std::span<const u8> input(bytes);

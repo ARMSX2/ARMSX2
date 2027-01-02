@@ -1591,6 +1591,7 @@ set(pcsx2x86Headers
 # ARM64
 set(pcsx2arm64Sources
 	HLE/Movie.cpp
+	HLE/MovieSoftware.cpp
 	HLE/MovieDecoderMPP.cpp
 	HLE/MovieDecoderV4L2.cpp
 	arm64/AsmHelpers.cpp
