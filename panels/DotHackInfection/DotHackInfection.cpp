@@ -339,45 +339,31 @@ namespace GamePanels
 			return panel.members() == count;
 		}
 
-		// OwnDisplay alone applies this switch, and only while the page requests
-		// Party. The status and bgStatus share a word. Leave the latter alone.
+		// The game owns both the party flag and its fade, including during scripts.
+		// Skip just the two calls that draw a member and their conditions. The
+		// warning sound runs before these calls and the next slot follows them.
 		std::vector<Switch> PartySwitches(const Memory& m)
 		{
-			const u32 menu = m.Object(MENU);
-			// ccMenuCtrl is a 16-byte aligned heap allocation, outside the overlays.
-			if (m.bytes.size() < MEMORY_SIZE || menu < 0x800000 || (menu & 15))
+			if (m.Read(0x520640) != 0x8604000c || m.Read(0x520a80) != 0x0260302d ||
+				m.Read(0x520a88) != 0 || m.Read(0x520ab8) != 0x0c148a44 || m.Read(0x520ac0) != 0x26730001)
 				return {};
-			const u32 address = menu + 0x0c;
-			const u32 status = m.Read<u16>(address);
-			if (status != 0 && status != 2)
-				return {}; // the game is already fading its panels
 
-			const u32 game = m.Object(GAME), wm = m.Object(0x00378a7c);
-			const s32 alpha = m.Read<s32>(menu + 0x40);
-			const bool neutral = m.Read(0x00520640) == 0x8604000c && m.Read(0x00520a84) == 0x0c148bac &&
-				m.Read(0x00520ab8) == 0x0c148a44 && game && wm && m.Read(game) == 5 &&
-				m.Read(game + 0x14) <= 2 && m.Read(wm + 8) == m.Read(game + 0x14) && m.Read(game + 0x58) <= 2 &&
-				m.Read<s16>(menu + 6) == -1 && m.Read<s16>(menu + 8) == -1 &&
-				m.Read<s16>(menu + 0x0a) == 0 && m.Read<s16>(menu + 0x14) == -1 &&
-				m.Read<s16>(menu + 0xfe) == 0 && (alpha == 128 || (!status && !alpha));
-			if (!neutral)
-			{
-				if (status)
-					return {};
-				// A script can independently set the same zero. Retire any old
-				// ownership without letting PutBack restore 2 during that script.
-				return {{Bit(Item::Other), address, 0xffff, 0, 0, false, MENU}};
-			}
-
+			const u32 menu = m.Object(MENU), game = m.Object(GAME), wm = m.Object(0x00378a7c);
 			Frame frame{};
 			DotHackInfectionFrame party{frame};
-			bool safe = ReadParty(m, m.Object(PLAYER), party);
+			bool safe = menu && game && wm && m.Read(game) == 5 && m.Read(game + 0x14) <= 2 &&
+				m.Read(wm + 8) == m.Read(game + 0x14) && m.Read(game + 0x58) <= 2 &&
+				m.Read<s16>(menu + 6) == -1 && m.Read<s16>(menu + 8) == -1 &&
+				m.Read<s16>(menu + 0x0a) == 0 && m.Read<s16>(menu + 0x14) == -1 &&
+				m.Read<s16>(menu + 0xfe) == 0 && m.Read<u16>(menu + 0x0c) == 2 &&
+				m.Read(menu + 0x40) == 128 && ReadParty(m, m.Object(PLAYER), party);
 			for (u32 slot = 0; safe && slot < 3; slot++)
 				if (party.who(slot) && party.hp(slot) * 5 < party.hpMax(slot))
 					safe = false; // retain the native critical-HP warning
+
 			const u32 items = Bit(Item::Party) | (safe ? 0 : Bit(Item::Other));
-			// Zero also occurs naturally. Only restore it if OwnDisplay took it off.
-			return {{items, address, 0xffff, 0, 2, false, MENU}};
+			const Switch draw[] = {{items, 0x520a84, ~0u, 0x1000000e, 0x0c148bac}};
+			return FixedSwitches(m, draw);
 		}
 
 		bool ReadDotHackInfection(const Memory& m, Frame& f)

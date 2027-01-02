@@ -60,8 +60,10 @@ namespace
 		mem.Put(MENU + 0x0c, 0x00030002); // map flag and party flag share a word
 		mem.Put(MENU + 0x40, 128);
 		mem.Put(0x520640, 0x8604000cu);
+		mem.Put(0x520a80, 0x0260302d);
 		mem.Put(0x520a84, 0x0c148bac);
 		mem.Put(0x520ab8, 0x0c148a44);
+		mem.Put(0x520ac0, 0x26730001);
 	}
 } // namespace
 
@@ -390,7 +392,7 @@ TEST(GamePanels, DotHackInfectionReportsOnlyTheVisibleBattleTarget)
 	hidden(STATE + 0x58, 2);
 }
 
-TEST(GamePanels, DotHackInfectionRestoresOnlyThePartyHalfword)
+TEST(GamePanels, DotHackInfectionSkipsOnlyPartyDrawingAndRestoresItForCriticalHealth)
 {
 	GuestMemory mem = InField();
 	PutPartyDisplay(mem);
@@ -401,7 +403,11 @@ TEST(GamePanels, DotHackInfectionRestoresOnlyThePartyHalfword)
 	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), Bit(Item::Map), false));
 	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), party, true));
 	ASSERT_TRUE(display.Update(GAME, mem.Bytes(), party, false));
-	EXPECT_EQ(Memory{mem.Bytes()}.Read(MENU + 0x0c), 0x00030000u);
+	EXPECT_EQ(Memory{mem.Bytes()}.Read(0x520a84), 0x1000000eu);
+	EXPECT_EQ(Memory{mem.Bytes()}.Read(MENU + 0x0c), 0x00030002u);
+	auto loaded = mem.Bytes();
+	EXPECT_TRUE(AfterLoading().Update(GAME, loaded, 0, false));
+	EXPECT_EQ(loaded, before);
 	display.PutBack(GAME, mem.Bytes());
 	EXPECT_EQ(mem.Bytes(), before);
 
@@ -411,11 +417,12 @@ TEST(GamePanels, DotHackInfectionRestoresOnlyThePartyHalfword)
 	ASSERT_TRUE(display.Update(GAME, mem.Bytes(), party, false));
 	mem.Put<s16>(ALLY + 0x70, 19); // below 20%, the native warning must return
 	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), party, false));
+	EXPECT_EQ(Memory{mem.Bytes()}.Read(0x520a84), 0x0c148bacu);
 	EXPECT_EQ(Memory{mem.Bytes()}.Read(MENU + 0x0c), 0x00030002u);
 	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), party, false));
 }
 
-TEST(GamePanels, DotHackInfectionLeavesScriptedAndLoadedPartyFlagsAlone)
+TEST(GamePanels, DotHackInfectionLeavesTheGameInControlOfPartyVisibility)
 {
 	GuestMemory mem = InField();
 	PutPartyDisplay(mem);
@@ -428,12 +435,61 @@ TEST(GamePanels, DotHackInfectionLeavesScriptedAndLoadedPartyFlagsAlone)
 	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), party, false));
 	PutPartyDisplay(mem);
 	ASSERT_TRUE(display.Update(GAME, mem.Bytes(), party, false));
-	mem.Put<s16>(MENU + 0xfe, 1); // the script now controls the same flag
+	mem.Put<s16>(MENU + 0xfe, 1);
 	display.PutBack(GAME, mem.Bytes());
-	EXPECT_EQ(Memory{mem.Bytes()}.Read(MENU + 0x0c), 0x00030000u);
+	EXPECT_EQ(Memory{mem.Bytes()}.Read(0x520a84), 0x0c148bacu);
+	EXPECT_EQ(Memory{mem.Bytes()}.Read(MENU + 0x0c), 0x00030002u);
 
 	mem.Put<s16>(MENU + 0xfe, 0);
+	ASSERT_TRUE(display.Update(GAME, mem.Bytes(), party, false));
+	mem.Put<s16>(MENU + 0x0c, 0); // the game itself hides the party
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), party, false));
+	EXPECT_EQ(Memory{mem.Bytes()}.Read(0x520a84), 0x0c148bacu);
+	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), party, false));
 	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), 0, false));
 	EXPECT_FALSE(AfterLoading().Update(GAME, mem.Bytes(), 0, false));
 	EXPECT_EQ(Memory{mem.Bytes()}.Read(MENU + 0x0c), 0x00030000u);
+}
+
+TEST(GamePanels, DotHackInfectionReleasesPartyOnReaderLossAndRespectsReplacementCode)
+{
+	GuestMemory mem = InField();
+	PutPartyDisplay(mem);
+	constexpr u32 party = Bit(Item::Party);
+	OwnDisplay display;
+	mem.Put(0x520a88, 1);
+	EXPECT_FALSE(display.Update(GAME, mem.Bytes(), party, false));
+	mem.Put(0x520a88, 0);
+	ASSERT_TRUE(display.Update(GAME, mem.Bytes(), party, false));
+	mem.Put(PARTY + 0x18, 3);
+	EXPECT_TRUE(display.Update(GAME, mem.Bytes(), party, false));
+	EXPECT_EQ(Memory{mem.Bytes()}.Read(0x520a84), 0x0c148bacu);
+	mem.Put(PARTY + 0x18, 2);
+	ASSERT_TRUE(display.Update(GAME, mem.Bytes(), party, false));
+	mem.Put(0x520a84, 0x12345678);
+	display.PutBack(GAME, mem.Bytes());
+	EXPECT_EQ(Memory{mem.Bytes()}.Read(0x520a84), 0x12345678u);
+}
+
+TEST(GamePanels, DotHackInfectionAnyOfThreeMembersCanTriggerTheWarning)
+{
+	GuestMemory mem = InField();
+	PutPartyDisplay(mem);
+	constexpr u32 third = 0x1070000;
+	mem.Put(PARTY + 4, third);
+	mem.Put(PARTY + 0x10, 4);
+	mem.Put(PARTY + 0x18, 3);
+	mem.Put<s16>(third + 0x70, 100);
+	mem.Put<s16>(third + 0x74, 100);
+	mem.Put<s16>(third + 0x76, 25);
+	OwnDisplay display;
+	for (const u32 member : {PLAYER, third, ALLY})
+	{
+		const s16 hp = Memory{mem.Bytes()}.Read<s16>(member + 0x70);
+		ASSERT_TRUE(display.Update(GAME, mem.Bytes(), Bit(Item::Party), false));
+		mem.Put<s16>(member + 0x70, 1);
+		EXPECT_TRUE(display.Update(GAME, mem.Bytes(), Bit(Item::Party), false));
+		EXPECT_EQ(Memory{mem.Bytes()}.Read(0x520a84), 0x0c148bacu);
+		mem.Put<s16>(member + 0x70, hp);
+	}
 }
