@@ -54,13 +54,23 @@ fun RendererBackendSection(state: MutableState<Settings>) {
     if (settings.output.renderer in listOf("auto", "vulkan")) {
         SettingsDivider()
         var pendingDriver by remember { mutableStateOf<String?>(null) }
+        val context = LocalContext.current
+        fun applyDriver(id: String) {
+            InGameOverlay.saveSettings(state.value.copy(output = state.value.output.copy(customDriverId = id)))
+            // The save above only stores values that changed, so pin the game's choice explicitly.
+            InGameOverlay.currentSerial.value?.takeIf { InGameOverlay.editingGame }?.let { pinGameDriver(it, id) }
+        }
         com.armsx2.ui.common.DriverManagerSection(onDriverSelect = { raw ->
             val id = raw.orEmpty()
-            if (id != settings.output.customDriverId) {
-                if (MainActivityRuntime.eState.value == EmuState.STOPPED)
-                    InGameOverlay.saveSettings(state.value.copy(output = state.value.output.copy(customDriverId = id)))
-                else pendingDriver = id
-            }
+            // Compare with the driver this scope runs, not the stored value: a game that inherits
+            // the global driver still has to get it as its own choice when the player picks it.
+            val activeId = CustomDriver.effectiveId(
+                settings.output.customDriverId,
+                ConfigStore.loadGlobal().output.customDriverId,
+                CustomDriver.listInstalled(context).map { it.id },
+            ).orEmpty()
+            if (MainActivityRuntime.eState.value == EmuState.STOPPED || id == activeId) applyDriver(id)
+            else pendingDriver = id
         })
         pendingDriver?.let { id ->
             ConfirmOverlay(
@@ -69,7 +79,7 @@ fun RendererBackendSection(state: MutableState<Settings>) {
                 onDismiss = { pendingDriver = null },
                 onConfirm = {
                     pendingDriver = null
-                    InGameOverlay.saveSettings(state.value.copy(output = state.value.output.copy(customDriverId = id)))
+                    applyDriver(id)
                     MainActivityRuntime.restart()
                 },
                 idPrefix = "renderer.driverManager",
@@ -99,6 +109,13 @@ fun RendererBackendSection(state: MutableState<Settings>) {
     }
 }
 
+/** Stores [id] as [serial]'s own driver, also when it matches the global one. */
+private fun pinGameDriver(serial: String, id: String) {
+    val overrides = ConfigStore.loadOverrides(serial) ?: org.json.JSONObject()
+    overrides.put("customDriverId", id)
+    ConfigStore.saveOverrides(serial, overrides)
+}
+
 @Composable
 internal fun VulkanDriverPicker(settings: Settings, onChange: (String) -> Unit) {
     val context = LocalContext.current
@@ -123,11 +140,7 @@ internal fun VulkanDriverPicker(settings: Settings, onChange: (String) -> Unit) 
             InGameOverlay.settingsState.value = ConfigStore.resolveForDisplay(gameSerial)
         } else {
             onChange(id)
-            if (gameSerial != null) {
-                val overrides = ConfigStore.loadOverrides(gameSerial) ?: org.json.JSONObject()
-                overrides.put("customDriverId", id)
-                ConfigStore.saveOverrides(gameSerial, overrides)
-            }
+            if (gameSerial != null) pinGameDriver(gameSerial, id)
         }
     }
     SegmentedRow(
