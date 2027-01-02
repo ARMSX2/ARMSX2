@@ -166,7 +166,7 @@ fun PerformanceTab(state: MutableState<Settings>) {
         // changes what is PRESENTED, not what is emulated, and it is the only row here that
         // depends on a file the user has to supply.
         SettingsDivider()
-        com.armsx2.ui.common.LsfgSection(
+        if (!com.armsx2.BuildConfig.LINUX) com.armsx2.ui.common.LsfgSection(
             enabled = s.graphics.lsfgEnabled,
             multiplier = s.graphics.lsfgMultiplier,
             dllPath = s.graphics.lsfgDllPath,

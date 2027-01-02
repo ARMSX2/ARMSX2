@@ -179,7 +179,8 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
         // for. Decided once here: installing the driver must not take the page away under the player.
         val driverSource = CustomDriver.setupOfferLabel(renderer)
             ?.takeIf { runCatching { ConfigStore.loadGlobal().output.customDriverId.isBlank() }.getOrDefault(true) }
-        val steps = if (driverSource != null) SetupStep.entries.toList() else SetupStep.entries - SetupStep.Driver
+        val steps = (if (driverSource != null) SetupStep.entries.toList() else SetupStep.entries - SetupStep.Driver)
+            .filterNot { com.armsx2.BuildConfig.LINUX && (it == SetupStep.Storage || it == SetupStep.Driver) }
         state.value = state.value.copy(
             steps = steps,
             driverSource = driverSource.orEmpty(),

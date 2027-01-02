@@ -11,6 +11,7 @@ import com.armsx2.ui.InGameOverlay
 import kr.co.iefriends.pcsx2.NativeApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -167,7 +168,11 @@ class AchievementsViewModel(application: Application) : AndroidViewModel(applica
     fun logout() {
         scope.launch {
             // The CPU thread logs out. It can be busy for seconds, with a game that starts or ends.
-            withContext(Dispatchers.IO) { NativeApp.logoutAchievements() }
+            // Finish both halves if the panel closes while waiting for the CPU.
+            withContext(NonCancellable) {
+                withContext(Dispatchers.IO) { NativeApp.logoutAchievements() }
+                com.armsx2.RaLibrary.logout()
+            }
             state.value = AchievementsUiState()
         }
     }

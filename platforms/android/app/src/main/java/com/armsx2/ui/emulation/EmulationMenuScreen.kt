@@ -613,7 +613,7 @@ private fun CompactMenuTabs(selected: EmulationMenuTab, onSelect: (EmulationMenu
             .padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        EmulationMenuTab.entries.forEach { tab ->
+        EmulationMenuTab.shown.forEach { tab ->
             MenuTab(
                 tab, tab == selected, onSelect,
                 Modifier.onGloballyPositioned { starts[tab] = it.positionInParent().x.toInt() },
@@ -635,7 +635,7 @@ private fun MenuRail(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        EmulationMenuTab.entries.forEach { tab ->
+        EmulationMenuTab.shown.forEach { tab ->
             MenuRailTab(tab, tab == selected, onSelect)
         }
     }
@@ -885,6 +885,7 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
     val closePrompt = str("hotkeys.confirmClose.title")
     val saveMessage = str("pause.closeSave")
     val loseMessage = str("pause.closeNoSave")
+    val resumeMessage = str("savestate.shutdown.close")
     val actions = listOf(
         MenuAction(str("action.resume"), str("action.play"), "▶", Success, key = "resume", action = viewModel::resume),
         MenuAction(
@@ -898,7 +899,12 @@ private fun SessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuVie
         ) { MainActivityRuntime.instance?.toggleFastForward(); viewModel.resume() },
         MenuAction(close, "", "■", Danger, key = "close") {
             val auto = com.armsx2.runtime.AutoSaveOnExit.appliesTo(com.armsx2.ui.InGameOverlay.runningGameKey()) && !state.hardcore
-            com.armsx2.ui.common.GlobalConfirm.ask(closePrompt, if (auto) saveMessage else loseMessage, close, destructive = true) {
+            val message = when {
+                auto -> saveMessage
+                com.armsx2.BuildConfig.LINUX && !state.hardcore && InGameOverlay.runningSettings().system.saveStateOnShutdown -> resumeMessage
+                else -> loseMessage
+            }
+            com.armsx2.ui.common.GlobalConfirm.ask(closePrompt, message, close, destructive = true) {
                 MainActivityRuntime.closeGame()
             }
         },

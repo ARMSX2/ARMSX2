@@ -8,6 +8,10 @@ import kr.co.iefriends.pcsx2.NativeApp
 import org.json.JSONArray
 import org.json.JSONObject
 
+// On Linux an explicit empty filename ejects the card. Only an absent key inherits a name.
+private fun String.cardFilename(fallback: String): String =
+    if (com.armsx2.BuildConfig.LINUX) this else ifEmpty { fallback }
+
 /**
  * Resolved emulator config used to drive a VM launch / live-apply.
  *
@@ -712,6 +716,13 @@ data class NetworkSettings(
 /** Memory cards, the per-game BIOS and USB devices. Part of [Settings]. */
 data class SystemSettings(
 
+    // ---- Linux input and save states ----
+    val inputProfileName: String = "",
+    val saveStateOnShutdown: Boolean = false,
+    val backupSavestate: Boolean = true,
+    val savestateCompressionType: Int = 2,
+    val savestateCompressionRatio: Int = 1,
+
     // ---- MemoryCards ----
     val memoryCardSlot1Enabled: Boolean = true,
     val memoryCardSlot1Filename: String = "mcd001.ps2",
@@ -1062,6 +1073,15 @@ data class Settings(
         // so ApplySettings → CheckForConfigChanges recreates the stream on toggle.
         put("SPU2/Output", "AndroidOpenSLES", "bool", audio.audioOpenSLES.toString())
         put("SPU2/Output", "AndroidRecordingCompatible", "bool", audio.audioRecordingCompatible.toString())
+        // Android sets these with the native calls above and in MainActivityRuntime.applyRendererPrefs. On Linux they
+        // are kept in the settings files like everything else.
+        if (com.armsx2.BuildConfig.LINUX) {
+            put("SPU2/Output", "StandardVolume", "int", audio.audioVolume.coerceIn(0, 200).toString())
+            put("SPU2/Output", "OutputMuted", "bool", audio.audioMuted.toString())
+            put("SPU2/Output", "SwapChannels", "bool", audio.audioSwapChannels.toString())
+            put("EmuCore/GS", "Renderer", "int", (RENDERER_NUMBERS[output.renderer] ?: -1).toString())
+            put("EmuCore/GS", "upscale_multiplier", "float", output.upscaleFloat.toString())
+        }
         // Lightweight mix (skip reverb) — read live in MixCore via EmuConfig.SPU2.
         put("SPU2/Output", "LightweightMode", "bool", audio.spu2LightweightMix.toString())
         // Patches / cheats (EmuCore). Reloaded by ApplySettings →
@@ -1153,10 +1173,17 @@ data class Settings(
         }
         put("DEV9/Hdd", "HddEnable", "bool", network.dev9HddEnable.toString())
         put("DEV9/Hdd", "HddFile", "string", network.dev9HddFile.ifEmpty { "DEV9hdd.raw" })
+        if (com.armsx2.BuildConfig.LINUX) {
+            put("EmuCore", "InputProfileName", "string", system.inputProfileName)
+            put("EmuCore", "SaveStateOnShutdown", "bool", system.saveStateOnShutdown.toString())
+            put("EmuCore", "BackupSavestate", "bool", system.backupSavestate.toString())
+            put("EmuCore", "SavestateCompressionType", "int", system.savestateCompressionType.toString())
+            put("EmuCore", "SavestateCompressionRatio", "int", system.savestateCompressionRatio.toString())
+        }
         put("MemoryCards", "Slot1_Enable", "bool", system.memoryCardSlot1Enabled.toString())
-        put("MemoryCards", "Slot1_Filename", "string", system.memoryCardSlot1Filename.ifEmpty { "mcd001.ps2" })
+        put("MemoryCards", "Slot1_Filename", "string", system.memoryCardSlot1Filename.cardFilename("mcd001.ps2"))
         put("MemoryCards", "Slot2_Enable", "bool", system.memoryCardSlot2Enabled.toString())
-        put("MemoryCards", "Slot2_Filename", "string", system.memoryCardSlot2Filename.ifEmpty { "mcd002.ps2" })
+        put("MemoryCards", "Slot2_Filename", "string", system.memoryCardSlot2Filename.cardFilename("mcd002.ps2"))
         // USB keyboard (#254). Persist [USB1] Type so USBOptions::LoadSave attaches
         // the emulated HID keyboard on the next boot. The live attach/detach on a
         // running VM is NativeApp.usbApplyPorts below.
@@ -1345,6 +1372,9 @@ data class Settings(
             ),
             audio = this.audio.copy(
                 // ---- Audio (SPU2/Output) — SyncMode is TimeStretch/Disabled ----
+                audioVolume = intAt("SPU2/Output/StandardVolume")?.takeIf { com.armsx2.BuildConfig.LINUX } ?: this.audio.audioVolume,
+                audioMuted = boolAt("SPU2/Output/OutputMuted")?.takeIf { com.armsx2.BuildConfig.LINUX } ?: this.audio.audioMuted,
+                audioSwapChannels = boolAt("SPU2/Output/SwapChannels")?.takeIf { com.armsx2.BuildConfig.LINUX } ?: this.audio.audioSwapChannels,
                 audioTimeStretch = strAt("SPU2/Output/SyncMode")?.let { it == "TimeStretch" } ?: this.audio.audioTimeStretch,
                 audioBufferMs = intAt("SPU2/Output/BufferMS") ?: this.audio.audioBufferMs,
                 audioOutputLatencyMs = intAt("SPU2/Output/OutputLatencyMS") ?: this.audio.audioOutputLatencyMs,
@@ -1590,6 +1620,11 @@ data class Settings(
             ),
             system = this.system.copy(
                 // ---- MemoryCards ----
+                inputProfileName = strAt("EmuCore/InputProfileName") ?: this.system.inputProfileName,
+                saveStateOnShutdown = boolAt("EmuCore/SaveStateOnShutdown") ?: this.system.saveStateOnShutdown,
+                backupSavestate = boolAt("EmuCore/BackupSavestate") ?: this.system.backupSavestate,
+                savestateCompressionType = intAt("EmuCore/SavestateCompressionType") ?: this.system.savestateCompressionType,
+                savestateCompressionRatio = intAt("EmuCore/SavestateCompressionRatio") ?: this.system.savestateCompressionRatio,
                 memoryCardSlot1Enabled = boolAt("MemoryCards/Slot1_Enable") ?: this.system.memoryCardSlot1Enabled,
                 memoryCardSlot1Filename = strAt("MemoryCards/Slot1_Filename") ?: this.system.memoryCardSlot1Filename,
                 memoryCardSlot2Enabled = boolAt("MemoryCards/Slot2_Enable") ?: this.system.memoryCardSlot2Enabled,
@@ -1719,7 +1754,7 @@ data class Settings(
      *  database overwrote every one of those settings it also sets. */
     fun stageGameSettingsIni(global: Settings, serial: String) {
         synchronized(gameIniExportLock) {
-            if (!ConfigStore.canExport(serial)) {
+            if (!ConfigStore.canExport(serial) || gameFiles?.exists(serial) == true) {
                 NativeApp.gameIniClearStage()
                 return
             }
@@ -1745,8 +1780,13 @@ data class Settings(
         val claims = runCatching { GameDbOverrides.claimsFor(claimsFor, this, global, effective) }
             .getOrDefault(GameDbOverrides.Claims.NONE)
         forced.addAll(claims.keys)
+        if (claimsFor != null) gameFiles?.let { forced.addAll(it.pinnedKeys(claimsFor)) }
         for ((id, value) in effective) {
             if (baseline[id] == value && id !in forced) continue
+            val cut = id.lastIndexOf('/')
+            NativeApp.gameIniPut(id.substring(0, cut), id.substring(cut + 1), value)
+        }
+        gameFiles?.foreignKeys(claimsFor, effective.keys)?.forEach { (id, value) ->
             val cut = id.lastIndexOf('/')
             NativeApp.gameIniPut(id.substring(0, cut), id.substring(cut + 1), value)
         }
@@ -2166,6 +2206,13 @@ data class Settings(
         })
         put("dev9HddEnable", network.dev9HddEnable)
         put("dev9HddFile", network.dev9HddFile)
+        if (com.armsx2.BuildConfig.LINUX) {
+            put("inputProfileName", system.inputProfileName)
+            put("saveStateOnShutdown", system.saveStateOnShutdown)
+            put("backupSavestate", system.backupSavestate)
+            put("savestateCompressionType", system.savestateCompressionType)
+            put("savestateCompressionRatio", system.savestateCompressionRatio)
+        }
         put("memoryCardSlot1Enabled", system.memoryCardSlot1Enabled)
         put("memoryCardSlot1Filename", system.memoryCardSlot1Filename)
         put("biosFilename", system.biosFilename)
@@ -2297,6 +2344,15 @@ data class Settings(
          *  thread can be saving settings. */
         private val gameIniExportLock = Any()
 
+        /** Set on Linux, where other programs write the per-game files too and a file there is already is the player's:
+         *  a launch leaves it alone, and a rewrite keeps the keys this app does not know. Null on Android. */
+        internal interface GameFiles {
+            fun exists(serial: String): Boolean
+            fun pinnedKeys(serial: String): Set<String>
+            fun foreignKeys(serial: String?, known: Set<String>): Map<String, String>
+        }
+        internal var gameFiles: GameFiles? = null
+
         /** Run [write], which loads and saves a game's settings file, while no export does the same. */
         internal fun <T> holdingGameIni(write: () -> T): T = synchronized(gameIniExportLock) { write() }
 
@@ -2304,6 +2360,9 @@ data class Settings(
         internal var emitSink: ((String, String, String, String) -> Unit)?
             get() = emitSinkLocal.get()
             set(value) = emitSinkLocal.set(value)
+
+        /** [OutputSettings.renderer] as the core's GSRendererType. Anything else is Auto (-1). */
+        private val RENDERER_NUMBERS = mapOf("opengl" to 12, "software" to 13, "vulkan" to 14)
 
         /** Same order as FastForwardResolutionMode in Config.h. */
         const val FF_AUTO = 0
@@ -2606,11 +2665,16 @@ data class Settings(
                     dev9HddFile = json.optString("dev9HddFile", def.network.dev9HddFile).ifEmpty { def.network.dev9HddFile },
                 ),
                 system = SystemSettings(
+                    inputProfileName = json.optString("inputProfileName", def.system.inputProfileName),
+                    saveStateOnShutdown = json.optBoolean("saveStateOnShutdown", def.system.saveStateOnShutdown),
+                    backupSavestate = json.optBoolean("backupSavestate", def.system.backupSavestate),
+                    savestateCompressionType = json.optInt("savestateCompressionType", def.system.savestateCompressionType),
+                    savestateCompressionRatio = json.optInt("savestateCompressionRatio", def.system.savestateCompressionRatio),
                     memoryCardSlot1Enabled = json.optBoolean("memoryCardSlot1Enabled", def.system.memoryCardSlot1Enabled),
-                    memoryCardSlot1Filename = json.optString("memoryCardSlot1Filename", def.system.memoryCardSlot1Filename).ifEmpty { def.system.memoryCardSlot1Filename },
+                    memoryCardSlot1Filename = json.optString("memoryCardSlot1Filename", def.system.memoryCardSlot1Filename).cardFilename(def.system.memoryCardSlot1Filename),
                     biosFilename = json.optString("biosFilename", def.system.biosFilename),
                     memoryCardSlot2Enabled = json.optBoolean("memoryCardSlot2Enabled", def.system.memoryCardSlot2Enabled),
-                    memoryCardSlot2Filename = json.optString("memoryCardSlot2Filename", def.system.memoryCardSlot2Filename).ifEmpty { def.system.memoryCardSlot2Filename },
+                    memoryCardSlot2Filename = json.optString("memoryCardSlot2Filename", def.system.memoryCardSlot2Filename).cardFilename(def.system.memoryCardSlot2Filename),
                     usbKeyboard = json.optBoolean("usbKeyboard", def.system.usbKeyboard),
                 ),
                 graphics = GraphicsSettings(
@@ -2860,6 +2924,11 @@ data class Settings(
             }
             if (current.network.dev9HddEnable       != base.network.dev9HddEnable)       j.put("dev9HddEnable", current.network.dev9HddEnable)
             if (current.network.dev9HddFile         != base.network.dev9HddFile)         j.put("dev9HddFile", current.network.dev9HddFile)
+            if (current.system.inputProfileName != base.system.inputProfileName) j.put("inputProfileName", current.system.inputProfileName)
+            if (current.system.saveStateOnShutdown != base.system.saveStateOnShutdown) j.put("saveStateOnShutdown", current.system.saveStateOnShutdown)
+            if (current.system.backupSavestate != base.system.backupSavestate) j.put("backupSavestate", current.system.backupSavestate)
+            if (current.system.savestateCompressionType != base.system.savestateCompressionType) j.put("savestateCompressionType", current.system.savestateCompressionType)
+            if (current.system.savestateCompressionRatio != base.system.savestateCompressionRatio) j.put("savestateCompressionRatio", current.system.savestateCompressionRatio)
             if (current.system.memoryCardSlot1Enabled != base.system.memoryCardSlot1Enabled) j.put("memoryCardSlot1Enabled", current.system.memoryCardSlot1Enabled)
             if (current.system.memoryCardSlot1Filename != base.system.memoryCardSlot1Filename) j.put("memoryCardSlot1Filename", current.system.memoryCardSlot1Filename)
             if (current.system.biosFilename != base.system.biosFilename) j.put("biosFilename", current.system.biosFilename)
@@ -3220,11 +3289,16 @@ data class Settings(
                 dev9HddFile = if (overrides.has("dev9HddFile")) overrides.getString("dev9HddFile").ifEmpty { base.network.dev9HddFile } else base.network.dev9HddFile,
             ),
             system = SystemSettings(
+                inputProfileName = overrides.optString("inputProfileName", base.system.inputProfileName),
+                saveStateOnShutdown = overrides.optBoolean("saveStateOnShutdown", base.system.saveStateOnShutdown),
+                backupSavestate = overrides.optBoolean("backupSavestate", base.system.backupSavestate),
+                savestateCompressionType = overrides.optInt("savestateCompressionType", base.system.savestateCompressionType),
+                savestateCompressionRatio = overrides.optInt("savestateCompressionRatio", base.system.savestateCompressionRatio),
                 memoryCardSlot1Enabled = if (overrides.has("memoryCardSlot1Enabled")) overrides.getBoolean("memoryCardSlot1Enabled") else base.system.memoryCardSlot1Enabled,
-                memoryCardSlot1Filename = if (overrides.has("memoryCardSlot1Filename")) overrides.getString("memoryCardSlot1Filename").ifEmpty { base.system.memoryCardSlot1Filename } else base.system.memoryCardSlot1Filename,
+                memoryCardSlot1Filename = if (overrides.has("memoryCardSlot1Filename")) overrides.getString("memoryCardSlot1Filename").cardFilename(base.system.memoryCardSlot1Filename) else base.system.memoryCardSlot1Filename,
                 biosFilename = if (overrides.has("biosFilename")) overrides.getString("biosFilename") else base.system.biosFilename,
                 memoryCardSlot2Enabled = if (overrides.has("memoryCardSlot2Enabled")) overrides.getBoolean("memoryCardSlot2Enabled") else base.system.memoryCardSlot2Enabled,
-                memoryCardSlot2Filename = if (overrides.has("memoryCardSlot2Filename")) overrides.getString("memoryCardSlot2Filename").ifEmpty { base.system.memoryCardSlot2Filename } else base.system.memoryCardSlot2Filename,
+                memoryCardSlot2Filename = if (overrides.has("memoryCardSlot2Filename")) overrides.getString("memoryCardSlot2Filename").cardFilename(base.system.memoryCardSlot2Filename) else base.system.memoryCardSlot2Filename,
                 usbKeyboard = if (overrides.has("usbKeyboard")) overrides.getBoolean("usbKeyboard") else base.system.usbKeyboard,
             ),
             graphics = GraphicsSettings(

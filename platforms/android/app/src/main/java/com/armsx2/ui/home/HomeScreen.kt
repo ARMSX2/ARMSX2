@@ -1065,7 +1065,8 @@ fun HomeScreen(
                 }
                 // Per-game BIOS: open the BIOS manager scoped to THIS game (no need to load it),
                 // since the BIOS manager isn't reachable from the in-game menu.
-                GameMenuAction("📀", str("bios.perGame.menu"), "game-menu.bios") {
+                // Not on Linux, where a launch leaves the core's BIOS setting as it is.
+                if (!com.armsx2.BuildConfig.LINUX) GameMenuAction("📀", str("bios.perGame.menu"), "game-menu.bios") {
                     menuGame = null
                     com.armsx2.navigation.UiNavigator.navigate(com.armsx2.navigation.AppRoute.BiosManager(game))
                 }
@@ -1115,16 +1116,14 @@ fun HomeScreen(
                     com.armsx2.navigation.UiNavigator.navigate(
                         com.armsx2.navigation.AppRoute.MemoryCardManager(game))
                 }
-                // Pin to the launcher (issue #242). The action was lost when this menu was
-                // rebuilt, leaving HomeShortcuts with no call site at all (issue #335).
-                // pin() returns false only when the launcher can't pin — surface that.
-                val addToHomeFailed = str("games.addToHome.unsupported")
-                GameMenuAction("📌", str("games.addToHome"), "game-menu.pin") {
-                    menuGame = null
-                    // pin() fetches the cover first, normally from the library's image cache.
-                    scope.launch {
-                        if (!com.armsx2.HomeShortcuts.pin(context, game))
-                            Toast.makeText(context, addToHomeFailed, Toast.LENGTH_LONG).show()
+                if (com.armsx2.HomeShortcuts.hasLauncher) {
+                    val addToHomeFailed = str("games.addToHome.unsupported")
+                    GameMenuAction("📌", str("games.addToHome"), "game-menu.pin") {
+                        menuGame = null
+                        scope.launch {
+                            if (!com.armsx2.HomeShortcuts.pin(context, game))
+                                Toast.makeText(context, addToHomeFailed, Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
                 // Only offered when the game is actually in Recently Played — this drops

@@ -186,7 +186,7 @@ void MainWindow::initialize()
 	registerForDeviceNotifications();
 #endif
 
-	if (Host::GetBoolSettingValue("EmuCore", "EnableMouseLock", false))
+	if (QtHost::SupportsMouseLock() && Host::GetBoolSettingValue("EmuCore", "EnableMouseLock", false))
 		setupMouseMoveHandler();
 }
 
@@ -1685,6 +1685,15 @@ void MainWindow::requestExit(bool allow_confirm)
 	// requestShutdown() clears this flag.
 	const bool vm_was_valid = QtHost::IsVMValid();
 
+#ifdef ENABLE_KOTLIN_UI
+	// An unattended fullscreen exit must let the game finish writing the card before onVMStopped quits.
+	if (!allow_confirm && vm_was_valid && QtHost::RequestKotlinShutdown(s_current_disc_crc != 0 && EmuConfig.SaveStateOnShutdown))
+	{
+		m_is_closing = true;
+		return;
+	}
+#endif
+
 	// this is block, because otherwise closeEvent() will also prompt
 	if (!requestShutdown(allow_confirm, true, EmuConfig.SaveStateOnShutdown))
 		return;
@@ -2531,6 +2540,11 @@ void MainWindow::onVMStopped()
 		return;
 	}
 
+#ifdef ENABLE_KOTLIN_UI
+	if (g_emu_thread->isRunningFullscreenUI())
+		QMetaObject::invokeMethod(g_emu_thread, &EmuThread::showLibraryAfterDirectBoot, Qt::QueuedConnection);
+#endif
+
 	if (m_display_surface)
 		updateDisplayWidgetCursor();
 	else
@@ -3052,11 +3066,8 @@ void MainWindow::mouseModeRequested(bool relative_mode, bool hide_cursor)
 
 void MainWindow::mouseLockRequested(bool state)
 {
-#ifdef __linux__ // Mouse locking is only supported on X11
-	const bool mouse_lock_supported = QGuiApplication::platformName().toLower() == "xcb";
-	if (!mouse_lock_supported)
+	if (!QtHost::SupportsMouseLock())
 		return;
-#endif
 
 	Host::SetBaseBoolSettingValue("EmuCore", "EnableMouseLock", state);
 	Host::CommitBaseSettingChanges();
@@ -3083,6 +3094,11 @@ void MainWindow::releaseRenderWindow()
 	destroyDisplayWidget(true);
 	m_display_created = false;
 	m_display_is_exclusive_fullscreen = false;
+
+	// The fullscreen surface may have been the last visible window. Restore
+	// the desktop before Qt processes its deferred deletion.
+	if (g_emu_thread->isRunningFullscreenUI() && !s_vm_valid && !Host::InBatchMode() && !Host::InNoGUIMode())
+		updateWindowState(true);
 
 	m_ui.actionViewSystemDisplay->setEnabled(false);
 	m_ui.actionFullscreen->setEnabled(false);

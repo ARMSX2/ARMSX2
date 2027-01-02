@@ -8,6 +8,7 @@
 #include "Elfheader.h"
 #include "GS.h"
 #include "GS/GSDumpBundle.h"
+#include "GS/GSHostOverlay.h"
 #include "GS/GSPerfMon.h"
 #include "GS/Renderers/Common/GSDevice.h"
 #include "ImGui/FullscreenUIShot.h"
@@ -238,8 +239,16 @@ namespace PINEServer
 
 		const auto counter = [](GSPerfMon::counter_t c) { return g_perfmon.Get(c); };
 
+		std::string host_overlay;
+#ifdef ENABLE_KOTLIN_UI
+		// Neither moves while the overlay is hidden: a frame then has no call into the frontend.
+		const GSHostOverlay::Counters overlay = GSHostOverlay::GetCounters();
+		host_overlay = fmt::format("\"overlay_visible\":{},\"overlay_frames\":{},\"overlay_client_calls\":{},",
+			GSHostOverlay::IsVisible() ? "true" : "false", overlay.frames, overlay.client_calls);
+#endif
+
 		return fmt::format(
-			"{{"
+			"{{{}"
 			"\"fps\":{:.3f},\"internal_fps\":{:.3f},\"speed\":{:.3f},\"followed_rate\":{:.5f},"
 			"\"frame_ms_avg\":{:.3f},\"frame_ms_min\":{:.3f},\"frame_ms_max\":{:.3f},"
 			"\"cpu_thread_pct\":{:.3f},\"cpu_thread_ms\":{:.3f},"
@@ -259,6 +268,7 @@ namespace PINEServer
 			"\"gs_memory\":\"{}\",\"frame_number\":{},\"gs_front_parser\":{},"
 			"\"renderer\":\"{}\",\"device_name\":\"{}\",\"driver_info\":\"{}\""
 			"}}",
+			host_overlay,
 			PerformanceMetrics::GetFPS(), PerformanceMetrics::GetInternalFPS(), PerformanceMetrics::GetSpeed(), VMManager::GetFollowedRate(),
 			PerformanceMetrics::GetAverageFrameTime(), PerformanceMetrics::GetMinimumFrameTime(),
 			PerformanceMetrics::GetMaximumFrameTime(),

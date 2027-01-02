@@ -742,6 +742,7 @@ set(pcsx2GSHeaders
 	GS/PanelSync.h
 	GS/PanelWorkClock.h
 	GS/GSGL.h
+	GS/GSHostOverlay.h
 	GS/GSRegs.h
 	GS/GS.h
 	GS/GSJobQueue.h
@@ -923,6 +924,12 @@ if(USE_OPENGL)
 			target_include_directories(PCSX2_FLAGS INTERFACE ${Wayland_INCLUDE_DIRS})
 		endif()
 	endif()
+endif()
+
+if(ENABLE_KOTLIN_UI)
+	list(APPEND pcsx2GSSources
+		GS/GSHostOverlay.cpp
+	)
 endif()
 
 if(USE_VULKAN)
@@ -2507,6 +2514,6 @@ source_group(Resources/PAD FILES ${pcsx2PADResources})
 source_group(Resources/Recording FILES ${pcsx2RecordingVirtualPadResources})
 source_group(Resources REGULAR_EXPRESSION ${CMAKE_CURRENT_BINARY_DIR}/*)
 
-if(ANDROID OR ENABLE_TESTS)
+if(ANDROID OR ENABLE_TESTS OR ENABLE_KOTLIN_UI)
 	add_subdirectory(GamePanels)
 endif()

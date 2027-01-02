@@ -3,6 +3,7 @@
 
 #include "Host.h"
 #include "Input/InputManager.h"
+#include "SIO/Pad/FirstPad.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadDualshock2.h"
 #include "SIO/Pad/PadGuitar.h"
@@ -20,12 +21,14 @@
 #include "common/Assertions.h"
 #include "common/Console.h"
 #include "common/FileSystem.h"
+#include "common/MemorySettingsInterface.h"
 #include "common/Path.h"
 #include "common/SettingsInterface.h"
 #include "common/StringUtil.h"
 
 #include "fmt/format.h"
 
+#include <algorithm>
 #include <mutex>
 #include <vector>
 
@@ -500,6 +503,50 @@ bool Pad::MapController(SettingsInterface& si, u32 controller,
 	}
 
 	return (num_mappings > 0);
+}
+
+// In [UI]. A reset of the controllers clears the sections of the pads.
+static constexpr const char* FIRST_PAD_WAITS = "FirstPadWaitsForController";
+
+// The buttons and macros of the first pad.
+static std::vector<std::pair<std::string, std::string>> GetFirstPadBindings(const SettingsInterface& si)
+{
+	MemorySettingsInterface bindings;
+	Pad::CopyConfiguration(&bindings, si, false, true, false);
+	std::vector<std::pair<std::string, std::string>> list = bindings.GetKeyValueList(Pad::GetConfigSection(0).c_str());
+	std::sort(list.begin(), list.end());
+	return list;
+}
+
+void Pad::FirstPad::SettingsMade(SettingsInterface& si)
+{
+	si.SetBoolValue("UI", FIRST_PAD_WAITS, true);
+}
+
+bool Pad::FirstPad::ControllerConnected(SettingsInterface& si, const InputManager::GenericInputBindingMapping& buttons)
+{
+	if (buttons.empty() || !si.GetBoolValue("UI", FIRST_PAD_WAITS, false))
+		return false;
+
+	si.DeleteValue("UI", FIRST_PAD_WAITS);
+	MemorySettingsInterface defaults;
+	Pad::SetDefaultControllerConfig(defaults);
+	return GetFirstPadBindings(si) == GetFirstPadBindings(defaults) && Pad::MapControllerWithPauseMenu(si, 0, buttons);
+}
+
+void Pad::FirstPad::TryMap(SettingsInterface& si, std::string_view identifier)
+{
+	if (!identifier.starts_with("SDL-"))
+		return;
+
+	const auto buttons = InputManager::GetGenericBindingMapping(identifier);
+	{
+		auto lock = Host::GetSettingsLock();
+		if (!ControllerConnected(si, buttons))
+			return;
+	}
+	Host::CommitBaseSettingChanges();
+	VMManager::ReloadInputBindings(true);
 }
 
 bool Pad::MapControllerWithPauseMenu(SettingsInterface& si, u32 controller, InputManager::GenericInputBindingMapping mapping)

@@ -94,7 +94,7 @@ namespace GameList
 	static bool ParsePlayedTimeLine(char* line, std::string& serial, PlayedTimeEntry& entry);
 	static std::string MakePlayedTimeLine(const std::string& serial, const PlayedTimeEntry& entry);
 	static PlayedTimeMap LoadPlayedTimeMap(const std::string& path);
-	static PlayedTimeEntry UpdatePlayedTimeFile(
+	static std::optional<PlayedTimeEntry> UpdatePlayedTimeFile(
 		const std::string& path, const std::string& serial, std::time_t last_time, std::time_t add_time);
 
 	static std::string GetCustomPropertiesFile();
@@ -1092,11 +1092,16 @@ std::string GameList::Entry::GetSaveStateSerial() const
 
 bool GameList::GetSerialAndCRCForFilename(const char* filename, std::string* serial, u32* crc)
 {
-	if (const GameList::Entry* entry = GetEntryForPath(filename); entry)
 	{
-		*serial = entry->GetSaveStateSerial();
-		*crc = entry->crc;
-		return true;
+		// A background refresh can replace the entries during a library launch.
+		// Release the list lock before waiting for the disc lock below.
+		auto lock = GetLock();
+		if (const GameList::Entry* entry = GetEntryForPath(filename); entry)
+		{
+			*serial = entry->GetSaveStateSerial();
+			*crc = entry->crc;
+			return true;
+		}
 	}
 
 	// Just scan it.. hopefully it'll come back okay.
@@ -1202,7 +1207,7 @@ GameList::PlayedTimeMap GameList::LoadPlayedTimeMap(const std::string& path)
 	return ret;
 }
 
-GameList::PlayedTimeEntry GameList::UpdatePlayedTimeFile(
+std::optional<GameList::PlayedTimeEntry> GameList::UpdatePlayedTimeFile(
 	const std::string& path, const std::string& serial, std::time_t last_time, std::time_t add_time)
 {
 	const PlayedTimeEntry new_entry{last_time, add_time};
@@ -1225,7 +1230,7 @@ GameList::PlayedTimeEntry GameList::UpdatePlayedTimeFile(
 	if (!fp)
 	{
 		Console.Error("Failed to open '%s' for update.", path.c_str());
-		return new_entry;
+		return std::nullopt;
 	}
 
 #ifndef _WIN32
@@ -1256,18 +1261,24 @@ GameList::PlayedTimeEntry GameList::UpdatePlayedTimeFile(
 			std::fflush(fp.get()) != 0)
 		{
 			Console.Error("Failed to update '%s'.", path.c_str());
+			return std::nullopt;
 		}
 
 		return line_entry;
 	}
 
+	if (std::ferror(fp.get()))
+		return std::nullopt;
+
 	if (last_time != 0)
 	{
 		// new entry.
 		std::string new_line(MakePlayedTimeLine(serial, new_entry));
-		if (FileSystem::FSeek64(fp.get(), 0, SEEK_END) != 0 || std::fwrite(new_line.data(), new_line.length(), 1, fp.get()) != 1)
+		if (FileSystem::FSeek64(fp.get(), 0, SEEK_END) != 0 || std::fwrite(new_line.data(), new_line.length(), 1, fp.get()) != 1 ||
+			std::fflush(fp.get()) != 0)
 		{
 			Console.Error("Failed to write '%s'.", path.c_str());
+			return std::nullopt;
 		}
 	}
 
@@ -1279,7 +1290,10 @@ void GameList::AddPlayedTimeForSerial(const std::string& serial, std::time_t las
 	if (serial.empty())
 		return;
 
-	const PlayedTimeEntry pt(UpdatePlayedTimeFile(GetPlayedTimeFile(), serial, last_time, add_time));
+	const auto updated = UpdatePlayedTimeFile(GetPlayedTimeFile(), serial, last_time, add_time);
+	if (!updated)
+		return;
+	const PlayedTimeEntry& pt = *updated;
 	Console.WriteLn("Add %u seconds play time to %s -> now %u", static_cast<unsigned>(add_time), serial.c_str(),
 		static_cast<unsigned>(pt.total_played_time));
 
@@ -1294,12 +1308,10 @@ void GameList::AddPlayedTimeForSerial(const std::string& serial, std::time_t las
 	}
 }
 
-void GameList::ClearPlayedTimeForSerial(const std::string& serial)
+bool GameList::ClearPlayedTimeForSerial(const std::string& serial)
 {
-	if (serial.empty())
-		return;
-
-	UpdatePlayedTimeFile(GetPlayedTimeFile(), serial, 0, 0);
+	if (serial.empty() || !UpdatePlayedTimeFile(GetPlayedTimeFile(), serial, 0, 0))
+		return false;
 
 	std::unique_lock<std::recursive_mutex> lock(s_mutex);
 	for (GameList::Entry& entry : s_entries)
@@ -1310,8 +1322,17 @@ void GameList::ClearPlayedTimeForSerial(const std::string& serial)
 		entry.last_played_time = 0;
 		entry.total_played_time = 0;
 	}
+	return true;
 }
 
+void GameList::EnumeratePlayedTime(const std::function<void(const std::string&, std::time_t, std::time_t)>& visit)
+{
+	for (const auto& [serial, time] : LoadPlayedTimeMap(GetPlayedTimeFile()))
+	{
+		if (time.total_played_time || time.last_played_time)
+			visit(serial, time.total_played_time, time.last_played_time);
+	}
+}
 
 std::time_t GameList::GetPlayedTimeForSerial(const std::string& serial)
 {

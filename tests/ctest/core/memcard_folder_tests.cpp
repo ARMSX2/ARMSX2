@@ -810,6 +810,46 @@ protected:
 	}
 };
 
+#ifdef __linux__
+TEST_F(FileCardConversion, SlotsCannotMountTheSameCard)
+{
+	// New custom cards can still be created, but only by one slot.
+	EmuConfig.Mcd[1] = EmuConfig.Mcd[0];
+	FileMcd_SetType();
+	EXPECT_EQ(EmuConfig.Mcd[0].Type, MemoryCardType::File);
+	EXPECT_EQ(EmuConfig.Mcd[1].Type, MemoryCardType::Empty);
+
+	WriteHostFile(card, "save");
+	fs::create_hard_link(card, dir.Path() / "alias.bin");
+	EmuConfig.Mcd[1].Filename = "alias.bin";
+	FileMcd_SetType();
+	EXPECT_EQ(EmuConfig.Mcd[1].Type, MemoryCardType::Empty);
+
+	EmuConfig.Mcd[0].Enabled = false;
+	FileMcd_SetType();
+	EXPECT_EQ(EmuConfig.Mcd[1].Type, MemoryCardType::File);
+
+	EmuConfig.Mcd[0] = {"data", true, MemoryCardType::Folder};
+	fs::create_directory_symlink(dir.Path() / "data", dir.Path() / "linked");
+	EmuConfig.Mcd[1].Filename = "linked";
+	FileMcd_SetType();
+	EXPECT_EQ(EmuConfig.Mcd[0].Type, MemoryCardType::Folder);
+	EXPECT_EQ(EmuConfig.Mcd[1].Type, MemoryCardType::Empty);
+
+	const auto saved_pad = EmuConfig.Pad;
+	EmuConfig.Pad.MultitapPort0_Enabled = false;
+	EmuConfig.Pad.MultitapPort1_Enabled = true;
+	EmuConfig.Mcd[2] = {"card.bin", true, MemoryCardType::File};
+	EmuConfig.Mcd[5] = {"alias.bin", true, MemoryCardType::File};
+	FileMcd_SetType();
+	EXPECT_EQ(EmuConfig.Mcd[5].Type, MemoryCardType::File);
+	EmuConfig.Pad.MultitapPort0_Enabled = true;
+	FileMcd_SetType();
+	EXPECT_EQ(EmuConfig.Mcd[5].Type, MemoryCardType::Empty);
+	EmuConfig.Pad = saved_pad;
+}
+#endif
+
 TEST_F(FileCardConversion, GeneratesParityAndPreservesBothPages)
 {
 	std::string data(1024, '\0');

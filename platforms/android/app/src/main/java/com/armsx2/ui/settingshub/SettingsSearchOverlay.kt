@@ -114,9 +114,15 @@ internal fun SettingsSearchOverlay(scope: BoxScope, gameSpecific: Boolean, gameM
     val settings = com.armsx2.ui.InGameOverlay.settingsState.value
     val stopped = com.armsx2.runtime.MainActivityRuntime.eState.value == com.armsx2.EmuState.STOPPED
     val panelEnabled = com.armsx2.SecondScreen.enabled.value
-    val results = remember(q, I18n.current, gameSpecific, gameMetadataAvailable, settings, stopped, panelEnabled) {
+    val results = remember(q, I18n.current, gameSpecific, gameMetadataAvailable, settings, stopped, panelEnabled,
+        SettingsCategoryNav.hostSecondScreen) {
         if (q.isEmpty()) emptyList() else {
-            val entries = SETTINGS_SEARCH_INDEX + hotkeySearchEntries()
+            val inputSearch = SettingsCategoryNav.hostInputSearch
+            val entries = if (inputSearch == null) SETTINGS_SEARCH_INDEX + hotkeySearchEntries() else {
+                SETTINGS_SEARCH_INDEX.filterNot {
+                    it.category == SettingsCategory.Controls || it.category == SettingsCategory.Hotkeys || it.category == SettingsCategory.Skins
+                } + if (gameSpecific) inputSearch().filter { it.gameOnly } else inputSearch()
+            }
             val controls = entries.asSequence()
                 .filter { !(gameSpecific && it.category == SettingsCategory.General) }
                 .filter { gameSpecific || !it.gameOnly }
@@ -240,6 +246,14 @@ private fun matchesQuery(query: String, words: List<String>): Boolean =
     query.split(Regex("\\s+")).all { token -> words.any { it.contains(token, ignoreCase = true) } }
 
 internal fun SettingsSearchEntry.available(settings: com.armsx2.config.Settings, stopped: Boolean): Boolean {
+    if (com.armsx2.BuildConfig.LINUX) when (text) {
+        "secondScreen.label" -> return SettingsCategoryNav.hostSecondScreen != null
+        "backend.gpuDriver.label", "backend.glDriver.label", "renderer.orientation.label",
+        "renderer.portraitPosition.label", "audio.openSles.label", "audio.recordingCompatible.label",
+        "secondScreen.swap", "tvmode.label", "app.blockHome", "app.bootLogo",
+        "app.launcherRotation", "app.menuSfx", "perf.adpf.label", "perf.sustainedPerformance.label" -> return false
+        else -> if (category == SettingsCategory.Underclocking || text.startsWith("perf.lsfg.")) return false
+    }
     val graphics = settings.graphics
     val vulkan = settings.output.renderer in listOf("auto", "vulkan")
     return when (text) {

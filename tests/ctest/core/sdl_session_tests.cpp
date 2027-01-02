@@ -18,12 +18,16 @@
 #include "ImGui/FullscreenUI_Internal.h"
 #include "ImGui/ImGuiFullscreen.h"
 #include "ImGui/ImGuiManager.h"
+#include "Input/SDLInputSource.h"
 #include "LayeredSettingsInterface.h"
 #include "MTGS.h"
+#include "SIO/Memcard/CardWriteDeadline.h"
+#include "SIO/Pad/FirstPad.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadDualshock2.h"
 #include "SIO/Sio.h"
 #include "StubHostTasks.h"
+#include "USB/usb-pad/usb-pad-sdl-ff.h"
 #include "VMManager.h"
 
 #include "common/FileSystem.h"
@@ -186,23 +190,36 @@ TEST(SDLSession, APausedGameThatNoLongerSavesIsStopped)
 	EXPECT_EQ(wait.Update(false, false, true, start + 2s), State::None);
 }
 
-TEST(SDLSession, ASignalStopsAGameThatWasPausedInTheMiddleOfItsSave)
+TEST(SDLSession, ASignalResumesASaveThatWasWaitingForThePlayer)
 {
 	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
 	SDLFrontend::CardWait wait;
 	EXPECT_EQ(wait.Update(true, true, true, start), State::Saving);
 	EXPECT_EQ(wait.Update(true, false, true, start + 1s), State::Paused);
-	EXPECT_EQ(wait.Update(true, false, false, start + 2s), State::None);
+	EXPECT_EQ(wait.Update(true, false, false, start + 2s), State::Saving);
+	EXPECT_EQ(wait.Update(true, true, false, start + 3s), State::Saving);
+	EXPECT_EQ(wait.Update(false, true, false, start + 4s), State::None);
 }
 
-// A signal from the system. A paused game does not get on with its save.
-TEST(SDLSession, AStopThatDoesNotWaitForAResumeEndsAPausedGame)
+TEST(CardWriteDeadline, StopWhenWriteFinishesOrFifteenSecondsElapse)
+{
+	const CardWriteDeadline::Clock::time_point start{};
+	const CardWriteDeadline deadline(start);
+	EXPECT_FALSE(deadline.Waiting(false, start));
+	EXPECT_TRUE(deadline.Waiting(true, start + 14999ms));
+	EXPECT_FALSE(deadline.Waiting(true, start + 15s));
+	EXPECT_FALSE(deadline.Waiting(true, start + 1h));
+}
+
+TEST(SDLSession, AnUnattendedStopResumesOnlyForWritesAndKeepsItsDeadline)
 {
 	const SDLFrontend::CardWait::Clock::time_point start = SDLFrontend::CardWait::Clock::now();
 	SDLFrontend::CardWait wait;
-	EXPECT_EQ(wait.Update(true, false, false, start), State::None);
-	EXPECT_EQ(wait.Update(true, true, false, start), State::Saving);
-	EXPECT_EQ(wait.Update(true, false, false, start + 1s), State::None);
+	EXPECT_EQ(wait.Update(false, false, false, start), State::None);
+	EXPECT_EQ(wait.Update(true, false, false, start), State::Saving);
+	EXPECT_EQ(wait.Update(true, true, false, start + 1s), State::Saving);
+	EXPECT_EQ(wait.Update(true, false, false, start + 2s), State::Saving);
+	EXPECT_EQ(wait.Update(true, false, false, start + SDLFrontend::CardWait::LIMIT), State::None);
 }
 
 namespace
@@ -632,7 +649,7 @@ TEST(SDLSession, OnNewSettingsTheFirstControllerOpensThePauseMenu)
 {
 	MemorySettingsInterface si;
 	VMManager::SetDefaultSettings(si, true, true, true, true, true);
-	SDLFrontend::FirstPad pad;
+	Pad::FirstPad pad;
 	pad.SettingsMade(si);
 	ASSERT_TRUE(pad.ControllerConnected(si, kPadWithGuide));
 	EXPECT_TRUE(OpensThePauseMenu(si, kGuideAndTriangle));
@@ -741,7 +758,7 @@ namespace
 				}
 			}
 
-			SDLFrontend::FirstPad pad;
+			Pad::FirstPad pad;
 			pad.SettingsMade(Base());
 			ASSERT_TRUE(pad.ControllerConnected(Base(), InputManager::GetGenericBindingMapping(m_device)));
 
@@ -847,6 +864,27 @@ namespace
 
 		bool AnalogModeWasSwitched() const { return Pad::GetPad(0)->IsAnalogLightEnabled() != m_analog; }
 
+		void CheckMotorBindings(const std::vector<std::string>& expected)
+		{
+			std::vector<std::string> available;
+			for (const auto key : InputManager::EnumerateMotors())
+			{
+				auto name = InputManager::ConvertInputBindingKeyToString(InputBindingInfo::Type::Motor, key);
+				if (name.starts_with(m_device + "/"))
+					available.push_back(std::move(name));
+			}
+			EXPECT_EQ(available, expected);
+
+			std::vector<std::string> mapped;
+			for (const auto& [button, name] : InputManager::GetGenericBindingMapping(m_device))
+			{
+				if (button == GenericInputBinding::LargeMotor || button == GenericInputBinding::SmallMotor)
+					mapped.push_back(name);
+			}
+			std::sort(mapped.begin(), mapped.end());
+			EXPECT_EQ(mapped, expected);
+		}
+
 		static void RunCpuThreadTasks()
 		{
 			for (const StubHost::CpuThreadTask& task : StubHost::TakeCpuThreadTasks())
@@ -925,6 +963,129 @@ TEST_F(SDLDualShock3InAGame, LettingGoOfTriangleOpensThePauseMenu)
 		Push(with, false);
 		EXPECT_FALSE(MenuIsOpen()) << "it opened again for the second button";
 	}
+}
+
+class SDLGamepadWithRumble : public SDLControllerInAGame
+{
+protected:
+	void Describe(SDL_VirtualJoystickDesc& desc) override
+	{
+		desc.userdata = this;
+		desc.Rumble = [](void* data, Uint16 large, Uint16 small) {
+			auto* pad = static_cast<SDLGamepadWithRumble*>(data);
+			pad->m_large = large;
+			pad->m_small = small;
+			return true;
+		};
+	}
+
+	Uint16 m_large = 0;
+	Uint16 m_small = 0;
+};
+
+TEST_F(SDLGamepadWithRumble, TestPulseUsesOnlySelectedMotorAndStops)
+{
+	auto* source = static_cast<SDLInputSource*>(InputManager::GetInputSourceInterface(InputSourceType::SDL));
+	ASSERT_NE(source, nullptr);
+	EXPECT_FALSE(source->TestRumble("", ""));
+	ASSERT_TRUE(source->TestRumble(m_device + "/SmallMotor", ""));
+	EXPECT_EQ(m_large, 0);
+	EXPECT_GT(m_small, 0);
+	SDL_Delay(550);
+	InputManager::PollSources();
+	EXPECT_EQ(m_small, 0);
+}
+
+TEST_F(SDLGamepadWithRumble, ListsAndMapsBothMotors)
+{
+	CheckMotorBindings({m_device + "/LargeMotor", m_device + "/SmallMotor"});
+}
+
+TEST_F(SDLControllerInAGame, DoesNotListOrMapMissingMotors)
+{
+	CheckMotorBindings({});
+}
+
+TEST_F(SDLGamepadWithRumble, NativeRumbleDoesNotStartHapticDiscovery)
+{
+	int count = 0;
+	SDL_free(SDL_GetJoysticks(&count));
+	if (count != 1)
+		GTEST_SKIP() << "Other controllers can require haptic discovery";
+	EXPECT_EQ(SDL_WasInit(SDL_INIT_HAPTIC), 0u);
+	// A wheel can still request effects on the same controller.
+	EXPECT_FALSE(usb_pad::SDLFFDevice::Create(m_device));
+	EXPECT_NE(SDL_WasInit(SDL_INIT_HAPTIC), 0u);
+}
+
+TEST_F(SDLControllerInAGame, HotplugWithoutNativeRumbleTriesHaptics)
+{
+	EXPECT_NE(SDL_WasInit(SDL_INIT_HAPTIC), 0u);
+}
+
+TEST_F(SDLControllerInAGame, PressureSensitiveButtonRequiresTheEntireChord)
+{
+	LayeredSettingsInterface settings;
+	settings.SetLayer(LayeredSettingsInterface::LAYER_BASE, &Base());
+	Base().SetStringList("Pad1", "Cross", {"Pointer-0/Button3 & Pointer-0/Button4"});
+	InputManager::ReloadBindings(settings, settings, settings, false, false);
+	const auto first = InputManager::MakePointerButtonKey(0, 3);
+	const auto second = InputManager::MakePointerButtonKey(0, 4);
+	const auto cross = PadDualshock2::Inputs::PAD_CROSS;
+	InputManager::InvokeEvents(second, 0.5f);
+	EXPECT_FALSE(TheGameSees(cross));
+	InputManager::InvokeEvents(first, 1.0f);
+	EXPECT_TRUE(TheGameSees(cross));
+	EXPECT_LT(Pad::GetPad(0)->GetRawInput(cross), 200);
+	InputManager::InvokeEvents(second, 0.0f);
+	EXPECT_FALSE(TheGameSees(cross));
+	InputManager::InvokeEvents(second, 1.0f);
+	EXPECT_TRUE(TheGameSees(cross));
+	InputManager::ClearBindStateFromSource(first);
+	EXPECT_FALSE(TheGameSees(cross));
+	InputManager::InvokeEvents(first, 1.0f);
+	EXPECT_FALSE(TheGameSees(cross));
+	InputManager::InvokeEvents(first, 0.0f);
+}
+
+TEST_F(SDLControllerInAGame, PauseShortcutLeavesTheAnalogModeOfAnOlderProfileAlone)
+{
+	LayeredSettingsInterface settings;
+	settings.SetLayer(LayeredSettingsInterface::LAYER_BASE, &Base());
+	Base().SetStringList("Pad1", "Analog", {m_device + "/Guide", m_device + "/LeftStick"});
+	InputManager::ReloadBindings(settings, settings, settings, false, false);
+
+	for (const bool guide_first : {true, false})
+	{
+		const auto first = guide_first ? SDL_GAMEPAD_BUTTON_GUIDE : SDL_GAMEPAD_BUTTON_NORTH;
+		const auto second = guide_first ? SDL_GAMEPAD_BUTTON_NORTH : SDL_GAMEPAD_BUTTON_GUIDE;
+		Push(first, true);
+		Push(second, true);
+		EXPECT_FALSE(AnalogModeWasSwitched());
+		Push(first, false);
+		EXPECT_TRUE(MenuIsOpen());
+		CloseMenu();
+		Push(second, false);
+		EXPECT_FALSE(AnalogModeWasSwitched());
+	}
+
+	Push(SDL_GAMEPAD_BUTTON_GUIDE, true);
+	EXPECT_FALSE(AnalogModeWasSwitched());
+	const auto guide = InputManager::ParseInputBindingKey(m_device + "/Guide");
+	ASSERT_TRUE(guide);
+	InputManager::ClearBindStateFromSource(*guide);
+	Push(SDL_GAMEPAD_BUTTON_GUIDE, false);
+	EXPECT_FALSE(AnalogModeWasSwitched()) << "clearing input is not a tap";
+	Push(SDL_GAMEPAD_BUTTON_GUIDE, true);
+	InputManager::OnInputDeviceDisconnected(*guide, m_device);
+	Push(SDL_GAMEPAD_BUTTON_GUIDE, false);
+	EXPECT_FALSE(AnalogModeWasSwitched()) << "ignore a late release after disconnect";
+	Push(SDL_GAMEPAD_BUTTON_GUIDE, true);
+	Push(SDL_GAMEPAD_BUTTON_GUIDE, false);
+	EXPECT_TRUE(AnalogModeWasSwitched());
+	Push(SDL_GAMEPAD_BUTTON_LEFT_STICK, true);
+	EXPECT_FALSE(AnalogModeWasSwitched()) << "an independent binding still toggles immediately";
+	Push(SDL_GAMEPAD_BUTTON_LEFT_STICK, false);
 }
 
 TEST_F(SDLControllerInAGame, GuideOrSelectWithTriangleOpensThePauseMenuOnce)
@@ -1008,7 +1169,7 @@ TEST(SDLSession, OnNewSettingsTheFirstControllerPlaysTheGame)
 {
 	MemorySettingsInterface si;
 	VMManager::SetDefaultSettings(si, true, true, true, true, true);
-	SDLFrontend::FirstPad pad;
+	Pad::FirstPad pad;
 	pad.SettingsMade(si);
 	EXPECT_TRUE(pad.ControllerConnected(si, kPad));
 	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
@@ -1036,7 +1197,7 @@ namespace
 				std::string("sdl_first_pad_") + testing::UnitTest::GetInstance()->current_test_info()->name() + ".ini");
 			INISettingsInterface si(m_path);
 			VMManager::SetDefaultSettings(si, true, true, true, true, true);
-			SDLFrontend::FirstPad pad;
+			Pad::FirstPad pad;
 			pad.SettingsMade(si);
 			ASSERT_TRUE(si.Save());
 		}
@@ -1049,7 +1210,7 @@ namespace
 		{
 			INISettingsInterface si(m_path);
 			ASSERT_TRUE(si.Load());
-			SDLFrontend::FirstPad pad;
+			Pad::FirstPad pad;
 			use(si, pad);
 			ASSERT_TRUE(si.Save());
 		}
@@ -1061,18 +1222,18 @@ namespace
 // The wireless pad was asleep, or the program ended before it looked for one.
 TEST_F(SDLFirstPadFile, TheFirstControllerIsMappedOnALaterStartToo)
 {
-	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) { EXPECT_FALSE(pad.ControllerConnected(si, {})); });
-	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+	Start([](SettingsInterface& si, Pad::FirstPad& pad) { EXPECT_FALSE(pad.ControllerConnected(si, {})); });
+	Start([](SettingsInterface& si, Pad::FirstPad& pad) {
 		EXPECT_TRUE(pad.ControllerConnected(si, kPadWithGuide));
 		EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
 		EXPECT_TRUE(OpensThePauseMenu(si, kSelectAndTriangle));
 	});
 	// From then on the pad is the player's.
-	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+	Start([](SettingsInterface& si, Pad::FirstPad& pad) {
 		EXPECT_FALSE(pad.ControllerConnected(si, kPadWithGuide));
 		Pad::SetDefaultControllerConfig(si);
 	});
-	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+	Start([](SettingsInterface& si, Pad::FirstPad& pad) {
 		EXPECT_FALSE(pad.ControllerConnected(si, kPadWithGuide));
 		EXPECT_NE(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
 	});
@@ -1095,8 +1256,8 @@ TEST_F(SDLFirstPadFile, AFirstPadThatSomebodyHasSetUpIsLeftAlone)
 		SCOPED_TRACE(what);
 		TearDown();
 		SetUp();
-		Start([&](SettingsInterface& si, SDLFrontend::FirstPad&) { change(si); });
-		Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+		Start([&](SettingsInterface& si, Pad::FirstPad&) { change(si); });
+		Start([](SettingsInterface& si, Pad::FirstPad& pad) {
 			const auto before = si.GetKeyValueList("Pad1");
 			EXPECT_FALSE(pad.ControllerConnected(si, kPadWithGuide));
 			EXPECT_EQ(si.GetKeyValueList("Pad1"), before);
@@ -1108,8 +1269,8 @@ TEST_F(SDLFirstPadFile, AFirstPadThatSomebodyHasSetUpIsLeftAlone)
 // They say nothing about the buttons.
 TEST_F(SDLFirstPadFile, OtherSettingsOfTheFirstPadStay)
 {
-	Start([](SettingsInterface& si, SDLFrontend::FirstPad&) { si.SetFloatValue("Pad1", "Deadzone", 0.5f); });
-	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+	Start([](SettingsInterface& si, Pad::FirstPad&) { si.SetFloatValue("Pad1", "Deadzone", 0.5f); });
+	Start([](SettingsInterface& si, Pad::FirstPad& pad) {
 		EXPECT_TRUE(pad.ControllerConnected(si, kPadWithGuide));
 		EXPECT_EQ(si.GetFloatValue("Pad1", "Deadzone", 0.0f), 0.5f);
 	});
@@ -1118,8 +1279,8 @@ TEST_F(SDLFirstPadFile, OtherSettingsOfTheFirstPadStay)
 // Nothing was mapped, and the buttons are still the default ones.
 TEST_F(SDLFirstPadFile, AResetWithoutAControllerGoesOnWaitingForOne)
 {
-	Start([](SettingsInterface& si, SDLFrontend::FirstPad&) { SDLFrontend::ResetSettings(si, false, true, true, true, true); });
-	Start([](SettingsInterface& si, SDLFrontend::FirstPad& pad) {
+	Start([](SettingsInterface& si, Pad::FirstPad&) { SDLFrontend::ResetSettings(si, false, true, true, true, true); });
+	Start([](SettingsInterface& si, Pad::FirstPad& pad) {
 		EXPECT_TRUE(pad.ControllerConnected(si, kPadWithGuide));
 		EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), "SDL-0/FaceSouth");
 	});
@@ -1131,7 +1292,7 @@ TEST(SDLSession, AControllerOfUnknownLayoutLeavesNewSettingsToTheNextOne)
 	MemorySettingsInterface si;
 	VMManager::SetDefaultSettings(si, true, true, true, true, true);
 	const std::string key = si.GetStringValue("Pad1", "Cross", "");
-	SDLFrontend::FirstPad pad;
+	Pad::FirstPad pad;
 	pad.SettingsMade(si);
 	EXPECT_FALSE(pad.ControllerConnected(si, {}));
 	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), key);
@@ -1146,7 +1307,7 @@ TEST(SDLSession, AControllerLeavesTheSettingsOfAFileAlone)
 	MemorySettingsInterface si;
 	VMManager::SetDefaultSettings(si, true, true, true, true, true);
 	const std::string key = si.GetStringValue("Pad1", "Cross", "");
-	SDLFrontend::FirstPad pad;
+	Pad::FirstPad pad;
 	EXPECT_FALSE(pad.ControllerConnected(si, kPad));
 	EXPECT_EQ(si.GetStringValue("Pad1", "Cross", ""), key);
 
@@ -1161,7 +1322,7 @@ TEST(SDLSession, AControllerLeavesButtonsAloneThatWereBoundBeforeIt)
 	MemorySettingsInterface si;
 	VMManager::SetDefaultSettings(si, true, true, true, true, true);
 	const std::string key = si.GetStringValue("Pad1", "Cross", "");
-	SDLFrontend::FirstPad pad;
+	Pad::FirstPad pad;
 	pad.SettingsMade(si);
 	si.SetStringValue("Pad1", "Triangle", "SDL-0/JoyButton3 & SDL-0/Back");
 	EXPECT_FALSE(pad.ControllerConnected(si, kPad));

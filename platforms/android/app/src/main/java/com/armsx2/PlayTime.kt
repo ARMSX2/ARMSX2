@@ -8,7 +8,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Per-game play-time + last-played tracking, persisted in [MainActivityRuntime.prefs] keyed by
+ * Per-game play-time + last-played tracking, persisted by the host or in [MainActivityRuntime.prefs] keyed by
  * PS2 serial. A "session" runs while the VM is RUNNING; pausing, stopping or
  * backgrounding accumulates the elapsed time into the per-serial total. Shown in
  * the Game Properties info tab.
@@ -35,6 +35,17 @@ object PlayTime {
      *  hour, come back, and the card would still say what it said on the way in. */
     val revision = androidx.compose.runtime.mutableStateOf(0)
 
+    data class Record(val seconds: Long, val lastPlayedMillis: Long)
+
+    // A host that records its own sessions supplies the totals when the library opens.
+    private val hostHistory = androidx.compose.runtime.mutableStateOf<Map<String, Record>?>(null)
+
+    internal fun setHostHistory(records: Map<String, Record>) {
+        if (hostHistory.value == records) return
+        hostHistory.value = records
+        bumpRevision()
+    }
+
     private fun bumpRevision() {
         // Called from the VM/GS threads as well as the UI thread; SnapshotState writes are safe off
         // the main thread, and Compose picks the change up on its next frame either way.
@@ -49,6 +60,10 @@ object PlayTime {
         val s = serial?.takeIf { it.isNotEmpty() } ?: return
         sessionSerial = s
         sessionStart = SystemClock.elapsedRealtime()
+        hostHistory.value?.let {
+            setHostHistory(it + (s to Record(playedSeconds(s), System.currentTimeMillis())))
+            return
+        }
         MainActivityRuntime.prefs.edit().putLong(LAST_PREFIX + s, System.currentTimeMillis()).apply()
     }
 
@@ -59,19 +74,30 @@ object PlayTime {
         sessionSerial = null
         val elapsedMs = SystemClock.elapsedRealtime() - sessionStart
         if (elapsedMs < 1000L) return
+        hostHistory.value?.let {
+            setHostHistory(it + (s to Record(playedSeconds(s) + elapsedMs / 1000L, lastPlayedMillis(s))))
+            return
+        }
         val prev = MainActivityRuntime.prefs.getLong(SECS_PREFIX + s, 0L)
         MainActivityRuntime.prefs.edit().putLong(SECS_PREFIX + s, prev + elapsedMs / 1000L).apply()
         bumpRevision()
     }
 
-    fun playedSeconds(serial: String?): Long =
-        serial?.takeIf { it.isNotEmpty() }?.let { MainActivityRuntime.prefs.getLong(SECS_PREFIX + it, 0L) } ?: 0L
+    fun playedSeconds(serial: String?): Long {
+        if (serial.isNullOrEmpty()) return 0L
+        hostHistory.value?.let { return it[serial]?.seconds ?: 0L }
+        return MainActivityRuntime.prefs.getLong(SECS_PREFIX + serial, 0L)
+    }
 
-    fun lastPlayedMillis(serial: String?): Long =
-        serial?.takeIf { it.isNotEmpty() }?.let { MainActivityRuntime.prefs.getLong(LAST_PREFIX + it, 0L) } ?: 0L
+    fun lastPlayedMillis(serial: String?): Long {
+        if (serial.isNullOrEmpty()) return 0L
+        hostHistory.value?.let { return it[serial]?.lastPlayedMillis ?: 0L }
+        return MainActivityRuntime.prefs.getLong(LAST_PREFIX + serial, 0L)
+    }
 
     /** Every game with play time recorded: its serial, the seconds played and when it was last played. */
     fun allPlayed(): List<Triple<String, Long, Long>> = runCatching {
+        hostHistory.value?.let { return it.map { (serial, record) -> Triple(serial, record.seconds, record.lastPlayedMillis) } }
         MainActivityRuntime.prefs.all.mapNotNull { (key, value) ->
             if (!key.startsWith(SECS_PREFIX)) return@mapNotNull null
             val serial = key.removePrefix(SECS_PREFIX)
@@ -102,6 +128,16 @@ object PlayTime {
                 .putInt(ACH_TOTAL_PREFIX + s, total)
                 .apply()
         }
+        bumpRevision()
+    }
+
+    /** Commit the account and its progress together. Leave play times and history alone. */
+    internal fun clearAchievements(editor: android.content.SharedPreferences.Editor) {
+        for (key in MainActivityRuntime.prefs.all.keys) {
+            if (key.startsWith(ACH_UNLOCKED_PREFIX) || key.startsWith(ACH_HARDCORE_PREFIX) ||
+                key.startsWith(ACH_TOTAL_PREFIX)) editor.remove(key)
+        }
+        editor.apply()
         bumpRevision()
     }
 

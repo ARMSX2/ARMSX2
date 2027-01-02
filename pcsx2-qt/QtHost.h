@@ -74,7 +74,10 @@ public:
 public Q_SLOTS:
 	void loadSettings(SettingsInterface& si, std::unique_lock<std::mutex>& lock);
 	void checkForSettingChanges(const Pcsx2Config& old_config);
-	void startFullscreenUI(bool fullscreen);
+	void startFullscreenUI(bool fullscreen, bool booting = false);
+#ifdef ENABLE_KOTLIN_UI
+	void showLibraryAfterDirectBoot();
+#endif
 	void stopFullscreenUI();
 	void startVM(std::shared_ptr<VMBootParameters> boot_params);
 	void resetVM();
@@ -171,6 +174,10 @@ private:
 	static constexpr u32 FULLSCREEN_UI_CONTROLLER_POLLING_INTERVAL = 8;
 
 	void destroyVM();
+	void bootVM(std::shared_ptr<VMBootParameters> params, bool loading_resume);
+#ifdef ENABLE_KOTLIN_UI
+	bool resumeFailed(const std::shared_ptr<VMBootParameters>& params);
+#endif
 
 	void createBackgroundControllerPollTimer();
 	void destroyBackgroundControllerPollTimer();
@@ -188,6 +195,9 @@ private:
 	QSemaphore m_started_semaphore;
 	QEventLoop* m_event_loop = nullptr;
 	QTimer* m_background_controller_polling_timer = nullptr;
+#ifdef ENABLE_KOTLIN_UI
+	std::shared_ptr<VMBootParameters> m_resume_boot;
+#endif
 
 	std::atomic_bool m_shutdown_flag{false};
 	std::atomic_bool m_run_fullscreen_ui{false};
@@ -236,6 +246,9 @@ namespace QtHost
 
 	/// Returns true if the calling thread is the UI thread.
 	bool IsOnUIThread();
+
+	/// Whether the active window system can confine the mouse to the game.
+	bool SupportsMouseLock();
 
 	/// Returns true if advanced settings should be shown.
 	bool ShouldShowAdvancedSettings();
@@ -288,6 +301,9 @@ namespace QtHost
 	/// VM state, safe to access on UI thread.
 	bool IsVMValid();
 	bool IsVMPaused();
+#ifdef ENABLE_KOTLIN_UI
+	bool RequestKotlinShutdown(bool save_state);
+#endif
 
 	/// Accessors for game information.
 	const QString& GetCurrentGameTitle();

@@ -31,6 +31,15 @@
 #include "pcsx2/GameList.h"
 #include "pcsx2/Host.h"
 #include "pcsx2/IopThread/OwnerAsserts.h"
+#ifdef ENABLE_KOTLIN_UI
+#include "KotlinBridge.h"
+#include "pcsx2/SIO/Memcard/CardWriteDeadline.h"
+#include "pcsx2/SIO/Pad/FirstPad.h"
+#include "pcsx2/SIO/Sio.h"
+#include "KotlinUI.h"
+#include "platforms/android/app/src/main/cpp/game_panels.h"
+#include "pcsx2/GS/GSHostOverlay.h"
+#endif
 #include "pcsx2/INISettingsInterface.h"
 #include "pcsx2/ImGui/FullscreenUI.h"
 #include "pcsx2/ImGui/ImGuiFullscreen.h"
@@ -99,6 +108,17 @@ static std::unique_ptr<INISettingsInterface> s_base_settings_interface;
 static std::unique_ptr<INISettingsInterface> s_secrets_settings_interface;
 static bool s_batch_mode = false;
 static bool s_nogui_mode = false;
+#ifdef ENABLE_KOTLIN_UI
+// Only the fullscreen session owns the controller and pause menu.
+static std::atomic_bool s_kotlin_fullscreen{false};
+// CPU thread only. A card write needs the game to run to completion.
+struct PendingCardStop
+{
+	bool save_state;
+	CardWriteDeadline deadline{CardWriteDeadline::Clock::now()};
+};
+static std::optional<PendingCardStop> s_kotlin_stop_after_write;
+#endif
 static bool s_start_big_picture_mode = false;
 static bool s_start_fullscreen = false;
 static bool s_test_config_and_exit = false;
@@ -154,19 +174,24 @@ void EmuThread::stopInThread()
 	m_shutdown_flag.store(true);
 }
 
-void EmuThread::startFullscreenUI(bool fullscreen)
+void EmuThread::startFullscreenUI(bool fullscreen, bool booting)
 {
 	if (!isOnEmuThread())
 	{
-		QMetaObject::invokeMethod(this, "startFullscreenUI", Qt::QueuedConnection, Q_ARG(bool, fullscreen));
+		QMetaObject::invokeMethod(this, "startFullscreenUI", Qt::QueuedConnection, Q_ARG(bool, fullscreen), Q_ARG(bool, booting));
 		return;
 	}
 
 	if (VMManager::HasValidVM() || MTGS::IsOpen())
 		return;
 
-	// this should just set the flag so it gets automatically started
-	ImGuiManager::InitializeFullscreenUI();
+#ifdef ENABLE_KOTLIN_UI
+	const bool use_kotlin = KotlinUI::IsAvailable() && (!KotlinUI::HasRun() || KotlinUI::IsStarted());
+#else
+	constexpr bool use_kotlin = false;
+#endif
+	if (!use_kotlin)
+		ImGuiManager::InitializeFullscreenUI();
 	m_run_fullscreen_ui.store(true, std::memory_order_release);
 	m_is_rendering_to_main = shouldRenderToMain();
 	m_is_fullscreen = fullscreen;
@@ -177,12 +202,41 @@ void EmuThread::startFullscreenUI(bool fullscreen)
 		return;
 	}
 
+#ifdef ENABLE_KOTLIN_UI
+	if (use_kotlin)
+	{
+		s_kotlin_fullscreen = true;
+		// The CPU thread may have opened a controller before fullscreen startup.
+		for (const auto& [id, name] : InputManager::EnumerateDevices())
+			Pad::FirstPad::TryMap(*s_base_settings_interface, id);
+		KotlinUI::InstallHooks({
+			.desktop = !Host::InNoGUIMode() && !Host::InBatchMode(),
+			.toggle_fullscreen = true,
+			.mouse_lock = QtHost::SupportsMouseLock(),
+		});
+		if (KotlinUI::IsStarted())
+		{
+			GSHostOverlay::SetVisible(true, true);
+			KotlinUI::Input::OnVisibilityChanged(true);
+		}
+		else if (!booting) // A direct boot loads the image on the first pause or return to the library.
+			KotlinUI::Start(true);
+	}
+#endif
 	emit onFullscreenUIStateChange(true);
 
 	// poll more frequently so we don't lose events
 	stopBackgroundControllerPollTimer();
 	startBackgroundControllerPollTimer();
 }
+
+#ifdef ENABLE_KOTLIN_UI
+void EmuThread::showLibraryAfterDirectBoot()
+{
+	if (s_kotlin_fullscreen && !KotlinUI::HasRun() && MTGS::IsOpen() && VMManager::GetState() == VMState::Shutdown)
+		KotlinUI::Start(true);
+}
+#endif
 
 void EmuThread::stopFullscreenUI()
 {
@@ -198,10 +252,27 @@ void EmuThread::stopFullscreenUI()
 		return;
 	}
 
-	setFullscreen(false, true);
-
-	if (MTGS::IsOpen() && !VMManager::HasValidVM())
+#ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen.exchange(false))
+	{
+		m_resume_boot.reset();
+		GamePanelHost::Presented(0, 0, 0);
+		GamePanelHost::OnStateSaving();
+		GSHostOverlay::SetPauseMenuHandler(nullptr);
+		KotlinUI::Input::Uninstall();
+		GSHostOverlay::SetVisible(false, false);
+		KotlinUI::Input::OnVisibilityChanged(false);
+	}
+#endif
+	// Returning to a running game needs a window. On exit the main window
+	// can already be closing and will reject a request for a new surface.
+	if (VMManager::HasValidVM())
+		setFullscreen(false, true);
+	else if (MTGS::IsOpen())
+	{
 		MTGS::WaitForClose();
+		m_is_fullscreen = false;
+	}
 
 	if (m_run_fullscreen_ui.load(std::memory_order_acquire))
 	{
@@ -226,6 +297,29 @@ void EmuThread::startVM(std::shared_ptr<VMBootParameters> boot_params)
 		return;
 	}
 
+#ifdef ENABLE_KOTLIN_UI
+	// Only an interactive fullscreen disc launch can wait for the player's answer.
+	if (s_kotlin_fullscreen && !KotlinUI::HasRun() && !Host::InBatchMode() && !s_boot_and_debug &&
+		!boot_params->filename.empty() && !boot_params->source_type && !boot_params->state_index &&
+		boot_params->save_state.empty() && boot_params->elf_override.empty() && boot_params->arcade_elf.empty())
+	{
+		std::string serial;
+		u32 crc;
+		if (GameList::GetSerialAndCRCForFilename(boot_params->filename.c_str(), &serial, &crc) &&
+			VMManager::HasSaveStateInSlot(serial.c_str(), crc, -1))
+		{
+			m_resume_boot = std::move(boot_params);
+			m_resume_boot->save_state = VMManager::GetSaveStateFileName(serial.c_str(), crc, -1);
+			KotlinUI::Start(true, m_resume_boot->save_state);
+			return;
+		}
+	}
+#endif
+	bootVM(std::move(boot_params), false);
+}
+
+void EmuThread::bootVM(std::shared_ptr<VMBootParameters> boot_params, bool loading_resume)
+{
 	// Determine whether to start fullscreen or not.
 	m_is_rendering_to_main = shouldRenderToMain();
 	if (boot_params->fullscreen.has_value())
@@ -233,22 +327,42 @@ void EmuThread::startVM(std::shared_ptr<VMBootParameters> boot_params)
 	else
 		m_is_fullscreen = Host::GetBaseBoolSettingValue("UI", "StartFullscreen", false);
 
-	auto hardcore_disable_callback = [](std::string reason, VMBootRestartCallback restart_callback) {
-		QtHost::RunOnUIThread([reason = std::move(reason), restart_callback = std::move(restart_callback)]() {
+	const auto resume = loading_resume ? boot_params : nullptr;
+	auto hardcore_disable_callback = [resume](std::string reason, VMBootRestartCallback restart_callback) {
+		QtHost::RunOnUIThread([resume, reason = std::move(reason), restart_callback = std::move(restart_callback)]() {
 			QString title(Achievements::GetHardcoreModeDisableTitle());
 			QString text(QString::fromStdString(Achievements::GetHardcoreModeDisableText(reason.c_str())));
 			if (g_main_window->confirmMessage(title, text))
 				Host::RunOnCPUThread(restart_callback);
+#ifdef ENABLE_KOTLIN_UI
+			else if (resume)
+				Host::RunOnCPUThread([resume]() { g_emu_thread->resumeFailed(resume); });
+#endif
 		});
 	};
 
-	auto done_callback = [](VMBootResult result, const Error& error) {
+	auto done_callback = [resume](VMBootResult result, const Error& error) {
 		if (result != VMBootResult::StartupSuccess)
 		{
+#ifdef ENABLE_KOTLIN_UI
+			if (resume && g_emu_thread->resumeFailed(resume))
+			{
+				Console.ErrorFmt("Could not resume: {}", error.GetDescription());
+				return;
+			}
+#endif
 			Host::ReportErrorAsync(TRANSLATE_STR("QtHost", "Startup Error"), error.GetDescription());
 			return;
 		}
 
+#ifdef ENABLE_KOTLIN_UI
+		if (s_kotlin_fullscreen)
+		{
+			KotlinBridge::OnCommandLineBoot();
+			if (KotlinUI::IsStarted())
+				KotlinUI::AdoptGame();
+		}
+#endif
 		if (!Host::GetBoolSettingValue("UI", "StartPaused", false))
 		{
 			// This will come back and call OnVMResumed().
@@ -266,6 +380,18 @@ void EmuThread::startVM(std::shared_ptr<VMBootParameters> boot_params)
 
 	VMManager::InitializeAsync(*boot_params, std::move(hardcore_disable_callback), std::move(done_callback));
 }
+
+#ifdef ENABLE_KOTLIN_UI
+bool EmuThread::resumeFailed(const std::shared_ptr<VMBootParameters>& params)
+{
+	if (!s_kotlin_fullscreen || !KotlinUI::IsStarted() || VMManager::GetState() != VMState::Shutdown)
+		return false;
+
+	m_resume_boot = params;
+	KotlinUI::ResumeFailed();
+	return true;
+}
+#endif
 
 void EmuThread::resetVM()
 {
@@ -456,6 +582,10 @@ void EmuThread::destroyVM()
 	m_last_limiter_mode = LimiterModeType::Nominal;
 	m_was_paused_by_focus_loss = false;
 	VMManager::Shutdown(m_save_state_on_shutdown);
+#ifdef ENABLE_KOTLIN_UI
+	if (KotlinUI::IsStarted())
+		KotlinBridge::OnVMEnded();
+#endif
 	m_save_state_on_shutdown = false;
 }
 
@@ -480,7 +610,7 @@ void EmuThread::startBackgroundControllerPollTimer()
 		return;
 
 	m_background_controller_polling_timer->start(
-		FullscreenUI::IsInitialized() ? FULLSCREEN_UI_CONTROLLER_POLLING_INTERVAL : BACKGROUND_CONTROLLER_POLLING_INTERVAL);
+		isRunningFullscreenUI() ? FULLSCREEN_UI_CONTROLLER_POLLING_INTERVAL : BACKGROUND_CONTROLLER_POLLING_INTERVAL);
 }
 
 void EmuThread::stopBackgroundControllerPollTimer()
@@ -494,6 +624,25 @@ void EmuThread::stopBackgroundControllerPollTimer()
 void EmuThread::doBackgroundControllerPoll()
 {
 	VMManager::IdlePollUpdate();
+#ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+	{
+		KotlinUI::PollInput();
+		if (!m_resume_boot)
+			return;
+		if (!KotlinUI::IsStarted())
+		{
+			// Startup failed and Big Picture took over. Never infer consent to start over.
+			m_resume_boot.reset();
+		}
+		else if (const auto load = KotlinUI::TakeResumeAnswer())
+		{
+			if (!*load)
+				m_resume_boot->save_state.clear();
+			bootVM(std::move(m_resume_boot), *load);
+		}
+	}
+#endif
 }
 
 void EmuThread::toggleFullscreen()
@@ -912,30 +1061,51 @@ void Host::RequestResizeHostDisplay(s32 width, s32 height)
 
 void Host::OnVMStarting()
 {
+#ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+		KotlinBridge::OnVMStarting();
+#endif
 	g_emu_thread->stopBackgroundControllerPollTimer();
 	emit g_emu_thread->onVMStarting();
 }
 
 void Host::OnVMStarted()
 {
+#ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+		KotlinBridge::OnVMStarted();
+#endif
 	g_emu_thread->updatePerformanceMetrics(true);
 	emit g_emu_thread->onVMStarted();
 }
 
 void Host::OnVMDestroyed()
 {
+#ifdef ENABLE_KOTLIN_UI
+	s_kotlin_stop_after_write.reset();
+	if (s_kotlin_fullscreen)
+		KotlinBridge::OnVMDestroyed();
+#endif
 	emit g_emu_thread->onVMStopped();
 	g_emu_thread->startBackgroundControllerPollTimer();
 }
 
 void Host::OnVMPaused()
 {
+#ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+		KotlinUI::OnVMPaused();
+#endif
 	g_emu_thread->startBackgroundControllerPollTimer();
 	emit g_emu_thread->onVMPaused();
 }
 
 void Host::OnVMResumed()
 {
+#ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+		KotlinUI::OnVMResumed();
+#endif
 	// exit the event loop when we eventually return
 	g_emu_thread->getEventLoop()->quit();
 	g_emu_thread->stopBackgroundControllerPollTimer();
@@ -950,6 +1120,10 @@ void Host::OnVMResumed()
 void Host::OnGameChanged(const std::string& title, const std::string& elf_override, const std::string& disc_path,
 	const std::string& disc_serial, u32 disc_crc, u32 current_crc)
 {
+#ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+		KotlinUI::OnGameChanged(title, elf_override, disc_path, disc_serial, disc_crc, current_crc);
+#endif
 	emit g_emu_thread->onGameChanged(QString::fromStdString(title), QString::fromStdString(elf_override),
 		QString::fromStdString(disc_path), QString::fromStdString(disc_serial), disc_crc, current_crc);
 }
@@ -1105,16 +1279,30 @@ void Host::OnPerformanceMetricsUpdated()
 
 void Host::OnSaveStateLoading(const std::string_view filename)
 {
+#ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+		GamePanelHost::OnStateLoading();
+#endif
 	emit g_emu_thread->onSaveStateLoading(QtUtils::StringViewToQString(filename));
 }
 
 void Host::OnSaveStateLoaded(const std::string_view filename, bool was_successful)
 {
+#ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+		GamePanelHost::OnStateLoaded();
+	if (s_kotlin_fullscreen && was_successful)
+		KotlinUI::OnStateLoaded();
+#endif
 	emit g_emu_thread->onSaveStateLoaded(QtUtils::StringViewToQString(filename), was_successful);
 }
 
 void Host::OnSaveStateSaving(const std::string_view filename)
 {
+#ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+		GamePanelHost::OnStateSaving();
+#endif
 }
 
 void Host::OnSaveStateSaved(const std::string_view filename)
@@ -1230,9 +1418,54 @@ void Host::OpenHostFileSelectorAsync(std::string_view title, bool select_directo
 	});
 }
 
+#ifdef ENABLE_KOTLIN_UI
+bool KotlinBridge::UsesExternalLauncher()
+{
+	return false; // Qt decides whether to exit in MainWindow::onVMStopped().
+}
+
+bool QtHost::RequestKotlinShutdown(bool save_state)
+{
+	if (!s_kotlin_fullscreen)
+		return false;
+
+	Host::RunOnCPUThread([save_state]() { KotlinBridge::RequestGameShutdown(save_state); });
+	return true;
+}
+
+void KotlinBridge::RequestGameShutdown(bool save_state)
+{
+	if (!VMManager::HasValidVM())
+		return;
+
+	if (MemcardBusy::IsWriting())
+	{
+		if (!s_kotlin_stop_after_write)
+			s_kotlin_stop_after_write = PendingCardStop{save_state};
+		else
+			s_kotlin_stop_after_write->save_state = save_state;
+		VMManager::SetPaused(false);
+		return;
+	}
+	s_kotlin_stop_after_write.reset();
+	g_emu_thread->shutdownVM(save_state);
+}
+#endif
+
 void Host::PumpMessagesOnCPUThread()
 {
 	g_emu_thread->getEventLoop()->processEvents(QEventLoop::AllEvents);
+#ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+		GamePanelHost::Update();
+	if (s_kotlin_stop_after_write &&
+		!s_kotlin_stop_after_write->deadline.Waiting(MemcardBusy::IsWriting(), CardWriteDeadline::Clock::now()))
+	{
+		const bool save_state = s_kotlin_stop_after_write->save_state;
+		s_kotlin_stop_after_write.reset();
+		g_emu_thread->shutdownVM(save_state);
+	}
+#endif
 }
 
 void Host::RunOnCPUThread(std::function<void()> function, bool block /* = false */)
@@ -1361,6 +1594,11 @@ bool QtHost::InitializeConfig()
 		if (s_base_settings_interface->IsFileUnread())
 			s_base_settings_interface->Clear(); // or it could not be replaced
 		VMManager::SetDefaultSettings(*s_base_settings_interface, true, true, true, true, true);
+
+#ifdef ENABLE_KOTLIN_UI
+		if (!settings_exists && s_start_big_picture_mode && KotlinUI::IsAvailable())
+			Pad::FirstPad::SettingsMade(*s_base_settings_interface);
+#endif
 
 		// Flag for running the setup wizard if this is our first run. We want to run it next time if they don't finish it.
 		s_base_settings_interface->SetBoolValue("UI", "SetupWizardIncomplete", true);
@@ -1696,6 +1934,10 @@ void Host::ReportInfoAsync(const std::string_view title, const std::string_view 
 
 void Host::ReportErrorAsync(const std::string_view title, const std::string_view message)
 {
+#ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+		KotlinBridge::OnErrorReported(title, message);
+#endif
 	if (!title.empty() && !message.empty())
 		ERROR_LOG("ReportErrorAsync: {}: {}", title, message);
 	else if (!message.empty())
@@ -1750,6 +1992,13 @@ std::optional<WindowInfo> Host::GetTopLevelWindowInfo()
 
 void Host::OnInputDeviceConnected(const std::string_view identifier, const std::string_view device_name)
 {
+#ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+	{
+		Pad::FirstPad::TryMap(*s_base_settings_interface, identifier);
+		KotlinUI::OnDeviceConnected(identifier, device_name);
+	}
+#endif
 	emit g_emu_thread->onInputDeviceConnected(identifier.empty() ? QString() : QString::fromUtf8(identifier.data(), identifier.size()),
 		device_name.empty() ? QString() : QString::fromUtf8(device_name.data(), device_name.size()));
 
@@ -1764,6 +2013,10 @@ void Host::OnInputDeviceConnected(const std::string_view identifier, const std::
 
 void Host::OnInputDeviceDisconnected(const InputBindingKey key, const std::string_view identifier)
 {
+#ifdef ENABLE_KOTLIN_UI
+	if (s_kotlin_fullscreen)
+		KotlinUI::OnDeviceDisconnected(identifier);
+#endif
 	emit g_emu_thread->onInputDeviceDisconnected(identifier.empty() ? QString() : QString::fromUtf8(identifier.data(), identifier.size()));
 
 	if (VMManager::GetState() == VMState::Running && Host::GetBoolSettingValue("UI", "PauseOnControllerDisconnection", false) &&
@@ -1791,6 +2044,15 @@ void Host::OnInputDeviceDisconnected(const InputBindingKey key, const std::strin
 void Host::SetMouseMode(bool relative_mode, bool hide_cursor)
 {
 	emit g_emu_thread->onMouseModeRequested(relative_mode, hide_cursor);
+}
+
+bool QtHost::SupportsMouseLock()
+{
+#ifdef __linux__
+	return QGuiApplication::platformName().toLower() == "xcb";
+#else
+	return true;
+#endif
 }
 
 void Host::SetMouseLock(bool state)
@@ -2055,6 +2317,17 @@ std::unique_ptr<ProgressCallback> Host::CreateHostProgressCallback()
 //////////////////////////////////////////////////////////////////////////
 
 BEGIN_HOTKEY_LIST(g_host_hotkeys)
+#ifdef ENABLE_KOTLIN_UI
+DEFINE_HOTKEY("SaveStateAndExit", "System", "Save State & Exit", [](s32 pressed) {
+	if (!pressed && VMManager::HasValidVM())
+	{
+		if (s_kotlin_fullscreen && (!KotlinUI::HasRun() || KotlinUI::IsStarted()))
+			KotlinUI::SaveStateAndExit();
+		else
+			Host::RequestVMShutdown(true, true, true);
+	}
+})
+#endif
 END_HOTKEY_LIST()
 
 
@@ -2583,7 +2856,7 @@ int main(int argc, char* argv[])
 	// Initialize big picture mode if requested by command line or settings.
 	// As CLI arguments are baked-in, they're tracked separately from settings which can be changed during runtime.
 	if (start_big_picture_mode)
-		g_emu_thread->startFullscreenUI(s_start_fullscreen || Host::GetBaseBoolSettingValue("UI", "StartFullscreen", false));
+		g_emu_thread->startFullscreenUI(s_start_fullscreen || Host::GetBaseBoolSettingValue("UI", "StartFullscreen", false), static_cast<bool>(autoboot));
 
 	if (s_boot_and_debug
 #ifdef ENABLE_QT_DEBUGGER
@@ -2610,7 +2883,10 @@ int main(int argc, char* argv[])
 	result = app.exec();
 
 shutdown_and_exit:
-	// Shutting down.
+	// Let pending UI calls drain while the CPU thread can still service them.
+#ifdef ENABLE_KOTLIN_UI
+	KotlinUI::Stop();
+#endif
 	EmuThread::stop();
 	// An achievements login that is still on its way uses the main window and the settings.
 	QThreadPool::globalInstance()->waitForDone();
@@ -2624,6 +2900,16 @@ shutdown_and_exit:
 	if (s_base_settings_interface->IsDirty())
 		s_base_settings_interface->Save();
 
+#ifdef ENABLE_KOTLIN_UI
+	if (KotlinUI::HasRun())
+	{
+		if (s_secrets_settings_interface && s_secrets_settings_interface->IsDirty())
+			s_secrets_settings_interface->Save();
+		// Native Image still owns attached threads. Avoid destruction of their globals.
+		std::fflush(nullptr);
+		std::_Exit(result);
+	}
+#endif
 	return result;
 }
 

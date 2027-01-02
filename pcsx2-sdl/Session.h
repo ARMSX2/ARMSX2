@@ -8,9 +8,9 @@
 #pragma once
 
 #include "pcsx2/Input/InputManager.h"
+#include "pcsx2/SIO/Memcard/CardWriteDeadline.h"
 
 #include <atomic>
-#include <chrono>
 
 class SettingsInterface;
 struct VMBootParameters;
@@ -26,22 +26,6 @@ namespace SDLFrontend
 	/// empty, every pad keeps its type and buttons.
 	void ResetSettings(SettingsInterface& si, bool folders, bool core, bool controllers, bool hotkeys, bool ui,
 		const InputManager::GenericInputBindingMapping& controller = {});
-
-	/// The buttons of the first pad on settings that this frontend has made, because there was no usable file. The default ones
-	/// are keys of a keyboard, which nothing here reads, so the first controller gives it its own and opens the pause menu.
-	/// The settings are marked until then, so a later start that finds the file does it too.
-	class FirstPad
-	{
-	public:
-		/// Marks `si`, which holds the defaults. A file without the mark is the player's or a firmware's, and no controller
-		/// changes it.
-		static void SettingsMade(SettingsInterface& si);
-
-		/// CPU thread, holding the settings lock: a controller was connected, and `buttons` is its GetGenericBindingMapping, empty
-		/// when SDL does not know its layout. The first one with a known layout ends the wait: it is mapped, unless the buttons of
-		/// the pad are no longer the default ones. Returns whether it was mapped, which has to be saved.
-		static bool ControllerConnected(SettingsInterface& si, const InputManager::GenericInputBindingMapping& buttons);
-	};
 
 	enum class StartMode
 	{
@@ -88,16 +72,16 @@ namespace SDLFrontend
 	class CardWait
 	{
 	public:
-		using Clock = std::chrono::steady_clock;
+		using Clock = CardWriteDeadline::Clock;
 
 		/// A game that goes on writing for longer is stopped all the same: a firmware may end the program by force.
-		static constexpr std::chrono::seconds LIMIT{15};
+		static constexpr auto LIMIT = CardWriteDeadline::LIMIT;
 
 		enum class State
 		{
 			/// Nothing holds the stop back.
 			None,
-			/// The game runs and gets on with its save.
+			/// Run the game to finish the save, resuming it if necessary.
 			Saving,
 			/// The game was paused in the middle of its save. The stop follows once it has been resumed and has saved.
 			Paused,
@@ -106,14 +90,14 @@ namespace SDLFrontend
 		/// Asked at every frame once the game is to stop. `writing` is MemcardBusy::IsWriting(), not IsBusy(): a firmware gives
 		/// the program a few seconds to end, and the resume state is written after the wait. `running`: the game runs, not
 		/// paused. `waits_for_resume`: a pause holds the stop until the player resumes the game, whether he paused it before or
-		/// during the wait. Without it nothing waits for a paused game: it does not get on with its save.
+		/// during the wait. Otherwise the caller resumes the game while the card is being written.
 		State Update(bool writing, bool running, bool waits_for_resume, Clock::time_point now);
 
 		State GetState() const { return m_state; }
 
 	private:
 		State m_state = State::None;
-		Clock::time_point m_since; // when the game last began to run in the Saving state
+		CardWriteDeadline m_deadline{Clock::time_point{}};
 	};
 
 	/// GS thread, when `state` is a new one: tells the player what a stop waits for, over the game and over an open window of

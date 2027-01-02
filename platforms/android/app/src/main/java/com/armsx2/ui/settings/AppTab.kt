@@ -226,7 +226,7 @@ fun AppTab() {
                 }
             }
 
-            ToggleRow(
+            if (!com.armsx2.BuildConfig.LINUX) ToggleRow(
                 label = str("app.bootLogo"),
                 value = BootLogoPreferences.enabled.value,
                 description = str("app.bootLogo.desc"),
@@ -235,7 +235,7 @@ fun AppTab() {
             // Custom intro: a video the user picked from their own device, copied into app storage
             // so it survives the source moving and plays even before an SD card mounts. Only shown
             // while the boot animation is on, since it is what that toggle plays.
-            if (BootLogoPreferences.enabled.value) {
+            if (BootLogoPreferences.enabled.value && !com.armsx2.BuildConfig.LINUX) {
                 // Resolved here: str() is composable and the picker's result callback is not.
                 val introSetMsg = str("app.bootIntro.set")
                 val introTooLargeMsg = str("app.bootIntro.tooLarge")
@@ -307,7 +307,7 @@ fun AppTab() {
             }
         }
 
-        if (libraryMode && !com.armsx2.ui.InGameOverlay.editingGame) {
+        if (libraryMode && !com.armsx2.ui.InGameOverlay.editingGame && !com.armsx2.BuildConfig.LINUX) {
             CollapsibleSection(str("library.devicePerformance")) {
                 DevicePerformanceRows()
             }
@@ -326,14 +326,14 @@ fun AppTab() {
             }
         }
 
-        ToggleRow(
+        if (!com.armsx2.BuildConfig.LINUX) ToggleRow(
             label = str("app.blockHome"),
             value = com.armsx2.ui.ScreenPinning.enabled.value,
             description = str("app.blockHome.desc"),
             onChange = { com.armsx2.ui.ScreenPinning.set(it) },
         )
 
-        if (libraryMode) {
+        if (libraryMode && !com.armsx2.BuildConfig.LINUX) {
             ToggleRow(
                 label = str("tvmode.label"),
                 value = com.armsx2.runtime.TvMode.enabled.value,
@@ -342,13 +342,14 @@ fun AppTab() {
             )
         }
 
-        ToggleRow(
+        if (com.armsx2.BuildConfig.LINUX) com.armsx2.ui.settingshub.SettingsCategoryNav.hostSecondScreen?.invoke()
+        else ToggleRow(
             label = str("secondScreen.label"),
             value = com.armsx2.SecondScreen.enabled.value,
             description = str("secondScreen.desc"),
             onChange = { com.armsx2.SecondScreen.set(appContext.applicationContext, it) },
         )
-        if (com.armsx2.SecondScreen.enabled.value) {
+        if (!com.armsx2.BuildConfig.LINUX && com.armsx2.SecondScreen.enabled.value) {
             ToggleRow(
                 label = str("secondScreen.swap"),
                 value = com.armsx2.SecondScreen.swap.value,
@@ -598,7 +599,7 @@ fun AppTab() {
         // flag, because an app can also be allowed on its own from its consent prompt. Were it
         // wired to the flag alone it would sit at off while a companion was actively reading, and
         // there would be no control left to turn that off with.
-        if (libraryMode) {
+        if (libraryMode && !com.armsx2.BuildConfig.LINUX) {
             val shareKey = com.armsx2.data.library.RecentGamesContentProvider.KEY_SHARE_ENABLED
             val prefs = com.armsx2.runtime.MainActivityRuntime.prefs
             val shareRecent = remember {
@@ -629,13 +630,13 @@ fun AppTab() {
             }
         }
 
-        ToggleRow(
+        if (!com.armsx2.BuildConfig.LINUX) ToggleRow(
             label = str("app.batteryWarnings"),
             value = com.armsx2.BatteryWatcher.enabled.value,
             description = str("app.batteryWarnings.desc"),
             onChange = { com.armsx2.BatteryWatcher.set(it) },
         )
-        ToggleRow(
+        if (!com.armsx2.BuildConfig.LINUX) ToggleRow(
             label = str("app.heatWarnings"),
             value = com.armsx2.BatteryWatcher.heatEnabled.value,
             description = str("app.heatWarnings.desc"),
@@ -643,7 +644,7 @@ fun AppTab() {
         )
 
         // How the regular UI looks: PS2 Mode draws the console's own screens, so its lists leave this out.
-        if (libraryMode) RegularUiOnly {
+        if (libraryMode && !com.armsx2.BuildConfig.LINUX) RegularUiOnly {
             ToggleRow(
                 label = str("app.libraryMusic"),
                 value = com.armsx2.LibraryMusic.enabled.value,
@@ -701,7 +702,7 @@ fun AppTab() {
         // In-game pause music. Separate track and separate toggle from the library's: the pause
         // menu was silent, and people sit in it browsing settings mid-game. Off by default —
         // audio starting when you open a menu is startling if you didn't ask for it.
-        ToggleRow(
+        if (!com.armsx2.BuildConfig.LINUX) ToggleRow(
             label = str("app.pauseMusic"),
             value = com.armsx2.PauseMusic.enabled.value,
             description = str("app.pauseMusic.desc"),
@@ -752,7 +753,7 @@ fun AppTab() {
             }
         }
 
-        if (libraryMode) {
+        if (libraryMode && !com.armsx2.BuildConfig.LINUX) {
             // Menu sound effects. User-provided like the custom track above — the app ships no sounds;
             // the user imports a folder of named clips (select/back/menu/toggle_on/toggle_off/reset/
             // slider). Opt-in (off by default) since there are no bundled defaults to fall back on.
@@ -828,7 +829,7 @@ fun AppTab() {
             )
         }
 
-        if (libraryMode) {
+        if (libraryMode && !com.armsx2.BuildConfig.LINUX) {
             // Launcher/library rotation — independent of the per-game renderer rotation (Renderer tab).
             SegmentedRow(
                 label = str("app.launcherRotation"),
@@ -848,7 +849,7 @@ fun AppTab() {
 
         }
 
-        run {
+        AndroidOnly {
             remember { com.armsx2.ui.home.LibraryKeyboard.refreshUseSystemIme() }
             ToggleRow(
                 label = str("app.keyboard.systemIme"),
@@ -1548,7 +1549,7 @@ private fun BackupActionRow(
 
 /** Clears the caches and returns the line for the row and the toast. */
 private fun clearAppCaches(context: android.content.Context): String {
-    val cache = File(MainActivityRuntime.assetCopyRoot(context), "cache")
+    val cache = MainActivityRuntime.dataFolder(MainActivityRuntime.assetCopyRoot(context), "cache")
     val before = com.armsx2.AppCaches.bytesIn(cache)
     runCatching { kr.co.iefriends.pcsx2.NativeApp.clearShaderCache() }
     val shaders = before - com.armsx2.AppCaches.bytesIn(cache)

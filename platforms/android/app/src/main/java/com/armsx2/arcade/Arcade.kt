@@ -166,7 +166,7 @@ object Arcade {
         else -> NativeApp.ARCADE_MODE_GENERIC
     }
 
-    fun memcardsDir(context: Context): File = File(MainActivityRuntime.assetCopyRoot(context), "memcards")
+    fun memcardsDir(context: Context): File = MainActivityRuntime.dataFolder(MainActivityRuntime.assetCopyRoot(context), "memcards")
 
     /** Where a game's board settings (its SRAM, what the test menu saves) are kept: in the data folder,
      *  since a library folder is often one the core can read and not write. */

@@ -74,4 +74,13 @@ private val destinations = listOf(
 )
 
 internal fun settingsDestinations(gameSpecific: Boolean, gameMetadataAvailable: Boolean = true): List<SettingsDestination> =
-    destinations.filter { it.available(gameSpecific, gameMetadataAvailable) }
+    destinations.filter {
+        if (com.armsx2.BuildConfig.LINUX) when (it.category) {
+            // The Linux input tab supplies its own search entries for individual controls.
+            SettingsCategory.Controls -> if (it.sections.isNotEmpty()) return@filter false
+            SettingsCategory.Hotkeys -> if (gameSpecific) return@filter false
+            SettingsCategory.Skins, SettingsCategory.Underclocking -> return@filter false
+            else -> Unit
+        }
+        it.available(gameSpecific, gameMetadataAvailable)
+    }

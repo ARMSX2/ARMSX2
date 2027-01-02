@@ -572,7 +572,7 @@ object CustomCovers {
     // It now returns the folder pinned at startup, and a cache filled before startup finished
     // would hold on to the wrong one.
     fun coversRoot(context: Context): File =
-        File(MainActivityRuntime.assetCopyRoot(context), "covers")
+        MainActivityRuntime.dataFolder(MainActivityRuntime.assetCopyRoot(context), "covers")
 
     private const val CUSTOM_DIR = "custom"
 

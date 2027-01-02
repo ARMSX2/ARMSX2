@@ -17,6 +17,7 @@
 #include "GS/Renderers/Vulkan/VKSwapChain.h"
 #include "GS/PanelRecord.h"
 #include "GS/Renderers/Vulkan/VKLibretro.h"
+#include "GS/GSHostOverlay.h"
 #include "GS/Renderers/Common/GSHeadlessPresent.h"
 
 // Libretro presentation backbuffers: the frontend samples the published
@@ -291,6 +292,8 @@ bool GSDeviceVK::SelectInstanceExtensions(ExtensionList* extension_list, const W
 
 	if (wsi.type != WindowInfo::Type::Surfaceless)
 	{
+		// Exclusive fullscreen uses this extension, which requires VK_KHR_surface.
+		SupportsExtension(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME, false);
 		oe->vk_swapchain_maintenance1 = true;
 		// VK_EXT_swapchain_maintenance1 requires VK_EXT_surface_maintenance1.
 		// VK_KHR_swapchain_maintenance1 might require VK_KHR_surface_maintenance1 (It does on Nvidia).
@@ -300,9 +303,6 @@ bool GSDeviceVK::SelectInstanceExtensions(ExtensionList* extension_list, const W
 	}
 	else
 		oe->vk_swapchain_maintenance1 = false;
-
-	// Needed for exclusive fullscreen control.
-	SupportsExtension(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME, false);
 
 	return true;
 }
@@ -3726,7 +3726,8 @@ bool GSDeviceVK::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 		m_features.fsr1 = false;
 	}
 
-	if (!CompileImGuiPipeline())
+	m_imgui_pipeline = CompileImGuiPipeline(VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ZERO);
+	if (!m_imgui_pipeline)
 		return false;
 
 	// Rows are recorded through the emitter (GSRowEmitter.h): twins wait for later bases, with or without the run
@@ -4321,6 +4322,8 @@ void GSDeviceVK::EndPresent()
 	VkCommandBuffer cmdbuffer = GetCurrentCommandBuffer();
 	vkCmdEndRenderPass(cmdbuffer);
 	m_is_presenting = false;
+	if (GSHostOverlay::InFrame())
+		GSHostOverlay::AfterPresentPass();
 
 	if ((VKLibretro::Active || GSHeadless::IsEnabled()) && !m_swap_chain)
 	{
@@ -7967,20 +7970,20 @@ bool GSDeviceVK::CompileSGSRPipeline()
 	return true;
 }
 
-bool GSDeviceVK::CompileImGuiPipeline()
+VkPipeline GSDeviceVK::CompileImGuiPipeline(VkBlendFactor src_factor, VkBlendFactor dst_alpha_factor)
 {
 	const std::optional<std::string> glsl = ReadShaderSource("shaders/vulkan/imgui.glsl");
 	if (!glsl.has_value())
 	{
 		Console.Error("VK: Failed to read imgui.glsl");
-		return false;
+		return VK_NULL_HANDLE;
 	}
 
 	VkShaderModule vs = GetUtilityVertexShader(glsl.value(), "vs_main");
 	if (vs == VK_NULL_HANDLE)
 	{
 		Console.Error("VK: Failed to compile ImGui vertex shader");
-		return false;
+		return VK_NULL_HANDLE;
 	}
 	ScopedGuard vs_guard([this, &vs]() { vkDestroyShaderModule(m_device, vs, nullptr); });
 
@@ -7988,7 +7991,7 @@ bool GSDeviceVK::CompileImGuiPipeline()
 	if (ps == VK_NULL_HANDLE)
 	{
 		Console.Error("VK: Failed to compile ImGui pixel shader");
-		return false;
+		return VK_NULL_HANDLE;
 	}
 	ScopedGuard ps_guard([this, &ps]() { vkDestroyShaderModule(m_device, ps, nullptr); });
 
@@ -8005,19 +8008,19 @@ bool GSDeviceVK::CompileImGuiPipeline()
 	gpb.SetFragmentShader(ps);
 	gpb.SetNoCullRasterizationState();
 	gpb.SetNoDepthTestState();
-	gpb.SetBlendAttachment(0, true, VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_OP_ADD,
-		VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO, VK_BLEND_OP_ADD);
+	gpb.SetBlendAttachment(0, true, src_factor, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_OP_ADD,
+		VK_BLEND_FACTOR_ONE, dst_alpha_factor, VK_BLEND_OP_ADD);
 	AddCachedDynamicState(gpb);
 
-	m_imgui_pipeline = gpb.Create(m_device, g_vulkan_shader_cache->GetPipelineCache(), false);
-	if (!m_imgui_pipeline)
+	const VkPipeline pipeline = gpb.Create(m_device, g_vulkan_shader_cache->GetPipelineCache(), false);
+	if (!pipeline)
 	{
 		Console.Error("VK: Failed to compile ImGui pipeline");
-		return false;
+		return VK_NULL_HANDLE;
 	}
 
-	Vulkan::SetObjectName(m_device, m_imgui_pipeline, "ImGui pipeline");
-	return true;
+	Vulkan::SetObjectName(m_device, pipeline, "ImGui pipeline");
+	return pipeline;
 }
 
 bool GSDeviceVK::PresentQuadNDC(const float draw[4], float ndc[8]) const
@@ -8185,6 +8188,16 @@ void GSDeviceVK::RenderImGui()
 			GSTextureVK* tex = reinterpret_cast<GSTextureVK*>(pcmd->GetTexID());
 			if (tex)
 				SetUtilityTexture(tex, m_linear_sampler);
+
+#ifdef ENABLE_KOTLIN_UI
+			if (GSHostOverlay::InFrame())
+			{
+				const bool premultiplied = GSHostOverlay::IsOverlayTexture(pcmd->GetTexID());
+				if (premultiplied && !m_imgui_premultiplied_pipeline)
+					m_imgui_premultiplied_pipeline = CompileImGuiPipeline(VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
+				SetPipeline((premultiplied && m_imgui_premultiplied_pipeline) ? m_imgui_premultiplied_pipeline : m_imgui_pipeline);
+			}
+#endif
 
 			if (ApplyUtilityState())
 			{
@@ -8559,6 +8572,10 @@ void GSDeviceVK::DestroyResources()
 
 	if (m_imgui_pipeline != VK_NULL_HANDLE)
 		vkDestroyPipeline(m_device, m_imgui_pipeline, nullptr);
+#ifdef ENABLE_KOTLIN_UI
+	if (m_imgui_premultiplied_pipeline != VK_NULL_HANDLE)
+		vkDestroyPipeline(m_device, m_imgui_premultiplied_pipeline, nullptr);
+#endif
 
 	for (const auto& it : m_samplers)
 	{

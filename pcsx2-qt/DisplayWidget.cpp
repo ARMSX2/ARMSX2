@@ -6,6 +6,12 @@
 #include "QtHost.h"
 #include "QtUtils.h"
 
+#ifdef ENABLE_KOTLIN_UI
+#include "KotlinUI.h"
+#include "GamePanelWindow.h"
+#include "pcsx2/GS/GSHostOverlay.h"
+#endif
+
 #include "pcsx2/Arcade/ArcadeInput.h"
 #include "pcsx2/ImGui/FullscreenUI.h"
 #include "pcsx2/ImGui/ImGuiManager.h"
@@ -32,6 +38,21 @@
 DisplaySurface::DisplaySurface()
 	: QWindow()
 {
+#ifdef ENABLE_KOTLIN_UI
+	GamePanelWindow::Watch(this);
+	// On Wayland the container can have keyboard focus instead of the display.
+	// Releases that happen in another application won't reach either window.
+	connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+		if (state == Qt::ApplicationActive)
+			return;
+		if (m_menu_buttons || GSHostOverlay::IsVisible())
+			KotlinUI::SendPointer(4, 0, 0, 0, false, 0, 0);
+		m_menu_buttons = {};
+		for (const auto& [scan, code] : m_menu_keys)
+			KotlinUI::SendKey(1, 0x101, code, scan, false, 0);
+		m_menu_keys.clear();
+	});
+#endif
 	m_resize_debounce_timer = new QTimer(this);
 	m_resize_debounce_timer->setSingleShot(true);
 	m_resize_debounce_timer->setTimerType(Qt::PreciseTimer);
@@ -216,6 +237,33 @@ void DisplaySurface::updateCenterPos()
 #endif
 }
 
+#ifdef ENABLE_KOTLIN_UI
+// Android navigation codes for Compose. Binding capture uses Qt's own key
+// code, including for keys without a navigation action.
+static int MenuKey(int key)
+{
+	switch (key)
+	{
+		case Qt::Key_Up: return 19;
+		case Qt::Key_Down: return 20;
+		case Qt::Key_Left: return 21;
+		case Qt::Key_Right: return 22;
+		case Qt::Key_Tab: return 61;
+		case Qt::Key_Space: return 62;
+		case Qt::Key_Return: return 66;
+		case Qt::Key_Backspace: return 67;
+		case Qt::Key_PageUp: return 92;
+		case Qt::Key_PageDown: return 93;
+		case Qt::Key_Escape: return 111;
+		case Qt::Key_Delete: return 112;
+		case Qt::Key_Home: return 122;
+		case Qt::Key_End: return 123;
+		case Qt::Key_Enter: return 160;
+		default: return 0;
+	}
+}
+#endif
+
 // Keyboard focus and child windows are inconsistant across platforms;
 // Windows: Can programmatically focus the child window, NVidia overlay can defocus it.
 // X11: Can programmatically focus the child window.
@@ -231,6 +279,22 @@ void DisplaySurface::handleKeyInputEvent(QEvent* event)
 		case QEvent::KeyRelease:
 		{
 			const QKeyEvent* key_event = static_cast<QKeyEvent*>(event);
+#ifdef ENABLE_KOTLIN_UI
+			const bool down = event->type() == QEvent::KeyPress;
+			const u32 scan = QtUtils::KeyEventToCode(key_event);
+			if (down && !key_event->isAutoRepeat() && GSHostOverlay::IsVisible())
+				m_menu_keys.insert_or_assign(scan, MenuKey(key_event->key()));
+			if (auto it = m_menu_keys.find(scan); it != m_menu_keys.end())
+			{
+				if (down || !key_event->isAutoRepeat())
+					KotlinUI::SendKey(1, 0x101, it->second, scan, down, key_event->isAutoRepeat() ? 1 : 0);
+				if (!down && !key_event->isAutoRepeat())
+					m_menu_keys.erase(it);
+				if (down && !key_event->text().isEmpty() && key_event->text().at(0).isPrint())
+					KotlinUI::SendText(key_event->text().toUtf8().constData());
+				return;
+			}
+#endif
 
 			// Forward text input to imgui.
 			if (ImGuiManager::WantsTextInput() && key_event->type() == QEvent::KeyPress)
@@ -290,6 +354,47 @@ void DisplaySurface::onResizeDebounceTimer()
 
 bool DisplaySurface::event(QEvent* event)
 {
+#ifdef ENABLE_KOTLIN_UI
+	const bool menu = GSHostOverlay::IsVisible();
+	switch (event->type())
+	{
+		case QEvent::MouseMove:
+		case QEvent::MouseButtonPress:
+		case QEvent::MouseButtonDblClick:
+		case QEvent::MouseButtonRelease:
+		{
+			const auto* mouse = static_cast<QMouseEvent*>(event);
+			const bool move = event->type() == QEvent::MouseMove;
+			const bool up = event->type() == QEvent::MouseButtonRelease;
+			if (menu && !move && !up)
+				m_menu_buttons |= mouse->button();
+			if (move ? menu : m_menu_buttons.testFlag(mouse->button()))
+			{
+				if (up)
+					m_menu_buttons &= ~mouse->button();
+				const QPointF pos = mouse->position() * devicePixelRatio();
+				KotlinUI::SendPointer(move ? 1 : up ? 2 : 0, move ? 0 : std::countr_zero(static_cast<u32>(mouse->button())),
+					pos.x(), pos.y(), false, static_cast<int>(m_menu_buttons), 0);
+				return true;
+			}
+			break;
+		}
+		case QEvent::Wheel:
+			if (menu)
+			{
+				const auto* wheel = static_cast<QWheelEvent*>(event);
+				const QPoint delta = wheel->angleDelta();
+				const bool horizontal = std::abs(delta.x()) > std::abs(delta.y());
+				const QPointF pos = wheel->position() * devicePixelRatio();
+				KotlinUI::SendPointer(3, horizontal ? 1 : 0, pos.x(), pos.y(), false, 0,
+					static_cast<float>(horizontal ? delta.x() : delta.y()) / QtUtils::MOUSE_WHEEL_DELTA);
+				return true;
+			}
+			break;
+		default:
+			break;
+	}
+#endif
 	switch (event->type())
 	{
 		case QEvent::KeyPress:

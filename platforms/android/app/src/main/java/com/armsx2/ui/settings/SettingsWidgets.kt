@@ -777,6 +777,12 @@ fun RegularUiOnly(content: @Composable () -> Unit) {
     content()
 }
 
+/** What only Android has (its launcher, its sensors, its media player): left out of the lists on Linux. */
+@Composable
+fun AndroidOnly(content: @Composable () -> Unit) {
+    if (!com.armsx2.BuildConfig.LINUX) content()
+}
+
 /** Thin horizontal divider with left-anchored fade. Mirrors InGameOverlay's
  *  MenuDivider so settings rows tie visually into the existing overlay. */
 @Composable

@@ -1213,7 +1213,8 @@ public class NativeApp {
 	// From the activity's onStop (true) and onStart (false). Out of sight, a paused game lets go of
 	// the audio device even across an overlay pause, and the paused CPU thread stops polling.
 	public static native void setAppBackgrounded(boolean backgrounded);
-	public static native void shutdown();
+	public static void shutdown() { shutdownVM(false); }
+	public static native void shutdownVM(boolean allowResume);
 	public static native boolean hasActiveVM();
 	/** What the VM does: an ordinal of com.armsx2.runtime.CoreState. */
 	public static native int getVMState();

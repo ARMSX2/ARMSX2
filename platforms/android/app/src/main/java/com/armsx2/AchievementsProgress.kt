@@ -36,6 +36,7 @@ object AchievementsProgress {
 
     fun snapshot(serial: String?) {
         val s = serial?.takeIf { it.isNotEmpty() } ?: return
+        val session = RaLibrary.accountSession
         val json = runCatching { NativeApp.getAchievementsJSON() }.getOrNull().orEmpty()
         if (json.isEmpty()) return
         runCatching {
@@ -58,7 +59,7 @@ object AchievementsProgress {
                     softcore++
                 }
             }
-            PlayTime.recordAchievements(s, softcore, hardcore, total)
+            RaLibrary.ifCurrent(session) { PlayTime.recordAchievements(s, softcore, hardcore, total) }
         }
     }
 }

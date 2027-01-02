@@ -2592,11 +2592,13 @@ bool EmuFolders::SetDataDirectory(Error* error)
 				CoTaskMemFree(documents_directory);
 			}
 #elif defined(__linux__) || defined(__FreeBSD__)
-			// Use $XDG_CONFIG_HOME/ARMSX2 if it exists.
+			// A new profile can point to a configuration directory that doesn't exist yet.
 			const char* xdg_config_home = getenv("XDG_CONFIG_HOME");
 			if (xdg_config_home && Path::IsAbsolute(xdg_config_home))
 			{
 				DataRoot = Path::RealPath(Path::Combine(xdg_config_home, "ARMSX2"));
+				if (!FileSystem::EnsureDirectoryExists(xdg_config_home, true, error))
+					return false;
 			}
 			else
 			{

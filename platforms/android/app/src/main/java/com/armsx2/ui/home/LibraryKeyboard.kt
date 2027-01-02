@@ -65,6 +65,13 @@ object LibraryKeyboard {
     /** What is typed is shown as dots (a password). */
     val password = mutableStateOf(false)
 
+    internal val displayText: String
+        get() = when {
+            text.value.isEmpty() -> placeholder.value
+            password.value -> "•".repeat(text.value.length)
+            else -> text.value
+        }
+
     /** Empty-buffer hint; caller-set so the same keyboard serves library + settings search. */
     private val placeholder = mutableStateOf("Search games…")
 
@@ -177,7 +184,7 @@ object LibraryKeyboard {
         systemImeForced = systemKeyboard
         if (systemKeyboard) useSystemIme.value = true
         // PS2 Mode draws these keys in the console's style; the phone's keyboard has no place there.
-        if (com.armsx2.ui.ps2.Ps2Mode.active.value) {
+        if (com.armsx2.BuildConfig.LINUX || com.armsx2.ui.ps2.Ps2Mode.active.value) {
             systemImeForced = true
             useSystemIme.value = false
         }
@@ -190,6 +197,8 @@ object LibraryKeyboard {
     /** Leave without handing the text over: B, Back. */
     fun close() {
         visible.value = false
+        if (password.value) text.value = ""
+        onChange = {}
         onDone = null
         if (systemImeForced) {
             systemImeForced = false
@@ -200,8 +209,9 @@ object LibraryKeyboard {
     /** Finish: the Done key, or with the system keyboard its action key or A on a controller. */
     fun submit() {
         val done = onDone
+        val value = text.value
         close()
-        done?.invoke(text.value)
+        done?.invoke(value)
     }
 
     fun move(dx: Int, dy: Int) {
@@ -290,7 +300,7 @@ object LibraryKeyboard {
                     return@Column
                 }
                 Text(
-                    text = text.value.ifEmpty { placeholder.value },
+                    text = displayText,
                     color = if (text.value.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
                     else MaterialTheme.colorScheme.onSurface,
                     fontSize = 18.sp,

@@ -72,6 +72,10 @@ public:
 	std::vector<std::pair<std::string, std::string>> GetKeyValueList(const char* section) const override;
 	void SetKeyValueList(const char* section, const std::vector<std::pair<std::string, std::string>>& items) override;
 
+#ifdef ENABLE_KOTLIN_UI
+	std::vector<std::string> GetSectionNames() const;
+#endif
+
 	// default parameter overloads
 	using SettingsInterface::GetBoolValue;
 	using SettingsInterface::GetDoubleValue;

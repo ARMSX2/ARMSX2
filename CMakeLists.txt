@@ -69,6 +69,10 @@ if(ARMSX2_LINUX_PGO_FLAG)
 	endforeach()
 endif()
 
+if(ENABLE_KOTLIN_UI)
+	add_subdirectory(platforms/linux/host)
+endif()
+
 if(ENABLE_QT_UI)
 	add_subdirectory(pcsx2-qt)
 endif()

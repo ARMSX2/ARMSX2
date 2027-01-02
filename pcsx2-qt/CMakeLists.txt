@@ -5,6 +5,10 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
 add_executable(pcsx2-qt)
+if(ENABLE_KOTLIN_UI)
+	target_link_libraries(pcsx2-qt PRIVATE LinuxKotlinUI)
+	target_sources(pcsx2-qt PRIVATE GamePanelWindow.cpp)
+endif()
 
 target_sources(pcsx2-qt PRIVATE
 	AboutDialog.cpp

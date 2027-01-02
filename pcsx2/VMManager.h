@@ -481,6 +481,10 @@ namespace VMManager
 		/// Returns true if the current ELF has started executing.
 		bool HasBootedELF();
 
+		/// Marks the program an AetherSX2 save state was made in as the one running, so its fixes and patches apply.
+		/// Those states hold only the program's CRC, which is 0 for one made in the BIOS.
+		void RestoreProgramFromLegacyState(u32 crc);
+
 		/// Returns the PC of the currently-executing ELF's entry point.
 		u32 GetCurrentELFEntryPoint();
 

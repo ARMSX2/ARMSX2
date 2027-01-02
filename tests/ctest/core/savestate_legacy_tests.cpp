@@ -5,6 +5,7 @@
 #include "Counters.h"
 #include "DEV9/DEV9.h"
 #include "IopCounters.h"
+#include "Host.h"
 #include "Memory.h"
 #include "R3000A.h"
 #include "R5900.h"
@@ -12,12 +13,15 @@
 #include "SaveStateLegacy.h"
 #include "SPU2/spu2.h"
 #include "USB/USB.h"
+#include "VMManager.h"
 
 #include "common/Error.h"
+#include "common/MemorySettingsInterface.h"
 
 #include <gtest/gtest.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -83,6 +87,36 @@ TEST(SaveStateLegacyVersion, AcceptsOnlyTheTwoFormatsSeenInTheWild)
 	EXPECT_FALSE(SaveStateLegacy::IsSupportedVersion(0x9A590000));
 	EXPECT_FALSE(SaveStateLegacy::IsSupportedVersion(0));
 }
+
+#if defined(__linux__) && GTEST_HAS_DEATH_TEST && defined(PCSX2_RECOMPILER_TESTS)
+// A state picked in the library loads about a second into the boot, before the game's program has started. The game
+// has to count as started from then on: its fixes, patches and achievements all wait for that. In a child process,
+// because it changes which game the VM is running.
+static int CheckProgramOfALegacyState()
+{
+	constexpr u32 crc = 0x2F123FD8;
+	static MemorySettingsInterface settings;
+	if (!Host::Internal::GetBaseSettingsLayer())
+		Host::Internal::SetBaseSettingsLayer(&settings);
+	// Where a state given at boot is loaded. A running machine would need a GS thread here.
+	VMManager::Internal::SetStateForTests(VMState::Initializing);
+
+	// Made in the BIOS: no program was running.
+	VMManager::Internal::RestoreProgramFromLegacyState(0);
+	if (VMManager::Internal::HasBootedELF())
+		return 1;
+
+	VMManager::Internal::RestoreProgramFromLegacyState(crc);
+	if (!VMManager::Internal::HasBootedELF())
+		return 2;
+	return VMManager::GetCurrentCRC() == crc ? 0 : 3;
+}
+
+TEST(SaveStateLegacyProgram, AStateLoadedBeforeTheGameStartsMakesItCountAsStarted)
+{
+	EXPECT_EXIT(std::_Exit(CheckProgramOfALegacyState()), ::testing::ExitedWithCode(0), "");
+}
+#endif
 
 namespace
 {

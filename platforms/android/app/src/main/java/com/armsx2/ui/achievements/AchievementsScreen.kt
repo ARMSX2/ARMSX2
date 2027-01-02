@@ -37,6 +37,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import com.armsx2.ui.home.LibraryKeyboard
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -686,7 +690,8 @@ private const val RA_SITE_URL = "https://retroachievements.org"
 
 @Composable
 private fun LibraryProgressSection() {
-    var key by remember { mutableStateOf(com.armsx2.RaLibrary.webApiKey) }
+    val session = com.armsx2.RaLibrary.accountSession
+    var key by remember(session) { mutableStateOf(com.armsx2.RaLibrary.webApiKey) }
     val syncing = com.armsx2.RaLibrary.syncing.value
     val result = com.armsx2.RaLibrary.lastResult.value
 
@@ -736,19 +741,21 @@ private fun LibraryProgressSection() {
             ),
         )
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = key,
-            onValueChange = {
-                // Trim on entry: the site's copy button tends to bring whitespace with it, and a
-                // stray space produces a silent 401 that looks like the feature being broken.
+        val updateKey: (String) -> Unit = {
+            // Text copied from the site can include trailing whitespace.
+            com.armsx2.RaLibrary.ifCurrent(session) {
                 key = it.trim()
                 com.armsx2.RaLibrary.webApiKey = key
-            },
+            }
+        }
+        OutlinedTextField(
+            value = key,
+            onValueChange = updateKey,
             label = { Text(str("ra.library.apiKey")) },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().loginField("ra.library.apiKey", key, secret = true, update = updateKey),
         )
         // RetroPoints come with the key: fetched once typing settles, no sync needed.
         LaunchedEffect(key) {
@@ -758,15 +765,16 @@ private fun LibraryProgressSection() {
             }
         }
         Spacer(Modifier.height(8.dp))
+        val canSync = !syncing && key.isNotEmpty()
         val sync = {
-            if (!com.armsx2.RaLibrary.syncNow()) {
+            if (canSync && !com.armsx2.RaLibrary.syncNow()) {
                 com.armsx2.RaLibrary.lastResult.value = com.armsx2.i18n.I18n.get("ra.library.notReady")
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Button(
                 onClick = sync,
-                enabled = !syncing && key.isNotEmpty(),
+                enabled = canSync,
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.controllerFocusable(
                     "ra.library.sync", RoundedCornerShape(18.dp), onConfirm = sync,
@@ -791,6 +799,16 @@ private fun LibraryProgressSection() {
 }
 
 @Composable
+private fun Modifier.loginField(id: String, value: String, secret: Boolean = false, update: (String) -> Unit): Modifier {
+    if (!com.armsx2.BuildConfig.LINUX) return this
+    val focus = LocalFocusManager.current
+    return controllerFocusable(id, onConfirm = {
+        focus.clearFocus()
+        LibraryKeyboard.open(value, placeholder = "", punctuation = true, password = secret, onDone = update)
+    })
+}
+
+@Composable
 private fun LoginPanel(loading: Boolean, onLogin: (String, String) -> Unit, modifier: Modifier) {
     val uriHandler = LocalUriHandler.current
     var username by remember { mutableStateOf("") }
@@ -806,7 +824,7 @@ private fun LoginPanel(loading: Boolean, onLogin: (String, String) -> Unit, modi
                     label = { Text(str("ralogin.username.label")) },
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().loginField("ra.username", username) { username = it },
                 )
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
@@ -816,7 +834,8 @@ private fun LoginPanel(loading: Boolean, onLogin: (String, String) -> Unit, modi
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth().loginField("ra.password", password, secret = true) { password = it },
                 )
                 Spacer(Modifier.height(15.dp))
                 Button(

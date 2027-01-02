@@ -95,7 +95,7 @@ namespace GamePanels
 	{
 		if (hardcore)
 			items = 0;
-		if (!items && m_taken.empty() && !m_look_for_marks)
+		if (!HasWork(items))
 			return false;
 		const Panel* panel = FindPanel(game);
 		if (!panel || !panel->switches || memory.size() < MEMORY_SIZE)

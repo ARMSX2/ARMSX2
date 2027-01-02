@@ -829,7 +829,7 @@ void USB::CopyConfiguration(SettingsInterface* dest_si, const SettingsInterface&
 		if (copy_bindings && dev)
 		{
 			for (const InputBindingInfo& bi : dev->Bindings(subtype))
-				dest_si->CopyStringValue(src_si, section.c_str(), GetConfigSubKey(type, bi.name).c_str());
+				dest_si->CopyStringListValue(src_si, section.c_str(), GetConfigSubKey(type, bi.name).c_str());
 		}
 	}
 }

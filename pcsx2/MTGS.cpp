@@ -5,6 +5,7 @@
 #include "DebugTools/PinePacket.h"
 #include "EECycleRateSampler.h"
 #include "GS.h"
+#include "GS/GSHostOverlay.h"
 #include "GS/GSLateReads.h"
 #include "GSPace.h"
 #include "Gif_Unit.h"
@@ -592,7 +593,17 @@ void MTGS::MainLoop()
 	{
 		if (s_run_idle_flag.load(std::memory_order_acquire) && VMManager::GetState() != VMState::Running && GSHasDisplayWindow())
 		{
-			if (!s_sem_event.CheckForWork())
+			if (s_sem_event.CheckForWork())
+			{
+				GSHostOverlay::NoteWork();
+			}
+			else if (GSHostOverlay::IsRegistered() && !GSHostOverlay::TakeIdlePresent())
+			{
+				// The host asks for each present, where Big Picture draws all the time.
+				s_sem_event.WaitForWork();
+				GSHostOverlay::NoteWork();
+			}
+			else
 			{
 				GSPresentCurrentFrame();
 				GSThrottlePresentation();
@@ -1283,6 +1294,8 @@ void MTGS::PresentCurrentFrame()
 	if (s_run_idle_flag.load(std::memory_order_relaxed))
 	{
 		// If we're running idle, we're going to re-present anyway.
+		if (GSHostOverlay::IsRegistered())
+			GSHostOverlay::RequestPresent();
 		return;
 	}
 
@@ -1296,6 +1309,13 @@ void MTGS::SetRunIdle(bool enabled)
 	// NOTE: Should only be called on the GS thread.
 	s_run_idle_flag.store(enabled, std::memory_order_release);
 }
+
+#ifdef ENABLE_KOTLIN_UI
+void MTGS::WakeForIdlePresent()
+{
+	s_sem_event.NotifyOfWork();
+}
+#endif
 
 // Used in MTVU mode... MTVU will later complete a real packet
 void Gif_AddGSPacketMTVU(GS_Packet& gsPack, GIF_PATH path)

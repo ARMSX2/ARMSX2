@@ -599,6 +599,9 @@ bool SaveStateBase::FreezeInternalsLegacy(Error* error)
 	if (!CheckLegacyIdentity(st, error))
 		return false;
 
+	// Without this, a state loaded before the game's program has started leaves the game without its fixes.
+	VMManager::Internal::RestoreProgramFromLegacyState(st.elfCRC);
+
 	// Commit. Domain bases for cycle widening: the old EE/IOP cycle values,
 	// zero-extended (the absolute epoch is arbitrary; consistency is what
 	// matters).

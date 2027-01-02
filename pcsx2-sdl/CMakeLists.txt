@@ -17,6 +17,11 @@ target_sources(pcsx2-sdl PRIVATE
 	Session.h
 )
 
+if(ENABLE_KOTLIN_UI)
+	target_sources(pcsx2-sdl PRIVATE KotlinInput.cpp GamePanelWindow.cpp GamePanelWindow.h)
+	target_link_libraries(pcsx2-sdl PRIVATE LinuxKotlinUI)
+endif()
+
 target_include_directories(pcsx2-sdl PRIVATE
 	"${CMAKE_BINARY_DIR}/common/include"
 	"${CMAKE_SOURCE_DIR}/pcsx2"

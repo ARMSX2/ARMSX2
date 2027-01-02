@@ -1,0 +1,9 @@
+# Fonts for the scripts and symbols that Roboto and Twemoji, the program's own, do not have: name, SHA-256, address.
+# Fetched by the build. The Noto and Nanum fonts are under the SIL Open Font License 1.1, Droid Sans Fallback under Apache-2.0.
+NotoSansSymbols.ttf f7e7e04b4a24b6c78893d50cbfd2b2f6cae49617ab047bfef668d252adb128f7 https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/notosanssymbols/NotoSansSymbols%5Bwght%5D.ttf
+NotoSansSymbols2.ttf 7d5fb73b7ca67a6798101741f5d280a3d016a56a197afcd4199dbb57b4b82a21 https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/notosanssymbols2/NotoSansSymbols2-Regular.ttf
+NotoSansMath.ttf 3f495fe933c06786e4d5f6d86b8ee70b6753a68ee3b9d87528726de0f6e2c47d https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/notosansmath/NotoSansMath-Regular.ttf
+NotoSansThai.ttf 5a1c559bb539583c8a1fd99d1c5b9491e5e14478c9cd2bd0970d5c3096cc9ef8 https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/notosansthai/NotoSansThai%5Bwdth,wght%5D.ttf
+NotoSansArabic.ttf 63111b5b2e074dd48cc67692e0a2726d86ee94c1c37fe8598257b7b4e87e869e https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/notosansarabic/NotoSansArabic%5Bwdth,wght%5D.ttf
+DroidSansFallbackFull.ttf 2392015530438bafc48edfc4aee6d9de2387f627a6134d8ab3dfcc99d21c8240 https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/1cdfff555f4a21f71ccc978290e2e212e2f8b168/data/fonts/DroidSansFallbackFull.ttf
+NanumGothic.ttf 76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31 https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/nanumgothic/NanumGothic-Regular.ttf

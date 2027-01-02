@@ -31,6 +31,7 @@ public:
 	void PollEvents() override;
 	std::vector<std::pair<std::string, std::string>> EnumerateDevices() override;
 	std::vector<InputBindingKey> EnumerateMotors() override;
+	bool TestRumble(std::string_view large_binding, std::string_view small_binding);
 	bool GetGenericBindingMapping(const std::string_view device, InputManager::GenericInputBindingMapping* mapping) override;
 	InputLayout GetControllerLayout(u32 index) override;
 	void UpdateMotorState(InputBindingKey key, float intensity) override;
@@ -43,10 +44,18 @@ public:
 	bool ProcessSDLEvent(const SDL_Event* event);
 
 	SDL_Joystick* GetJoystickForDevice(const std::string_view device);
+	SDL_Haptic* OpenHaptic(SDL_Joystick* joystick);
 
 	static u32 GetRGBForPlayerId(SettingsInterface& si, u32 player_id);
 	static u32 ParseRGBForPlayerId(const std::string_view str, u32 player_id);
 	static void ResetRGBForAllPlayers(SettingsInterface& si);
+
+#ifdef ENABLE_KOTLIN_UI
+	/// Gets the events this source has no use for: those of the host's window, its keyboard, mouse and
+	/// touch screen. Called where events are polled. Set once, before that starts.
+	using WindowEventHandler = void (*)(const SDL_Event* event);
+	static void SetWindowEventHandler(WindowEventHandler handler);
+#endif
 
 private:
 	struct ControllerData
@@ -59,6 +68,8 @@ private:
 		SDL_JoystickID joystick_id;
 		int player_id;
 		bool use_gamepad_rumble;
+
+		bool HasDualMotors() const { return use_gamepad_rumble || haptic_left_right_effect >= 0; }
 
 		// Used to disable Joystick controls that are used in Gamepad inputs so we don't get double events
 		std::vector<bool> joy_button_used_in_pad;
@@ -86,7 +97,7 @@ private:
 	bool HandleJoystickAxisEvent(const SDL_JoyAxisEvent* ev);
 	bool HandleJoystickButtonEvent(const SDL_JoyButtonEvent* ev);
 	bool HandleJoystickHatEvent(const SDL_JoyHatEvent* ev);
-	void SendRumbleUpdate(ControllerData* cd);
+	bool SendRumbleUpdate(ControllerData* cd, u16 large, u16 small, u32 pulse_ms = 0);
 
 	bool IsControllerSixaxis(const ControllerData& cd);
 
@@ -105,6 +116,7 @@ private:
 	std::vector<std::pair<std::string, std::string>> m_sdl_hints;
 
 	bool m_sdl_subsystem_initialized = false;
+	bool m_haptics_initialized = false;
 	bool m_enable_enhanced_reports = false;
 	bool m_use_raw_input = false;
 	bool m_enable_ps5_player_leds = false;

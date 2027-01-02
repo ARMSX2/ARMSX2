@@ -138,7 +138,7 @@ object MemoryCardBackup {
     // ---- locations ------------------------------------------------------------------------
 
     fun cardsDir(context: Context): File =
-        File(MainActivityRuntime.assetCopyRoot(context), CARDS_DIR)
+        MainActivityRuntime.dataFolder(MainActivityRuntime.assetCopyRoot(context), CARDS_DIR)
 
     /**
      * Sibling of the cards folder, never inside it. The core enumerates cards by scanning

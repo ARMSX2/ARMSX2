@@ -740,7 +740,7 @@ object ConfigStore {
     /** Minimal INI reader: "[Section]" + "Key = Value" -> map keyed "Section/Key". Comments
      *  (# / ;) and blank lines ignored. Section text is taken verbatim (it can itself contain
      *  slashes, e.g. "EmuCore/GS"), matching the (section,key) applyTo/readFromIni use. */
-    private fun parseIni(text: String): Map<String, String> {
+    internal fun parseIni(text: String): Map<String, String> {
         val map = HashMap<String, String>()
         var section = ""
         for (raw in text.lineSequence()) {

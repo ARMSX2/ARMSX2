@@ -87,6 +87,11 @@ private data class PendingSettingsJump(
  * reason hotkey and pad-bind capture are handled there.
  */
 object SettingsCategoryNav {
+    // A host which handles game input itself supplies its own global bindings.
+    internal var hostInputSearch: (() -> List<SettingsSearchEntry>)? = null
+    var hostInputTab: (@Composable (SettingsCategory) -> Unit)? = null
+    internal var hostSecondScreen by mutableStateOf<(@Composable () -> Unit)?>(null)
+
     /** -1 = previous tab, +1 = next. Null whenever the settings screen isn't showing. */
     @Volatile
     var cycle: ((Int) -> Unit)? = null
@@ -161,6 +166,7 @@ fun SettingsScreen(
             val nextGame = scopeContext?.takeIf { nextSerial != null }
             val next = when {
                 nextSerial == null && displayedCategory == SettingsCategory.Info -> SettingsCategory.General
+                nextSerial != null && displayedCategory == SettingsCategory.Hotkeys && SettingsCategoryNav.hostInputTab != null -> SettingsCategory.Controls
                 nextSerial != null && nextGame?.settingsKey != nextSerial &&
                     displayedCategory in listOf(SettingsCategory.Info, SettingsCategory.Patches) ->
                     SettingsCategory.Performance
@@ -281,7 +287,7 @@ fun SettingsScreen(
                         // reset at all. Hotkeys/Skins still have none of their own.
                         if (contentReady &&
                             (categoryHasResettableSettings(displayedCategory) ||
-                                displayedCategory == SettingsCategory.Controls)) {
+                                (displayedCategory == SettingsCategory.Controls && SettingsCategoryNav.hostInputTab == null))) {
                             Box(Modifier.controllerFocusable("settings.action.reset", CircleShape, onConfirm = { showReset = true })) {
                                 RoundAction("↺", str("action.reset"), { showReset = true })
                             }
@@ -530,11 +536,21 @@ private fun settingsSections(gameSpecific: Boolean, gameMetadataAvailable: Boole
 ).filterNot {
     (gameSpecific && it.category == SettingsCategory.General) ||
         (!gameSpecific && it.category == SettingsCategory.Info) ||
-        (gameSpecific && !gameMetadataAvailable && it.category in listOf(SettingsCategory.Info, SettingsCategory.Patches))
+        (gameSpecific && !gameMetadataAvailable && it.category in listOf(SettingsCategory.Info, SettingsCategory.Patches)) ||
+        // On Linux the core reads the controllers itself, by the bindings in its own settings.
+        (com.armsx2.BuildConfig.LINUX && (it.category == SettingsCategory.Skins ||
+            (gameSpecific && it.category == SettingsCategory.Hotkeys) ||
+            (SettingsCategoryNav.hostInputTab == null &&
+                it.category in listOf(SettingsCategory.Controls, SettingsCategory.Hotkeys))))
 }
 
 @Composable
 private fun CategoryContent(category: SettingsCategory, viewModel: SettingsViewModel) {
+    val inputTab = SettingsCategoryNav.hostInputTab
+    if (inputTab != null && (category == SettingsCategory.Controls || category == SettingsCategory.Hotkeys)) {
+        inputTab(category)
+        return
+    }
     when (category) {
         SettingsCategory.General -> AppTab()
         SettingsCategory.Info -> com.armsx2.ui.settings.InfoTab(viewModel.uiState.value.game)

@@ -1917,7 +1917,7 @@ std::string VMManager::GetSerialForGameSettings()
 	return (s_elf_override.empty() || Arcade::IsActive()) ? std::string(s_disc_serial) : std::string();
 }
 
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(ENABLE_KOTLIN_UI)
 // Set by the Android frontend. Its per-game settings live in the app's own store, and the file
 // read below is a copy it writes -- which it cannot even name until the disc CRC is known, and
 // that is here. Called with the name just before the read, so the file the database consults
@@ -1940,7 +1940,7 @@ bool VMManager::UpdateGameSettingsLayer()
 	if (s_disc_crc != 0 || (Arcade::IsActive() && !s_disc_serial.empty()))
 	{
 		const std::string serial = GetSerialForGameSettings();
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(ENABLE_KOTLIN_UI)
 		if (g_android_before_game_settings_load)
 			g_android_before_game_settings_load(serial, GetGameSettingsPath(serial, s_disc_crc));
 #endif
@@ -3442,6 +3442,21 @@ bool SaveStateBase::vmFreeze()
 	return IsOkay();
 }
 
+// vmFreeze() for a state that has neither the program's path nor whether it had started.
+void VMManager::Internal::RestoreProgramFromLegacyState(u32 crc)
+{
+	if (crc == 0 || VMManager::HasBootedELF())
+		return;
+
+	if (s_current_crc != crc && s_disc_crc == crc)
+		UpdateELFInfo(s_disc_elf);
+
+	// Some games run a second program from the disc. Its path is not known here, but the CRC is enough for the fixes.
+	s_current_crc = crc;
+	s_elf_executed = true;
+	HandleELFChange(true);
+}
+
 std::string VMManager::GetSaveStateFileName(const char* game_serial, u32 game_crc, s32 slot, bool backup)
 {
 	std::string filename;
@@ -3811,10 +3826,9 @@ bool VMManager::LoadStateFromSlot(s32 slot, bool backup, Error* error)
 	if (!LoadState(filename.c_str(), error))
 		return false;
 
-#ifdef __ANDROID__
+	// A resume state has no slot number to show.
 	if (slot < 0)
 		return true;
-#endif
 
 	if (backup)
 	{

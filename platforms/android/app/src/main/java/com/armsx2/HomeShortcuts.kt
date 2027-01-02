@@ -33,6 +33,7 @@ import kotlin.math.roundToInt
  * that supports pinned shortcuts (Android 8.0+ ShortcutManager); [isSupported] reports it.
  */
 object HomeShortcuts {
+    const val hasLauncher = !BuildConfig.LINUX
 
     private const val TAG = "HomeShortcuts"
 

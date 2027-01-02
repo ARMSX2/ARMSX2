@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "GS/GSHostOverlay.h"
 #include "GS/Renderers/OpenGL/GLContext.h"
 #include "GS/Renderers/OpenGL/GSDeviceOGL.h"
 #include "GS/Renderers/OpenGL/GLLibretro.h"
@@ -3758,6 +3759,12 @@ void GSDeviceOGL::RenderImGui()
 			{
 				GLState::tex_unit[0] = texture_id;
 				glBindTextureUnit(0, texture_id);
+			}
+
+			if (GSHostOverlay::InFrame())
+			{
+				OMSetBlendState(true, GSHostOverlay::IsOverlayTexture(pcmd->GetTexID()) ? GL_ONE : GL_SRC_ALPHA,
+					GL_ONE_MINUS_SRC_ALPHA, GL_FUNC_ADD);
 			}
 
 			// VtxOffset is folded into the base vertex, so the indices reach at most the end of VtxBuffer.

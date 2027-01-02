@@ -1,0 +1,10 @@
+# Name, SHA-256 and source. Keep these in sync with skiko-awt and fonts.txt.
+# Skiko v0.156.1 pins dependencies.skia=m156-6416302ae5 in skiko/gradle.properties.
+Skia-LICENSE.txt 5f787c1dee3c56547f09ccc2906ab5f5293c4d8dd6c8654e573216c38e908dbd https://raw.githubusercontent.com/JetBrains/skia/m156-6416302ae5/LICENSE
+Skiko-LICENSE.txt c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4 https://raw.githubusercontent.com/JetBrains/skiko/v0.156.1/LICENSE
+NotoSansSymbols-OFL.txt b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0 https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/notosanssymbols/OFL.txt
+NotoSansSymbols2-OFL.txt b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0 https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/notosanssymbols2/OFL.txt
+NotoSansMath-OFL.txt 403a95275b469061b7d4371c328e0ada3bc7d63328abe2e88aad5cd243b2fe21 https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/notosansmath/OFL.txt
+NotoSansThai-OFL.txt 2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0 https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/notosansthai/OFL.txt
+NotoSansArabic-OFL.txt 07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96 https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/notosansarabic/OFL.txt
+NanumGothic-OFL.txt eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/nanumgothic/OFL.txt

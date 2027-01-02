@@ -8,6 +8,9 @@
 #include <QtGui/QWindow>
 #include <optional>
 #include <vector>
+#ifdef ENABLE_KOTLIN_UI
+#include <map>
+#endif
 
 class QCloseEvent;
 
@@ -63,6 +66,10 @@ private:
 #endif
 	bool m_cursor_hidden = false;
 
+#ifdef ENABLE_KOTLIN_UI
+	std::map<u32, int> m_menu_keys;
+	Qt::MouseButtons m_menu_buttons{};
+#endif
 	std::vector<int> m_keys_pressed_with_modifiers;
 
 	u32 m_last_window_width = 0;

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 // The emulator's side of the gauges on the second screen (com.armsx2.gamepanel): which game's panel is up, a sample
-// of its values when the app asks for one, and its pictures. Everything declared here is called on the emulator thread.
+// of its values when the app asks for one, and its pictures. Called on the emulator thread unless stated otherwise.
 
 #pragma once
 
@@ -12,6 +12,11 @@
 
 namespace GamePanelHost
 {
+	/// Display thread. Discard frames queued before the last load or change of scene.
+	bool IsCurrentFrame(u32 generation, s32 scene);
+	/// Display thread. Report only instruments that reached the other screen. Zero restores the game's own.
+	void Presented(u32 generation, s32 scene, u32 items);
+
 	/// A program has started. A game has a panel only while its own program runs.
 	void OnGameChanged(std::string_view elf_override, std::string_view disc_serial, u32 current_crc);
 

@@ -61,6 +61,8 @@ fun MemoryCardScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Memo
     val context = androidx.compose.ui.platform.LocalContext.current
     val state = viewModel.state.value
     val own = game?.takeIf { it.settingsKey != null }
+    val gameSlot1 = remember(own, state.slotRevision) { own?.let { cardInSlot(it, 1) } }
+    val gameSlot2 = remember(own, state.slotRevision) { own?.let { cardInSlot(it, 2) } }
     var createDialog by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<MemoryCardItem?>(null) }
     var backupsTarget by remember { mutableStateOf<MemoryCardItem?>(null) }
@@ -112,8 +114,6 @@ fun MemoryCardScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Memo
                     // slot buttons were always global and the separate "This game" button was
                     // hardcoded to slot 1 — so "MC2 in slot 2 for this game" was impossible to
                     // express, and every game just kept whatever card was assigned globally last.
-                    val gameSlot1 = own?.let { cardInSlot(it, 1) }
-                    val gameSlot2 = own?.let { cardInSlot(it, 2) }
                     MemoryCardRow(
                         item = item,
                         perGame = own != null,

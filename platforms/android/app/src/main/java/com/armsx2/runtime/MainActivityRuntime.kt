@@ -143,6 +143,11 @@ private const val NAV_REPEAT_INTERVAL_MS = 110L
 private const val COMBO_MIN_GAP_MS = 40L
 
 open class MainActivityRuntime : ComponentActivity() {
+    open val returnToDesktop: (() -> Unit)? = null
+
+    /** A desktop host can defer an ordinary library boot to offer its resume slot. */
+    protected open fun askToResume(path: String, proceed: (Boolean?) -> Unit): Boolean = false
+
     private var lastUiNavCode = 0
     private var lastUiNavAt = 0L
     private var lastUiNavWasAxis = false
@@ -317,7 +322,7 @@ open class MainActivityRuntime : ComponentActivity() {
          *  Two copies of that reasoning would be one copy too many. */
         fun inputProfilesDir(): File? {
             val root = dataRootOrNull() ?: return null
-            val dir = File(root, "inputprofiles")
+            val dir = dataFolder(root, "inputprofiles")
             if (!dir.exists()) runCatching { dir.mkdirs() }
             return if (dir.isDirectory) dir else null
         }
@@ -374,7 +379,14 @@ open class MainActivityRuntime : ComponentActivity() {
          *  native-lib initialize() ("p_szbiosfolder is always externalFilesDir/bios").
          *  Memcards / saves / configs still follow the chosen data root. */
         fun internalBiosDir(context: Context): File =
-            File(context.getExternalFilesDir(null) ?: context.dataDir, "bios")
+            folderOnLinux?.invoke("bios") ?: File(context.getExternalFilesDir(null) ?: context.dataDir, "bios")
+
+        /** On Linux the settings file can put each of the core's folders anywhere: gives the one meant by its usual
+         *  name ("memcards"). Null on Android. */
+        var folderOnLinux: ((String) -> File)? = null
+
+        /** The core's folder [name] in the data folder [root]. */
+        fun dataFolder(root: String, name: String): File = folderOnLinux?.invoke(name) ?: File(root, name)
 
         /** URI-string-independent POSIX resolver. Pulled out of
          *  systemDirPosix so the setup wizard can probe a freshly-picked
@@ -382,6 +394,9 @@ open class MainActivityRuntime : ComponentActivity() {
          *  URI is malformed or its volume ID isn't translatable. */
         fun resolveTreeUriToPosix(uriString: String?): String? {
             val raw = uriString ?: return null
+            // A plain path, or a link to one, is what the core opens already.
+            if (raw.startsWith("/")) return raw
+            if (raw.startsWith("file:")) return raw.toUri().path
             val uri = try {
                 raw.toUri() } catch (_: Exception) { return null }
             val docId = try {
@@ -996,35 +1011,54 @@ open class MainActivityRuntime : ComponentActivity() {
                         noteBootFailure("bugreport.boot.message", biosAdvice = true, attempt = attempt)
                 } finally {
                     if (vmReturned) runCatching { com.armsx2.bugreport.BugReport.clearCrashMarker() }
-                    // runVMThread blocks until the VM exits (Stopping/Shutdown
-                    // observed). Drop back to STOPPED only after native has
-                    // actually unwound, so users can't launch the next game
-                    // while the previous VM is still tearing down.
-                    eState.value = EmuState.STOPPED
-                    val restartNow = synchronized(vmLifecycleLock) {
-                        vmRunLoopActive = false
-                        vmStopInProgress = false
-                        if (vmRestartAfterStop) {
-                            vmRestartAfterStop = false
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    if (restartNow) {
-                        start()
-                    } else {
-                        failPendingFileLoadOnBoot()
-                        WindowImpl.toolbarVisible.value = true
-                        WindowImpl.showLibrary.value = false
-                        WindowImpl.overlayVisible.value = false
-                        // This is the branch that actually fires on a normal game exit (stop()'s
-                        // equivalent block loses the vmRunLoopActive race), so the return-to-library
-                        // cleanup has to happen here or the launcher keeps the game's rotation.
-                        onReturnedToLibrary()
-                        finishToLauncherIfRequested()
-                    }
+                    finishVmRunLoop()
                 }
+            }
+        }
+
+        /** Track a game already running in the host without starting a second VM. */
+        internal fun trackHostGame(path: String, waitForExit: () -> Unit) {
+            synchronized(vmLifecycleLock) {
+                check(!vmRunLoopActive && !vmStopInProgress)
+                m_szGamefile = path
+                quickStateSession = Any()
+                vmRunLoopActive = true
+            }
+            eState.value = EmuState.RUNNING
+            invoke {
+                try {
+                    waitForExit()
+                } finally {
+                    finishVmRunLoop()
+                }
+            }
+        }
+
+        // Both paths wait for native shutdown before allowing another launch.
+        private fun finishVmRunLoop() {
+            eState.value = EmuState.STOPPED
+            val restartNow = synchronized(vmLifecycleLock) {
+                vmRunLoopActive = false
+                vmStopInProgress = false
+                if (vmRestartAfterStop) {
+                    vmRestartAfterStop = false
+                    true
+                } else {
+                    false
+                }
+            }
+            if (restartNow) {
+                start()
+            } else {
+                failPendingFileLoadOnBoot()
+                WindowImpl.toolbarVisible.value = true
+                WindowImpl.showLibrary.value = false
+                WindowImpl.overlayVisible.value = false
+                // This is the branch that actually fires on a normal game exit (stop()'s
+                // equivalent block loses the vmRunLoopActive race), so the return-to-library
+                // cleanup has to happen here or the launcher keeps the game's rotation.
+                onReturnedToLibrary()
+                finishToLauncherIfRequested()
             }
         }
 
@@ -1342,6 +1376,11 @@ open class MainActivityRuntime : ComponentActivity() {
             info: GameInfo? = null,
             extras: com.armsx2.LaunchExtras.Extras? = null,
             onStarted: (() -> Unit)? = null,
+        ): Boolean = launchGameImpl(uri, info, extras, onStarted, null, true)
+
+        private fun launchGameImpl(
+            uri: String, info: GameInfo?, extras: com.armsx2.LaunchExtras.Extras?,
+            onStarted: (() -> Unit)?, resume: Boolean?, checkResume: Boolean,
         ): Boolean {
             if (uri.isBlank()) {
                 println("@@ANDROID_LAUNCH_REJECT@@ reason=blank_uri title=${info?.title ?: ""}")
@@ -1376,6 +1415,11 @@ open class MainActivityRuntime : ComponentActivity() {
             // reached, say how to reach them, rather than boot the playlist itself.
             val (bootPath, game) = playlistLaunch(uri, info)
                 ?: return refuseLaunch(uri, "playlist_unreachable", "games.toast.playlistUnreachable")
+            if (checkResume && extras == null && pendingFileLoadOnBoot == null && pendingSlotLoadOnBoot == null &&
+                eState.value == EmuState.STOPPED && !vmStopInProgress && !vmRunLoopActive &&
+                instance?.askToResume(bootPath) { load ->
+                    launchGameImpl(uri, info, extras, onStarted, load, false)
+                } == true) return true
             // A question still up was asked before this launch. Its answer, such as closing the game with its state
             // not saved, must not reach the game that starts.
             com.armsx2.ui.common.GlobalConfirm.dismiss()
@@ -1389,7 +1433,8 @@ open class MainActivityRuntime : ComponentActivity() {
             // Arm a one-shot auto-load of the autosave state for this boot (fired by
             // onVmRunning once the game's CRC is set). Set here — not in start() — so
             // a manual Reset Game (which re-enters start() directly) doesn't re-load.
-            pendingAutoLoadOnBoot = if (game != null) AutoLoadOnBoot.appliesTo(game.settingsKey) else AutoLoadOnBoot.mayApply()
+            if (resume == true) pendingSlotLoadOnBoot = -1
+            pendingAutoLoadOnBoot = resume == null && (if (game != null) AutoLoadOnBoot.appliesTo(game.settingsKey) else AutoLoadOnBoot.mayApply())
             // The core opens paths and documents, not file:// links, which another app may send.
             m_szGamefile = com.armsx2.DiscIdentity.nativePath(bootPath.toUri())
             synchronized(vmLifecycleLock) {
@@ -1751,9 +1796,10 @@ open class MainActivityRuntime : ComponentActivity() {
             val doAutosave = !repeat && !closeUnsaved && (saveAutosave || (!restartAfterStop && autoSaveOnExit() && !isStateToBeLoaded()))
             // The game can run on for its autosave, and stay open if there is none.
             if (doAutosave && speedChanged) applySpeed()
+            val allowResume = !repeat && !closeUnsaved && !restartAfterStop && !isStateToBeLoaded()
             vmStopControl.execute {
                 try {
-                    stopOnStopThread(doAutosave, saveAutosave, restartAfterStop)
+                    stopOnStopThread(doAutosave, saveAutosave, restartAfterStop, allowResume)
                 } finally {
                     synchronized(vmLifecycleLock) { vmStopTasks-- }
                 }
@@ -1871,7 +1917,7 @@ open class MainActivityRuntime : ComponentActivity() {
         private fun canAutosave(): Boolean = ExitAutosave.canSave(
             NativeApp.getPauseGameSerial(), NativeApp.isArcadeSession(), NativeApp.isReplayingDump())
 
-        private fun stopOnStopThread(doAutosave: Boolean, saveAutosave: Boolean, restartAfterStop: Boolean) {
+        private fun stopOnStopThread(doAutosave: Boolean, saveAutosave: Boolean, restartAfterStop: Boolean, allowResume: Boolean) {
             println("@@ANDROID_STOP_JAVA@@ begin saveAutosave=$doAutosave forced=$saveAutosave restart=$restartAfterStop")
             // Auto-save on exit has nothing to do in the BIOS, which has no save states. Save State &
             // Exit still says that it could not save.
@@ -1889,7 +1935,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 println("@@ANDROID_STOP_JAVA@@ autosave=$outcome")
                 if (outcome != ExitAutosave.CLOSE && stayOpen(outcome)) return
             }
-            NativeApp.shutdown()
+            NativeApp.shutdownVM(allowResume && !vmRestartAfterStop)
             println("@@ANDROID_STOP_JAVA@@ shutdown_return active=${NativeApp.hasActiveVM()} runLoop=$vmRunLoopActive state=${eState.value}")
             if (!vmRunLoopActive && (eState.value == EmuState.STOPPED || !NativeApp.hasActiveVM())) {
                 eState.value = EmuState.STOPPED
@@ -5870,7 +5916,9 @@ open class MainActivityRuntime : ComponentActivity() {
             eState.value != EmuState.RUNNING
 
     /** The setup is on the screen, and no modal is over it. */
-    private fun setupTakesPad(): Boolean =
+    // A Linux frontend can boot a disc before the library has ever opened.
+    internal fun setupTakesPad(): Boolean =
+        (!BuildConfig.LINUX || eState.value == EmuState.STOPPED) &&
         (!setupComplete.value || setupEditorVisible.value) && !com.armsx2.ui.common.PadModals.visible
 
     // B / BACK from any frontend surface EXCEPT the pause overlay and the library
@@ -6958,7 +7006,7 @@ open class MainActivityRuntime : ComponentActivity() {
         prepareSelection(raw, extras)
     }
 
-    private var selectionJob: Job? = null
+    protected var selectionJob: Job? = null
 
     /** A slow document provider must not replace a later selection or block controller input. */
     private fun prepareSelection(uri: Uri, extras: com.armsx2.LaunchExtras.Extras?) {

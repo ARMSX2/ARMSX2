@@ -1,0 +1,6 @@
+# Methods of NativeApp that are native on Android and Java here, as "name: Java statement".
+# PCSX2.ini belongs to the player and to other programs too, and the app pushes its whole model at every launch.
+# So these do nothing: SettingsSync writes what the player changed when the stored settings change.
+
+setSetting: com.armsx2.linux.SettingsSync.ignored();
+commitSettings: com.armsx2.linux.SettingsSync.ignored();

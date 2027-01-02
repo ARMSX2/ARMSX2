@@ -47,6 +47,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
@@ -62,7 +64,10 @@ import com.armsx2.runtime.MainActivityRuntime
 import com.armsx2.i18n.I18n
 import com.armsx2.i18n.str
 import com.armsx2.ui.common.ArmsLogo
+import com.armsx2.ui.common.PadInput
 import com.armsx2.ui.common.StatusChip
+import com.armsx2.ui.settings.LocalNavLayer
+import com.armsx2.ui.settings.SettingsControllerNav
 import com.armsx2.ui.settings.controllerFocusable
 
 // Warm gold for the RetroAchievements trophy, matching the old (refresh) UI's
@@ -103,6 +108,9 @@ private fun openExternalUrl(context: Context, url: String) {
     }
 }
 
+/** Rows for what the Linux build does not have. The core reads the controllers there. */
+private val NOT_ON_LINUX = setOf("ps2.mode", "friends.title", "remoteplay.title", "underclock.title")
+
 private data class DrawerItem(
     val titleKey: String,
     val glyph: String,
@@ -125,6 +133,8 @@ private data class DrawerItem(
     val tapSound: Boolean = false,
 )
 
+private const val DRAWER_LAYER = "navigation-drawer"
+
 @Composable
 fun NavigationDrawer(
     visible: Boolean,
@@ -133,6 +143,13 @@ fun NavigationDrawer(
     onNavigate: (AppRoute) -> Unit,
 ) {
     BackHandler(enabled = visible, onBack = onDismiss)
+    // Release the pad as soon as the drawer closes, even while its rows slide out.
+    if (visible) {
+        DisposableEffect(Unit) {
+            SettingsControllerNav.pushLayer(DRAWER_LAYER)
+            onDispose { SettingsControllerNav.popLayer(DRAWER_LAYER) }
+        }
+    }
     val scrimState = remember { MutableTransitionState(false) }
     val panelState = remember { MutableTransitionState(false) }
     LaunchedEffect(visible) {
@@ -168,7 +185,13 @@ fun NavigationDrawer(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
                 shadowElevation = 18.dp,
             ) {
-                DrawerContent(selected, onNavigate, onDismiss)
+                CompositionLocalProvider(LocalNavLayer provides DRAWER_LAYER) {
+                    DrawerContent(selected, onNavigate, onDismiss)
+                }
+                LaunchedEffect(visible) {
+                    if (visible && PadInput.active.value && SettingsControllerNav.activeLayer == DRAWER_LAYER)
+                        SettingsControllerNav.selectFirstInLayer()
+                }
             }
         }
     }
@@ -217,7 +240,8 @@ private fun DrawerContent(selected: AppRoute, onNavigate: (AppRoute) -> Unit, on
         DrawerItem("setup.step.bios.title", "📀", AppRoute.BiosManager()),
         DrawerItem("memcard.title", "💾", AppRoute.MemoryCardManager()),
         DrawerItem("savestate.title.loadManage", "📥", AppRoute.SaveManager()),
-        DrawerItem("tab.controls", "🕹️", AppRoute.ControllerManager),
+        DrawerItem("tab.controls", "🕹️",
+            if (com.armsx2.BuildConfig.LINUX) AppRoute.Settings(SettingsCategory.Controls) else AppRoute.ControllerManager),
         DrawerItem("patches.dialog.patchesAndCheats", "🪄", AppRoute.PatchManager),
         DrawerItem("renderer.section.texturePacks", "🖌️", AppRoute.TextureManager),
         // Namco System 246/256 arcade games: their folder, boot files, BIOS and imports.
@@ -249,7 +273,12 @@ private fun DrawerContent(selected: AppRoute, onNavigate: (AppRoute) -> Unit, on
     )
     // Exit gets its own trailing section. It was briefly filed under ABOUT, next to the Discord and
     // GitHub links, where nobody would think to look for "quit".
-    val session = listOf(
+    val session = listOfNotNull(
+        MainActivityRuntime.instance?.returnToDesktop?.takeIf {
+            MainActivityRuntime.eState.value == com.armsx2.EmuState.STOPPED
+        }?.let { desktop ->
+            DrawerItem("games.desktop", "🖥", onAction = { onDismiss(); desktop() })
+        },
         DrawerItem("games.toolbar.exit", "⏻", iconRes = com.armsx2.R.drawable.ic_power,
             iconTint = ExitRed, onAction = { exitConfirm.value = true }),
     )
@@ -270,7 +299,7 @@ private fun DrawerContent(selected: AppRoute, onNavigate: (AppRoute) -> Unit, on
             StatusChip(if (MainActivityRuntime.nativeReady.value) str("backend.driver.active") else str("memcard.status.coreStarting"))
         }
         Spacer(Modifier.height(20.dp))
-        DrawerSection(str("games.section.library"), primary, selected, onNavigate, focusFirst = true)
+        DrawerSection(str("games.section.library"), primary, selected, onNavigate)
         Spacer(Modifier.height(14.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
         Spacer(Modifier.height(14.dp))
@@ -292,7 +321,6 @@ private fun DrawerSection(
     items: List<DrawerItem>,
     selected: AppRoute,
     onNavigate: (AppRoute) -> Unit,
-    focusFirst: Boolean = false,
 ) {
     Text(
         title.uppercase(),
@@ -301,14 +329,15 @@ private fun DrawerSection(
         letterSpacing = 1.2.sp,
         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
     )
-    items.forEachIndexed { index, item ->
+    items.filterNot { com.armsx2.BuildConfig.LINUX && it.titleKey in NOT_ON_LINUX }.forEach { item ->
+        val controllerId = "drawer.${item.titleKey}"
         DrawerRow(
             // Keyed by titleKey, NOT by the destination class: SettingsControllerNav keys both
             // register() and setPosition() by this id, so two rows sharing one id collapse into a
             // single entry at whichever row composed last -- and the other becomes unreachable by
             // controller while still clickable by touch. Every row here happens to carry a distinct
             // destination today, but that is luck; titleKeys are unique by construction.
-            controllerId = "drawer.${item.titleKey}",
+            controllerId = controllerId,
             title = str(item.titleKey),
             glyph = item.glyph,
             iconRes = item.iconRes,
@@ -393,7 +422,8 @@ private fun DrawerRow(
 
 private fun sameDestination(current: AppRoute, target: AppRoute): Boolean = when (target) {
     AppRoute.Home -> current is AppRoute.Home
-    is AppRoute.Settings -> current is AppRoute.Settings
+    is AppRoute.Settings -> current is AppRoute.Settings && (!com.armsx2.BuildConfig.LINUX ||
+        (target.category == SettingsCategory.Controls) == (current.category == SettingsCategory.Controls))
     is AppRoute.BiosManager -> current is AppRoute.BiosManager
     is AppRoute.MemoryCardManager -> current is AppRoute.MemoryCardManager
     is AppRoute.SaveManager -> current is AppRoute.SaveManager

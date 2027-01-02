@@ -77,7 +77,8 @@ class BiosManagerViewModel(application: Application) : AndroidViewModel(applicat
         scope.launch {
             state.value = state.value.copy(busy = true, error = message)
             val selectedPath = MainActivityRuntime.bios.value
-            val key = gameContextKey?.takeIf { it.isNotBlank() }
+            // The game a BIOS can be picked for; on Linux one BIOS serves all games.
+            val key = if (com.armsx2.BuildConfig.LINUX) null else gameContextKey?.takeIf { it.isNotBlank() }
                 ?: MainActivityRuntime.currentGame.value?.settingsKey?.takeIf { it.isNotBlank() }
             val result = withContext(Dispatchers.IO) {
                 MainActivityRuntime.internalBiosDir(getApplication()).apply { mkdirs() }

@@ -52,35 +52,6 @@ void SDLFrontend::ResetSettings(SettingsInterface& si, bool folders, bool core, 
 	}
 }
 
-// In [UI]. A reset of the controllers clears the sections of the pads.
-static constexpr const char* FIRST_PAD_WAITS = "FirstPadWaitsForController";
-
-// The buttons and macros of the first pad.
-static std::vector<std::pair<std::string, std::string>> GetFirstPadBindings(const SettingsInterface& si)
-{
-	MemorySettingsInterface bindings;
-	Pad::CopyConfiguration(&bindings, si, false, true, false);
-	std::vector<std::pair<std::string, std::string>> list = bindings.GetKeyValueList(Pad::GetConfigSection(0).c_str());
-	std::sort(list.begin(), list.end());
-	return list;
-}
-
-void SDLFrontend::FirstPad::SettingsMade(SettingsInterface& si)
-{
-	si.SetBoolValue("UI", FIRST_PAD_WAITS, true);
-}
-
-bool SDLFrontend::FirstPad::ControllerConnected(SettingsInterface& si, const InputManager::GenericInputBindingMapping& buttons)
-{
-	if (buttons.empty() || !si.GetBoolValue("UI", FIRST_PAD_WAITS, false))
-		return false;
-
-	si.DeleteValue("UI", FIRST_PAD_WAITS);
-	MemorySettingsInterface defaults;
-	Pad::SetDefaultControllerConfig(defaults);
-	return GetFirstPadBindings(si) == GetFirstPadBindings(defaults) && Pad::MapControllerWithPauseMenu(si, 0, buttons);
-}
-
 SDLFrontend::StartMode SDLFrontend::ChooseStart(const VMBootParameters& params, bool big_picture)
 {
 	if (!params.filename.empty() || params.source_type.has_value())
@@ -110,12 +81,14 @@ bool SDLFrontend::StopRequest::Take(bool by_default, bool has_game)
 
 SDLFrontend::CardWait::State SDLFrontend::CardWait::Update(bool writing, bool running, bool waits_for_resume, Clock::time_point now)
 {
-	if (running && m_state != State::Saving)
-		m_since = now;
+	// An unattended stop resumes a paused writer. Keep the original deadline if it pauses again.
+	const bool can_save = running || !waits_for_resume;
+	if (can_save && m_state != State::Saving)
+		m_deadline = CardWriteDeadline(now);
 
-	if (writing && running && now - m_since < LIMIT)
+	if (can_save && m_deadline.Waiting(writing, now))
 		m_state = State::Saving;
-	else if (writing && !running && waits_for_resume)
+	else if (writing && !can_save)
 		m_state = State::Paused;
 	else
 		m_state = State::None;

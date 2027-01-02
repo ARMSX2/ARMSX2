@@ -10,6 +10,7 @@
 #   <name>/
 #     armsx2-sdl            (the frontend, rpath $ORIGIN/lib)
 #     pcsx2-gsrunner       (GS-dump replayer, optional, rpath $ORIGIN/lib)
+#     ui/                  (Compose Native Image, Skiko, fonts and app assets)
 #     resources/           (shaders + GameDB, loaded at runtime from AppRoot)
 #     lib/                 (ONLY the libs we built ourselves — SDL3, shaderc,
 #                           freetype, harfbuzz, plutosvg, webp, zstd, …)
@@ -52,6 +53,13 @@ echo "Staging resources…"
 # $BUILDDIR/bin/resources, and the source copy matches the checked-out commit
 # exactly (same approach rocknix-deploy uses).
 cp -a "$PCSX2DIR/bin/resources" "$STAGE/"
+if grep -qx 'ENABLE_MOBILE_GAMEDB_OVERLAY:BOOL=ON' "$BUILDDIR/CMakeCache.txt"; then
+    cp "$PCSX2DIR/bin/resources-overlay/armsx2_overrides.yaml" "$STAGE/resources/"
+fi
+if [[ ! -s "$STAGE/resources/patches.zip" ]]; then
+    cp "$PCSX2DIR/bin/resources-overlay/patches.zip" "$STAGE/resources/"
+fi
+python3 "$PCSX2DIR/platforms/linux/tools/stage_ui.py" "$BUILDDIR/bin/ui" "$STAGE/armsx2-sdl"
 
 # Copy every shared lib that resolves out of the deps prefix (i.e. one we built).
 gather_from_depsdir() {

@@ -33,6 +33,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
@@ -62,7 +64,7 @@ fun ControllerManagerScreen(onBack: () -> Unit, viewModel: ControllerManagerView
                 .verticalScroll(rememberScrollState())
                 .onPreviewKeyEvent { event ->
                     if (state.capturingAction != null && event.type == KeyEventType.KeyDown) {
-                        viewModel.captureKey(event.nativeKeyEvent.keyCode)
+                        viewModel.captureKey(event.key.nativeKeyCode)
                     } else false
                 },
         ) {

@@ -780,10 +780,8 @@ std::string Achievements::GetAchievementsAsJSON()
 	out += ",\"userName\":";
 	append_json_string(out, display_name.c_str());
 
-	// Player score. Prefer the live persistent-client value; when it's unavailable — logged in
-	// but no game with achievements loaded yet, e.g. the library RA menu — fall back to the score
-	// cached at login (Host::OnAchievementsLoginSuccess persists it to secrets). Only a genuinely
-	// unknown score (never logged in) stays -1, which the panel treats as "hide the chip".
+	// Without a live client the library shows the scores cached at login.
+	// A value of -1 hides the score until the first successful login.
 	const long long score_val = user
 		? static_cast<long long>(user->score)
 		: static_cast<long long>(Host::GetIntSettingValue("Achievements", "LastScore", -1));
@@ -2538,6 +2536,28 @@ void Achievements::BeginTokenLogin(std::string username, std::string token)
 		rc_client_begin_login_with_token(s_client, username.c_str(), token.c_str(), ClientLoginWithTokenCallback, nullptr);
 }
 
+static void SaveLoginScores(const rc_client_user_t& user, bool save_token)
+{
+	const auto secrets_lock = Host::GetSecretsSettingsLock();
+	const auto settings_lock = Host::GetSettingsLock();
+	SettingsInterface* secrets = Host::Internal::GetSecretsSettingsLayer();
+	const int score = static_cast<int>(user.score);
+	const int softcore = static_cast<int>(user.score_softcore);
+	if (save_token)
+		secrets->SetStringValue("Achievements", "Token", user.token);
+	else
+	{
+		// A delayed reply must not overwrite another account's scores.
+		if (!user.token || secrets->GetStringValue("Achievements", "Token") != user.token)
+			return;
+		if (secrets->GetIntValue("Achievements", "LastScore", -1) == score &&
+			secrets->GetIntValue("Achievements", "LastScoreSoftcore", -1) == softcore)
+			return;
+	}
+	secrets->SetIntValue("Achievements", "LastScore", score);
+	secrets->SetIntValue("Achievements", "LastScoreSoftcore", softcore);
+	secrets->Save();
+}
 
 void Achievements::ClientLoginWithPasswordCallback(int result, const char* error_message, rc_client_t* client, void* userdata)
 {
@@ -2572,14 +2592,7 @@ void Achievements::ClientLoginWithPasswordCallback(int result, const char* error
 	Host::CommitBaseSettingChanges();
 
 	params->token = user->token;
-	{
-		// Other threads read the secrets as one of the settings layers, under the settings lock.
-		const auto secrets_lock = Host::GetSecretsSettingsLock();
-		const auto settings_lock = Host::GetSettingsLock();
-		SettingsInterface* secretsInterface = Host::Internal::GetSecretsSettingsLayer();
-		secretsInterface->SetStringValue("Achievements", "Token", user->token);
-		secretsInterface->Save();
-	}
+	SaveLoginScores(*user, true);
 
 	ShowLoginSuccess(client);
 }
@@ -2611,6 +2624,8 @@ void Achievements::ClientLoginWithTokenCallback(int result, const char* error_me
 		return;
 	}
 
+	if (const rc_client_user_t* user = rc_client_get_user_info(client))
+		SaveLoginScores(*user, false);
 	ShowLoginSuccess(client);
 
 	if (VMManager::HasValidVM())
@@ -2703,6 +2718,8 @@ void Achievements::Logout()
 	const auto settings_lock = Host::GetSettingsLock();
 	SettingsInterface* secretsInterface = Host::Internal::GetSecretsSettingsLayer();
 	secretsInterface->DeleteValue("Achievements", "Token");
+	secretsInterface->DeleteValue("Achievements", "LastScore");
+	secretsInterface->DeleteValue("Achievements", "LastScoreSoftcore");
 	// Android keeps the name here as well, and copies it to the base settings at every start.
 	secretsInterface->DeleteValue("Achievements", "Username");
 	secretsInterface->Save();

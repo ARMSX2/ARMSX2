@@ -68,9 +68,11 @@ struct InputBinding
 {
 	InputBindingKey keys[MAX_KEYS_PER_BINDING] = {};
 	InputEventHandler handler;
+	std::array<float, MAX_KEYS_PER_BINDING> pressures{};
 	u8 num_keys = 0;
 	u8 full_mask = 0;
 	u8 current_mask = 0;
+	bool cancel_on_clear = false;
 };
 
 struct PadVibrationBinding
@@ -122,6 +124,9 @@ namespace InputManager
 	static void GenerateRelativeMouseEvents();
 
 	static bool DoEventHook(InputBindingKey key, float value);
+#ifdef ENABLE_KOTLIN_UI
+	static HostEventHandler s_host_event_handler = nullptr;
+#endif
 	static bool PreprocessEvent(InputBindingKey key, float value, GenericInputBinding generic_key,
 		GenericInputBinding axis_neg_key, GenericInputBinding axis_pos_key);
 	static bool ProcessEvent(InputBindingKey key, float value, bool skip_button_handlers);
@@ -927,6 +932,31 @@ void InputManager::AddHotkeyBindings(SettingsInterface& si, bool is_profile)
 		VMManager::Internal::CancelTurboHold();
 }
 
+// Older profiles use Guide for Analog and Guide + Triangle for Pause. A button
+// handler gets a cancellation instead of a release when the longer chord wins.
+static void DeferSharedAnalogToggle(InputBinding& binding)
+{
+	if (binding.num_keys != 1 || binding.keys[0].source_subtype == InputSubclass::ControllerAxis)
+		return;
+
+	const auto range = s_binding_map.equal_range(binding.keys[0].MaskDirection());
+	const bool shared = std::any_of(range.first, range.second, [](const auto& entry) {
+		return entry.second->num_keys > 1 && !InputManager::IsAxisHandler(entry.second->handler);
+	});
+	if (!shared)
+		return;
+
+	auto toggle = std::get<InputAxisEventHandler>(std::move(binding.handler));
+	binding.cancel_on_clear = true;
+	binding.handler = InputButtonEventHandler{[toggle = std::move(toggle), key = binding.keys[0]](s32 pressed) {
+		if (pressed == 0)
+		{
+			toggle(key, 1.0f);
+			toggle(key, 0.0f);
+		}
+	}};
+}
+
 void InputManager::AddPadBindings(SettingsInterface& si, u32 pad_index, bool is_profile, SettingsInterface* nav_si)
 {
 	const Pad::ControllerType type = EmuConfig.Pad.Ports[pad_index].Type;
@@ -961,7 +991,7 @@ void InputManager::AddPadBindings(SettingsInterface& si, u32 pad_index, bool is_
 					// we use axes for all pad bindings to simplify things, and because they are pressure sensitive
 					const float sensitivity = si.GetFloatValue(section.c_str(), fmt::format("{}Scale", bi.name).c_str(), 1.0f);
 					const float deadzone = si.GetFloatValue(section.c_str(), fmt::format("{}Deadzone", bi.name).c_str(), 0.0f);
-					AddBindings(
+					const auto added = AddBindings(
 						bindings, InputAxisEventHandler{[pad_index, bind_index = bi.bind_index, generic = bi.generic_mapping, sensitivity, deadzone](InputBindingKey key, float value) {
 							// An arcade cabinet has no DualShock: its controls go to the JVS board instead.
 							const float scaled = ApplySingleBindingScale(sensitivity, deadzone, value);
@@ -969,6 +999,15 @@ void InputManager::AddPadBindings(SettingsInterface& si, u32 pad_index, bool is_
 								Pad::SetControllerState(pad_index, bind_index, scaled);
 						}},
 						bi.bind_type, si, section.c_str(), bi.name, is_profile);
+
+					if (type == Pad::ControllerType::DualShock2 && bi.generic_mapping == GenericInputBinding::System)
+					{
+						for (const auto& binding : added)
+						{
+							if (binding)
+								DeferSharedAnalogToggle(*binding);
+						}
+					}
 				}
 
 				// So per-game bindings never affect FullscreenUI navigation.
@@ -1167,6 +1206,11 @@ bool InputManager::InvokeEvents(InputBindingKey key, float value, GenericInputBi
 	if (DoEventHook(key, value))
 		return true;
 
+#ifdef ENABLE_KOTLIN_UI
+	if (s_host_event_handler && s_host_event_handler(key, value))
+		return true;
+#endif
+
 	// If imgui ate the event, don't fire our handlers.
 	const bool skip_button_handlers = PreprocessEvent(key, value, generic_key, axis_neg_key, axis_pos_key);
 	return ProcessEvent(key, value, skip_button_handlers);
@@ -1215,12 +1259,23 @@ bool InputManager::ProcessEvent(InputBindingKey key, float value, bool skip_butt
 			// handle inverting, needed for some wheels.
 			value_to_pass = binding->keys[i].invert ? (1.0f - value_to_pass) : value_to_pass;
 
-			// axes are fired regardless of a state change, unless they're zero
-			// (but going from not-zero to zero will still fire, because of the full state)
-			// for buttons, we can use the state of the last chord key, because it'll be 1 on press,
-			// and 0 on release (when the full state changes).
 			if (IsAxisHandler(binding->handler))
 			{
+				if (binding->num_keys > 1)
+				{
+					// A pad button is pressure sensitive. The lightest press limits the
+					// chord, regardless of the order in which its parts were pressed.
+					const bool was_active = binding->current_mask == binding->full_mask;
+					binding->pressures[i] = skip_button_handlers ? 0.0f : value_to_pass;
+					if (binding->pressures[i] > 0.0f)
+						binding->current_mask |= bit;
+					else
+						binding->current_mask &= ~bit;
+					if (!was_active && binding->current_mask != binding->full_mask)
+						break;
+					const auto first = binding->pressures.begin();
+					value_to_pass = *std::min_element(first, first + binding->num_keys);
+				}
 				if (value_to_pass >= 0.0f && (!skip_button_handlers || value_to_pass == 0.0f))
 					std::get<InputAxisEventHandler>(binding->handler)(key, value_to_pass);
 			}
@@ -1301,6 +1356,8 @@ void InputManager::ClearBindStateFromSource(InputBindingKey key)
 			if (binding->keys[i].MaskDirection() != match_key)
 				continue;
 
+			binding->current_mask = 0;
+			binding->pressures.fill(0.0f);
 			std::get<InputAxisEventHandler>(binding->handler)(key, 0.0f);
 			break;
 		}
@@ -1336,7 +1393,7 @@ void InputManager::ClearBindStateFromSource(InputBindingKey key)
 
 				if (current_mask == binding->full_mask)
 				{
-					std::get<InputButtonEventHandler>(binding->handler)(0.0f);
+					std::get<InputButtonEventHandler>(binding->handler)(binding->cancel_on_clear ? -1 : 0);
 					matched = true;
 					break;
 				}
@@ -1513,6 +1570,11 @@ void InputManager::OnInputDeviceConnected(const std::string_view identifier, con
 
 void InputManager::OnInputDeviceDisconnected(const InputBindingKey key, const std::string_view identifier)
 {
+	for (const auto& [part, binding] : s_binding_map)
+	{
+		if (binding->cancel_on_clear && part.source_type == key.source_type && part.source_index == key.source_index)
+			binding->current_mask = 0;
+	}
 	for (const auto& binding : s_turbo_bindings)
 	{
 		for (u32 i = 0; i < binding->num_keys; i++)
@@ -1731,6 +1793,13 @@ void InputManager::UpdateContinuedVibration()
 // ------------------------------------------------------------------------
 // Hooks/Event Intercepting
 // ------------------------------------------------------------------------
+
+#ifdef ENABLE_KOTLIN_UI
+void InputManager::SetHostEventHandler(HostEventHandler handler)
+{
+	s_host_event_handler = handler;
+}
+#endif
 
 void InputManager::SetHook(InputInterceptHook::Callback callback)
 {

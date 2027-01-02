@@ -8,6 +8,7 @@ add_pcsx2_test(core_test
 	chd_writer_tests.cpp
 	cue_sheet_tests.cpp
 	ee_fpu_regfile_tests.cpp
+	game_list_history_tests.cpp
 	gif_tag_analyze_tests.cpp
 	gs_finish_tests.cpp
 	gs_pacing_io_tests.cpp

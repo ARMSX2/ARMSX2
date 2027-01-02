@@ -5,6 +5,7 @@
 #include "Config.h"
 #include "Counters.h"
 #include "GS/GS.h"
+#include "GS/GSHostOverlay.h"
 #include "GS/Renderers/Common/GSHeadlessPresent.h"
 #include "Host.h"
 #include "IconsFontAwesome.h"
@@ -1237,7 +1238,7 @@ void ImGuiManager::RenderOSD()
 	const Common::Timer::Value current_time = Common::Timer::GetCurrentValue();
 	AcquirePendingOSDMessages(current_time);
 
-	if (!FullscreenUI::HasActiveWindow())
+	if (!FullscreenUI::HasActiveWindow() && !GSHostOverlay::IsOpaque())
 	{
 		// Don't draw OSD when we're just running big picture.
 		if (VMManager::HasValidVM())

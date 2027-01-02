@@ -60,6 +60,8 @@ namespace
 	std::atomic<s32> s_scene{0}; // of the last sample that had gauges
 
 	std::atomic<u32> s_drawn_items{0}; // a bit for each Item that the gauges on the second screen draw now
+	u32 s_presented_generation = 0; // under s_frame_mutex, zero for Android's untagged draws
+	s32 s_presented_scene = 0;
 	OwnDisplay s_own_display; // emulator thread only
 
 	struct CopyRequest
@@ -113,6 +115,21 @@ namespace
 	}
 } // namespace
 
+bool GamePanelHost::IsCurrentFrame(u32 generation, s32 scene)
+{
+	return IsCurrent(generation, scene);
+}
+
+void GamePanelHost::Presented(u32 generation, s32 scene, u32 items)
+{
+	std::lock_guard lock(s_frame_mutex);
+	if (items && !IsCurrent(generation, scene))
+		return;
+	s_presented_generation = generation;
+	s_presented_scene = scene;
+	s_drawn_items.store(items);
+}
+
 void GamePanelHost::OnGameChanged(std::string_view elf_override, std::string_view disc_serial, u32 current_crc)
 {
 	// By the program that runs. It need not be the one that the disc starts with, which in True Crime: New York City only starts
@@ -157,6 +174,8 @@ void GamePanelHost::OnStateSaving()
 
 void GamePanelHost::OnVMDestroyed()
 {
+	s_drawn_items.store(0);
+	s_sample_wanted.store(false, std::memory_order_relaxed);
 	s_game = Game::None;
 	s_scene.store(0);
 	s_program = 0;
@@ -168,8 +187,16 @@ void GamePanelHost::OnVMDestroyed()
 void GamePanelHost::Update()
 {
 	// While a program is loaded, what is in memory is no longer the last one and not yet the next.
-	if (s_game != Game::None && eeMem && VMManager::HasValidVM() && VMManager::Internal::HasBootedELF())
-		s_own_display.Update(s_game, eeMem->Main, s_drawn_items.load(), Achievements::IsHardcoreModeActive());
+	u32 items = s_drawn_items.load();
+#ifndef __ANDROID__
+	if (items)
+	{
+		std::lock_guard lock(s_frame_mutex);
+		items = IsCurrent(s_presented_generation, s_presented_scene) ? s_drawn_items.load() : 0;
+	}
+#endif
+	if (s_game != Game::None && s_own_display.HasWork(items) && eeMem && VMManager::HasValidVM() && VMManager::Internal::HasBootedELF())
+		s_own_display.Update(s_game, eeMem->Main, items, Achievements::IsHardcoreModeActive());
 
 	if (!s_sample_wanted.load(std::memory_order_relaxed))
 		return;

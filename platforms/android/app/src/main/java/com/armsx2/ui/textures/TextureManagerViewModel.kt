@@ -297,7 +297,7 @@ class TextureManagerViewModel(application: Application) : AndroidViewModel(appli
         return copied
     }
 
-    private fun textureRoot(): File = File(MainActivityRuntime.assetCopyRoot(getApplication()), "textures")
+    private fun textureRoot(): File = MainActivityRuntime.dataFolder(MainActivityRuntime.assetCopyRoot(getApplication()), "textures")
 
     private fun normalizeSerial(value: String): String? {
         val match = Regex("([A-Za-z]{4})[-_ ]?(\\d{3})[._ ]?(\\d{2})").find(value) ?: return null
