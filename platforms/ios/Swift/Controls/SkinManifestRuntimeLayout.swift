@@ -20,6 +20,10 @@ import UIKit
 struct SkinManifestRuntimeLayout {
     /// Best background asset path (relative to the skin directory), or nil.
     let backgroundAssetPath: String?
+    /// The skin's own art for the bar around the camera in portrait, or nil.
+    let topAssetPath: String?
+    /// The colours along the background's top edge, which fill that bar without art.
+    let topEdge: UIImage?
     /// Manifest debug flag; when true the controller draws light hit-frame outlines.
     let debug: Bool
     /// Controls in draw order (lower zIndex first).
@@ -302,6 +306,10 @@ struct SkinManifestRuntimeLayout {
         let background = Self.bestBackgroundPath(in: representation.assets, directory: directory)
         return SkinManifestRuntimeLayout(
             backgroundAssetPath: background,
+            topAssetPath: Self.bestBackgroundPath(in: representation.topAssets, directory: directory),
+            topEdge: isLandscape || screenFrame == nil ? nil : image(forRelativePath: background, in: directory).map {
+                Self.topEdge(of: $0, mapping: CGSize(width: mappingWidth, height: mappingHeight))
+            },
             debug: manifest.debug ?? false,
             controls: controls,
             mappingWidth: CGFloat(mappingWidth),
@@ -424,6 +432,19 @@ struct SkinManifestRuntimeLayout {
         let url = directory.appendingPathComponent(path)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         return UIImage(contentsOfFile: url.path)
+    }
+
+    /// The top row of the part of `image` that shows, 16 pixels wide so that fine detail blends instead of becoming stripes.
+    private static func topEdge(of image: UIImage, mapping: CGSize) -> UIImage {
+        let size = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let shownWidth = min(size.width, size.height * mapping.width / mapping.height)
+        let hiddenTop = ((size.height - shownWidth * mapping.height / mapping.width) / 2).rounded()
+        let scale = 16 / shownWidth
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 16, height: 1), format: format).image { _ in
+            image.draw(in: CGRect(x: (shownWidth - size.width) / 2 * scale, y: -hiddenTop, width: size.width * scale, height: size.height))
+        }
     }
 
     // MARK: - Helpers

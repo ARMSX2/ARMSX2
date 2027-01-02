@@ -284,7 +284,8 @@ struct PadEditorView: View {
                 // A skin's frame can reach below the game area, where the paused game shows through it.
                 Color.black.opacity(framed && backdrop == .pausedGame ? 0 : 1)
                 measured(padArea(
-                    landscape: false, bottom: geo.safeAreaInsets.bottom, fit: split.1, largeLayout: largeLayout, deckTop: framed ? split.0 : 0
+                    landscape: false, bottom: geo.safeAreaInsets.bottom, fit: split.1, largeLayout: largeLayout, deckTop: framed ? split.0 : 0,
+                    topInset: framed ? geo.safeAreaInsets.top : 0
                 ))
             }
         }
@@ -349,7 +350,8 @@ struct PadEditorView: View {
 
     /// `side` and `bottom` are the safe area insets the pad reaches into, `deckTop` the height a full skin covers above it.
     private func padArea(
-        landscape: Bool, side: CGFloat = 0, bottom: CGFloat = 0, fit: PadPortraitFit? = nil, largeLayout: Bool, scale: CGFloat = 1, deckTop: CGFloat = 0
+        landscape: Bool, side: CGFloat = 0, bottom: CGFloat = 0, fit: PadPortraitFit? = nil, largeLayout: Bool, scale: CGFloat = 1, deckTop: CGFloat = 0,
+        topInset: CGFloat = 0
     ) -> some View {
         GeometryReader { pad in
             let v2 = fullSkin(landscape: landscape, largeLayout: largeLayout)
@@ -371,7 +373,8 @@ struct PadEditorView: View {
                     onShortcut: { _ in },
                     preloadedV2Layout: v2,
                     usesParentV2Layout: true,
-                    deckTop: deckTop
+                    deckTop: deckTop,
+                    topInset: topInset
                 )
                 .padding(.top, -deckTop)
                 .allowsHitTesting(editor.trying)

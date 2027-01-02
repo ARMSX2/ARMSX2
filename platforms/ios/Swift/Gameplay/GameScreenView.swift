@@ -158,7 +158,7 @@ struct GameScreenView: View {
                                 Color.black
                                 framedGameSurface(screenRect: screenRect)
                                 if let pad {
-                                    virtualPadView(pad: pad, isLandscape: false, screen: screen, activeV2: activeV2, deckTop: gameHeight)
+                                    virtualPadView(pad: pad, isLandscape: false, screen: screen, activeV2: activeV2, deckTop: gameHeight, topInset: geo.safeAreaInsets.top)
                                         .frame(width: geo.size.width, height: deckHeight)
                                         .id(padRebuildToken)
                                         .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
@@ -477,7 +477,7 @@ struct GameScreenView: View {
             .position(x: screenRect.midX, y: screenRect.midY)
     }
 
-    private func virtualPadView(pad: PadPlacement, isLandscape: Bool, screen: CGSize, activeV2: SkinManifestRuntimeLayout?, deckTop: CGFloat = 0) -> some View {
+    private func virtualPadView(pad: PadPlacement, isLandscape: Bool, screen: CGSize, activeV2: SkinManifestRuntimeLayout?, deckTop: CGFloat = 0, topInset: CGFloat = 0) -> some View {
         VirtualControllerView(
             isLandscape: isLandscape,
             layoutSnapshot: pad.layout,
@@ -490,7 +490,8 @@ struct GameScreenView: View {
             onPauseMenu: openPauseMenu,
             preloadedV2Layout: activeV2,
             usesParentV2Layout: true,
-            deckTop: deckTop
+            deckTop: deckTop,
+            topInset: topInset
         )
     }
 

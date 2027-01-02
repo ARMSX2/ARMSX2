@@ -43,6 +43,8 @@ struct SkinOrientationRepresentation: Codable, Equatable {
     var mappingSize: SkinSize?
     /// Background art for this orientation.
     var assets: SkinAssets?
+    /// Art for the bar around the camera above a portrait skin with a screen cutout, lined up with the background's top edge.
+    var topAssets: SkinAssets?
     /// Whether this orientation supports the opacity/translucency feature.
     var translucent: Bool?
     /// Optional screen cutout rectangle in mappingSize points.

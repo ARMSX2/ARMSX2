@@ -10,6 +10,8 @@ struct SkinManifestControllerOverlay<InputZones: View>: View {
     let descriptor: VPadSkinDescriptor
     let w: CGFloat
     let h: CGFloat
+    /// The bar around the camera above the canvas, which the background covers too.
+    let topInset: CGFloat
     let fitScale: CGFloat?
     let isLandscape: Bool
     let legacyThumbsticks: Bool
@@ -24,23 +26,6 @@ struct SkinManifestControllerOverlay<InputZones: View>: View {
         let transform = layout.transform(canvasSize: CGSize(width: w, height: h), fitsDeck: fitScale != nil && !isLandscape)
         let effectivePadOpacity = layout.translucent ? padOpacity : 1.0
         ZStack {
-            if let backgroundPath = layout.backgroundAssetPath,
-               let backgroundImage = SkinManifestRuntimeLayout.image(forRelativePath: backgroundPath, in: assetsDirectory) {
-                Color.clear
-                    .frame(width: w, height: h)
-                    .overlay {
-                        Image(uiImage: backgroundImage)
-                            .resizable()
-                            .interpolation(.high)
-                            .antialiased(true)
-                            .scaledToFill()
-                            .frame(width: transform.scaleX, height: transform.scaleY)
-                            .clipped()
-                    }
-                    .clipped()
-                    .allowsHitTesting(false)
-            }
-
             inputZones
 
             ForEach(layout.controls) { control in
@@ -61,6 +46,50 @@ struct SkinManifestControllerOverlay<InputZones: View>: View {
         .environment(\.padOpacity, effectivePadOpacity)
         .frame(width: w, height: h)
         .clipped()
+        .background(alignment: .bottom) { background(transform) }
+    }
+
+    @ViewBuilder
+    private func background(_ transform: SkinManifestRuntimeLayout.V2CanvasTransform) -> some View {
+        if let image = SkinManifestRuntimeLayout.image(forRelativePath: layout.backgroundAssetPath, in: assetsDirectory) {
+            Color.clear
+                .frame(width: w, height: h + topInset)
+                .overlay(alignment: .bottom) {
+                    // The bar goes a point under the background, so no gap shows between them.
+                    VStack(spacing: -1) {
+                        if topInset > 0, topInset + transform.originY > 0 {
+                            topBar(width: transform.scaleX, height: topInset + transform.originY + 1)
+                        }
+                        Image(uiImage: image)
+                            .resizable()
+                            .interpolation(.high)
+                            .antialiased(true)
+                            .scaledToFill()
+                            .frame(width: transform.scaleX, height: transform.scaleY)
+                            .clipped()
+                    }
+                    .padding(.bottom, transform.originY)
+                }
+                .clipped()
+                .allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder
+    private func topBar(width: CGFloat, height: CGFloat) -> some View {
+        if let art = SkinManifestRuntimeLayout.image(forRelativePath: layout.topAssetPath, in: assetsDirectory) {
+            Image(uiImage: art)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFill()
+                .frame(width: width, height: height, alignment: .bottom)
+                .clipped()
+        } else if let edge = layout.topEdge {
+            Image(uiImage: edge)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: width, height: height)
+        }
     }
 
     private func v2VisualRect(_ control: SkinManifestRuntimeLayout.Control, transform: SkinManifestRuntimeLayout.V2CanvasTransform) -> CGRect {

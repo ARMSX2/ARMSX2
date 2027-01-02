@@ -125,6 +125,9 @@ enum SkinManifestValidator {
         if let assets = representation.assets {
             validateAssetPaths(assets.referencedPaths, location: "\(location).assets", packageRoot: packageRoot, into: &result)
         }
+        if let topAssets = representation.topAssets {
+            validateAssetPaths(topAssets.referencedPaths, location: "\(location).topAssets", packageRoot: packageRoot, into: &result)
+        }
 
         if let screen = representation.screen {
             let screenLocation = "\(location).screen"

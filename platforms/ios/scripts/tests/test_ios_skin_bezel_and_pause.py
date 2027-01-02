@@ -118,7 +118,9 @@ class SkinBezelAndPauseTests(unittest.TestCase):
         body = block(self.overlay, "var body: some View")
         self.assertIn("let effectivePadOpacity = layout.translucent ? padOpacity : 1.0", body)
         self.assertIn(".environment(\\.padOpacity, effectivePadOpacity)", body)
-        self.assertIn("Color.clear\n                    .frame(width: w, height: h)\n                    .overlay {", body)
+        self.assertIn(".frame(width: w, height: h)\n        .clipped()\n        .background(alignment: .bottom) { background(transform) }", body)
+        background = block(self.overlay, "private func background(")
+        self.assertIn("Color.clear\n                .frame(width: w, height: h + topInset)\n                .overlay(alignment: .bottom) {", background)
         stick = block(self.overlay, "private func v2StickView(")
         self.assertIn("let hasCustomArt = normalPath != nil || knobPath != nil", stick)
         self.assertIn(".environment(\\.padUsesFullSkin, hasCustomArt)", stick)
@@ -138,6 +140,7 @@ class SkinBezelAndPauseTests(unittest.TestCase):
                 gate = "framesGame(pad)" if name == "GameScreenView" else "pad != nil"
                 self.assertGreaterEqual(text.count(gate + " ? activeV2?.resolvedScreenRect("), 2)
                 self.assertIn("usesParentV2Layout: true", text)
+                self.assertRegex(text, r"deckTop: gameHeight, topInset: geo(metry)?\.safeAreaInsets\.top\)")
                 self.assertIn("Color.black", text)
                 self.assertIn(".clipped()", text)
 

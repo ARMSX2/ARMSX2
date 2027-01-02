@@ -32,6 +32,8 @@ struct VirtualControllerView: View {
     var usesParentV2Layout: Bool = false
     /// Where the deck starts when a skin also covers the game above it. Extra buttons keep to the deck.
     var deckTop: CGFloat = 0
+    /// The bar around the camera above a skin that covers the game, for the skin's background.
+    var topInset: CGFloat = 0
 
     private var activeTouchActionSession: VirtualPadTouchActionSession {
         touchActionSession ?? ownedTouchActionSession
@@ -73,6 +75,7 @@ struct VirtualControllerView: View {
             descriptor: descriptor,
             w: w,
             h: h,
+            topInset: topInset,
             fitScale: fitScale,
             isLandscape: isLandscape,
             legacyThumbsticks: dynamicSettings.legacyThumbsticks,

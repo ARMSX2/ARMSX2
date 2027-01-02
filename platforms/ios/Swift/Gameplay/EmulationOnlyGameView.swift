@@ -190,7 +190,7 @@ struct EmulationOnlyGameView: View {
                                     .frame(width: screenRect.width, height: screenRect.height)
                                     .clipped()
                                     .position(x: screenRect.midX, y: screenRect.midY)
-                                retainedVirtualControls(pad, isLandscape: false, screen: screen, preloadedV2Layout: activeV2, deckTop: gameHeight)
+                                retainedVirtualControls(pad, isLandscape: false, screen: screen, preloadedV2Layout: activeV2, deckTop: gameHeight, topInset: geometry.safeAreaInsets.top)
                                     .frame(width: geometry.size.width, height: deckHeight)
                             }
                             .frame(width: geometry.size.width, height: deckHeight)
@@ -279,7 +279,7 @@ struct EmulationOnlyGameView: View {
         }
     }
 
-    private func retainedVirtualControls(_ pad: PadPlacement, isLandscape: Bool, screen: CGSize, preloadedV2Layout: SkinManifestRuntimeLayout?, deckTop: CGFloat = 0) -> some View {
+    private func retainedVirtualControls(_ pad: PadPlacement, isLandscape: Bool, screen: CGSize, preloadedV2Layout: SkinManifestRuntimeLayout?, deckTop: CGFloat = 0, topInset: CGFloat = 0) -> some View {
         VirtualControllerView(
             isLandscape: isLandscape,
             layoutSnapshot: pad.layout,
@@ -291,7 +291,8 @@ struct EmulationOnlyGameView: View {
             onPauseMenu: nil,
             preloadedV2Layout: preloadedV2Layout,
             usesParentV2Layout: true,
-            deckTop: deckTop
+            deckTop: deckTop,
+            topInset: topInset
         )
         .gameplayLaunchChrome(visible: session.gameplayLaunchControlsVisible)
     }
