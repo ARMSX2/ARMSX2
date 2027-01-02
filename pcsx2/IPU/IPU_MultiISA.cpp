@@ -9,6 +9,8 @@
 // under the GPL license. However, they have been heavily rewritten for PCSX2 usage.
 // The original author's copyright statement is included above for completeness sake.
 
+#include "Counters.h"
+#include "R3000A.h"
 #include "IPU/IPU.h"
 #include "IPU/IPUdma.h"
 #include "IPU/yuv2rgb.h"
@@ -2023,10 +2025,140 @@ static bool SendMacroblock(const T& block)
 	return true;
 }
 
+#if defined(ARCH_ARM64) && defined(__linux__) && !defined(__ANDROID__)
+// libmpeg spins on the STR bit of the channel from the IPU. Only the load result
+// changes in this loop. Its branch and delay slot have no other side effects.
+static bool WaitingForMovieOutput()
+{
+	constexpr u32 loop[] = {0x8c620000, 0x00021202, 0x30420001, 0, 0, 0x1440fffa, 0};
+	const u32 pc = cpuRegs.pc;
+	return eeEventTestIsActive && eeMem && pc >= 0x100000 && pc <= Ps2MemSize::MainRam - sizeof(loop) &&
+		cpuRegs.GPR.n.v1.UL[0] == 0x1000b000 && !std::memcmp(eeMem->Main + pc, loop, sizeof(loop));
+}
+
+static u32 MovieWaitBlocks(u32 block_cycles)
+{
+	// Keep the next counter and all other active transfers on their original paths.
+	u64 limit = nextStartCounter + nextDeltaCounter;
+	if (IopThread::GetMode() == IopThreadMode::Lockstep)
+		return 0;
+	if (IopThread::GetMode() == IopThreadMode::Off)
+	{
+		// Follow eeScheduleForIop. The EE runs eight cycles per IOP cycle.
+		const s64 until = static_cast<s32>(psxRegs.iopNextEventCycle - psxRegs.cycle) * 8ll - EEsCycle;
+		if (iopEventAction || until <= 0)
+			return 0;
+		limit = std::min(limit, cpuRegs.cycle + static_cast<u64>(until));
+	}
+	constexpr u32 channels = (1u << DMAC_FROM_IPU) | (1u << DMAC_TO_IPU) | (1u << IPU_PROCESS);
+	for (u32 rest = cpuRegs.interrupt & ~cpuRegs.dmastall & ~channels; rest; rest &= rest - 1)
+	{
+		const u32 i = std::countr_zero(rest);
+		limit = std::min(limit, cpuRegs.sCycle[i] + cpuRegs.eCycle[i]);
+	}
+	return limit <= cpuRegs.cycle ? 0 : static_cast<u32>(std::min<u64>(64, (limit - cpuRegs.cycle - 1) / block_cycles));
+}
+
+// Adapted from the grouped CSC in 2wist. Wait before publishing any pixels.
+// The saved command holds the number of blocks due. Recheck both channels on
+// wakeup, including transfers started while the EE was waiting.
+static bool ConvertMovieBlocks(tIPU_CMD_CSC csc)
+{
+	const u32 due = ipu_cmd.pos[2];
+	ipu_cmd.pos[2] = 0;
+	if (csc.OFM || !ipu_cmd.index || ipu_cmd.index + 2 >= csc.MBC || ipu_cmd.pos[0] || ipu_cmd.pos[1] ||
+		g_BP.BP || g_BP.FP > 2 || g_BP.IFC > 8 || !WaitingForMovieOutput() ||
+		!ipu1ch.chcr.STR || ipu1ch.chcr.MOD > 1 || !IPU1Status.InProgress ||
+		!ipu0ch.chcr.STR || ipu0ch.chcr.MOD != NORMAL_MODE || dmacRegs.ctrl.STS == STS_fromIPU ||
+		!dmacRegs.ctrl.DMAE || (psHu8(DMAC_ENABLER + 2) & 1) || CHECK_EETIMINGHACK || CHECK_INSTANTDMAHACK ||
+		gifch.chcr.STR || vif0ch.chcr.STR || vif1ch.chcr.STR || spr0ch.chcr.STR || spr1ch.chcr.STR)
+		return false;
+
+	const u32 in = ipu1ch.madr, out = ipu0ch.madr;
+	constexpr u32 input = sizeof(decoder.mb8) / 16, output = sizeof(decoder.rgb32) / 16;
+	const u32 held = ipuRegs.ctrl.OFC;
+	if ((in | out) & 15 || !ipu1ch.qwc || ipu0ch.qwc <= held || (due && held))
+		return false;
+	const u32 limit = std::min({64u, csc.MBC - static_cast<u32>(ipu_cmd.index) - 1,
+		(ipu1ch.qwc - 1) / input, (ipu0ch.qwc - held - 1) / output});
+	// The polling loop rounds DMA events to whole iterations. Measure two
+	// consecutive blocks in this command and only group a stable cadence.
+	if (!due && ipu_cmd.index <= 3)
+	{
+		const u32 now = static_cast<u32>(cpuRegs.cycle);
+		const u32 elapsed = now - static_cast<u32>(ipu_cmd.pos[3]);
+		ipu_cmd.pos[3] = static_cast<s32>(now);
+		if (ipu_cmd.index == 1)
+		{
+			ipu_cmd.pos[5] = 1;
+			return false;
+		}
+		if (ipu_cmd.index == 2)
+		{
+			ipu_cmd.pos[4] = ipu_cmd.pos[5] == 1 ? static_cast<s32>(elapsed) : 0;
+			ipu_cmd.pos[5] = 2;
+			return false;
+		}
+		if (ipu_cmd.pos[5] != 2 || elapsed != static_cast<u32>(ipu_cmd.pos[4]))
+			ipu_cmd.pos[4] = 0;
+		ipu_cmd.pos[5] = 3;
+	}
+	const u32 block_cycles = ipu_cmd.pos[4];
+	if (ipu_cmd.pos[5] != 3 || !block_cycles || block_cycles > 0x10000)
+		return false;
+	const u32 n = due ? due : std::min(limit, MovieWaitBlocks(block_cycles));
+	if (n < 2 || n > limit || in >= Ps2MemSize::MainRam || out >= Ps2MemSize::MainRam ||
+		ipu1ch.qwc > (Ps2MemSize::MainRam - in) / 16 || ipu0ch.qwc > (Ps2MemSize::MainRam - out) / 16 ||
+		(in < out + ipu0ch.qwc * 16 && out < in + ipu1ch.qwc * 16))
+		return false;
+	if (!due)
+	{
+		ipu_cmd.pos[2] = n;
+		IPU_INT_PROCESS(n * block_cycles);
+		return true;
+	}
+
+	const u8* from = eeMem->Main + in;
+	u8* to = eeMem->Main + out;
+	u8* fifo = reinterpret_cast<u8*>(ipu_fifo.in.data);
+	// Keep the input prefetch depth and the ring indices unchanged.
+	const u32 ahead = (g_BP.FP + g_BP.IFC) * 16;
+	u8* mb = reinterpret_cast<u8*>(&decoder.mb8);
+	std::memcpy(mb, g_BP.internal_qwc, g_BP.FP * 16);
+	for (u32 i = 0; i < g_BP.IFC; i++)
+		std::memcpy(mb + (g_BP.FP + i) * 16, fifo + ((ipu_fifo.in.readpos * 4 + i * 16) & 127), 16);
+	for (u32 i = 0; i < n; i++)
+	{
+		const u32 prefix = i == 0 ? ahead : 0;
+		std::memcpy(mb + prefix, from, sizeof(decoder.mb8) - prefix);
+		from += sizeof(decoder.mb8) - prefix;
+		ipu_csc(decoder.mb8, decoder.rgb32, 0);
+		std::memcpy(to, &decoder.rgb32, sizeof(decoder.rgb32));
+		to += sizeof(decoder.rgb32);
+	}
+	std::memcpy(g_BP.internal_qwc, from, g_BP.FP * 16);
+	from += g_BP.FP * 16;
+	for (u32 i = 0; i < g_BP.IFC; i++, from += 16)
+		std::memcpy(fifo + ((ipu_fifo.in.readpos * 4 + i * 16) & 127), from, 16);
+
+	ipu1ch.madr += n * sizeof(decoder.mb8);
+	ipu1ch.qwc -= n * input;
+	hwDmacSrcTadrInc(ipu1ch);
+	ipu0ch.madr += n * sizeof(decoder.rgb32);
+	ipu0ch.qwc -= n * output;
+	ipu_cmd.index += n;
+	return false;
+}
+#endif
+
 __ri static bool ipuCSC(tIPU_CMD_CSC csc)
 {
 	for (; ipu_cmd.index < (int)csc.MBC; ipu_cmd.index++)
 	{
+#if defined(ARCH_ARM64) && defined(__linux__) && !defined(__ANDROID__)
+		if (ConvertMovieBlocks(csc))
+			return false;
+#endif
 		// A full output FIFO can stall even the first write. Completed input means the saved RGB block is ready.
 		if (ipu_cmd.pos[0] < (int)sizeof(macroblock_8) / 8)
 		{
