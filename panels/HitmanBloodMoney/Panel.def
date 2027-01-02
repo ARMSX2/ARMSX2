@@ -1,0 +1,5 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+PANEL(HitmanBloodMoney, HitmanBloodMoneyGauges())
+DISC(HitmanBloodMoney, "SLUS-21108", 0x13E1AD6A)
