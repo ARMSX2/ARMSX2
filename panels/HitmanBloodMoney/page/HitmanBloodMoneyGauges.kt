@@ -20,8 +20,8 @@ import kotlin.math.sqrt
  * live Projected Rank, and mission elapsed timer.
  */
 internal class HitmanBloodMoneyGauges : GameGauges() {
-    /** Reload floorplan map (bit 4) and refresh mission OSD weapon sprites (bit 1) on floor/level change; weapon sprites stay cached by ID with no flicker or desync. */
-    override val ofScene: Int get() = (GamePanelNative.DISC_PART shl 4) or (GamePanelNative.DISC_PART shl 1)
+    // The floor plan and 16 weapon sprites come first. The health bar and map icons stay.
+    override val ofScene: Int get() = ((1 shl HitmanBloodMoneyFrame.SPRITES) - 1) shl 1
     override fun stays(name: String): Boolean = name != "map" && name != "mapbounds" && name != "maplabels"
 
     /** Key out opaque black background pixels on the PS2 mapicons atlas so icons blend cleanly onto the map. */
@@ -78,7 +78,7 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
     override fun needed(v: GamePanelFrame): List<String> {
         val panel = HitmanBloodMoneyFrame(v)
         val sid = panel.selected
-        return if (panel.hasWeapon && sid in 0 until SPRITE_COUNT) {
+        return if (panel.hasWeapon && sid in 0 until HitmanBloodMoneyFrame.SPRITES && sid != HitmanBloodMoneyFrame.HEALTH_SPRITE) {
             NEEDED_UNARMED + "weapon$sid"
         } else {
             NEEDED_UNARMED
@@ -584,7 +584,6 @@ internal class HitmanBloodMoneyGauges : GameGauges() {
     internal data class AtlasIconDef(val u: Int, val v: Int, val w: Int, val h: Int, val rotates: Boolean)
 
     internal companion object {
-        private const val SPRITE_COUNT = 17
         private val NEEDED_UNARMED = listOf("healthbar", "mapicons", "map", "ratings")
 
         // CMapObject::EIconType values from SLUS-21108 s_aIconDefs (0x005aa778)

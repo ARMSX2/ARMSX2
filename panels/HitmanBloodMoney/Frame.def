@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2027 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
+const SPRITES 17
+const HEALTH_SPRITE 5
+
 s32 health Health
 s32 capacity Capacity
 s32 missionSeconds LapTime

@@ -129,7 +129,7 @@ namespace GamePanels
 		constexpr u32 OSD_HEALTH_BG_POS_X = 0x39c;
 		constexpr u32 OSD_TENSE_BAR_POS_X = 0x428;
 
-		constexpr s32 SI_NUM_OF_SPRITES = 17;
+		constexpr s32 SI_NUM_OF_SPRITES = HitmanBloodMoneyFrame::SPRITES;
 		constexpr u32 SPRITE_INFO_SIZE = 12;
 
 		// ZWeaponDisplay (inherits ZSimpleDisplay), ZCHAROBJ & ZLINEOBJ
@@ -1062,7 +1062,8 @@ namespace GamePanels
 			return true;
 		}
 
-		bool FindOsdSpriteTexture(std::span<const u8> memory, s32 sid, Texture& texture)
+		template <s32 sid>
+		bool FindOsdSpriteTexture(std::span<const u8> memory, Texture& texture)
 		{
 			if (memory.size() < MEMORY_SIZE)
 				return false;
@@ -1070,10 +1071,7 @@ namespace GamePanels
 			const std::optional<State> s = FindState(m);
 			if (!s || !IsPlaying(m, *s))
 				return false;
-			if (sid < 0)
-				sid = m.Read<s32>(s->osd + OSD_WEAPON_SID);
-			if (sid < 0 || sid >= SI_NUM_OF_SPRITES)
-				return false;
+			static_assert(sid >= 0 && sid < SI_NUM_OF_SPRITES);
 			const u32 sprite_info = m.Object(s->osd + OSD_SPRITE_INFO);
 			if (!sprite_info)
 				return false;
@@ -1081,97 +1079,11 @@ namespace GamePanels
 			return FillTextureFromPrim(m, prim_id, texture);
 		}
 
-		constexpr const char* WEAPON_SPRITE_NAMES[SI_NUM_OF_SPRITES] = {
-			"weapon0", "weapon1", "weapon2", "weapon3", "weapon4", "weapon5", "weapon6", "weapon7", "weapon8",
-			"weapon9", "weapon10", "weapon11", "weapon12", "weapon13", "weapon14", "weapon15", "weapon16",
-		};
-
-		constexpr u32 WEAPON_PACK_MAGIC = 0x484d3257u; // "HM2W"
-
-		struct WeaponPackEntry
+		template <s32 sid>
+		constexpr Texture Sprite(const char* name)
 		{
-			s32 sid;
-			int width;
-			int height;
-			int depth;
-			u32 layout;
-			u32 pix_bytes;
-			u32 pal_bytes;
-		};
-
-		bool GatherWeaponSprites(std::span<const u8> memory, std::vector<u8>& data)
-		{
-			if (memory.size() < MEMORY_SIZE)
-				return false;
-			data.clear();
-			const u32 magic = WEAPON_PACK_MAGIC;
-			data.insert(data.end(), reinterpret_cast<const u8*>(&magic), reinterpret_cast<const u8*>(&magic) + sizeof(magic));
-
-			u32 count = 0;
-			for (s32 sid = 0; sid < SI_NUM_OF_SPRITES; sid++)
-			{
-				if (sid == 5) // healthbar is published separately
-					continue;
-				Texture tex{"", 0, 0, 0, Layout::Linear, 0, 0};
-				if (!FindOsdSpriteTexture(memory, sid, tex))
-					continue;
-				const bool is_upload = tex.layout == Layout::Upload || tex.layout == Layout::Upload32;
-				const int row_len = is_upload ? std::max(128 / tex.depth, tex.width) : tex.width;
-				const size_t pix_bytes = static_cast<size_t>(row_len) * tex.height * tex.depth / 8;
-				const size_t pal_bytes = tex.depth == 32 ? 0 : (static_cast<size_t>(4) << tex.depth);
-				if (tex.pixels.address > memory.size() || memory.size() - tex.pixels.address < pix_bytes)
-					continue;
-				if (pal_bytes > 0 && (tex.palette.address > memory.size() || memory.size() - tex.palette.address < pal_bytes))
-					continue;
-
-				const WeaponPackEntry entry{sid, tex.width, tex.height, tex.depth, static_cast<u32>(tex.layout),
-					static_cast<u32>(pix_bytes), static_cast<u32>(pal_bytes)};
-				const u8* hdr = reinterpret_cast<const u8*>(&entry);
-				data.insert(data.end(), hdr, hdr + sizeof(entry));
-				data.insert(data.end(), memory.begin() + tex.pixels.address, memory.begin() + tex.pixels.address + pix_bytes);
-				if (pal_bytes > 0)
-					data.insert(data.end(), memory.begin() + tex.palette.address, memory.begin() + tex.palette.address + pal_bytes);
-				count++;
-			}
-			return count > 0;
+			return {name, 0, 0, 8, Layout::Upload, 0, 0, 0, 0, 0, FindOsdSpriteTexture<sid>};
 		}
-
-		bool DrawWeaponSprites(std::span<const u8> data, const Publish& publish)
-		{
-			if (data.size() < sizeof(u32))
-				return false;
-			u32 magic = 0;
-			std::memcpy(&magic, data.data(), sizeof(magic));
-			if (magic != WEAPON_PACK_MAGIC)
-				return false;
-
-			bool published = false;
-			size_t pos = sizeof(u32);
-			while (pos + sizeof(WeaponPackEntry) <= data.size())
-			{
-				WeaponPackEntry entry{};
-				std::memcpy(&entry, data.data() + pos, sizeof(entry));
-				pos += sizeof(entry);
-				const size_t payload = static_cast<size_t>(entry.pix_bytes) + entry.pal_bytes;
-				if (payload > data.size() - pos)
-					break;
-				if (entry.sid >= 0 && entry.sid < SI_NUM_OF_SPRITES)
-				{
-					const Texture tex{WEAPON_SPRITE_NAMES[entry.sid], entry.width, entry.height, entry.depth,
-						static_cast<Layout>(entry.layout), 0, 0};
-					const Bytes pix = data.subspan(pos, entry.pix_bytes);
-					const Bytes pal = data.subspan(pos + entry.pix_bytes, entry.pal_bytes);
-					if (Decode(tex, pix, pal, publish))
-						published = true;
-				}
-				pos += payload;
-			}
-			return published;
-		}
-
-		constexpr Drawing WEAPONS_DRAWING = {GatherWeaponSprites, DrawWeaponSprites};
-
-		bool FindHealthBarTexture(std::span<const u8> memory, Texture& texture) { return FindOsdSpriteTexture(memory, 5, texture); }
 
 		bool FindMapIconsTexture(std::span<const u8> memory, Texture& texture)
 		{
@@ -1958,12 +1870,17 @@ namespace GamePanels
 
 		constexpr Drawing MAP_DRAWING = {GatherFloorMap, DrawFloorMap};
 
+		// A separate part per sprite lets the loader retry just the ones that were absent.
 		constexpr Texture HITMAN_TEXTURES[] = {
-			{"weapons", 0, 0, 0, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &WEAPONS_DRAWING},
-			{"healthbar", 0, 0, 8, Layout::Upload, 0, 0, 0, 0, 0, FindHealthBarTexture},
-			{"mapicons", 0, 0, 8, Layout::Upload, 0, 0, 0, 0, 0, FindMapIconsTexture},
 			{"map", 0, 0, 0, Layout::Linear, 0, 0, 0, 0, 0, nullptr, -1, &MAP_DRAWING},
+			Sprite<0>("weapon0"), Sprite<1>("weapon1"), Sprite<2>("weapon2"), Sprite<3>("weapon3"),
+			Sprite<4>("weapon4"), Sprite<6>("weapon6"), Sprite<7>("weapon7"), Sprite<8>("weapon8"),
+			Sprite<9>("weapon9"), Sprite<10>("weapon10"), Sprite<11>("weapon11"), Sprite<12>("weapon12"),
+			Sprite<13>("weapon13"), Sprite<14>("weapon14"), Sprite<15>("weapon15"), Sprite<16>("weapon16"),
+			Sprite<HitmanBloodMoneyFrame::HEALTH_SPRITE>("healthbar"),
+			{"mapicons", 0, 0, 8, Layout::Upload, 0, 0, 0, 0, 0, FindMapIconsTexture},
 		};
+		static_assert(std::size(HITMAN_TEXTURES) == SI_NUM_OF_SPRITES + 2);
 	} // namespace
 
 	constexpr Panel HitmanBloodMoneyPanel = {

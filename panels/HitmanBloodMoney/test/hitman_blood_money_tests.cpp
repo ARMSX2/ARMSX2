@@ -381,7 +381,6 @@ TEST(HitmanBloodMoney, FindsAndDecodesWeaponTextureFromMemory)
 		mem.Put(TEX_PIX + i * 4, 0x80332211u); // PS2 alpha 0x80 -> 0xff
 
 	auto shots = TexturesInMemory(GAME, AllParts(GAME));
-	ASSERT_EQ(shots.size(), 4u);
 	CaptureMain(shots, mem.Bytes());
 	std::string published_name;
 	int pw = 0, ph = 0;
@@ -395,6 +394,20 @@ TEST(HitmanBloodMoney, FindsAndDecodesWeaponTextureFromMemory)
 	EXPECT_EQ(published_name, "weapon2");
 	EXPECT_EQ(pw, 16);
 	EXPECT_EQ(ph, 16);
+
+	// Weapon 3 wasn't resident when weapon 2 was published. Retry just the missing parts.
+	mem.Put<s32>(OSD + 0xa0, 3);
+	mem.Put(SPRITE_INFO + 3 * 12, 10u);
+	shots = TexturesInMemory(GAME, AllParts(GAME) & ~got);
+	CaptureMain(shots, mem.Bytes());
+	std::vector<std::string> names;
+	const Parts next = PublishTextures(shots, [&](const char* name, int, int, int, const std::vector<u32>&) {
+		names.emplace_back(name);
+		return true;
+	});
+	EXPECT_EQ(names, std::vector<std::string>{"weapon3"});
+	EXPECT_NE(next, 0u);
+	EXPECT_EQ(next & got, 0u);
 }
 
 TEST(HitmanBloodMoney, PreservesLateTargetsAndExitsWhenTheRadarIsFull)
