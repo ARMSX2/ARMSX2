@@ -110,6 +110,8 @@ namespace
 	{
 	public:
 		int sent = 0, released = 0;
+		bool immediate = false;
+		bool NeedsLookahead() const override { return !immediate; }
 		bool refuse = false, delay = false, corrupt = false, drained = false, release_error = false;
 		std::deque<s64> ready;
 		u8 y[32 * 32], uv[32 * 16];
@@ -118,6 +120,12 @@ namespace
 		{
 			if (refuse)
 				return Result::Error;
+			if (immediate)
+			{
+				sent++;
+				ready.push_back(id);
+				return Result::Ok;
+			}
 			if (++sent == 2)
 				ready.push_back(id - 1);
 			if (sent == 3)
@@ -243,6 +251,35 @@ TEST(IpuMovie, RefusalLeavesOutputAndInputAlone)
 	}
 }
 
+TEST(IpuMovie, StatelessDecoderCanResumeAfterGuestRefill)
+{
+	TestDecoder hardware;
+	hardware.immediate = true;
+	const auto bytes = Pictures();
+	auto predicted = std::span(bytes).subspan(51);
+	u8 out[4 * 384] = {};
+	ASSERT_EQ(hardware.Decode(bytes, 32, 32, out), 51u);
+	ASSERT_EQ(hardware.Decode(predicted, 32, 32, out), 29u);
+
+	// A skipped B picture leaves both references intact. A skipped P breaks the chain.
+	ASSERT_TRUE(hardware.Skip(3));
+	EXPECT_FALSE(hardware.MissingReference(2));
+	EXPECT_FALSE(hardware.MissingReference(3));
+	ASSERT_TRUE(hardware.Skip(2));
+	EXPECT_TRUE(hardware.MissingReference(2));
+	EXPECT_TRUE(hardware.MissingReference(3));
+	EXPECT_EQ(hardware.Decode(predicted, 32, 32, out), 0u);
+
+	// The next I can reuse the current sequence. B still needs a second reference.
+	ASSERT_EQ(hardware.Decode(std::span(bytes).subspan(22), 32, 32, out), 29u);
+	EXPECT_FALSE(hardware.MissingReference(2));
+	EXPECT_TRUE(hardware.MissingReference(3));
+	ASSERT_EQ(hardware.Decode(predicted, 32, 32, out), 29u);
+	EXPECT_FALSE(hardware.MissingReference(3));
+	TestDecoder reordered;
+	EXPECT_FALSE(reordered.Skip(3));
+}
+
 TEST(IpuMovie, RechecksQueuedDataBeforePublishing)
 {
 	TestDecoder decoder;
@@ -267,38 +304,46 @@ TEST(IpuMovie, UnsupportedDevicesDoNotReadGuestCode)
 	}
 }
 
-TEST(IpuMovie, HardwareDecodesAnIntraAndAPredictedPicture)
+TEST(IpuMovie, HardwareDecodesReferenceAndBidirectionalPictures)
 {
-	// Two flat grey 128x128 pictures, generated with the MPEG-2 encoder in FFmpeg.
-	std::vector<u8> bytes = {
-		0, 0, 1, 0xb3, 8, 0, 0x80, 0x15, 0xff, 0xff, 0xe0, 0x18, 0, 0, 1, 0xb5,
-		0x14, 0x8a, 0, 1, 0, 0, 0, 0, 1, 0xb8, 0, 8, 0, 0x40, 0, 0,
-		1, 0, 0, 0x0f, 0xff, 0xf8, 0, 0, 1, 0xb5, 0x8f, 0xff, 0xf3, 0x41, 0x80};
-	for (u8 row = 1; row <= 8; row++)
-	{
-		bytes.insert(bytes.end(), {0, 0, 1, row, 0x13, 0x5a, 0x52, 0x91, 0x17, 0x29, 0x4a, 0x44, 0x5c,
-									  0xa5, 0x29, 0x11, 0x72, 0x94, 0xa4, 0x45, 0xca, 0x52, 0x91, 0x17, 0x29, 0x4a, 0x44,
-									  0x5c, 0xa5, 0x29, 0x11, 0x72, 0x94, 0xa4, 0x44});
-	}
-	const size_t second = bytes.size();
-	bytes.insert(bytes.end(), {0, 0, 1, 0, 0, 0x57, 0xff, 0xfb, 0x80, 0, 0, 1, 0xb5, 0x81, 0x1f, 0xf3, 0x41, 0x80});
-	for (u8 row = 1; row <= 8; row++)
-		bytes.insert(bytes.end(), {0, 0, 1, row, 0x12, 0x71, 0x1c});
-	const size_t end = bytes.size();
-	bytes.insert(bytes.end(), {0, 0, 1, 0xb7});
-
 	if (!MovieDecoder::Available())
 		GTEST_SKIP() << "No hardware MPEG-2 decoder";
+
+	// FFmpeg encoded four flat 128x128 pictures with luma 60, 100, 140, 140.
+	// In coding order the B picture is third. It uses the first two references.
+	std::vector<u8> bytes;
+	std::vector<size_t> sizes;
+	auto append = [&](std::initializer_list<u8> header, std::initializer_list<u8> slice) {
+		const size_t start = bytes.size();
+		bytes.insert(bytes.end(), header);
+		for (u8 row = 1; row <= 8; row++)
+		{
+			bytes.insert(bytes.end(), {0, 0, 1, row});
+			bytes.insert(bytes.end(), slice);
+		}
+		sizes.push_back(bytes.size() - start);
+	};
+	append({0, 0, 1, 0xb3, 8, 0, 0x80, 0x15, 0xff, 0xff, 0xe0, 0x18, 0, 0, 1, 0xb5, 0x14, 0x8a, 0, 1, 0, 0, 0, 0, 1, 0xb8, 0, 8, 0, 0x40, 0, 0, 1, 0, 0, 0xf, 0xff, 0xf8, 0, 0, 1, 0xb5, 0x8f, 0xff, 0xf3, 0x41, 0x80},
+		{0x13, 0xf9, 0xdd, 0x29, 0x48, 0x8b, 0x94, 0xa5, 0x22, 0x2e, 0x52, 0x94, 0x88, 0xb9, 0x4a, 0x52, 0x22, 0xe5, 0x29, 0x48, 0x8b, 0x94, 0xa5, 0x22, 0x2e, 0x52, 0x94, 0x88, 0xb9, 0x4a, 0x52, 0x22});
+	append({0, 0, 1, 0, 0, 0x97, 0xff, 0xfb, 0x80, 0, 0, 1, 0xb5, 0x81, 0x1f, 0xf3, 0x41, 0x80},
+		{0x12, 0x3d, 0x94, 0xa5, 0x22, 0x28, 0xe5, 0x29, 0x48, 0x8a, 0x39, 0x4a, 0x52, 0x22, 0x8e, 0x52, 0x94, 0x88, 0xa3, 0x94, 0xa5, 0x22, 0x28, 0xe5, 0x29, 0x48, 0x8a, 0x39, 0x4a, 0x52, 0x22, 0x8e, 0x52, 0x94, 0x88, 0x80});
+	append({0, 0, 1, 0, 0, 0x5f, 0xff, 0xfb, 0xb8, 0, 0, 1, 0xb5, 0x81, 0x11, 0x13, 0x41, 0x80},
+		{0x1b, 0x78, 0xaf});
+	append({0, 0, 1, 0, 0, 0xd7, 0xff, 0xfb, 0x80, 0, 0, 1, 0xb5, 0x81, 0x1f, 0xf3, 0x41, 0x80},
+		{0x12, 0x71, 0x1c});
+	bytes.insert(bytes.end(), {0, 0, 1, 0xb7});
+
 	auto hardware = MovieDecoder::Open(128, 128);
 	ASSERT_TRUE(hardware);
 	std::span<const u8> input(bytes);
-	for (size_t n : {second, end - second})
+	constexpr u8 luma[] = {60, 140, 100, 140};
+	for (size_t n = 0; n < sizes.size(); n++)
 	{
 		std::vector<u8> output(64 * 384);
-		ASSERT_EQ(hardware->Decode(input, 128, 128, output), n);
+		ASSERT_EQ(hardware->Decode(input, 128, 128, output), sizes[n]) << n;
 		for (size_t i = 0; i < output.size(); i++)
-			ASSERT_EQ(output[i], i % 384 < 256 ? 126 : 128) << i;
-		input = input.subspan(n);
+			ASSERT_EQ(output[i], i % 384 < 256 ? luma[n] : 128) << "picture " << n << ", byte " << i;
+		input = input.subspan(sizes[n]);
 	}
 }
 #endif

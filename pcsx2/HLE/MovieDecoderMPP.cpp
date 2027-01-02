@@ -284,13 +284,16 @@ bool MovieDecoder::Available()
 	static const bool supported = HasDevice() && mpp.Load() &&
 	                              mpp.check_support_format(MPP_CTX_DEC, MPP_VIDEO_CodingMPEG2) == MPP_OK &&
 	                              mpp.check_soc_cap(MPP_CTX_DEC, MPP_VIDEO_CodingMPEG2);
-	return supported;
+	return supported || HasV4L2();
 }
 
 std::unique_ptr<MovieDecoder> MovieDecoder::Open(int width, int height)
 {
 	if (width <= 0 || height <= 0 || width > MAX_WIDTH || height > MAX_HEIGHT || !Available())
 		return nullptr;
+
+	if (HasV4L2())
+		return OpenV4L2(width, height);
 
 	std::unique_ptr<MovieDecoderMPP> decoder = std::make_unique<MovieDecoderMPP>();
 	if (!decoder->Init(width, height))

@@ -1592,6 +1592,7 @@ set(pcsx2x86Headers
 set(pcsx2arm64Sources
 	HLE/Movie.cpp
 	HLE/MovieDecoderMPP.cpp
+	HLE/MovieDecoderV4L2.cpp
 	arm64/AsmHelpers.cpp
 	arm64/BlockLut-arm64.cpp
 	arm64/FPU-divunit-arm64.cpp

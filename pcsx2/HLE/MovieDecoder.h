@@ -51,6 +51,10 @@ public:
 	/// The decoder of this device, or null.
 	static std::unique_ptr<MovieDecoder> Open(int width, int height);
 
+	// Only a stateless backend can retain its sequence when an input refill goes through the guest.
+	bool Skip(int picture_type);
+	bool MissingReference(int picture_type) const;
+
 	// Returns the coded picture length. Zero leaves output untouched and the caller discards this decoder.
 	size_t Decode(std::span<const u8> input, int width, int height, std::span<u8> output);
 
@@ -67,6 +71,11 @@ private:
 	int m_references = 0;
 	bool m_drained = false;
 
+#if defined(__linux__) && !defined(__ANDROID__)
+	static bool HasV4L2();
+	static std::unique_ptr<MovieDecoder> OpenV4L2(int width, int height);
+#endif
+	virtual bool NeedsLookahead() const { return true; }
 	/// One coded picture with the headers in front of it. The data is copied.
 	virtual Result Send(const u8* data, size_t size, s64 id) = 0;
 	/// No more pictures follow: the ones held back for reordering may come out.

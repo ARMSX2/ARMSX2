@@ -27,6 +27,7 @@ namespace
 		size_t slices = 0;
 		int type = 0;
 		bool sequence = false;
+		bool matrices = false;
 		bool last = false;
 	};
 
@@ -85,6 +86,8 @@ namespace
 						return {};
 					sequence_extension = true;
 				}
+				else if (extension == 3)
+					packet.matrices = true;
 				else if (extension == 8)
 				{
 					if (!packet.type || frame || i + 9 > data.size() || (data[i + 6] & 3) != 3)
@@ -96,7 +99,9 @@ namespace
 				return {};
 			i += 3;
 		}
-		return {};
+		// A valid header followed by a partial picture can still tell us which
+		// prediction references are invalidated by a guest refill.
+		return packet;
 	}
 
 	// libmpeg stores columns of 16x16 blocks. Each block contains Y, Cb and Cr in separate planes.
@@ -126,6 +131,20 @@ void MovieDecoder::Picture::CopyBlock(int x, int y, u8* out) const
 	}
 }
 
+bool MovieDecoder::MissingReference(int picture_type) const
+{
+	return (picture_type == 2 && m_references == 0) || (picture_type == 3 && m_references < 2);
+}
+
+bool MovieDecoder::Skip(int picture_type)
+{
+	if (NeedsLookahead() || !m_pending.empty() || m_drained || m_next_id == 1)
+		return false;
+	if (picture_type != 3)
+		m_references = 0;
+	return true;
+}
+
 size_t MovieDecoder::Decode(std::span<const u8> input, int width, int height, std::span<u8> output)
 {
 	if (width <= 0 || width > 1920 || height <= 0 || height > 1088 || (width | height) & 15 ||
@@ -133,10 +152,11 @@ size_t MovieDecoder::Decode(std::span<const u8> input, int width, int height, st
 		return 0;
 
 	const Packet current = Inspect(input, width, height);
-	if (!current.size || (m_drained && m_pending.empty()) || (!m_references && (!current.sequence || current.type != 1)))
+	if (!current.size || (m_drained && m_pending.empty()) || MissingReference(current.type) ||
+		(m_next_id == 1 && (!current.sequence || current.type != 1)))
 		return 0;
 
-	// The hardware returns pictures in display order. It may need the next reference before
+	// MPP returns pictures in display order. It may need the next reference before
 	// returning this one. A speculative packet is usable only if the guest sees the same bytes.
 	size_t pos = 0;
 	for (const Pending& p : m_pending)
@@ -173,7 +193,7 @@ size_t MovieDecoder::Decode(std::span<const u8> input, int width, int height, st
 	{
 		if (timer.GetTimeMilliseconds() >= 16.0)
 			return 0;
-		const bool need_reference = current.type != 3 && (m_pending.size() <= 1 || m_pending.back().type == 3);
+		const bool need_reference = NeedsLookahead() && current.type != 3 && (m_pending.size() <= 1 || m_pending.back().type == 3);
 		if (!m_drained && (m_pending.empty() || need_reference))
 		{
 			if (m_pending.size() >= 8)
@@ -358,7 +378,7 @@ namespace MovieHLE
 			g_BP.FillBuffer(32);
 		}
 
-		bool TryPicture(u32 pc)
+		bool TryPicture(u32 pc, bool& keep_sequence)
 		{
 			if (!CanRead() || s_history.empty() || !InRam(cpuRegs.GPR.n.ra.UL[0], 4))
 				return false;
@@ -401,11 +421,17 @@ namespace MovieHLE
 			s_input.insert(s_input.end(), data, data + (ipu1ch.qwc - 8) * 16);
 			const int width = columns * 16, height = rows * 16;
 			const Packet packet = Inspect(s_input, width, height);
-			if (packet.size < dma || packet.slices != pos - start || (!v22 && Read(base + 0x160) != static_cast<u32>(packet.type)))
+			if (packet.slices != pos - start || (!v22 && Read(base + 0x160) != static_cast<u32>(packet.type)))
 				return false;
 
 			if (s_owner != base)
 				s_decoder.reset();
+			if (packet.size < dma || (s_decoder && s_decoder->MissingReference(packet.type)))
+			{
+				if (s_decoder && !packet.sequence && !packet.matrices && !packet.last)
+					keep_sequence = s_decoder->Skip(packet.type);
+				return false;
+			}
 			if (!s_decoder)
 			{
 				if (!packet.sequence || packet.type != 1)
@@ -446,14 +472,20 @@ namespace MovieHLE
 
 	u32 DecodePicture(u32 pc)
 	{
-		if (TryPicture(pc))
+		bool keep_sequence = false;
+		if (TryPicture(pc, keep_sequence))
 			return 1;
-		s_decoder.reset();
+		if (!keep_sequence)
+			s_decoder.reset();
 		return 0;
 	}
 
 	void NoteInput(const void* qword)
 	{
+		// Colour conversion and packing share the FIFO. Their pixel bytes can look
+		// like start codes and must never enter the elementary stream.
+		if (ipu_cmd.CMD == SCE_IPU_CSC || ipu_cmd.CMD == SCE_IPU_PACK)
+			return;
 		if (!MovieDecoder::Available())
 			return;
 		if (s_history.size() >= 16384)
