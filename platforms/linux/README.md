@@ -2,10 +2,17 @@
 
 This compiles the Kotlin screens of `platforms/android` into a GraalVM Native Image shared library. Put the resulting
 `ui` directory beside `armsx2-sdl` or `armsx2-qt`. Both frontends use the same `ui/libui.so` through the JNI
-Invocation API. With the directory absent they use Big Picture. In Qt, open the fullscreen library with
-`armsx2-qt -bigpicture`. The regular Qt window does not start the image. With `-bigpicture` and a disc on the command line,
-Qt starts the game first and loads the image when the pause menu, library or enabled second screen needs it. Closing the game returns
-to the library unless Qt is running in batch mode. Rebuild the image and host together when HostBridge changes.
+Invocation API. Rebuild the image and host together when HostBridge changes.
+
+| Launch | Interface |
+| --- | --- |
+| `armsx2-qt` or `armsx2-sdl` without arguments | Kotlin library when installed |
+| `armsx2-qt -bigpicture` or `armsx2-sdl -bigpicture` | Original Big Picture library and pause menu |
+| `armsx2-qt -qtlegacy` | Qt desktop |
+
+Both explicit choices bypass Kotlin for that process and override the saved startup preference without changing it.
+SDL has no Qt desktop. Without the UI package each host keeps its existing startup defaults.
+Direct disc launches still follow the host's startup settings unless a UI flag is supplied.
 
 ## Build
 
@@ -75,7 +82,7 @@ with a smaller UI. Neither suite replaces launching the packaged library on a de
   and waits for the entire combination to be released. A game can still select a separate input profile.
   In the Kotlin UI, Save State & Exit uses Android's autosave slot even when automatic saving is off.
   The host's SaveStateOnShutdown option controls its separate resume file.
-  When you launch a disc directly in interactive Qt fullscreen mode (`-bigpicture`), an existing
+  When Qt starts a disc directly with the Kotlin interface enabled by the fullscreen UI preference, an existing
   resume file opens the same prompt as the library. Explicit state files, numbered slots and
   batch launches skip the prompt.
 - **Files.** Android's file picker is `FilePicker`, a list in a panel that a controller works.

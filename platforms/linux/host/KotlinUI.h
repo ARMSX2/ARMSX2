@@ -17,7 +17,10 @@
 /// native-lib.cpp (see KotlinBridge.h).
 namespace KotlinUI
 {
-	/// Whether the UI's files are there. Without them the program shows Big Picture.
+	/// Select the UI once, after setting AppRoot and before starting the CPU thread.
+	void Detect(bool legacy_requested);
+
+	/// Whether this launch can use the packaged UI.
 	bool IsAvailable();
 
 	/// Warm the file cache for the native image and Skia while controllers are being detected.

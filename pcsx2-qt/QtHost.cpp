@@ -119,7 +119,8 @@ struct PendingCardStop
 };
 static std::optional<PendingCardStop> s_kotlin_stop_after_write;
 #endif
-static bool s_start_big_picture_mode = false;
+// An explicit UI selection overrides the saved startup preference for this launch.
+static std::optional<bool> s_start_fullscreen_ui;
 static bool s_start_fullscreen = false;
 static bool s_test_config_and_exit = false;
 static bool s_run_setup_wizard = false;
@@ -1548,6 +1549,11 @@ bool QtHost::InitializeConfig()
 	Error error;
 
 	EmuFolders::SetAppRoot();
+#ifdef ENABLE_KOTLIN_UI
+	KotlinUI::Detect(s_start_fullscreen_ui.has_value());
+	if (QCoreApplication::arguments().size() == 1 && KotlinUI::IsAvailable())
+		s_start_fullscreen_ui = true;
+#endif
 
 	if (!EmuFolders::SetResourcesDirectory())
 	{
@@ -1596,7 +1602,7 @@ bool QtHost::InitializeConfig()
 		VMManager::SetDefaultSettings(*s_base_settings_interface, true, true, true, true, true);
 
 #ifdef ENABLE_KOTLIN_UI
-		if (!settings_exists && s_start_big_picture_mode && KotlinUI::IsAvailable())
+		if (!settings_exists && s_start_fullscreen_ui.value_or(false) && KotlinUI::IsAvailable())
 			Pad::FirstPad::SettingsMade(*s_base_settings_interface);
 #endif
 
@@ -2424,7 +2430,13 @@ void QtHost::PrintCommandLineHelp(const std::string_view progname)
 	std::fprintf(stderr, "  -statefile <filename>: Loads state from the specified filename.\n");
 	std::fprintf(stderr, "  -fullscreen: Enters fullscreen mode immediately after starting.\n");
 	std::fprintf(stderr, "  -nofullscreen: Prevents fullscreen mode from triggering if enabled.\n");
-	std::fprintf(stderr, "  -bigpicture: Forces PCSX2 to use the Big Picture mode (useful for controller-only and couch play).\n");
+#ifdef ENABLE_KOTLIN_UI
+	std::fprintf(stderr, "  With no arguments, opens the Kotlin UI when installed.\n");
+#endif
+	std::fprintf(stderr, "  -bigpicture: Opens the original Big Picture interface.\n");
+#ifdef __linux__
+	std::fprintf(stderr, "  -qtlegacy: Opens the Qt desktop interface.\n");
+#endif
 	std::fprintf(stderr, "  -earlyconsolelog: Forces logging of early console messages to console.\n");
 	std::fprintf(stderr, "  -testconfig: Initializes configuration and checks version, then exits.\n");
 	std::fprintf(stderr, "  -setupwizard: Forces initial setup wizard to run.\n");
@@ -2566,9 +2578,16 @@ bool QtHost::ParseCommandLineOptions(const QStringList& args, std::shared_ptr<VM
 			}
 			else if (CHECK_ARG(QStringLiteral("-bigpicture")))
 			{
-				s_start_big_picture_mode = true;
+				s_start_fullscreen_ui = true;
 				continue;
 			}
+#ifdef __linux__
+			else if (CHECK_ARG(QStringLiteral("-qtlegacy")))
+			{
+				s_start_fullscreen_ui = false;
+				continue;
+			}
+#endif
 			else if (CHECK_ARG(QStringLiteral("-testconfig")))
 			{
 				s_test_config_and_exit = true;
@@ -2647,7 +2666,7 @@ bool QtHost::ParseCommandLineOptions(const QStringList& args, std::shared_ptr<VM
 
 	// if we don't have autoboot, we definitely don't want batch mode (because that'll skip
 	// scanning the game list).
-	if (s_batch_mode && !s_start_big_picture_mode && !autoboot)
+	if (s_batch_mode && !s_start_fullscreen_ui.value_or(false) && !autoboot)
 	{
 		QMessageBox::critical(nullptr, QStringLiteral("Error"),
 			s_nogui_mode ? QStringLiteral("Cannot use no-gui mode, because no boot filename was specified.") :
@@ -2804,7 +2823,7 @@ int main(int argc, char* argv[])
 	// / couch play), skip the mouse-and-keyboard Qt wizard and let the controller-navigable
 	// setup flow in FullscreenUI handle first-time configuration instead. The "SetupWizardIncomplete"
 	// flag is left set so FullscreenUI picks it up on startup.
-	const bool start_big_picture_mode = s_start_big_picture_mode || Host::GetBaseBoolSettingValue("UI", "StartBigPictureMode", false);
+	const bool start_big_picture_mode = s_start_fullscreen_ui.value_or(Host::GetBaseBoolSettingValue("UI", "StartBigPictureMode", false));
 
 	bool restart_for_driver = false;
 	int result;

@@ -805,14 +805,31 @@ test_game_input.settings = [("InputSources", "SDL", "true"),
                             ("Hotkeys", "TogglePause", "SDL-0/FaceSouth\nTogglePause = SDL-1/FaceSouth")]
 
 
-def test_java_fails(setup, emu):
-    """Big Picture takes over when Java does not start."""
-    emu.connect_pine()
-    wait_for("the reason in the log", lambda: "JNI_CreateJavaVM" in emu.log())
+def check_big_picture(emu):
     wait_for("Big Picture", lambda: emu.pine.command(0x17, struct.pack("<I", 7) + b"landing").get("ok"))
     image = emu.shot()
     if len({image.at(x / 20, y / 20) for x in range(20) for y in range(20)}) < 5:
         raise Failure("Big Picture shows nothing")
+
+
+def test_legacy_big_picture(setup, emu):
+    """An explicit Big Picture launch bypasses the installed Native Image."""
+    emu.connect_pine()
+    check_big_picture(emu)
+    with open(f"/proc/{emu.process.pid}/maps") as maps:
+        check("Native Image loaded", os.path.realpath(os.path.join(setup.ui, "libui.so")) in maps.read(), False)
+    emu.stop()
+
+
+test_legacy_big_picture.args = ["-bigpicture"]
+test_legacy_big_picture.settings = [("UI", "StartBigPictureMode", "false")]
+
+
+def test_java_fails(setup, emu):
+    """Big Picture takes over when Java does not start."""
+    emu.connect_pine()
+    wait_for("the reason in the log", lambda: "JNI_CreateJavaVM" in emu.log())
+    check_big_picture(emu)
     emu.stop()
 
 

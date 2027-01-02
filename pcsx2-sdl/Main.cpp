@@ -3,11 +3,8 @@
 
 // pcsx2-sdl — SDL3 frontend for kmsdrm-only handhelds.
 //
-// Boots a game from a CLI ISO path, or wires PCSX2's existing FullscreenUI
-// (ImGui) for in-game settings, game-picker, and configuration. With no ISO
-// supplied (and the "UI"/"StartBigPictureMode" flag set, which is on by
-// default for this frontend), comes up directly into the FullscreenUI
-// game-picker.
+// With no arguments, open the packaged Kotlin library when available.
+// -bigpicture selects the original FullscreenUI for the library and in-game menu.
 //
 // Display surface is normally acquired via Vulkan VK_KHR_display, so no
 // Wayland/X11 compositor is needed — the Vulkan renderer enumerates monitors
@@ -151,7 +148,6 @@ static bool s_headless = false;
 static u32 s_headless_width = 0;
 static u32 s_headless_height = 0;
 
-// -bigpicture: with no ISO, start in Big Picture even if UI/StartBigPictureMode was turned off.
 static bool s_force_bigpicture = false;
 
 // Wayland fallback window. Created lazily by BuildWindowInfo() the first time a
@@ -214,6 +210,9 @@ static std::atomic<bool> s_gamelist_cancel{false};
 bool Pcsx2SDL::InitializeConfig()
 {
 	EmuFolders::SetAppRoot();
+#ifdef ENABLE_KOTLIN_UI
+	KotlinUI::Detect(s_force_bigpicture);
+#endif
 	if (!EmuFolders::SetResourcesDirectory() || !EmuFolders::SetDataDirectory(nullptr))
 		return false;
 
@@ -349,8 +348,6 @@ bool Pcsx2SDL::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 		}
 		if (argv[i][0] == '-')
 		{
-			// Of the Qt frontend's flags only -bigpicture is taken (no -fullscreen, -nogui, -batch
-			// or -fastboot): fullscreen is always on, and with no ISO it starts in Big Picture.
 			std::fprintf(stderr, "Unknown argument: '%s'\nRun with --help for the accepted options.\n", argv[i]);
 			return false;
 		}
@@ -367,10 +364,7 @@ bool Pcsx2SDL::ParseCommandLineArgs(int argc, char* argv[], VMBootParameters& pa
 #undef ARG_PARAM
 	}
 
-	// Empty positional + no --bios-only is allowed: the frontend boots into
-	// FullscreenUI's game-picker if "UI/StartBigPictureMode" is set
-	// (the default for this frontend; see Host::SetDefaultUISettings).
-	// The decision happens in main() after settings are loaded.
+	// main() decides whether to open the library after loading the settings.
 
 	if (!params.fullscreen.has_value())
 		params.fullscreen = true;
@@ -1592,7 +1586,10 @@ int main(int argc, char* argv[])
 			std::fprintf(stderr, "  --fullscreen-mode WxH    Request a specific display mode\n");
 			std::fprintf(stderr, "                           (default: monitor's preferred mode)\n");
 			std::fprintf(stderr, "  --headless WxH           No display: render to an offscreen WxH image (for PINE UIScreenshot)\n");
-			std::fprintf(stderr, "  -bigpicture              Start in Big Picture when no disc is given\n");
+#ifdef ENABLE_KOTLIN_UI
+			std::fprintf(stderr, "  With no arguments, opens the Kotlin UI when installed.\n");
+#endif
+			std::fprintf(stderr, "  -bigpicture              Use the original Big Picture interface\n");
 			std::fprintf(stderr, "  --bios-only              Boot the BIOS without loading a disc\n");
 			std::fprintf(stderr, "  --state-from-file PATH   Resume from a save state file, with the disc of its game\n");
 			std::fprintf(stderr, "  --no-fast-boot           Skip fast boot (run full BIOS animation)\n");
@@ -1624,8 +1621,12 @@ int main(int argc, char* argv[])
 	// Selected GPU driver pack (Linux): must be in the environment before anything loads libvulkan.
 	DriverPacks::ApplyEnvironment();
 
-	const SDLFrontend::StartMode start = SDLFrontend::ChooseStart(
-		params, s_force_bigpicture || Host::GetBaseBoolSettingValue("UI", "StartBigPictureMode", true));
+	bool open_library = s_force_bigpicture || Host::GetBaseBoolSettingValue("UI", "StartBigPictureMode", true);
+#ifdef ENABLE_KOTLIN_UI
+	if (argc == 1 && KotlinUI::IsAvailable())
+		open_library = true;
+#endif
+	const SDLFrontend::StartMode start = SDLFrontend::ChooseStart(params, open_library);
 	if (start == SDLFrontend::StartMode::StateWithoutDisc)
 	{
 		std::fprintf(stderr, "--state-from-file needs the disc of its game too: add the ISO path, "

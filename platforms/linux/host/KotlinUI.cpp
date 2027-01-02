@@ -102,6 +102,7 @@ namespace
 	constexpr u32 UI_THREAD_STACK_SIZE = 8 * 1024 * 1024;
 
 	Threading::Thread s_ui_thread;
+	bool s_available = false;
 	// Set before the UI thread starts. The answer is delivered on the CPU thread.
 	std::string s_resume_state;
 	std::optional<bool> s_resume_answer;
@@ -461,10 +462,14 @@ namespace
 	}
 } // namespace
 
+void KotlinUI::Detect(bool legacy_requested)
+{
+	s_available = !legacy_requested && FileSystem::FileExists(NativeImagePath().c_str());
+}
+
 bool KotlinUI::IsAvailable()
 {
-	static const bool available = FileSystem::FileExists(NativeImagePath().c_str());
-	return available;
+	return s_available;
 }
 
 void KotlinUI::PrefetchLibrary()
