@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
 // Synthetic US Part 1 samples. All strings and game objects are made here.

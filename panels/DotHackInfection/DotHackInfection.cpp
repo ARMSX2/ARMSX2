@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
 // SPDX-License-Identifier: GPL-3.0+
 
 // .hack//INFECTION, SLUS-20267. See Toyz/piney_apples, tools/test_fieldui_rs.py
