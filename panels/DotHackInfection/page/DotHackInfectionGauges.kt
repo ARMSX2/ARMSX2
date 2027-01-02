@@ -492,12 +492,30 @@ internal class DotHackInfectionGauges : GameGauges() {
         }
     }
 
+    internal fun townOrigin(position: Int, size: Int, visible: Int) =
+        ((position * size + 499) / 999 - visible / 2).coerceIn(0, size - visible)
+
     private fun Pen.town(d: DotHackInfectionFrame, y: Float) {
         window(32f, y, 556f, 556f)
-        if (d.server in 1..2 && picture("dh-town-" + d.server, 167f, y + 16, 286f, 524f)) {
-            if (d.playerX > 0 || d.playerY > 0)
-                playerArrow(167f + 286f * d.playerX / 999, y + 16 + 524f * d.playerY / 999, d.heading.toFloat())
-        } else caption("Town map on main screen", 310f, y + 292, 36f, PAPER, Pen.CENTER, 482f)
+        val sheet = "dh-town-" + d.server
+        if (d.server !in 1..2 || sheet !in pictures) {
+            caption("Town map on main screen", 310f, y + 292, 36f, PAPER, Pen.CENTER, 482f)
+            return
+        }
+        val wide = if (close) 132 else 140
+        val high = if (close) 128 else 256
+        val x0 = townOrigin(d.playerX, 140, wide)
+        val y0 = townOrigin(d.playerY, 256, high)
+        val scale = 524f / high
+        val x = 310f - wide * scale / 2
+        pictures.part(canvas, sheet, x0, y0, x0 + wide, y0 + high, x, y + 16, wide * scale, 524f)
+        if (d.playerX > 0 || d.playerY > 0) {
+            val px = x + (d.playerX * 140f / 999 - x0) * scale
+            val py = y + 16 + (d.playerY * 256f / 999 - y0) * scale
+            playerArrow(px, py, d.heading.toFloat())
+        }
+        if (!close) caption("1x +", 556f, y + 52, 33f, PAPER, Pen.RIGHT)
+        mapTaps(d, y)
     }
 
     private fun Pen.member(d: DotHackInfectionFrame, i: Int) {

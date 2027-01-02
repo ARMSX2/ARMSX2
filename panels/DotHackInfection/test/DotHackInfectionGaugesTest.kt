@@ -105,6 +105,20 @@ class DotHackInfectionGaugesTest {
         assertTrue(hill.all { it ushr 24 == 155 })
     }
 
+    @Test fun townZoomFollowsThePlayerWithoutLeavingTheParchment() {
+        val page = DotHackInfectionGauges()
+        for ((size, visible) in listOf(140 to 132, 256 to 128)) {
+            assertEquals(0, page.townOrigin(0, size, visible))
+            assertEquals((size - visible) / 2, page.townOrigin(500, size, visible))
+            assertEquals(size - visible, page.townOrigin(999, size, visible))
+            for (position in 0..999) {
+                val origin = page.townOrigin(position, size, visible)
+                assertTrue(origin in 0..size - visible)
+                assertTrue(position * size / 999f - origin in 0f..visible.toFloat())
+            }
+        }
+    }
+
     @Test fun closeMapAlignsEntranceAndLandmarksWithTheirScenery() {
         val page = DotHackInfectionGauges()
         for (col in 0..79) {
